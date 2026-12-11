@@ -5,5 +5,5 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "frc-learning-db"
-database_id = "請填入 wrangler d1 create 回傳的 database_id"
+database_id = "c2968d2c-dd0c-4a39-8ae3-de7d7c4678e2"
 migrations_dir = "migrations"
