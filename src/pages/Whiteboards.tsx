@@ -6,7 +6,19 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ArrowLeft, Plus, RefreshCcw, StickyNote as StickyNoteIcon, Trash2, Users, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Brush,
+  Check,
+  Loader2,
+  Plus,
+  RefreshCcw,
+  StickyNote as StickyNoteIcon,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
@@ -34,10 +46,20 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
 import { STICKY_COLORS } from "@/lib/constants";
+import {
+  SCENE_DATA_MAX_CHARS,
+  emptyDrawing,
+  normalizeDrawing,
+  type DrawingData,
+  type Stroke,
+} from "@/lib/drawing";
 import { formatDate } from "@/lib/format";
 import type { StickyNote, Whiteboard } from "@/lib/types";
+import { WhiteboardCanvas } from "@/components/whiteboard-canvas";
 
 const EMPTY_FORM = { title: "", board_type: "personal" as "personal" | "shared", event_tag: "" };
+
+type SaveState = "idle" | "saving" | "saved" | "error";
 
 export default function Whiteboards() {
   const { profile } = useProfile();
@@ -47,6 +69,9 @@ export default function Whiteboards() {
 
   const [activeBoard, setActiveBoard] = useState<Whiteboard | null>(null);
   const [notes, setNotes] = useState<StickyNote[]>([]);
+  const [drawing, setDrawing] = useState<DrawingData>(emptyDrawing);
+  const [mode, setMode] = useState<"notes" | "canvas">("notes");
+  const [saveState, setSaveState] = useState<SaveState>("idle");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -57,6 +82,11 @@ export default function Whiteboards() {
 
   const activeIdRef = useRef<string | null>(null);
   const notesRef = useRef<StickyNote[]>([]);
+  const drawingRef = useRef<DrawingData>(emptyDrawing());
+  const dirtyRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
+  const drawingActiveRef = useRef(false);
   const draggingRef = useRef(false);
   const dragRef = useRef<{
     id: string;
@@ -92,14 +122,77 @@ export default function Whiteboards() {
     return () => window.clearInterval(timer);
   }, [loadBoards]);
 
-  // 輪詢回來時，若正在看的白板有更新且未拖曳中，同步便利貼
+  // ---- 儲存：便條與畫布共用同一份 scene_data，debounce 自動存檔 ----
+  const doSave = useCallback(async () => {
+    const boardId = activeIdRef.current;
+    if (!boardId) return;
+    const sceneData = { notes: notesRef.current, drawing: drawingRef.current };
+    if (JSON.stringify(sceneData).length > SCENE_DATA_MAX_CHARS) {
+      setSaveState("error");
+      toast.error("白板內容過大（上限約 1.5MB），請清除部分筆觸或便條後再試。");
+      return;
+    }
+    const seq = ++saveSeqRef.current;
+    setSaveState("saving");
+    try {
+      await apiPut(`/api/whiteboards/${encodeURIComponent(boardId)}`, { sceneData });
+      if (saveSeqRef.current === seq) {
+        dirtyRef.current = false;
+        setSaveState("saved");
+      }
+    } catch (err) {
+      if (saveSeqRef.current === seq) {
+        setSaveState("error");
+        toast.error(err instanceof Error ? err.message : "儲存白板失敗");
+      }
+    }
+  }, []);
+
+  const scheduleSave = useCallback(
+    (immediate = false) => {
+      dirtyRef.current = true;
+      if (saveTimerRef.current != null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (immediate) {
+        void doSave();
+      } else {
+        saveTimerRef.current = window.setTimeout(() => {
+          saveTimerRef.current = null;
+          void doSave();
+        }, 700);
+      }
+    },
+    [doSave],
+  );
+
+  const flushSave = useCallback(() => {
+    if (saveTimerRef.current != null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (dirtyRef.current) void doSave();
+  }, [doSave]);
+
+  // 離開頁面時把待存的變更送出
+  useEffect(() => flushSave, [flushSave]);
+
+  // 輪詢回來時，若正在看的白板有更新且本機無未存變更，同步便條與畫布
   useEffect(() => {
-    if (!activeIdRef.current || draggingRef.current) return;
+    if (!activeIdRef.current || draggingRef.current || drawingActiveRef.current) return;
+    if (dirtyRef.current || saveTimerRef.current != null) return;
     const next = boards.find((b) => b.id === activeIdRef.current);
     if (!next) return;
     const nextNotes = next.scene_data?.notes ?? [];
     if (JSON.stringify(nextNotes) !== JSON.stringify(notesRef.current)) {
+      notesRef.current = nextNotes;
       setNotes(nextNotes);
+    }
+    const nextDrawing = normalizeDrawing(next.scene_data?.drawing);
+    if (JSON.stringify(nextDrawing.strokes) !== JSON.stringify(drawingRef.current.strokes)) {
+      drawingRef.current = nextDrawing;
+      setDrawing(nextDrawing);
     }
   }, [boards]);
 
@@ -110,28 +203,42 @@ export default function Whiteboards() {
     : false;
 
   function openBoard(board: Whiteboard) {
+    flushSave();
+    const nextNotes = board.scene_data?.notes ?? [];
+    const nextDrawing = normalizeDrawing(board.scene_data?.drawing);
     setActiveBoard(board);
     activeIdRef.current = board.id;
-    setNotes(board.scene_data?.notes ?? []);
+    notesRef.current = nextNotes;
+    setNotes(nextNotes);
+    drawingRef.current = nextDrawing;
+    setDrawing(nextDrawing);
+    dirtyRef.current = false;
+    setSaveState("idle");
+    setMode(nextNotes.length === 0 && nextDrawing.strokes.length > 0 ? "canvas" : "notes");
   }
 
   function closeBoard() {
+    flushSave();
     setActiveBoard(null);
     activeIdRef.current = null;
+    notesRef.current = [];
     setNotes([]);
+    drawingRef.current = emptyDrawing();
+    setDrawing(emptyDrawing());
+    setSaveState("idle");
   }
 
-  async function persistNotes(next: StickyNote[]) {
+  function persistNotes(next: StickyNote[], immediate = false) {
     notesRef.current = next;
     setNotes(next);
-    if (!activeBoard) return;
-    try {
-      await apiPut(`/api/whiteboards/${encodeURIComponent(activeBoard.id)}`, {
-        sceneData: { notes: next },
-      });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "儲存白板失敗");
-    }
+    if (activeBoard) scheduleSave(immediate);
+  }
+
+  function handleDrawingChange(nextStrokes: Stroke[]) {
+    const next = { ...drawingRef.current, strokes: nextStrokes };
+    drawingRef.current = next;
+    setDrawing(next);
+    scheduleSave(false);
   }
 
   async function handleCreate(e: FormEvent) {
@@ -143,7 +250,7 @@ export default function Whiteboards() {
         title: form.title.trim(),
         boardType: form.board_type,
         eventTag: form.event_tag.trim() || null,
-        sceneData: { notes: [] },
+        sceneData: { notes: [], drawing: emptyDrawing() },
         isPublicView: form.board_type === "shared",
       });
     } catch (err) {
@@ -187,15 +294,15 @@ export default function Whiteboards() {
       text: "",
       color: STICKY_COLORS[i % STICKY_COLORS.length],
     };
-    void persistNotes([...notesRef.current, note]);
+    persistNotes([...notesRef.current, note], true);
   }
 
   function deleteNote(id: string) {
-    void persistNotes(notesRef.current.filter((n) => n.id !== id));
+    persistNotes(notesRef.current.filter((n) => n.id !== id), true);
   }
 
   function updateNoteText(id: string, text: string) {
-    void persistNotes(notesRef.current.map((n) => (n.id === id ? { ...n, text } : n)));
+    persistNotes(notesRef.current.map((n) => (n.id === id ? { ...n, text } : n)));
   }
 
   function startDrag(e: ReactPointerEvent<HTMLDivElement>, note: StickyNote) {
@@ -229,7 +336,7 @@ export default function Whiteboards() {
       dragRef.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      void persistNotes(notesRef.current);
+      persistNotes(notesRef.current, true);
     };
 
     window.addEventListener("pointermove", move);
@@ -242,7 +349,7 @@ export default function Whiteboards() {
     <div className="space-y-6">
       <PageHeader
         title="白板"
-        description="以拖曳便條進行協作與發想"
+        description="以便條與畫布進行協作與發想"
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => void loadBoards()}>
@@ -278,14 +385,77 @@ export default function Whiteboards() {
                 </p>
               </div>
             </div>
-            {canEdit && (
-              <Button onClick={addNote}>
-                <Plus className="mr-2 h-4 w-4" />
-                新增便條
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {saveState === "saving" && (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  儲存中…
+                </span>
+              )}
+              {saveState === "saved" && (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Check className="h-3.5 w-3.5" />
+                  已儲存
+                </span>
+              )}
+              {saveState === "error" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 rounded-xl text-destructive hover:text-destructive"
+                  onClick={() => void doSave()}
+                >
+                  <AlertCircle className="mr-1.5 h-3.5 w-3.5" />
+                  儲存失敗，重試
+                </Button>
+              )}
+              <div
+                className="flex rounded-xl border bg-card p-0.5"
+                role="group"
+                aria-label="白板模式"
+              >
+                <Button
+                  size="sm"
+                  variant={mode === "notes" ? "default" : "ghost"}
+                  aria-pressed={mode === "notes"}
+                  className="h-8 rounded-lg"
+                  onClick={() => setMode("notes")}
+                >
+                  <StickyNoteIcon className="mr-1.5 h-4 w-4" />
+                  便條
+                </Button>
+                <Button
+                  size="sm"
+                  variant={mode === "canvas" ? "default" : "ghost"}
+                  aria-pressed={mode === "canvas"}
+                  className="h-8 rounded-lg"
+                  onClick={() => setMode("canvas")}
+                >
+                  <Brush className="mr-1.5 h-4 w-4" />
+                  畫布
+                </Button>
+              </div>
+              {canEdit && mode === "notes" && (
+                <Button onClick={addNote}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  新增便條
+                </Button>
+              )}
+            </div>
           </div>
 
+          {mode === "canvas" ? (
+            <WhiteboardCanvas
+              key={activeBoard.id}
+              strokes={drawing.strokes}
+              onChange={handleDrawingChange}
+              canEdit={canEdit}
+              boardTitle={activeBoard.title}
+              onDrawingActiveChange={(active) => {
+                drawingActiveRef.current = active;
+              }}
+            />
+          ) : (
           <div className="relative h-[70vh] overflow-hidden rounded-2xl border bg-muted/40">
             {notes.map((note) => (
               <div
@@ -331,11 +501,14 @@ export default function Whiteboards() {
             {notes.length === 0 && (
               <div className="absolute inset-0 flex items-center justify-center">
                 <p className="text-sm text-muted-foreground">
-                  {canEdit ? "點擊「新增便條」開始協作" : "這張白板目前是空的"}
+                  {canEdit
+                    ? "點擊「新增便條」開始協作，或切換到畫布模式繪圖"
+                    : "這張白板目前是空的"}
                 </p>
               </div>
             )}
           </div>
+          )}
         </div>
       ) : loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -392,6 +565,7 @@ export default function Whiteboards() {
                 <h3 className="font-bold">{board.title}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {(board.scene_data?.notes ?? []).length} 張便條 ·{" "}
+                  {(board.scene_data?.drawing?.strokes ?? []).length} 筆畫作 ·{" "}
                   {formatDate(board.updated_at, true)} 更新
                 </p>
               </CardContent>

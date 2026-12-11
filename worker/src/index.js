@@ -70,6 +70,12 @@ function isJsonObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+// 白板 scene_data（便條＋畫布筆觸）JSON 字元上限，與前端 SCENE_DATA_MAX_CHARS 一致。
+const SCENE_DATA_MAX_CHARS = 1_500_000;
+function sceneDataTooLarge(sceneData) {
+  return sceneData != null && JSON.stringify(sceneData).length > SCENE_DATA_MAX_CHARS;
+}
+
 function isStringArray(v, maxItem = 200) {
   return Array.isArray(v) && v.every((x) => typeof x === "string" && x.length <= maxItem);
 }
@@ -789,6 +795,7 @@ async function handleFetch(request, env) {
     if (body.boardType != null && body.boardType !== "personal" && body.boardType !== "shared") return errorResponse("白板類型格式不正確。", 400, request);
     if (body.eventTag != null && (typeof body.eventTag !== "string" || body.eventTag.length > 100)) return errorResponse("活動標籤格式不正確。", 400, request);
     if (body.sceneData != null && !isJsonObject(body.sceneData)) return errorResponse("白板內容格式不正確。", 400, request);
+    if (sceneDataTooLarge(body.sceneData)) return errorResponse("白板內容過大（上限約 1.5MB），請清除部分筆觸或便條。", 400, request);
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     const boardType = body.boardType || "personal";
@@ -817,6 +824,7 @@ async function handleFetch(request, env) {
     if (body.boardType != null && body.boardType !== "personal" && body.boardType !== "shared") return errorResponse("白板類型格式不正確。", 400, request);
     if (body.eventTag != null && (typeof body.eventTag !== "string" || body.eventTag.length > 100)) return errorResponse("活動標籤格式不正確。", 400, request);
     if (body.sceneData != null && !isJsonObject(body.sceneData)) return errorResponse("白板內容格式不正確。", 400, request);
+    if (sceneDataTooLarge(body.sceneData)) return errorResponse("白板內容過大（上限約 1.5MB），請清除部分筆觸或便條。", 400, request);
     if (body.isPublicView != null && typeof body.isPublicView !== "boolean") return errorResponse("公開設定格式不正確。", 400, request);
     await env.DB.prepare(
       "UPDATE whiteboards SET title = COALESCE(?, title), board_type = COALESCE(?, board_type), event_tag = COALESCE(?, event_tag), scene_data = COALESCE(?, scene_data), is_public_view = COALESCE(?, is_public_view), updated_at = ? WHERE id = ?"

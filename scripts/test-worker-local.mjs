@@ -284,6 +284,32 @@ let boardId;
   check("擁有者更新 scene_data 回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }] } }, { "X-Profile-Id": "u2" })).status === 200);
   const after = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
   check("scene_data 已更新為 1 張便利貼", after.data.whiteboards.find((w) => w.id === boardId).scene_data.notes.length === 1);
+  // 畫布筆觸：與便條共存於 scene_data，PUT 後 GET 要完整還原
+  const drawing = {
+    version: 1, width: 1600, height: 1000,
+    strokes: [
+      { id: "s1", tool: "pen", color: "#1f2937", size: 4, opacity: 1, points: [[10, 10], [50.5, 60.5], [120, 30]] },
+      { id: "s2", tool: "highlighter", color: "#eab308", size: 16, opacity: 0.35, points: [[0, 100], [300, 100]] },
+      { id: "s3", tool: "rect", color: "#ef4444", size: 4, opacity: 1, points: [[200, 200], [500, 420]] },
+      { id: "s4", tool: "eraser", color: "#1f2937", size: 12, opacity: 1, points: [[40, 40], [80, 80]] }
+    ]
+  };
+  check("擁有者存畫布筆觸回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }], drawing } }, { "X-Profile-Id": "u2" })).status === 200);
+  const afterDraw = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
+  const savedScene = afterDraw.data.whiteboards.find((w) => w.id === boardId).scene_data;
+  check("畫布筆觸完整還原（4 筆、便條保留）",
+    savedScene.drawing.strokes.length === 4 &&
+    savedScene.drawing.strokes[0].tool === "pen" &&
+    savedScene.drawing.strokes[1].opacity === 0.35 &&
+    savedScene.drawing.strokes[2].points[1][0] === 500 &&
+    savedScene.notes.length === 1);
+  check("他人存畫布筆觸回 403", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [], drawing } }, { "X-Profile-Id": "u5" })).status === 403);
+  // scene_data 大小上限（1.5MB）：PUT 與 POST 超限都回 400，且不覆寫既有內容
+  const oversized = { notes: [], drawing: { version: 1, width: 1600, height: 1000, strokes: [], pad: "x".repeat(1_600_000) } };
+  check("PUT 超大 scene_data 回 400", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: oversized }, { "X-Profile-Id": "u2" })).status === 400);
+  check("POST 超大 scene_data 回 400", (await call("POST", "/api/whiteboards", { title: "超大白板", boardType: "personal", sceneData: oversized }, { "X-Profile-Id": "u2" })).status === 400);
+  const afterOversized = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
+  check("超限請求未覆寫既有畫布", afterOversized.data.whiteboards.find((w) => w.id === boardId).scene_data.drawing.strokes.length === 4);
   check("更新不存在白板回 404", (await call("PUT", "/api/whiteboards/ghost", { title: "x" }, { "X-Profile-Id": "u1" })).status === 404);
   check("他人刪除白板回 403", (await call("DELETE", `/api/whiteboards/${boardId}`, undefined, { "X-Profile-Id": "u5" })).status === 403);
   check("擁有者刪除白板回 200", (await call("DELETE", `/api/whiteboards/${boardId}`, undefined, { "X-Profile-Id": "u2" })).status === 200);

@@ -2,6 +2,10 @@
 // B 的 officer 改用 team_members.team_role 表示（Profile.teamRole）。
 // UserRole 是「顯示用角色」（徽章／管理員下拉選單）：admin / officer / member。
 
+import type { DrawingData } from "@/lib/drawing";
+
+export type { DrawingData };
+
 export type ProfileRole = "admin" | "student";
 export type UserRole = "admin" | "officer" | "member";
 export type TeamRole = "officer" | null;
@@ -150,7 +154,7 @@ export interface Whiteboard {
   board_type: BoardType;
   event_tag: string | null;
   owner_id: string;
-  scene_data: { notes?: StickyNote[] };
+  scene_data: { notes?: StickyNote[]; drawing?: DrawingData };
   is_public_view: boolean;
   created_at?: string;
   updated_at: string;
