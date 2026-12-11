@@ -42,7 +42,7 @@ export const LESSONS = [
     "content": [
       "寫程式的第一步不是背語法，而是學會把現實世界裡的數量變成程式看得懂的資料。球有幾顆、飛輪轉多快、現在有沒有球可以射，這些都是資料，先把它們存進變數，程式才有辦法幫你做判斷。",
       "變數就像一個貼了標籤的盒子，標籤寫的是名字，盒子裡裝的是值。宣告變數時要同時告訴程式兩件事：這個盒子要裝哪一種東西，以及盒子叫什麼名字。型別寫錯了，程式寧願報錯也不會幫你猜。",
-      "整數用 int，小數用 double。比賽分數、球數、圈數這種不會出現小數點的數量用 int；速度、角度、電壓這種需要小數的量就用 double。把小數存進 int 會直接被截斷，這是新手最常踩到的坑。",
+      "整數用 int，小數用 double。比賽分數、球數、圈數這種不會出現小數點的數量用 int；速度、角度、電壓這種需要小數的量就用 double。把小數直接存進 int，程式連編譯都不會通過，必須寫成 (int) 加上明確轉型，轉型後才會把小數部分截斷（不四捨五入），這是新手最常踩到的坑。",
       "真假值用 boolean，只有兩種可能：成立或不成立。射手轉速夠不夠、感測器有沒有看到目標、比賽是不是開始了，這類是非題都用 boolean 來記錄，後面學條件判斷時會一直用到它。",
       "文字用 String，開頭大寫是因為它是一個類別，而不是基本型別。隊伍名稱、場上狀態、主控台要印出的訊息都是文字，記得用雙引號包起來，單引號在 Java 裡是另外一種東西。",
       "宣告變數的寫法固定是先寫型別、再寫名字、最後給初始值，例如把球數設為三顆。養成宣告時就給初始值的習慣，程式才不會在你還沒放東西進盒子之前就急著把它拿出來用。",
@@ -62,19 +62,19 @@ export const LESSONS = [
       {
         "id": "c1",
         "label": "宣告 int 型別變數 ballCount",
-        "pattern": "int\\s+ballCount\\s*=",
+        "pattern": "int\\s+ballCount\\s*=\\s*[^;]+;",
         "hint": "寫一行 int ballCount = 3; 宣告整數變數。"
       },
       {
         "id": "c2",
         "label": "宣告 double 型別變數 shooterSpeed",
-        "pattern": "double\\s+shooterSpeed\\s*=",
+        "pattern": "double\\s+shooterSpeed\\s*=\\s*[^;]+;",
         "hint": "寫一行 double shooterSpeed = 0.8; 宣告小數變數。"
       },
       {
         "id": "c3",
         "label": "使用 System.out.println 印出結果",
-        "pattern": "System\\.out\\.println\\s*\\(",
+        "pattern": "System\\.out\\.println\\s*\\([^;]*\\);",
         "hint": "在結尾加上 System.out.println(ballCount); 之類的輸出。"
       }
     ],
@@ -186,19 +186,19 @@ export const LESSONS = [
           {
             "id": "c1",
             "label": "宣告整數變數記錄球數",
-            "pattern": "int\\s+ballCount\\s*=",
+            "pattern": "int\\s+ballCount\\s*=\\s*[^;]+;",
             "hint": "宣告一個整數變數來記錄球數並給它初始值。"
           },
           {
             "id": "c2",
             "label": "宣告小數變數記錄射手速度",
-            "pattern": "double\\s+shooterSpeed\\s*=",
+            "pattern": "double\\s+shooterSpeed\\s*=\\s*[^;]+;",
             "hint": "宣告一個小數變數來記錄射手速度並給它初始值。"
           },
           {
             "id": "c3",
             "label": "印出變數的值",
-            "pattern": "System\\.out\\.println\\s*\\(",
+            "pattern": "System\\.out\\.println\\s*\\([^;]*\\);",
             "hint": "用印出指令把變數的值顯示在主控台上。"
           }
         ],
@@ -235,25 +235,25 @@ export const LESSONS = [
           {
             "id": "c1",
             "label": "宣告整數變數記錄總分",
-            "pattern": "int\\s+totalScore\\s*=",
+            "pattern": "int\\s+totalScore\\s*=\\s*[^;]+;",
             "hint": "宣告一個整數變數記錄總分，例如一百二十分。"
           },
           {
             "id": "c2",
             "label": "把平均存進小數變數",
-            "pattern": "double\\s+average\\s*=",
+            "pattern": "double\\s+average\\s*=\\s*[^;]+;",
             "hint": "宣告一個小數變數來裝平均分，並把計算結果存進去。"
           },
           {
             "id": "c3",
             "label": "相除前先轉換型別",
-            "pattern": "\\(double\\)",
+            "pattern": "\\(double\\)\\s*\\w+\\s*/",
             "hint": "相除之前先把其中一個整數轉成小數，否則小數部分會被丟掉。"
           },
           {
             "id": "c4",
             "label": "印出平均分",
-            "pattern": "System\\.out\\.println\\s*\\(",
+            "pattern": "System\\.out\\.println\\s*\\([^;]*\\);",
             "hint": "用印出指令把平均分顯示出來。"
           }
         ],
@@ -289,13 +289,13 @@ export const LESSONS = [
           {
             "id": "c1",
             "label": "宣告整數變數記錄轉速",
-            "pattern": "int\\s+rpm\\s*=",
+            "pattern": "int\\s+rpm\\s*=\\s*[^;]+;",
             "hint": "宣告一個整數變數記錄目前的飛輪轉速。"
           },
           {
             "id": "c2",
             "label": "用真假值記錄是否就緒",
-            "pattern": "boolean\\s+isReady\\s*=",
+            "pattern": "boolean\\s+isReady\\s*=\\s*[^;]+;",
             "hint": "宣告一個真假值變數，並把比較的結果存進去。"
           },
           {
@@ -307,7 +307,7 @@ export const LESSONS = [
           {
             "id": "c4",
             "label": "印出就緒狀態",
-            "pattern": "System\\.out\\.println\\s*\\(",
+            "pattern": "System\\.out\\.println\\s*\\([^;]*\\);",
             "hint": "用印出指令把就緒狀態顯示出來。"
           }
         ],
@@ -497,7 +497,7 @@ export const LESSONS = [
       {
         "kind": "mistake",
         "title": "常見錯誤：用一個等號做比較",
-        "body": "在 if 裡寫一個等號，意思是把值存進變數，而不是比較兩個值是否相等，程式會直接報錯。比較相等一定要寫兩個等號，這是新手最常寫錯、也最容易一眼漏看的地方。"
+        "body": "在 if 裡寫一個等號，意思是把值存進變數，而不是比較兩個值是否相等。寫在數字變數上時，指派結果是數字、不能當條件，程式會直接報錯；但寫在真假值變數上時，指派結果本身就是真假值，程式會編譯通過並照指派後的值走分支，是最危險的靜默錯誤。比較相等一定要寫兩個等號，這是新手最常寫錯、也最容易一眼漏看的地方。"
       },
       {
         "kind": "tip",
@@ -600,7 +600,7 @@ export const LESSONS = [
           {
             "id": "c2",
             "label": "迴圈內累加總分",
-            "pattern": "totalScore\\s*=\\s*totalScore\\s*\\+|totalScore\\s*\\+=\\s*10",
+            "pattern": "totalScore\\s*=\\s*totalScore\\s*\\+\\s*10|totalScore\\s*\\+=\\s*10",
             "hint": "在迴圈裡把每顆球的分數加進總分變數。"
           },
           {
@@ -770,7 +770,7 @@ export const LESSONS = [
       {
         "id": "c1",
         "label": "定義 setRpm 方法",
-        "pattern": "(public|void)\\s+\\w*\\s*setRpm\\s*\\(\\s*double",
+        "pattern": "(public\\s+)?void\\s+setRpm\\s*\\(\\s*double",
         "hint": "寫 public void setRpm(double targetRpm) { this.rpm = targetRpm; }。"
       },
       {
@@ -782,8 +782,8 @@ export const LESSONS = [
       {
         "id": "c3",
         "label": "shoot 方法內有條件判斷",
-        "pattern": "if\\s*\\(\\s*rpm\\s*>",
-        "hint": "在 shoot 裡寫 if (rpm > 3000) 判斷轉速是否足夠。"
+        "pattern": "if\\s*\\(\\s*rpm\\s*>=",
+        "hint": "在 shoot 裡寫 if (rpm >= 3000) 判斷轉速是否足夠。"
       }
     ],
     "quiz": [
@@ -867,6 +867,10 @@ export const LESSONS = [
         "exampleCode": `public class Shooter {
     private double rpm = 0;
 
+    public Shooter() {
+        rpm = 0;
+    }
+
     public void setRpm(double targetRpm) {
         rpm = targetRpm;
     }
@@ -886,7 +890,7 @@ export const LESSONS = [
           {
             "id": "c1",
             "label": "定義設定轉速的方法",
-            "pattern": "(public\\s+void|void)\\s+setRpm\\s*\\(\\s*double",
+            "pattern": "(public\\s+)?void\\s+setRpm\\s*\\(\\s*double",
             "hint": "寫一個公開方法負責設定轉速，接收一個小數參數。"
           },
           {
@@ -906,10 +910,20 @@ export const LESSONS = [
             "label": "讀取方法回傳屬性值",
             "pattern": "return\\s+rpm",
             "hint": "在讀取方法裡用回傳指令把轉速的值交還給呼叫的人。"
+          },
+          {
+            "id": "c5",
+            "label": "寫建構子初始化轉速",
+            "pattern": "public\\s+Shooter\\s*\\(\\s*\\)",
+            "hint": "寫一個建構子，在建立物件時把轉速初始化為零。"
           }
         ],
         "solution": `public class Shooter {
     private double rpm = 0;
+
+    public Shooter() {
+        rpm = 0;
+    }
 
     public void setRpm(double targetRpm) {
         rpm = targetRpm;
@@ -987,12 +1001,16 @@ export const LESSONS = [
         "exampleCode": `public class Shooter {
     private double rpm = 0;
 
+    public Shooter() {
+        rpm = 0;
+    }
+
     public void setRpm(double targetRpm) {
         rpm = targetRpm;
     }
 
     public void shoot() {
-        if (rpm > 3000) {
+        if (rpm >= 3000) {
             System.out.println("發射！");
         } else {
             System.out.println("轉速不足，請先加速");
@@ -1010,7 +1028,7 @@ export const LESSONS = [
           {
             "id": "c1",
             "label": "定義設定轉速的方法",
-            "pattern": "(public\\s+void|void)\\s+setRpm\\s*\\(\\s*double",
+            "pattern": "(public\\s+)?void\\s+setRpm\\s*\\(\\s*double",
             "hint": "先寫一個公開方法負責設定轉速，接收一個小數參數。"
           },
           {
@@ -1022,25 +1040,35 @@ export const LESSONS = [
           {
             "id": "c3",
             "label": "射球前檢查轉速",
-            "pattern": "if\\s*\\(\\s*rpm\\s*>\\s*3000",
-            "hint": "在射球方法裡用條件判斷檢查轉速是否超過三千轉。"
+            "pattern": "if\\s*\\(\\s*rpm\\s*>=\\s*3000",
+            "hint": "在射球方法裡用條件判斷檢查轉速是否達到三千轉。"
           },
           {
             "id": "c4",
             "label": "印出發射或提醒訊息",
             "pattern": "System\\.out\\.println\\s*\\(",
             "hint": "依檢查結果印出發射訊息或轉速不足的提醒。"
+          },
+          {
+            "id": "c5",
+            "label": "寫建構子初始化轉速",
+            "pattern": "public\\s+Shooter\\s*\\(\\s*\\)",
+            "hint": "寫一個建構子，在建立物件時把轉速初始化為零。"
           }
         ],
         "solution": `public class Shooter {
     private double rpm = 0;
+
+    public Shooter() {
+        rpm = 0;
+    }
 
     public void setRpm(double targetRpm) {
         rpm = targetRpm;
     }
 
     public void shoot() {
-        if (rpm > 3000) {
+        if (rpm >= 3000) {
             System.out.println("發射！");
         } else {
             System.out.println("轉速不足，請先加速");
@@ -1053,6 +1081,9 @@ export const LESSONS = [
       "title": "逐行讀懂：一個會射球的射手類別",
       "code": `public class Shooter {
     private double rpm = 0;
+    public Shooter() {
+        rpm = 0;
+    }
     public void setRpm(double targetRpm) {
         rpm = targetRpm;
     }
@@ -1060,7 +1091,7 @@ export const LESSONS = [
         return rpm;
     }
     public void shoot() {
-        if (rpm > 3000) {
+        if (rpm >= 3000) {
             System.out.println("發射！");
         } else {
             System.out.println("轉速不足，請先加速");
@@ -1073,6 +1104,16 @@ export const LESSONS = [
         },
         {
           "note": "宣告一個不公開的小數屬性來記錄目前轉速，初始值為零，外面不能直接改它。"
+        },
+        {
+          "note": "定義建構子：建立射手物件時自動執行一次，負責把屬性設成合理的起點。",
+          "fn": "Shooter"
+        },
+        {
+          "note": "把轉速初始化為零，飛輪一建立就是靜止的。"
+        },
+        {
+          "note": "建構子的右大括號，代表初始化在這裡結束。"
         },
         {
           "note": "定義一個公開方法，負責接收目標轉速並存起來。",
@@ -1099,7 +1140,7 @@ export const LESSONS = [
           "fn": "shoot"
         },
         {
-          "note": "用條件判斷問目前轉速有沒有超過三千轉。"
+          "note": "用條件判斷問目前轉速有沒有達到三千轉。"
         },
         {
           "note": "轉速足夠時印出發射訊息，代表可以射球了。"
@@ -1122,6 +1163,10 @@ export const LESSONS = [
       ],
       "functions": [
         {
+          "name": "Shooter",
+          "summary": "建構子：建立射手物件時自動執行一次，把轉速初始化為零；如果一個類別完全沒寫建構子，編譯器會自動給一個無參數的預設建構子。"
+        },
+        {
           "name": "setRpm",
           "summary": "設定轉速的方法，接收一個目標轉速並把它存進屬性，是外面唯一能改變轉速的窗口。"
         },
@@ -1131,7 +1176,7 @@ export const LESSONS = [
         },
         {
           "name": "shoot",
-          "summary": "射球的方法，先用條件判斷檢查轉速是否超過三千轉，夠了才印出發射訊息，不夠就印出提醒，示範方法裡如何用條件保護重要動作。"
+          "summary": "射球的方法，先用條件判斷檢查轉速是否達到三千轉，夠了才印出發射訊息，不夠就印出提醒，示範方法裡如何用條件保護重要動作。"
         }
       ]
     }
@@ -1153,7 +1198,7 @@ export const LESSONS = [
       "靜態方法屬於類別本身，不需要建立物件就能呼叫。算平均、限制數值範圍這種不依賴任何物件狀態的純計算，寫成靜態方法最方便，呼叫時直接用類別名稱加上方法名稱就可以了。",
       "靜態方法裡面不能直接使用實例屬性，因為它不知道自己在替哪一個物件工作。想在靜態方法裡用轉速，就得先建立一個物件，或把轉速當成參數傳進去。這個限制不是麻煩，而是在提醒你分清楚哪些東西屬於物件、哪些東西屬於類別。",
       "方法多載是讓同一個名字接受不同參數的做法。設定速度可以只給一個速度，也可以同時給速度與方向，兩個方法名字相同、參數不同，程式會依呼叫時傳入的參數自動選擇正確的那一個，呼叫的人不用記兩種名字。",
-      "機器人程式裡的方法很多不是由你呼叫，而是由框架在對的時間幫你呼叫。程式啟動時框架會呼叫初始化方法一次，手動操作期間每二十毫秒呼叫一次手動週期方法，自動模式期間則呼叫自動週期方法。你要做的不是呼叫它們，而是把每個方法裡該做的事寫好，等框架來叫你。",
+      "機器人程式裡的方法很多不是由你呼叫，而是由框架在對的時間幫你呼叫。程式啟動時框架會呼叫初始化方法（robotInit）一次，手動操作期間每二十毫秒呼叫一次手動週期方法（teleopPeriodic），自動模式期間則呼叫自動週期方法（autonomousPeriodic），停用時則呼叫停用方法（disabledPeriodic）。你要做的不是呼叫它們，而是把每個方法裡該做的事寫好，等框架來叫你。",
       "理解誰呼叫誰，是從寫小程式走向寫機器人程式的關鍵一步。自己寫的方法由自己呼叫，框架的方法由框架呼叫，搞清楚呼叫的方向，就不會再疑惑為什麼有些方法明明沒人呼叫卻會自己跑起來。"
     ],
     "details": [
@@ -1226,13 +1271,13 @@ export const LESSONS = [
       {
         "id": "c1",
         "label": "定義回傳真假值的方法",
-        "pattern": "boolean\\s+\\w+\\s*\\(\\s*double",
+        "pattern": "boolean\\s+isReady\\s*\\(\\s*double",
         "hint": "寫一個回傳真假值的方法，接收一個小數參數來判斷轉速是否達標。"
       },
       {
         "id": "c2",
         "label": "定義回傳數字的方法",
-        "pattern": "double\\s+\\w+\\s*\\(\\s*double[^)]*,\\s*double",
+        "pattern": "double\\s+max\\s*\\(\\s*double[^)]*,\\s*double",
         "hint": "寫一個回傳小數的方法，接收兩個小數參數並回傳其中較大的一個。"
       },
       {
@@ -1274,13 +1319,13 @@ export const LESSONS = [
       {
         "question": "機器人程式在手動操作期間，每二十毫秒會被框架呼叫的方法是哪一個？",
         "options": [
-          "初始化方法",
-          "手動週期方法",
-          "自動週期方法",
-          "停用時的方法"
+          "初始化方法（robotInit）",
+          "手動週期方法（teleopPeriodic）",
+          "自動週期方法（autonomousPeriodic）",
+          "停用時的方法（disabledPeriodic）"
         ],
         "answerIndex": 1,
-        "explanation": "手動操作期間框架會反覆呼叫手動週期方法，程式設計師把讀取搖桿與驅動馬達的邏輯寫在裡面。"
+        "explanation": "手動操作期間框架會反覆呼叫手動週期方法 teleopPeriodic，程式設計師把讀取搖桿與驅動馬達的邏輯寫在裡面。"
       },
       {
         "question": "兩個方法名字相同、參數不同，程式依傳入的參數自動選擇，這稱為什麼？",
@@ -1502,14 +1547,17 @@ export const LESSONS = [
         }
         return speed;
     }
-    public static double average(double a, double b) {
-        return (a + b) / 2.0;
+    public static double max(double a, double b) {
+        if (a > b) {
+            return a;
+        }
+        return b;
     }
     public static void main(String[] args) {
         RobotHelper helper = new RobotHelper();
         System.out.println(helper.isReady(3200));
         System.out.println(helper.clampSpeed(1.5));
-        System.out.println(RobotHelper.average(80, 90));
+        System.out.println(RobotHelper.max(80, 90));
     }
 }`,
       "lines": [
@@ -1558,14 +1606,23 @@ export const LESSONS = [
           "note": "限制速度方法的右大括號，代表這個方法在這裡結束。"
         },
         {
-          "note": "定義一個靜態方法，接收兩個數字，回傳它們的平均，不需要建立物件就能呼叫。",
-          "fn": "average"
+          "note": "定義一個靜態方法，接收兩個數字，回傳其中較大的一個，不需要建立物件就能呼叫。",
+          "fn": "max"
         },
         {
-          "note": "把兩個數字相加再除以二點零，算出平均後回傳給呼叫的人。"
+          "note": "用條件判斷問第一個數字是不是比第二個大。"
         },
         {
-          "note": "平均方法的右大括號，代表這個方法在這裡結束。"
+          "note": "比較大的時候就回傳第一個數字。"
+        },
+        {
+          "note": "條件判斷的右大括號。"
+        },
+        {
+          "note": "第一個數字沒有比較大時，就回傳第二個數字。"
+        },
+        {
+          "note": "取較大值方法的右大括號，代表這個方法在這裡結束。"
         },
         {
           "note": "程式的進入點，負責建立物件並示範三種方法的呼叫方式。",
@@ -1581,7 +1638,7 @@ export const LESSONS = [
           "note": "用一點五呼叫限制速度的方法，並把壓回範圍後的結果印出來。"
         },
         {
-          "note": "直接用類別名稱呼叫靜態的平均方法，並把八十與九十的平均印出來。"
+          "note": "直接用類別名稱呼叫靜態的取較大值方法，並把八十與九十中較大的一個印出來。"
         },
         {
           "note": "主程式的右大括號，代表進入點在這裡結束。"
@@ -1600,8 +1657,8 @@ export const LESSONS = [
           "summary": "實例方法，接收一個速度並用兩次條件判斷把它限制在負一到正一之間，示範方法裡如何用條件保護數值範圍。"
         },
         {
-          "name": "average",
-          "summary": "靜態方法，接收兩個數字並回傳平均，不依賴任何物件狀態，呼叫時直接用類別名稱，示範靜態方法適合寫純計算。"
+          "name": "max",
+          "summary": "靜態方法，接收兩個數字並回傳其中較大的一個，不依賴任何物件狀態，呼叫時直接用類別名稱，示範靜態方法適合寫純計算。"
         },
         {
           "name": "main",
@@ -1760,6 +1817,16 @@ public class Robot extends TimedRobot {
             "robotPeriodic",
             "所有模式每 20 毫秒",
             "更新儀表板等共用狀態"
+          ],
+          [
+            "disabledInit",
+            "停用模式開始時一次",
+            "停下機構、記錄狀態"
+          ],
+          [
+            "disabledPeriodic",
+            "停用模式期間每 20 毫秒",
+            "更新儀表板、等待上場"
           ]
         ]
       },
@@ -2097,21 +2164,21 @@ public class Robot extends TimedRobot {
       "寫程式最可怕的不是寫錯，而是改壞了卻回不去。調飛輪參數調了半天，越調越糟，想回到早上那個能跑的版本，卻發現舊程式已經被新程式蓋掉了，只能憑記憶重寫。版本控制就是為了解決這個問題而存在的：每一次重要的改動都先存成一個版本，之後隨時可以回到任何一個版本。",
       "Git 是目前最常用的版本控制工具。它會在你的專案資料夾裡建立一個隱藏的儲存庫，把每一次提交的程式狀態都記錄下來。這些紀錄都存在你自己的電腦上，不需要網路也能使用，對於比賽現場網路不穩定的環境特別友善。",
       "用 Git 之前要先搞懂三個地方：工作區、暫存區與儲存庫。工作區就是你平常寫程式的資料夾，檔案改了就直接反映在這裡；暫存區是你先挑好、準備要存成版本的檔案清單；儲存庫則是真正把版本存下來的地方。檔案要先從工作區加入暫存區，再從暫存區提交進儲存庫，這兩個步驟分開，是 Git 最重要的觀念。",
-      "提交在 Git 裡叫做 commit，每一次 commit 都是一張完整的快照，記錄當下所有檔案的樣子，並且附上一句說明文字。快照的好處是完整：你回到某一個 commit，看到的就是那個時間點的整個專案，而不是零散的幾個檔案。這也是為什麼 commit 訊息要寫清楚，寫上改了什麼、為什麼改，未來要找版本時才找得到。",
+      "提交在 Git 裡叫做 commit，每一次 commit 都是一張完整的快照，記錄暫存區裡所有檔案的樣子，並且附上一句說明文字。要注意：只有先用 git add 放進暫存區的改動才會進快照，沒加進去的修改與還沒被追蹤的檔案不會被存下來。快照的好處是完整：你回到某一個 commit，看到的就是那個時間點的整個專案，而不是零散的幾個檔案。這也是為什麼 commit 訊息要寫清楚，寫上改了什麼、為什麼改，未來要找版本時才找得到。",
       "git status 是你最常打的指令，它會告訴你現在的狀態：哪些檔案被改過、哪些已經放進暫存區、哪些還沒被追蹤。養成習慣，每次提交前先看一次狀態，確認自己要存的東西跟想像的一樣，就能避免把不該提交的檔案也一起存進去，例如編譯產生的檔案或自己的測試檔案。",
       "git log 可以查看版本紀錄，每一行就是一個 commit，包含編號、作者、時間與說明文字。加上 --oneline 參數可以把每一版濃縮成一行，方便快速瀏覽。程式出問題時，先看紀錄找出最後一個能跑的版本，再決定要回到哪裡，這比憑印象猜要可靠得多。",
-      "不是所有檔案都該進版本控制。編譯產生的檔案、編輯器自動建立的暫存檔、放了密碼或金鑰的設定檔，都不應該提交。這些規則寫在專案根目錄一個叫做 .gitignore 的檔案裡，Git 會自動跳過裡面列出的檔案與資料夾。隊伍一開始就該把 .gitignore 建好，免得之後花時間清理。",
+      "不是所有檔案都該進版本控制。編譯產生的檔案、編輯器自動建立的暫存檔、放了密碼或金鑰的設定檔，都不應該提交。這些規則寫在專案根目錄一個叫做 .gitignore 的檔案裡，Git 會自動跳過裡面列出的檔案與資料夾。隊伍一開始就該把 .gitignore 建好，免得之後花時間清理。注意：.gitignore 只對還沒被追蹤的檔案有效，已經提交過的檔案不會因為寫進 .gitignore 就自動消失，要用 git rm --cached 才能停止追蹤。",
       "把版本推到遠端叫做 push，常用的遠端就是 GitHub。push 之後，版本就不只存在你自己的電腦上，隊友也能拿到同一份程式。反過來說，從遠端把別人的更新拿下來叫做 pull。寫程式時的基本循環就是：先 pull 拿最新版，改完 commit 存成本機版本，最後 push 分享給大家。",
       "比賽現場是 Git 最能救命的地方。早上練習時調好的版本先 commit 起來，下午比賽前不管怎麼改，心裡都有底：最壞的情況就是回到早上那個版本。很多隊伍會在比賽開始前特別提交一個版本，並且寫上能跑的版本這類訊息，這個版本就是整隊的保險。",
       "多人同時寫程式時，Git 讓每個人改自己的部分，最後再合併起來，而不是大家輪流用同一台電腦、互相蓋掉對方的檔案。就算兩個人改到同一個檔案，Git 也會停下來請你們決定要留哪一邊，而不是靜悄悄地把其中一人的工作吃掉。下一堂課會完整講分支與合併的做法。",
       "最後是一個好習慣：小步提交。不要等寫完一整個功能才提交一次，而是每完成一個小步驟就提交，例如底盤能動了就提交一次，射手能轉了再提交一次。這樣一來，每個版本都很小，出問題時很容易定位是哪一次提交造成的，回到上一個版本要重寫的東西也很少。"
     ],
     "starterCode": `cd robot-code
-// 練習：在這裡初始化一個新的版本儲存庫
-// 練習：把全部檔案加入暫存區
-// 練習：把暫存區的檔案存成第一個版本，並寫一句說明
-// 練習：查看目前的狀態，確認工作區是否乾淨
-// 練習：查看版本紀錄`,
+# 練習：在這裡初始化一個新的版本儲存庫
+# 練習：把全部檔案加入暫存區
+# 練習：把暫存區的檔案存成第一個版本，並寫一句說明
+# 練習：查看目前的狀態，確認工作區是否乾淨
+# 練習：查看版本紀錄`,
     "checks": [
       {
         "id": "c1",
@@ -2170,7 +2237,7 @@ public class Robot extends TimedRobot {
           "把電腦關機重開，程式就會自動還原"
         ],
         "answerIndex": 2,
-        "explanation": "只要之前有 commit，git log 就找得到每個版本的編號，回到該版本就能完整還原當時的整個專案。"
+        "explanation": "只要之前有 commit，git log 就找得到每個版本的編號，再用 git checkout 加上編號（或 git restore）回到那個版本，就能完整還原當時的整個專案。"
       }
     ],
     "simulation": null,
@@ -2255,9 +2322,9 @@ git add .
 git commit -m "第一版：底盤可以動了"`,
         "exampleNote": "這個範例示範最基本的流程：初始化儲存庫、把檔案加入暫存區、提交第一個版本。注意提交訊息要寫清楚這版完成了什麼。",
         "starterCode": `cd robot-code
-// 練習：在這裡初始化一個新的版本儲存庫
-// 練習：把全部檔案加入暫存區
-// 練習：把暫存區的檔案存成第一個版本，並寫一句說明`,
+# 練習：在這裡初始化一個新的版本儲存庫
+# 練習：把全部檔案加入暫存區
+# 練習：把暫存區的檔案存成第一個版本，並寫一句說明`,
         "checks": [
           {
             "id": "c1",
@@ -2290,8 +2357,8 @@ git commit -m "第一版：底盤可以動了"`
         "exampleCode": `git add Robot.java
 git commit -m "飛輪目標轉速改為 3500，射球更穩定"`,
         "exampleNote": "這個範例示範日常最常用的提交：改完程式後，先把改過的檔案加入暫存區，再提交。提交訊息寫上改了什麼數值、效果如何。",
-        "starterCode": `// 練習：把修改過的檔案加入暫存區
-// 練習：提交一個新版本，訊息寫清楚改了什麼`,
+        "starterCode": `# 練習：把修改過的檔案加入暫存區
+# 練習：提交一個新版本，訊息寫清楚改了什麼`,
         "checks": [
           {
             "id": "c1",
@@ -2316,8 +2383,8 @@ git commit -m "飛輪目標轉速改為 3500，射球更穩定"`
         "exampleCode": `git status
 git log --oneline`,
         "exampleNote": "這個範例示範兩個查詢指令：git status 看現在的狀態，git log --oneline 看版本紀錄。工作區乾淨代表所有改動都已經提交了。",
-        "starterCode": `// 練習：查看目前的狀態，確認工作區是否乾淨
-// 練習：查看版本紀錄，確認最新版本`,
+        "starterCode": `# 練習：查看目前的狀態，確認工作區是否乾淨
+# 練習：查看版本紀錄，確認最新版本`,
         "checks": [
           {
             "id": "c1",
@@ -2338,15 +2405,16 @@ git log --oneline`
     ],
     "annotatedExample": {
       "title": "完整流程：初始化、提交、查看、上傳",
-      "code": `git init
+      "code": `git init -b main
 git add .
 git status
 git commit -m "第一版：底盤可以動了"
 git log --oneline
-git push origin main`,
+git remote add origin https://github.com/你的帳號/你的倉庫.git
+git push -u origin main`,
       "lines": [
         {
-          "note": "在專案資料夾建立儲存庫，之後 Git 就會開始記錄這個專案的版本。",
+          "note": "在專案資料夾建立儲存庫，並指定初始分支叫 main，之後 Git 就會開始記錄這個專案的版本。",
           "fn": "建立儲存庫"
         },
         {
@@ -2366,7 +2434,11 @@ git push origin main`,
           "fn": "查看狀態"
         },
         {
-          "note": "把本機的版本上傳到遠端 main 分支，隊友就能拿到這份程式。",
+          "note": "把本機儲存庫連上 GitHub 上的遠端倉庫，origin 是遠端的代號，網址要換成你們隊伍自己的倉庫。",
+          "fn": "連結遠端"
+        },
+        {
+          "note": "第一次推送加上 -u，記住遠端分支並把版本上傳到遠端 main 分支，隊友就能拿到這份程式。",
           "fn": "分享到遠端"
         }
       ],
@@ -2386,6 +2458,10 @@ git push origin main`,
         {
           "name": "分享到遠端",
           "summary": "用 git push 把本機版本上傳到遠端，隊友才能拿到你的改動。"
+        },
+        {
+          "name": "連結遠端",
+          "summary": "用 git remote add origin 加上倉庫網址，把本機儲存庫連上 GitHub 遠端；沒有這一步，git push 會因為找不到遠端而失敗。"
         }
       ]
     }
@@ -2400,19 +2476,19 @@ git push origin main`,
       "主線是隊伍的生命線：比賽當天能上台的程式，一定是主線上的某一個版本。所有人都直接在主線改程式的話，誰都不知道現在主線到底能不能跑。分支就是為了解決這個問題：每個人先在自己的分支上改，改好測過了，再合併回主線。",
       "分支的想法很簡單：從現在的版本分叉出一條新的時間線，你在上面做的所有提交都只會留在這條分支上，不會影響主線。想做射手調校，就開一條射手分支；想重寫自動模式，就開一條自動模式分支。兩條分支互不干擾，每個人都可以放心實驗。",
       "開分支用 git branch 加上分支名字，切換分支用 git switch 或 git checkout。切換之後，工作區的檔案會立刻變成那條分支的樣子，就像換了一個平行世界。養成習慣：動手改程式之前先看一眼現在在哪條分支，確認自己沒有在主線上亂改。",
-      "分支上的工作完成而且測試通過後，就可以合併回主線：先切回主線，再執行 git merge 加上分支名字。合併的意思是把分支上的所有提交接到主線後面，讓主線也擁有這些改動。合併完之後，記得測試一次主線還能不能跑，沒問題再把分支刪掉，保持分支清單乾淨。",
-      "隊友的改動要靠 git pull 拿下來。pull 其實做了兩件事：先從遠端下載最新的版本，再把它合併進你目前的分支。開始工作前先 pull 一次，確保自己是站在最新的版本上改程式，可以少掉很多不必要的衝突。養成每天開工先 pull 的習慣，隊伍的同步成本會低很多。",
+      "分支上的工作完成而且測試通過後，就可以合併回主線：先切回主線，再執行 git merge 加上分支名字。合併的意思是把分支上的改動帶進主線，讓主線也擁有這些改動。合併有兩種情況：如果主線從分支分出去後完全沒動過，合併只是把主線的指標往前移（快轉合併，不會產生新的提交）；如果兩邊都各自有新的提交，Git 會做三方合併，產生一個有兩個父提交的合併提交。合併完之後，記得測試一次主線還能不能跑，沒問題再把分支刪掉，保持分支清單乾淨。",
+      "隊友的改動要靠 git pull 拿下來。pull 其實做了兩件事：先從遠端下載最新的版本，再把它合併進你目前的分支。預設是合併；如果設定成 rebase 或加上 --rebase，pull 會改用變基的方式把你的提交接到最新版本後面，歷史會被重寫，不要對已經公開分享的歷史使用。開始工作前先 pull 一次，確保自己是站在最新的版本上改程式，可以少掉很多不必要的衝突。養成每天開工先 pull 的習慣，隊伍的同步成本會低很多。",
       "衝突是 Git 在保護你，不是在找你麻煩。當兩個人改了同一個檔案的同一行，Git 不知道該聽誰的，就會停下來標示衝突，請人來決定。衝突只會發生在重疊的改動上，改到不同檔案或不同段落時，Git 都會自己合併好，你幾乎感覺不到它的存在。",
-      "解衝突的流程固定是四步：先看 git status 找出哪些檔案有衝突，打開檔案找到 Git 留下的衝突標記，親手決定要留哪一邊或把兩邊合併成新的寫法，存檔後再 git add 標示已解決，最後 git commit 完成這次合併。重點是不要急，衝突標記裡的每一行都要看過，確認程式邏輯還是對的。",
+      "解衝突的流程固定是五步：先看 git status 找出哪些檔案有衝突，打開檔案找到 Git 留下的衝突標記，親手決定要留哪一邊或把兩邊合併成新的寫法，存檔後再 git add 標示已解決，最後 git commit 完成這次合併，合併完再編譯與測試一次，確認程式能跑。重點是不要急，衝突標記裡的每一行都要看過，確認程式邏輯還是對的。",
       "衝突標記長得很明確：<<<<<<< 開頭是目前分支的版本，======= 是分界線，>>>>>>> 結尾是對方分支的版本。解衝突就是把這三段標記刪掉，只留下真正要保留的程式碼。如果兩邊的改動其實都想要，就把兩邊的邏輯合併成一段新的程式，再測試一次確認能跑。",
       "比賽現場建議的分支策略很簡單：主線永遠保持能跑，任何實驗都開分支做。早上練好的一版先提交到主線，之後不管誰想調參數、試新寫法，都去開分支。比賽前一小時，除非分支已經測過，否則不要合併進主線。這個紀律能讓隊伍在壓力最大的時候，還有一個一定能跑的版本可以上場。",
       "GitHub 上的 Pull Request 是把分支合併回主線之前，讓隊友先看一次改動的機制。隊友可以在上面留言問問題、指出可能的錯誤，確認沒問題才合併。對 FRC 隊伍來說，這也是很好的學習方式：學長姐看學弟妹的程式，不只是在抓錯，也是在傳承寫程式的習慣與判斷。",
       "合併之後還有一件最重要的事：測試。合併可能把兩段各自能跑的程式拼成一段不能跑的程式，特別是當兩邊都改了同一個方法的邏輯時。所以合併完一定要重新編譯、跑一次模擬或實機測試，確認機器人還能動，才算真正完成。沒有測試過的合併，不要推上比賽場。"
     ],
     "starterCode": `cd robot-code
-// 練習：先切換到自己的工作分支
-// 練習：把分支上的改動合併回主線
-// 練習：從遠端拿回隊友的最新版本`,
+# 練習：先切換到自己的工作分支
+# 練習：把分支上的改動合併回主線
+# 練習：從遠端拿回隊友的最新版本`,
     "checks": [
       {
         "id": "c1",
@@ -2471,7 +2547,7 @@ git push origin main`,
           "把遠端的版本複製一份到桌面"
         ],
         "answerIndex": 1,
-        "explanation": "pull 是先下載遠端的更新，再合併進目前分支；上傳用的則是 push，兩者方向剛好相反。"
+        "explanation": "pull 預設是先下載遠端的更新，再合併進目前分支；上傳用的則是 push，兩者方向剛好相反。（pull 也可以設定成用 rebase 代替合併。）"
       }
     ],
     "simulation": null,
@@ -2547,8 +2623,8 @@ git push origin main`,
         "exampleCode": `git branch shooter-tuning
 git switch shooter-tuning`,
         "exampleNote": "這個範例示範開分支與切換：先用分支指令建立新分支，再用切換指令移到那條分支上。之後的所有提交都會留在這條分支，不會影響主線。",
-        "starterCode": `// 練習：建立一條新的工作分支
-// 練習：切換到這條新的分支上`,
+        "starterCode": `# 練習：建立一條新的工作分支
+# 練習：切換到這條新的分支上`,
         "checks": [
           {
             "id": "c1",
@@ -2573,8 +2649,8 @@ git switch shooter-tuning`
         "exampleCode": `git switch main
 git merge shooter-tuning`,
         "exampleNote": "這個範例示範合併的標準順序：先切回要接收改動的分支，通常是主線，再把工作分支合併進來。合併完記得測試一次主線還能不能跑。",
-        "starterCode": `// 練習：先切換回主線
-// 練習：把工作分支的改動合併進主線`,
+        "starterCode": `# 練習：先切換回主線
+# 練習：把工作分支的改動合併進主線`,
         "checks": [
           {
             "id": "c1",
@@ -2599,8 +2675,8 @@ git merge shooter-tuning`
         "exampleCode": `git add Robot.java
 git commit -m "解決衝突：保留飛輪新轉速與射球新條件"`,
         "exampleNote": "這個範例示範解衝突的收尾：檔案改好、標記刪掉之後，要再加入暫存區並提交，合併才算完成。提交訊息要寫清楚這次解決了什麼衝突。",
-        "starterCode": `// 練習：把已經解決衝突的檔案加入暫存區
-// 練習：提交這次合併，訊息寫清楚解決了什麼衝突`,
+        "starterCode": `# 練習：把已經解決衝突的檔案加入暫存區
+# 練習：提交這次合併，訊息寫清楚解決了什麼衝突`,
         "checks": [
           {
             "id": "c1",
@@ -2627,7 +2703,7 @@ git add .
 git commit -m "調整飛輪目標轉速"
 git switch main
 git merge shooter-tuning
-git pull origin main`,
+git push origin main`,
       "lines": [
         {
           "note": "建立一條叫做射手調校的新分支，之後的實驗都在這條分支上進行。",
@@ -2654,7 +2730,7 @@ git pull origin main`,
           "fn": "合併分支"
         },
         {
-          "note": "從遠端下載最新版本再合併一次，確認自己手上的主線跟隊友同步。",
+          "note": "把合併好的主線推送到遠端，隊友才能拿到這次合併的結果；只 pull 不 push 的話，合併還只在你自己的電腦上。",
           "fn": "同步遠端"
         }
       ],
@@ -2683,19 +2759,19 @@ git pull origin main`,
     "stageId": "wpilib",
     "number": 8,
     "title": "馬達與控制器",
-    "summary": "用 PWMVictorSPX / CANSparkMax 驅動馬達，用搖桿控制底盤速度。",
+    "summary": "用 PWMVictorSPX 驅動馬達，用搖桿控制底盤速度。",
     "content": [
       "馬達本身只聽得懂電壓，程式與馬達之間需要一個翻譯：馬達控制器。它接收程式給的 -1.0 到 1.0 速度值，轉成對應的電壓輸出給馬達，-1 是全速倒退，1 是全速前進，0 是停止。",
       "為什麼是 -1.0 到 1.0，而不是 0 到 100 或 0 到 12？因為這是一個比例：1 代表控制器能輸出的最大值，0.5 就是一半。這樣寫程式時不用管電池電壓是多少，語意永遠是全速的幾成，直覺又好調。",
       "底盤通常有左右兩邊的馬達，左右速度不一樣時機器人就會轉向。DifferentialDrive 就是把左右馬達包起來的差速驅動工具，你給它前進與轉向兩個數字，它幫你算出左右兩邊各自該跑多快。",
-      "arcadeDrive 是最常用的操作方式：第一個參數是前進速度，第二個參數是轉向。搖桿往前推，前進是正值；搖桿往右推，轉向是正值，機器人就往右轉。一個搖桿同時管前進與轉向，駕駛員最好上手。",
+      "arcadeDrive 是最常用的操作方式：第一個參數是前進速度，第二個參數是轉向。搖桿往前推，前進是正值；搖桿往右推，X 軸讀值是正值，但轉向參數的正值代表逆時針（往左轉），所以想往右轉要把 X 軸取負號再傳進去，寫成 arcadeDrive(-getY(), -getX())。一個搖桿同時管前進與轉向，駕駛員最好上手。另外注意：雙參數的 arcadeDrive 預設會把輸入平方（squareInputs=true），輸入 0.5 實際只輸出約 0.25；想讓輸入等於輸出，就用三參數版並把第三個參數設為 false。",
       "搖桿的 Y 軸有一個容易踩的坑：往前推時讀到的數值是負的，往後拉才是正的。這不是壞掉，而是搖桿的座標習慣跟我們想像的方向相反，所以寫程式時通常要把 Y 軸取負號，才會推前進、拉後退。",
       "X 軸則是往右推為正、往左推為負，跟直覺一致。把 Y 軸取負、X 軸直接用，是大多數隊伍的標準寫法，第一次寫底盤程式時先記住這個組合，可以少掉一次方向反了的除錯。",
       "馬達控制器有兩種常見接法：用訊號線接的脈衝寬度調變控制器，以及用匯流排接的控制器。兩種在程式裡的差別主要是建立物件時用的類別與通道編號不同，但驅動方式一樣，都是給 -1.0 到 1.0 的速度值。",
       "不管用哪種控制器，通道編號一定要跟實際接線對上。程式寫 0 號，線卻插在 1 號，馬達就不會動；更麻煩的是左右接反，機器人會原地打轉。接線完成後第一件事就是逐一測試每顆馬達的方向與編號。",
       "輸出範圍的限制不能只靠駕駛員的手感。程式裡應該在把速度交給馬達之前先做限制，確保數值永遠落在 -1.0 到 1.0 之間。搖桿讀值本身就在這個範圍內，但經過加減、乘上倍率或加上修正值之後，就有可能超出。",
       "搖桿還有一個小毛病：手放開時不一定剛好回到 0，可能停在 0.03 或 -0.04，機器人就會慢慢蠕動。解法是加一個死區：絕對值小於 0.05 就當作 0，這樣手放開時機器人真的會停下來。",
-      "左右馬達的方向也常常需要調整。同一顆馬達裝在左邊與右邊時，朝向是相反的，所以有一邊需要反轉，否則兩邊會朝不同方向轉，機器人只會原地掙扎。反轉要在初始化時設定好，不要在每個週期裡反覆設定。",
+      "左右馬達的方向也常常需要調整。同一顆馬達裝在左邊與右邊時，朝向是相反的，所以有一邊需要反轉，否則兩邊會朝不同方向轉，機器人只會原地掙扎。反轉要在初始化時設定好，不要在每個週期裡反覆設定。程式裡用 leftMotor.setInverted(true) 或 rightMotor.setInverted(true) 來反轉其中一邊；實際要反轉哪一邊，要看馬達的安裝方向與接線，裝好後實際測試決定，不要用猜的。",
       "最後要記得，底盤程式的核心只有三件事：讀搖桿、算速度、交給馬達。把這三件事寫清楚，再加上範圍限制與死區，就是一台開起來順手、停得下來、不會暴衝的底盤。"
     ],
     "starterCode": `import edu.wpi.first.wpilibj.Joystick;
@@ -2707,7 +2783,7 @@ public class Drivetrain {
 
     public void driveWithJoystick() {
         double forward = -joystick.getY();
-        double turn = joystick.getX();
+        double turn = -joystick.getX();
         // 練習：用 drive.arcadeDrive(forward, turn) 驅動底盤
     }
 }`,
@@ -2715,14 +2791,14 @@ public class Drivetrain {
       {
         "id": "c1",
         "label": "讀取搖桿 Y 軸",
-        "pattern": "getY\\s*\\(\\s*\\)",
-        "hint": "用 joystick.getY() 取得前進方向的輸入。"
+        "pattern": "-\\s*joystick\\.getY\\s*\\(\\s*\\)",
+        "hint": "用 -joystick.getY() 取得前進方向的輸入，往前推是負值，一定要取負號。"
       },
       {
         "id": "c2",
         "label": "讀取搖桿 X 軸",
-        "pattern": "getX\\s*\\(\\s*\\)",
-        "hint": "用 joystick.getX() 取得轉向的輸入。"
+        "pattern": "-\\s*joystick\\.getX\\s*\\(\\s*\\)",
+        "hint": "用 -joystick.getX() 取得轉向的輸入，往右推是正值，但轉向正值是往左轉，一定要取負號。"
       },
       {
         "id": "c3",
@@ -2794,8 +2870,8 @@ public class Drivetrain {
           ],
           [
             "匯流排接法",
-            "匯流排馬達控制器",
-            "裝置編號要跟設定對上，韌體要更新"
+            "SparkMax（REV，CAN 匯流排）",
+            "裝置編號要跟設定對上，韌體要更新；2025 年起 CANSparkMax 改名為 SparkMax，寫法是 new SparkMax(裝置編號, MotorType.kBrushless)"
           ],
           [
             "兩種接法共通",
@@ -2824,7 +2900,7 @@ public class Drivetrain {
 
     public void driveWithJoystick() {
         double forward = -joystick.getY();
-        double turn = joystick.getX();
+        double turn = -joystick.getX();
         drive.arcadeDrive(forward, turn);
     }
 }`,
@@ -2846,14 +2922,14 @@ public class Drivetrain {
           {
             "id": "c1",
             "label": "讀取搖桿前後方向",
-            "pattern": "getY\\s*\\(\\s*\\)",
+            "pattern": "-\\s*joystick\\.getY\\s*\\(\\s*\\)",
             "hint": "用搖桿讀取前後方向的數值，記得取負號。"
           },
           {
             "id": "c2",
             "label": "讀取搖桿左右轉向",
-            "pattern": "getX\\s*\\(\\s*\\)",
-            "hint": "用搖桿讀取左右轉向的數值。"
+            "pattern": "-\\s*joystick\\.getX\\s*\\(\\s*\\)",
+            "hint": "用搖桿讀取左右轉向的數值，記得取負號，否則往右推會往左轉。"
           },
           {
             "id": "c3",
@@ -2871,7 +2947,7 @@ public class Drivetrain {
 
     public void driveWithJoystick() {
         double forward = -joystick.getY();
-        double turn = joystick.getX();
+        double turn = -joystick.getX();
         drive.arcadeDrive(forward, turn);
     }
 }`
@@ -2881,7 +2957,7 @@ public class Drivetrain {
         "title": "限制馬達速度並加上死區",
         "scenario": "駕駛員的手有時會抖，搖桿放開後也可能停在很小的數值，機器人會慢慢蠕動。請寫一個方法：把速度限制在正負一之間，太小的值當作零，再把結果交給左右馬達。",
         "exampleCode": `import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.wpilibj.PWMVictorSPX;
+import edu.wpi.first.wpilibj.motorcontrol.PWMVictorSPX;
 
 public class Drivetrain {
     private PWMVictorSPX leftMotor = new PWMVictorSPX(0);
@@ -2891,14 +2967,21 @@ public class Drivetrain {
         return MathUtil.clamp(speed, -1.0, 1.0);
     }
 
+    public double applyDeadband(double value) {
+        if (Math.abs(value) < 0.05) {
+            return 0;
+        }
+        return value;
+    }
+
     public void setMotors(double speed) {
-        double limited = MathUtil.clamp(speed, -1.0, 1.0);
+        double limited = applyDeadband(MathUtil.clamp(speed, -1.0, 1.0));
         leftMotor.set(limited);
         rightMotor.set(limited);
     }
 }`,
-        "exampleNote": "這個範例示範兩層保護：用範圍限制把速度夾在正負一之間，再把限制後的結果交給左右馬達，死區則是在讀搖桿時先把小數值歸零。",
-        "starterCode": `import edu.wpi.first.wpilibj.PWMVictorSPX;
+        "exampleNote": "這個範例示範兩層保護：用範圍限制把速度夾在正負一之間，再用死區把太小的值歸零，最後把結果交給左右馬達。",
+        "starterCode": `import edu.wpi.first.wpilibj.motorcontrol.PWMVictorSPX;
 
 public class Drivetrain {
     private PWMVictorSPX leftMotor = new PWMVictorSPX(0);
@@ -2911,7 +2994,7 @@ public class Drivetrain {
     }
 
     public void setMotors(double speed) {
-        // 練習：先對速度做限制，再把結果交給左邊的馬達
+        // 練習：先對速度做限制，太小的值當作零，再把結果交給左邊的馬達
         // 練習：把同樣的結果交給右邊的馬達
     }
 }`,
@@ -2919,7 +3002,7 @@ public class Drivetrain {
           {
             "id": "c1",
             "label": "用範圍限制把速度夾在正負一之間",
-            "pattern": "(MathUtil\\.clamp|Math\\.max|Math\\.min)",
+            "pattern": "MathUtil\\.clamp\\s*\\(",
             "hint": "用範圍限制工具把速度夾在負一到正一之間。"
           },
           {
@@ -2933,10 +3016,16 @@ public class Drivetrain {
             "label": "把速度交給右邊馬達",
             "pattern": "rightMotor\\.set\\s*\\(",
             "hint": "把限制後的速度交給右邊的馬達。"
+          },
+          {
+            "id": "c4",
+            "label": "太小的值當作零（死區）",
+            "pattern": "applyDeadband\\s*\\(|Math\\.abs\\s*\\(\\s*speed\\s*\\)\\s*<\\s*0\\.05",
+            "hint": "寫一個死區方法或判斷，太小的值直接當作零。"
           }
         ],
         "solution": `import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.wpilibj.PWMVictorSPX;
+import edu.wpi.first.wpilibj.motorcontrol.PWMVictorSPX;
 
 public class Drivetrain {
     private PWMVictorSPX leftMotor = new PWMVictorSPX(0);
@@ -2946,8 +3035,15 @@ public class Drivetrain {
         return MathUtil.clamp(speed, -1.0, 1.0);
     }
 
+    public double applyDeadband(double value) {
+        if (Math.abs(value) < 0.05) {
+            return 0;
+        }
+        return value;
+    }
+
     public void setMotors(double speed) {
-        double limited = MathUtil.clamp(speed, -1.0, 1.0);
+        double limited = applyDeadband(MathUtil.clamp(speed, -1.0, 1.0));
         leftMotor.set(limited);
         rightMotor.set(limited);
     }
@@ -2958,7 +3054,7 @@ public class Drivetrain {
       "title": "完整底盤範例：搖桿開車、死區處理、速度限制",
       "code": `import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.Joystick;
-import edu.wpi.first.wpilibj.PWMVictorSPX;
+import edu.wpi.first.wpilibj.motorcontrol.PWMVictorSPX;
 import edu.wpi.first.wpilibj.drive.DifferentialDrive;
 
 public class Drivetrain {
@@ -2969,7 +3065,7 @@ public class Drivetrain {
 
     public void driveWithJoystick() {
         double forward = -joystick.getY();
-        double turn = joystick.getX();
+        double turn = -joystick.getX();
         forward = applyDeadband(forward);
         turn = applyDeadband(turn);
         drive.arcadeDrive(forward, turn);
@@ -2977,7 +3073,7 @@ public class Drivetrain {
 
     public void driveForward(double speed) {
         double limited = MathUtil.clamp(speed, -1.0, 1.0);
-        drive.arcadeDrive(limited, 0);
+        drive.arcadeDrive(limited, 0, false);
     }
 
     public void stop() {
@@ -3033,7 +3129,7 @@ public class Drivetrain {
           "note": "讀取搖桿前後方向並取負號，往前推得到正的前進速度。"
         },
         {
-          "note": "讀取搖桿左右方向，往右推得到正的轉向速度。"
+          "note": "讀取搖桿左右方向並取負號：往右推時 X 軸是正值，轉向參數的正值卻是往左轉，取負號後機器人才會往右轉。"
         },
         {
           "note": "對前進速度做死區處理，太小的值當作零。"
@@ -3058,7 +3154,7 @@ public class Drivetrain {
           "note": "把速度限制在正負一之間，避免超出馬達可接受的範圍。"
         },
         {
-          "note": "以前進速度直行，轉向為零。"
+          "note": "以前進速度直行，轉向為零；第三個參數 false 表示不把輸入平方，輸入 0.5 就是一半速度。"
         },
         {
           "note": "這個方法的結尾大括號。"
@@ -3133,7 +3229,7 @@ public class Drivetrain {
       "搖桿按鈕的寫法是把搖桿物件與按鈕編號包起來，建立一個按鈕物件，再把要做的事綁上去。綁定時要說清楚是按下那一刻做一次，還是按住期間一直做，兩種語意的差別很大。",
       "按下那一刻做一次，適合射球、切換狀態這種一次性的動作；按住期間一直做，適合持續運轉輸送帶或持續瞄準。選錯語意會出現按一下射出十顆球，或放開按鈕還在繼續轉的怪現象。",
       "按鈕編號要跟實體搖桿對上，常見的寫法是從 1 開始編號，扳機通常是 1 號。寫程式前先確認駕駛員用的搖桿是哪一顆、哪個按鈕是扳機，不要憑印象猜編號。",
-      "SmartDashboard 是 WPILib 內建的儀表板工具，程式可以把數字、開關狀態、文字送上去，駕駛站的電腦上就能即時看到。對新手來說，它是第一個、也是最重要的除錯工具。",
+      "SmartDashboard 是 WPILib 內建的儀表板工具，程式可以把數字、開關狀態、文字送上去，駕駛站的電腦上就能即時看到。對新手來說，它是第一個、也是最重要的除錯工具。本課的 putNumber、getNumber、putBoolean 是 WPILib 2026 的標準寫法，學會概念後就能用在所有需要即時看數值的場合。",
       "把數值放上儀表板的方法很直覺：給它一個名稱與一個數值，它就會顯示在畫面上。名稱要寫得清楚，讓場邊的人一看就知道這是什麼，例如射手速度、目前轉速、是否可以射球。",
       "放上去之後還可以反過來讀：先在程式裡放一個預設值，駕駛員或程式設計師在儀表板上改數字，程式再把改好的數字讀回來。這就是調參數最快的方法，不用每次改數字都重新編譯、上傳。",
       "從儀表板讀數時一定要給預設值，因為第一次執行時儀表板上可能還沒有這個項目。預設值是安全的起點，萬一讀不到，就用預設值繼續跑，而不是拿到一個奇怪的數字讓機器人暴衝。",
@@ -3891,7 +3987,11 @@ public class DriveForwardCommand extends Command {
     @Override
     public void initialize() {
         timer.restart();
-        drive.arcadeDrive(0.5, 0);
+    }
+
+    @Override
+    public void execute() {
+        drive.arcadeDrive(0.5, 0, false);
     }
 
     @Override
@@ -3904,7 +4004,7 @@ public class DriveForwardCommand extends Command {
         return timer.hasElapsed(2.0);
     }
 }`,
-        "exampleNote": "範例示範收尾的重要性：結束方法不論正常結束或被中斷都會執行，所以把停下底盤寫在這裡最保險；計時只做一次，所以放在初始化方法。",
+        "exampleNote": "範例示範收尾的重要性：結束方法不論正常結束或被中斷都會執行，所以把停下底盤寫在這裡最保險；計時只做一次，所以放在初始化方法。驅動馬達要放在執行方法裡每圈重複呼叫，只在初始化呼叫一次的話，馬達安全機制會在 0.1 秒後把馬達停掉。",
         "starterCode": `import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 
@@ -3919,7 +4019,12 @@ public class DriveForwardCommand extends Command {
 
     @Override
     public void initialize() {
-        // 練習：開始計時，並讓底盤向前開
+        // 練習：開始計時
+    }
+
+    @Override
+    public void execute() {
+        // 練習：每個週期都讓底盤向前開
     }
 
     @Override
@@ -3938,9 +4043,9 @@ public class DriveForwardCommand extends Command {
           },
           {
             "id": "c2",
-            "label": "初始化時讓底盤向前開",
+            "label": "執行方法裡讓底盤向前開",
             "pattern": "arcadeDrive\\s*\\(",
-            "hint": "在初始化方法裡驅動底盤向前開。"
+            "hint": "在執行方法裡驅動底盤向前開，每個週期都要呼叫一次。"
           },
           {
             "id": "c3",
@@ -3970,7 +4075,11 @@ public class DriveForwardCommand extends Command {
     @Override
     public void initialize() {
         timer.restart();
-        drive.arcadeDrive(0.5, 0);
+    }
+
+    @Override
+    public void execute() {
+        drive.arcadeDrive(0.5, 0, false);
     }
 
     @Override
@@ -4159,7 +4268,7 @@ public class ShootCommand extends Command {
     "content": [
       "一個指令只做一件事很好寫，但比賽要的是一整串流程：前進、取球、轉身、加速、射球。如果把這整串寫成一個巨大的指令，又會回到全部擠在一起的老問題。組合群組就是用來把小指令拼成大流程的工具。",
       "依序群組會讓指令一個接一個執行，前一個結束才換下一個。自動模式最常用它，因為自動流程本來就有先後順序：先開到定點，再瞄準，最後射球，順序亂掉就得分不了。",
-      "平行群組會讓裡面的指令同時執行，適合本來就該一起做的事，例如邊開邊取球。要注意的是，同時執行的指令必須操作不同的子系統，否則排程器會因為需求衝突而取消其中一個。",
+      "平行群組會讓裡面的指令同時執行，適合本來就該一起做的事，例如邊開邊取球。要注意的是，同時執行的指令必須操作不同的子系統，否則建構群組時就會檢查出需求衝突、直接拋出例外，整個群組根本建不起來，而不是等到執行時才取消其中一個。",
       "除了同時開始、同時結束的平行群組，還有兩種變化。截止群組以第一個指令為主，主指令結束時整個群組就結束；競速群組則是誰先結束，整個群組就跟著結束，常用來幫一個動作加上時間上限。",
       "群組裡面還可以再放群組。一個自動流程可以是依序群組，裡面第一步是一個平行群組（邊開邊取球），第二步是瞄準，第三步是射球。這種巢狀組合讓複雜流程也能保持清楚的結構。",
       "什麼時候用哪一種群組，看的是動作之間的關係：有先後順序就用依序，本來就該同時做就用平行，想讓某個動作當主角、其他動作陪跑就用截止，想加時間上限就用競速。先想關係，再選群組。",
@@ -4282,7 +4391,7 @@ public class AutoRoutine extends SequentialCommandGroup {
       {
         "kind": "mistake",
         "title": "平行指令搶同一個子系統，結果被取消",
-        "body": "把兩個都需要底盤的指令放進同一個平行群組，是最常見的組合錯誤。排程器發現需求衝突時，會取消先開始的那一個，只留下後開始的，結果機器人只做其中一件事。平行群組裡的指令一定要操作不同的子系統，真的需要同一個子系統時，改用依序群組分開做。"
+        "body": "把兩個都需要底盤的指令放進同一個平行群組，是最常見的組合錯誤。群組在建構時就會檢查需求，發現重疊會直接拋出例外，程式在建立群組的那一刻就失敗，連執行都不會開始。平行群組裡的指令一定要操作不同的子系統，真的需要同一個子系統時，改用依序群組分開做。注意：新指令搶走子系統、舊指令被中斷，只會發生在群組外面兩個獨立指令競爭時，不是群組內部的行為。"
       }
     ],
     "exercises": [
@@ -4353,15 +4462,12 @@ public class ScoreAuto extends SequentialCommandGroup {
       {
         "id": "ex2",
         "title": "邊開邊取球：截止群組",
-        "scenario": "自動模式要邊向前開邊取球，但取球是配角，開到定點就該停下，不用等取球機構自己結束。請用截止群組組合這兩個指令，讓向前開的指令當主角，主角結束時整個群組一起結束。",
+        "scenario": "自動模式要邊向前開邊取球，但取球是配角，開到定點就該停下，不用等取球機構自己結束。請用截止群組組合這兩個指令，讓向前開的指令當主角，主角結束時整個群組一起結束。截止群組的主角要寫在建構子的第一個參數，只用 addCommands 加入是設不到主角的。",
         "exampleCode": `import edu.wpi.first.wpilibj2.command.ParallelDeadlineGroup;
 
 public class CollectWhileDriving extends ParallelDeadlineGroup {
     public CollectWhileDriving(Drivetrain drive, Intake intake) {
-        addCommands(
-            new DriveCommand(drive),
-            new IntakeCommand(intake)
-        );
+        super(new DriveCommand(drive), new IntakeCommand(intake));
     }
 }`,
         "exampleNote": "範例示範截止群組：加入指令的方法裡第一個指令就是主角，向前開的指令結束時，取球指令也會跟著被取消，整個群組一起結束。",
@@ -4376,9 +4482,9 @@ public class CollectWhileDriving extends ParallelDeadlineGroup {
         "checks": [
           {
             "id": "c1",
-            "label": "使用加入指令的方法",
-            "pattern": "addCommands\\s*\\(",
-            "hint": "在建構子裡用加入指令的方法把兩個指令排進群組。"
+            "label": "用建構子指定主角指令",
+            "pattern": "super\\s*\\(\\s*new\\s+DriveCommand\\s*\\(",
+            "hint": "截止群組的主角要寫在建構子的第一個參數：super(new DriveCommand(drive), ...)。"
           },
           {
             "id": "c2",
@@ -4397,10 +4503,7 @@ public class CollectWhileDriving extends ParallelDeadlineGroup {
 
 public class CollectWhileDriving extends ParallelDeadlineGroup {
     public CollectWhileDriving(Drivetrain drive, Intake intake) {
-        addCommands(
-            new DriveCommand(drive),
-            new IntakeCommand(intake)
-        );
+        super(new DriveCommand(drive), new IntakeCommand(intake));
     }
 }`
       },
@@ -4555,7 +4658,7 @@ public class AutoRoutine extends SequentialCommandGroup {
       "預設指令是子系統在沒事做時的預設行為，最典型的例子就是底盤：沒有其他指令在用底盤時，底盤就應該跟著搖桿開車。設定預設指令之後，駕駛不用一直按著某個按鈕才能開車，放開搖桿機器人就停在原地。",
       "預設指令也是一個普通的指令，所以它同樣要宣告需求。排程器就是靠這個宣告來判斷子系統現在是不是空閒的：有別的指令需要這個子系統時，預設指令會先讓位，等那個指令結束後，預設指令會自動回來繼續執行。",
       "排程器是整個架構的大腦，但它做的事其實很單純。機器人主程式每個週期會呼叫排程器一次，預設是每二十毫秒，也就是每秒五十次。每一次排程器都會做同一套固定的工作：檢查觸發條件、執行進行中的指令、檢查完成條件、處理需求衝突。",
-      "先看一個週期裡發生了什麼。排程器先檢查所有觸發器的條件，剛變成真的就排入對應的指令；接著對每個進行中的指令呼叫執行方法；然後問每個指令是不是完成了，完成的就呼叫結束方法並釋放子系統；最後檢查新排入的指令有沒有跟進行中的指令搶同一個子系統。",
+      "先看一個週期裡發生了什麼。排程器每個週期先跑各個子系統的 periodic()，更新感測器讀值與共用狀態；接著輪詢所有觸發器的條件，剛變成真的就排入對應的指令——如果新指令跟進行中的指令搶同一個子系統，排程器會先呼叫舊指令的結束方法（標示被中斷），再呼叫新指令的初始化方法；然後對每個進行中的指令呼叫執行方法；再問每個指令是不是完成了，完成的就呼叫結束方法並釋放子系統；最後讓空閒子系統的預設指令回來執行。",
       "需求衝突的處理方式很直接：新的指令贏，舊的指令輸。當一個新指令需要某個子系統，而那個子系統正在被另一個指令使用時，排程器會先取消舊指令，呼叫它的結束方法並標示是被中斷的，然後才開始新指令。這就是為什麼結束方法一定要寫好收尾。",
       "為什麼子系統同一時間只能被一個指令使用？因為子系統代表的是真實的硬體，一顆馬達在同一個瞬間只能收到一個速度命令。如果兩個指令同時寫入，馬達聽到的就是兩邊輪流的命令，機器人會抖動、亂跑，行為完全無法預測。一次只讓一個指令說話，是為了讓行為確定。",
       "常見的誤解是綁好了按鈕卻忘記讓排程器運作。觸發器和指令本身都不會自己動，一定要有人在每個週期呼叫排程器，它才會檢查條件、執行指令。機器人主程式的週期方法就是做這件事的地方，少了這一行，所有綁定都會靜悄悄地沒反應。",
@@ -4577,10 +4680,10 @@ public class AutoRoutine extends SequentialCommandGroup {
         "kind": "steps",
         "title": "排程器一個週期做的事",
         "items": [
-          "檢查所有觸發器的條件，剛變成真的就排入對應的指令。",
+          "先跑每個子系統的 periodic()，更新感測器讀值與共用狀態。",
+          "輪詢所有觸發器的條件，剛變成真的就排入對應的指令；新指令與進行中的指令搶同一子系統時，先呼叫舊指令的 end(true) 中斷，再呼叫新指令的 initialize()。",
           "對每個進行中的指令呼叫執行方法，讓動作持續進行。",
           "問每個進行中的指令是不是完成了，完成的就呼叫結束方法並釋放子系統。",
-          "檢查新排入的指令有沒有跟進行中的指令搶同一個子系統，有衝突就取消舊指令。",
           "檢查哪些子系統現在是空閒的，讓它們的預設指令回來執行。"
         ]
       },
@@ -4733,7 +4836,7 @@ public class RobotContainer {
     public RobotContainer() {
         drivetrain.setDefaultCommand(
             new RunCommand(
-                () -> drivetrain.arcadeDrive(-controller.getLeftY(), controller.getRightX()),
+                () -> drivetrain.arcadeDrive(-controller.getLeftY(), -controller.getRightX()),
                 drivetrain
             )
         );
@@ -4773,6 +4876,12 @@ public class RobotContainer {
             "label": "按下按鈕時執行射球指令",
             "pattern": "new\\s+Trigger\\s*\\([^)]*\\)\\.onTrue\\s*\\(",
             "hint": "建立一個觸發器，綁定按下時執行一次射球指令。"
+          },
+          {
+            "id": "c4",
+            "label": "轉向取負號，往右推往右轉",
+            "pattern": "-\\s*controller\\.getRightX\\s*\\(\\s*\\)",
+            "hint": "右搖桿往右推是正值，但轉向正值是往左轉，一定要取負號。"
           }
         ],
         "solution": `import edu.wpi.first.wpilibj.XboxController;
@@ -4787,7 +4896,7 @@ public class RobotContainer {
     public RobotContainer() {
         drivetrain.setDefaultCommand(
             new RunCommand(
-                () -> drivetrain.arcadeDrive(-controller.getLeftY(), controller.getRightX()),
+                () -> drivetrain.arcadeDrive(-controller.getLeftY(), -controller.getRightX()),
                 drivetrain
             )
         );
@@ -4957,7 +5066,7 @@ class RobotContainer {
     private final XboxController controller = new XboxController(0);
 
     public RobotContainer() {
-        drivetrain.setDefaultCommand(new RunCommand(() -> drivetrain.arcadeDrive(-controller.getLeftY(), controller.getRightX()), drivetrain));
+        drivetrain.setDefaultCommand(new RunCommand(() -> drivetrain.arcadeDrive(-controller.getLeftY(), -controller.getRightX()), drivetrain));
         new Trigger(controller::getAButton).onTrue(new ShootCommand(shooter));
         new Trigger(controller::getBButton).whileTrue(new IntakeCommand(intake));
     }
@@ -5026,7 +5135,7 @@ class RobotContainer {
           "note": "空一行，分開機器人主程式和機器人容器。"
         },
         {
-          "note": "宣告機器人容器，負責放子系統和按鈕綁定。"
+          "note": "宣告機器人容器，負責放子系統和按鈕綁定。正式專案裡它應該是獨立的 RobotContainer.java 檔案，程式進入點則是另外的 Main.java；這裡為了方便閱讀，把它寫在同一個檔案裡。"
         },
         {
           "note": "建立底盤子系統。"
@@ -5048,7 +5157,7 @@ class RobotContainer {
           "fn": "RobotContainer"
         },
         {
-          "note": "把底盤的預設指令設為跟著搖桿開車，沒事做時底盤就聽搖桿的。"
+          "note": "把底盤的預設指令設為跟著搖桿開車，沒事做時底盤就聽搖桿的；注意左右轉向也要取負號，否則右搖桿往右推會往左轉。"
         },
         {
           "note": "按下第一顆按鈕時執行一次射球指令。"
@@ -5090,7 +5199,7 @@ class RobotContainer {
       "編碼器裝在馬達或傳動軸上，每轉一圈會送出固定數量的脈衝。程式數脈衝，就知道馬達轉了多少，再乘上每一圈對應的距離，就能換算出行走距離。",
       "換算的關鍵是每一脈衝對應的距離：先算輪子周長，再除以一圈的脈衝數。用編碼器的方法設定好這個數值之後，讀到的距離就直接是公尺，不用每次自己乘。",
       "陀螺儀量的是角度變化，開機時它以當下的朝向當作零度。比賽開始前一定要把機器人擺正再歸零，否則全場的角度基準都會歪掉。",
-      "陀螺儀用久了會漂移，角度慢慢跑掉。做法是每場比賽前重新校正，並且在自動模式的關鍵轉向後，用已知的場地特徵或視覺再對一次角度。",
+      "陀螺儀用久了會漂移，角度慢慢跑掉。校正會在建立陀螺儀物件時自動進行，大約需要五秒，期間機器人一定要靜止不動；想重新把目前朝向定為零度，用的是 reset()，不是再呼叫一次校正。自動模式的關鍵轉向後，可以用已知的場地特徵或視覺再對一次角度。",
       "視覺感測器會回報三個最常用的數值：是否看到目標、目標的水平偏移角、目標的垂直偏移角。瞄準主要看水平偏移角，垂直偏移角則和距離估算有關。",
       "是否看到目標那個數值只有兩種狀態：看到是一，沒看到是零。寫程式時一定要先檢查這個數值，沒看到目標就不要拿偏移角去算轉向，否則會拿舊資料或零去亂轉。",
       "感測器數值一定有雜訊，單次讀值跳動是正常的。重要的不是消除雜訊，而是知道它存在：做判斷時用範圍而不是等於，做控制時不要對每一次跳動都大動作反應。",
@@ -5129,9 +5238,9 @@ public class Sensors {
       },
       {
         "id": "c3",
-        "label": "方法有 return 數值",
-        "pattern": "return\\s+\\w",
-        "hint": "記得用 return 把量到的數值回傳給呼叫端。"
+        "label": "方法回傳感測器的實際讀值",
+        "pattern": "return\\s+encoder\\.getDistance\\s*\\(\\s*\\)|return\\s+gyro\\.getAngle\\s*\\(\\s*\\)",
+        "hint": "讀取方法要回傳編碼器的距離或陀螺儀的角度，而不是回傳固定的零。"
       }
     ],
     "quiz": [
@@ -5163,7 +5272,7 @@ public class Sensors {
       {
         "kind": "concept",
         "title": "編碼器：數脈衝，換算成距離",
-        "body": "編碼器每轉一圈送出固定數量的脈衝，例如每圈 2048 個脈衝。程式設定每一脈衝對應的距離後，讀到的數值就直接是公尺。輪子直徑、齒輪比改變時，這個設定也要跟著改，否則距離會系統性地偏掉。"
+        "body": "編碼器每轉一圈送出固定數量的脈衝，例如 REV Through Bore 編碼器每圈 2048 個脈衝（四倍頻計數時是每圈 8192 個計數）。程式設定每一脈衝對應的距離後，讀到的數值就直接是公尺。輪子直徑、齒輪比改變時，這個設定也要跟著改，否則距離會系統性地偏掉。"
       },
       {
         "kind": "steps",
@@ -5208,7 +5317,7 @@ public class Sensors {
       {
         "kind": "mistake",
         "title": "常見錯誤：忘記歸零就開始量",
-        "body": "編碼器與陀螺儀的數值都是從開機或上次歸零開始累積的。如果自動模式開始前沒有歸零，讀到的距離與角度會包含之前手動操作或上一場的殘值，機器人第一步就走錯。正確做法是在自動模式開始時歸零一次，並且只在確定機器人靜止時歸零陀螺儀。"
+        "body": "編碼器與陀螺儀的數值都是從開機或上次歸零開始累積的。如果自動模式開始前沒有歸零，讀到的距離與角度會包含之前手動操作或上一場的殘值，機器人第一步就走錯。正確做法是在自動模式開始時歸零一次，歸零用 reset()，隨時可以呼叫；需要靜止的是開機時陀螺儀的自動校正，不是歸零，兩件事不要混在一起。"
       },
       {
         "kind": "tip",
@@ -5227,7 +5336,7 @@ public class DistanceTracker {
     private Encoder encoder = new Encoder(0, 1);
 
     public DistanceTracker() {
-        encoder.setDistancePerPulse(0.05);
+        encoder.setDistancePerPulse(0.48 / 2048);
     }
 
     public double readDistance() {
@@ -5238,7 +5347,7 @@ public class DistanceTracker {
         encoder.reset();
     }
 }`,
-        "exampleNote": "範例先在建構子設定每一脈衝對應的距離，再用讀取方法回傳換算後的公尺數，歸零方法則把計數清掉。",
+        "exampleNote": "範例先在建構子設定每一脈衝對應的距離（六吋輪子周長約零點四八公尺除以每圈 2048 個脈衝），再用讀取方法回傳換算後的公尺數，歸零方法則把計數清掉。",
         "starterCode": `import edu.wpi.first.wpilibj.Encoder;
 
 public class DistanceTracker {
@@ -5262,7 +5371,7 @@ public class DistanceTracker {
             "id": "c1",
             "label": "設定每一脈衝對應的距離",
             "pattern": "setDistancePerPulse\\s*\\(",
-            "hint": "在建構子裡設定每一脈衝對應的距離，例如設定為零點零五。"
+            "hint": "在建構子裡設定每一脈衝對應的距離：六吋輪子周長約零點四八公尺，除以每圈 2048 個脈衝。"
           },
           {
             "id": "c2",
@@ -5283,7 +5392,7 @@ public class DistanceTracker {
     private Encoder encoder = new Encoder(0, 1);
 
     public DistanceTracker() {
-        encoder.setDistancePerPulse(0.05);
+        encoder.setDistancePerPulse(0.48 / 2048);
     }
 
     public double readDistance() {
@@ -5297,16 +5406,12 @@ public class DistanceTracker {
       },
       {
         "id": "ex2",
-        "title": "陀螺儀校正、讀角度、歸零",
-        "scenario": "機器人要轉向指定角度，必須先知道目前朝向。請完成陀螺儀的校正、角度讀取與歸零，讓轉向控制有正確的起點。",
+        "title": "陀螺儀讀角度與歸零",
+        "scenario": "機器人要轉向指定角度，必須先知道目前朝向。陀螺儀建立時會自動校正一次（約五秒、期間要靜止），所以這裡只要完成角度讀取與歸零，讓轉向控制有正確的起點。",
         "exampleCode": `import edu.wpi.first.wpilibj.ADXRS450_Gyro;
 
 public class HeadingReader {
     private ADXRS450_Gyro gyro = new ADXRS450_Gyro();
-
-    public HeadingReader() {
-        gyro.calibrate();
-    }
 
     public double readHeading() {
         return gyro.getAngle();
@@ -5316,15 +5421,11 @@ public class HeadingReader {
         gyro.reset();
     }
 }`,
-        "exampleNote": "範例在建構子先做校正，讀角度時直接回傳目前朝向，歸零時把角度基準重設為正前方。",
+        "exampleNote": "範例讀角度時直接回傳目前朝向，歸零時把角度基準重設為正前方；陀螺儀的校正由建構子自動完成，不用另外寫。",
         "starterCode": `import edu.wpi.first.wpilibj.ADXRS450_Gyro;
 
 public class HeadingReader {
     private ADXRS450_Gyro gyro = new ADXRS450_Gyro();
-
-    public HeadingReader() {
-        // 練習：在建構子裡完成陀螺儀的校正，讓量測更準確
-    }
 
     public double readHeading() {
         // 練習：讀取目前的朝向角度並回傳
@@ -5336,12 +5437,6 @@ public class HeadingReader {
     }
 }`,
         "checks": [
-          {
-            "id": "c1",
-            "label": "完成陀螺儀校正",
-            "pattern": "calibrate\\s*\\(\\s*\\)",
-            "hint": "在建構子裡對陀螺儀做一次校正。"
-          },
           {
             "id": "c2",
             "label": "讀取朝向角度",
@@ -5359,10 +5454,6 @@ public class HeadingReader {
 
 public class HeadingReader {
     private ADXRS450_Gyro gyro = new ADXRS450_Gyro();
-
-    public HeadingReader() {
-        gyro.calibrate();
-    }
 
     public double readHeading() {
         return gyro.getAngle();
@@ -5472,8 +5563,7 @@ public class SensorReader {
     private ADXRS450_Gyro gyro = new ADXRS450_Gyro();
 
     public SensorReader() {
-        encoder.setDistancePerPulse(0.05);
-        gyro.calibrate();
+        encoder.setDistancePerPulse(0.48 / 2048);
     }
 
     public double readDistance() {
@@ -5506,7 +5596,7 @@ public class SensorReader {
           "note": "建立編碼器物件，指定它接在零號與一號數位通道上。"
         },
         {
-          "note": "建立陀螺儀物件，它接在專用的序列埠上，不用指定通道。"
+          "note": "建立陀螺儀物件，它走 SPI 介面接在專用插槽上，不用指定通道；建立時會自動校正，大約五秒，期間機器人要靜止。"
         },
         {
           "note": "空行，讓屬性區與建構子分開。"
@@ -5516,10 +5606,7 @@ public class SensorReader {
           "fn": "SensorReader"
         },
         {
-          "note": "設定每一脈衝對應零點零五公尺，之後讀值就直接是公尺。"
-        },
-        {
-          "note": "對陀螺儀做校正，讓它量到的角度更準確。"
+          "note": "設定每一脈衝對應的距離：六吋輪子周長約零點四八公尺，除以 REV Through Bore 編碼器每圈 2048 個脈衝，之後讀值就直接是公尺。"
         },
         {
           "note": "建構子的結尾大括號。"
@@ -5573,7 +5660,7 @@ public class SensorReader {
       "functions": [
         {
           "name": "SensorReader",
-          "summary": "建構子：建立編碼器與陀螺儀物件，並設定距離換算與完成陀螺儀校正。"
+          "summary": "建構子：建立編碼器與陀螺儀物件，並設定距離換算。陀螺儀的校正由建構子自動完成，不需要、也不應該在程式裡再呼叫一次。"
         },
         {
           "name": "readDistance",
@@ -5688,7 +5775,7 @@ public class ProportionalControl {
       {
         "id": "c2",
         "label": "誤差乘上比例增益",
-        "pattern": "gain\\s*\\*",
+        "pattern": "(gain\\s*\\*\\s*error|error\\s*\\*\\s*gain)",
         "hint": "把誤差乘上比例增益，得到修正量。"
       },
       {
@@ -5799,7 +5886,7 @@ public class ProportionalControl {
       {
         "id": "ex2",
         "title": "手寫比例控制：誤差越大，出力越大",
-        "scenario": "不用現成的控制器，自己寫一次比例控制。請算出誤差，乘上比例增益得到輸出，並把輸出限制在正負零點五之間，體會閉迴路每一圈都在修正的感覺。",
+        "scenario": "不用現成的控制器，自己寫一次比例控制。請算出誤差，乘上比例增益得到輸出，並把輸出限制在正負零點六之間，體會閉迴路每一圈都在修正的感覺。",
         "exampleCode": `import edu.wpi.first.math.MathUtil;
 
 public class ManualProportional {
@@ -5808,10 +5895,10 @@ public class ManualProportional {
     public double correct(double targetMeters, double measuredMeters) {
         double error = targetMeters - measuredMeters;
         double output = gain * error;
-        return MathUtil.clamp(output, -0.5, 0.5);
+        return MathUtil.clamp(output, -0.6, 0.6);
     }
 }`,
-        "exampleNote": "範例先算誤差，再乘上比例增益得到輸出，最後把輸出限制在正負零點五之間，就是最簡單的閉迴路控制。",
+        "exampleNote": "範例先算誤差，再乘上比例增益得到輸出，最後把輸出限制在正負零點六之間，就是最簡單的閉迴路控制。",
         "starterCode": `import edu.wpi.first.math.MathUtil;
 
 public class ManualProportional {
@@ -5820,7 +5907,7 @@ public class ManualProportional {
     public double correct(double targetMeters, double measuredMeters) {
         // 練習：算出目標與目前位置之間的誤差
         // 練習：把誤差乘上比例增益得到輸出
-        // 練習：把輸出限制在正負零點五之間再回傳
+        // 練習：把輸出限制在正負零點六之間再回傳
         return 0;
     }
 }`,
@@ -5834,14 +5921,14 @@ public class ManualProportional {
           {
             "id": "c2",
             "label": "誤差乘上比例增益",
-            "pattern": "gain\\s*\\*",
+            "pattern": "(gain\\s*\\*\\s*error|error\\s*\\*\\s*gain)",
             "hint": "把誤差乘上比例增益，得到修正量。"
           },
           {
             "id": "c3",
             "label": "輸出有做範圍限制",
             "pattern": "MathUtil\\.clamp\\s*\\(",
-            "hint": "用範圍限制工具把輸出夾在正負零點五之間。"
+            "hint": "用範圍限制工具把輸出夾在正負零點六之間。"
           }
         ],
         "solution": `import edu.wpi.first.math.MathUtil;
@@ -5852,7 +5939,7 @@ public class ManualProportional {
     public double correct(double targetMeters, double measuredMeters) {
         double error = targetMeters - measuredMeters;
         double output = gain * error;
-        return MathUtil.clamp(output, -0.5, 0.5);
+        return MathUtil.clamp(output, -0.6, 0.6);
     }
 }`
       }
@@ -5967,9 +6054,9 @@ public class ProportionalDrive {
       "誤差的定義只有一句話：目標值減去目前值。目標是三千五百轉、目前是三千轉，誤差就是五百轉；目標是兩公尺、目前是一點八公尺，誤差就是零點二公尺。",
       "誤差的正負號就是方向。誤差是正的，代表還不夠，要往前加力；誤差是負的，代表已經超過，要減力或往回修正。把正負號弄反，控制器會越修正越遠。",
       "比例項是最直覺的一項：誤差越大，出力越大。增益調得太小，機器人爬得慢，拖很久才到目標；調得太大，出力過猛，衝過目標又衝回來，來回搖擺。",
-      "積分項負責收尾：它把過去的誤差一點一點累積起來，專門處理比例項到不了的殘差。例如飛輪摩擦力讓轉速永遠差一點點，積分項會慢慢把這一點點補起來。",
+      "積分項負責收尾：它把過去的誤差一點一點累積起來，專門處理比例項到不了的殘差。例如飛輪摩擦力讓轉速永遠差一點點，積分項會慢慢把這一點點補起來。不過 WPILib 官方建議盡量少用積分增益：飛輪這類有固定摩擦力的系統，用前饋直接補償摩擦力通常更穩定，積分項留作最後手段，而且要記得設定積分範圍、避免飽和。",
       "積分項的麻煩是累積太多會失控：機器人被卡住動不了時，誤差一直累積，等到障礙排除，累積的出力一次爆發，造成大幅超調。這叫積分飽和，要靠限制累積或及時重設來避免。",
-      "微分項看的是誤差變化的速度：誤差縮小得很快，代表快要到目標了，微分項會先踩一點煞車，減少衝過頭的機會。它像是一個提前預判的緩衝。",
+      "微分項看的是誤差變化的速度：誤差縮小得很快，代表快要到目標了，微分項會先踩一點煞車，減少衝過頭的機會。它像是一個提前預判的緩衝。補充：WPILib 的微分項是對「量測值」的變化率做微分，而不是對誤差——目標突然改變時，微分項不會因為誤差跳變而暴衝，這是它刻意這樣設計的原因。",
       "微分項的弱點是怕雜訊：感測器數值一跳動，誤差變化率就會被放大，輸出跟著亂抖。所以微分增益通常調得保守，或者先把感測器數值平滑處理再餵給控制器。",
       "調參數有一個好用的順序：先把積分與微分歸零，只調比例項，調到反應快但有一點搖擺；再加一點微分壓住搖擺；最後加一點積分消除殘差。一次只動一個增益，才知道是哪個在起作用。",
       "不管增益怎麼調，輸出一定要限制範圍。飛輪電壓限制在零到十二伏特，底盤輸出限制在正負一之間；沒有上限的輸出，遇到感測器異常或目標跳變時會直接失控。"
@@ -5989,9 +6076,9 @@ public class FlywheelPID {
     "checks": [
       {
         "id": "c1",
-        "label": "建立 PIDController",
-        "pattern": "new\\s+PIDController\\s*\\(",
-        "hint": "用 new PIDController(kP, kI, kD) 建立控制器。"
+        "label": "計算時先放目前轉速、再放目標轉速",
+        "pattern": "pid\\.calculate\\s*\\(\\s*measuredRpm\\s*,\\s*targetRpm\\s*\\)",
+        "hint": "用 pid.calculate(measuredRpm, targetRpm) 算出輸出，注意順序是目前轉速在前、目標轉速在後。"
       },
       {
         "id": "c2",
@@ -6711,7 +6798,7 @@ public class AimTurn {
         return MathUtil.clamp(gain * offset, -0.5, 0.5);
     }
 }`,
-        "exampleNote": "範例先確認看到目標，再讀偏移角；偏移角絕對值小於二度就視為對準，否則把偏移角乘上比例增益並限制輸出範圍。",
+        "exampleNote": "範例先確認看到目標，再讀偏移角；偏移角絕對值小於二度就視為對準，否則把偏移角乘上比例增益並限制輸出範圍。（這裡用二度，比主範例的一度寬鬆，是練習用的設定；實際上場要依實測決定。）",
         "starterCode": `import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.NetworkTable;
 import edu.wpi.first.math.MathUtil;
@@ -6866,6 +6953,10 @@ public class LimelightAim {
     }
 
     public boolean isAimed() {
+        double hasTarget = table.getEntry("tv").getDouble(0.0);
+        if (hasTarget < 1.0) {
+            return false;
+        }
         double offset = table.getEntry("tx").getDouble(0.0);
         return Math.abs(offset) < 1.0;
     }
@@ -6937,7 +7028,19 @@ public class LimelightAim {
           "fn": "isAimed"
         },
         {
-          "note": "再讀一次水平偏移角，確認目前的最新狀態。"
+          "note": "先讀是否看到目標，沒看到的話下一行直接回傳假。"
+        },
+        {
+          "note": "如果沒看到目標，進到這個分支，下一行直接回傳假。"
+        },
+        {
+          "note": "沒看到目標就回傳假，不要拿舊的偏移角判斷。"
+        },
+        {
+          "note": "這個判斷式的結尾大括號。"
+        },
+        {
+          "note": "有看到目標時再讀一次水平偏移角，確認目前的最新狀態。"
         },
         {
           "note": "偏移角絕對值小於一度就回傳真，代表可以射球了。"
@@ -6956,7 +7059,7 @@ public class LimelightAim {
         },
         {
           "name": "isAimed",
-          "summary": "檢查水平偏移角絕對值是否小於一度，對準時回傳真，自動模式用它決定要不要進入射球步驟。"
+          "summary": "先檢查是否看到目標，沒看到就回傳假；有看到時再檢查水平偏移角絕對值是否小於一度，對準時回傳真，自動模式用它決定要不要進入射球步驟。"
         }
       ]
     }
@@ -6968,9 +7071,9 @@ public class LimelightAim {
     "title": "2020 射手與飛輪系統",
     "summary": "以 Infinite Recharge 為例，整合進球、飛輪加速與射球，挑戰內側目標。",
     "content": [
-      "Infinite Recharge 的任務，是把動力電池射進場地另一端高處的目標。目標分內側與外側，內側最難命中，分數也最高，一顆球可以拿到 3 分。",
+      "Infinite Recharge 的任務，是把動力電池（Power Cell，七吋黃色泡棉球）射進場地另一端高處的目標。目標分三層：底層、內側與外側，內側最難命中，分數也最高；手動模式底層一分、外側兩分、內側三分，自動模式分別是兩分、四分、六分。場上總共有 48 顆球，每隊開場最多預載 3 顆；場地大約是 8.2 公尺 × 16 公尺。",
       "射手的核心是一顆高速旋轉的飛輪。飛輪轉得越快，球離開射手時的速度越快，飛得越遠；轉速不夠，球還沒碰到目標就掉下來了。",
-      "飛輪不是一通電就馬上達到目標轉速。從靜止加速到 3500 RPM 需要時間，而且馬達出力、電池電壓、摩擦力都會影響加速過程，所以程式必須主動把轉速拉上去並守住它。",
+      "飛輪不是一通電就馬上達到目標轉速。從靜止加速到 3500 RPM 需要時間，而且馬達出力、電池電壓、摩擦力都會影響加速過程，所以程式必須主動把轉速拉上去並守住它。這裡以前饋補償為例，假設飛輪由 NEO 馬達直驅：NEO 空載轉速約 5676 RPM，換算約每伏特 473 轉；如果用減速比或別種馬達，前饋增益要照實際傳動重新算。",
       "守住轉速靠的是 PID 控制：每一圈量一次實際轉速，算出與目標的誤差，再調整輸出電壓。誤差大就多給一點電，誤差小就收一點，讓轉速穩定在目標附近。",
       "轉速到了目標值還不能馬上射球，要等它穩定下來。我們用一個就緒窗口來判斷：連續量測都落在目標正負 50 RPM 以內，才算真正就緒。",
       "為什麼要連續量測？因為感測器讀值會有雜訊，單次達標可能是剛好跳上去的數字。只看一次就射，很容易射出第一顆球後轉速立刻掉下來，後面的球全部失準。",
@@ -6996,13 +7099,13 @@ public class LimelightAim {
       {
         "id": "c1",
         "label": "目標轉速設為 3500",
-        "pattern": "3500",
+        "pattern": "targetRpm\\s*=\\s*3500",
         "hint": "把 targetRpm 設為 3500。"
       },
       {
         "id": "c2",
         "label": "判斷轉速在容許範圍內",
-        "pattern": "(Math\\.abs\\s*\\(|currentRpm\\s*>=\\s*targetRpm\\s*-\\s*50|targetRpm\\s*-\\s*50\\s*<=?\\s*currentRpm)",
+        "pattern": "(Math\\.abs\\s*\\(\\s*currentRpm\\s*-\\s*targetRpm\\s*\\)\\s*<=\\s*50|currentRpm\\s*>=\\s*targetRpm\\s*-\\s*50\\s*&&\\s*currentRpm\\s*<=\\s*targetRpm\\s*\\+\\s*50)",
         "hint": "用 Math.abs(currentRpm - targetRpm) <= 50，或用區間比較 currentRpm >= targetRpm - 50 && currentRpm <= targetRpm + 50 判斷是否就緒。"
       },
       {
@@ -7022,7 +7125,7 @@ public class LimelightAim {
           "任意目標分數相同"
         ],
         "answerIndex": 1,
-        "explanation": "內側目標最難命中，分數最高，一球可得 3 分。"
+        "explanation": "內側目標最難命中，分數最高，手動模式一球可得 3 分，自動模式一球可得 6 分。"
       },
       {
         "question": "為什麼射球前要等飛輪轉速穩定？",
@@ -7060,32 +7163,43 @@ public class LimelightAim {
       },
       {
         "kind": "table",
-        "title": "內側目標與外側目標的比較",
+        "title": "三層目標的比較",
         "headers": [
           "項目",
           "內側目標",
-          "外側目標"
+          "外側目標",
+          "底層目標"
         ],
         "rows": [
           [
-            "分數",
+            "手動模式分數",
             "3 分",
+            "2 分",
+            "1 分"
+          ],
+          [
+            "自動模式分數",
+            "6 分",
+            "4 分",
             "2 分"
           ],
           [
             "開口大小",
             "較小，較難命中",
-            "較大，較好命中"
+            "較大，較好命中",
+            "最大，最容易命中"
           ],
           [
             "需要的轉速",
             "較高且要穩定",
-            "較低，容許誤差較大"
+            "較低，容許誤差較大",
+            "最低，近距離即可"
           ],
           [
             "建議策略",
             "轉速穩定後再射",
-            "可以先求命中再求準"
+            "可以先求命中再求準",
+            "自動模式起手可先求穩拿分"
           ]
         ]
       },
@@ -7195,17 +7309,19 @@ public class LimelightAim {
         "title": "用控制器把飛輪轉速拉到目標",
         "scenario": "飛輪轉速由控制器調節：每一圈讀一次實際轉速，算出輸出，再把輸出限制在安全範圍內，避免電壓失控。",
         "exampleCode": `import edu.wpi.first.math.controller.PIDController;
+import edu.wpi.first.math.controller.SimpleMotorFeedforward;
 import edu.wpi.first.math.MathUtil;
 
 public class FlywheelSpeed {
     private PIDController pid = new PIDController(0.0005, 0.0, 0.0);
+    private SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(0.0, 1.0 / 473.0);
 
     public double update(double targetRpm, double measuredRpm) {
-        double output = pid.calculate(measuredRpm, targetRpm);
+        double output = feedforward.calculate(targetRpm) + pid.calculate(measuredRpm, targetRpm);
         return MathUtil.clamp(output, 0, 12);
     }
 }`,
-        "exampleNote": "範例每一圈用控制器算出輸出，再把輸出限制在 0 到 12 之間才回傳。",
+        "exampleNote": "範例每一圈先用前饋算出維持目標轉速需要的電壓（NEO 直驅，前饋增益是 1 除以 473），再加上控制器算出的修正量，最後把輸出限制在 0 到 12 之間才回傳。",
         "starterCode": `import edu.wpi.first.math.controller.PIDController;
 import edu.wpi.first.math.MathUtil;
 
@@ -7233,13 +7349,15 @@ public class FlywheelSpeed {
           }
         ],
         "solution": `import edu.wpi.first.math.controller.PIDController;
+import edu.wpi.first.math.controller.SimpleMotorFeedforward;
 import edu.wpi.first.math.MathUtil;
 
 public class FlywheelSpeed {
     private PIDController pid = new PIDController(0.0005, 0.0, 0.0);
+    private SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(0.0, 1.0 / 473.0);
 
     public double update(double targetRpm, double measuredRpm) {
-        double output = pid.calculate(measuredRpm, targetRpm);
+        double output = feedforward.calculate(targetRpm) + pid.calculate(measuredRpm, targetRpm);
         return MathUtil.clamp(output, 0, 12);
     }
 }`
@@ -7248,21 +7366,29 @@ public class FlywheelSpeed {
     "annotatedExample": {
       "title": "飛輪射手：加速、等穩、射球",
       "code": `import edu.wpi.first.math.controller.PIDController;
+import edu.wpi.first.math.controller.SimpleMotorFeedforward;
 import edu.wpi.first.math.MathUtil;
 public class Shooter {
     private PIDController flywheelPid = new PIDController(0.0005, 0.0, 0.0);
+    private SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(0.0, 1.0 / 473.0);
     private double targetRpm = 3500;
     private double currentRpm = 0;
     private double flywheelVoltage = 0;
+    private int steadyCount = 0;
     public boolean isReady() {
-        return Math.abs(currentRpm - targetRpm) <= 50;
+        if (Math.abs(currentRpm - targetRpm) <= 50) {
+            steadyCount = steadyCount + 1;
+        } else {
+            steadyCount = 0;
+        }
+        return steadyCount >= 10;
     }
     public void setTargetRpm(double rpm) {
         targetRpm = rpm;
     }
     public void update(double measuredRpm) {
         currentRpm = measuredRpm;
-        double output = flywheelPid.calculate(measuredRpm, targetRpm);
+        double output = feedforward.calculate(targetRpm) + flywheelPid.calculate(measuredRpm, targetRpm);
         flywheelVoltage = MathUtil.clamp(output, 0, 12);
     }
     public void shoot() {
@@ -7279,6 +7405,9 @@ public class Shooter {
           "note": "引入控制器類別，用來調節飛輪轉速。"
         },
         {
+          "note": "引入前饋控制器類別，用來直接算出維持目標轉速大概需要的電壓。"
+        },
+        {
           "note": "引入數學工具類別，用來限制輸出範圍。"
         },
         {
@@ -7286,6 +7415,9 @@ public class Shooter {
         },
         {
           "note": "建立一個轉速控制器，設定三個調節參數的初始值。"
+        },
+        {
+          "note": "建立一個前饋控制器：NEO 馬達直驅時每轉一圈約 473 轉／伏特，前饋增益就是 1 除以 473。"
         },
         {
           "note": "設定目標轉速為 3500，飛輪要加速到這個速度。"
@@ -7297,11 +7429,29 @@ public class Shooter {
           "note": "記錄目前輸出給飛輪的電壓，一開始是 0。"
         },
         {
+          "note": "記錄轉速連續落在就緒窗口內的次數，一開始是 0。"
+        },
+        {
           "note": "定義一個方法，判斷飛輪是不是已經就緒可以射球。",
           "fn": "isReady"
         },
         {
-          "note": "回傳目前轉速與目標轉速的差距是否在 50 以內。"
+          "note": "先檢查目前轉速與目標轉速的差距是不是在 50 以內。"
+        },
+        {
+          "note": "在範圍內就把連續次數加一。"
+        },
+        {
+          "note": "不在範圍內就進到另一邊，把連續次數歸零。"
+        },
+        {
+          "note": "把連續次數歸零，重新開始算。"
+        },
+        {
+          "note": "這個條件判斷結束。"
+        },
+        {
+          "note": "連續十次都落在範圍內才回傳真，代表轉速真的穩住了。"
         },
         {
           "note": "方法結束。"
@@ -7324,7 +7474,7 @@ public class Shooter {
           "note": "把量到的實際轉速存起來，當作目前轉速。"
         },
         {
-          "note": "用控制器算出這一圈應該輸出的數值。"
+          "note": "前饋先算出維持目標轉速需要的電壓，再加上控制器算出的修正量，兩者合起來才是這一圈的輸出。"
         },
         {
           "note": "把輸出限制在 0 到 12 之間，當作飛輪電壓。"
@@ -7365,7 +7515,7 @@ public class Shooter {
       "functions": [
         {
           "name": "isReady",
-          "summary": "判斷飛輪是否就緒：目前轉速與目標轉速的差距在 50 以內就回傳真，否則回傳假。射球前一定要先問它。"
+          "summary": "判斷飛輪是否就緒：目前轉速與目標轉速的差距在 50 以內，連續十次都達標才回傳真，否則回傳假。射球前一定要先問它。"
         },
         {
           "name": "setTargetRpm",
@@ -7373,7 +7523,7 @@ public class Shooter {
         },
         {
           "name": "update",
-          "summary": "每一圈執行一次：更新目前轉速、用控制器算出輸出、再把輸出限制在 0 到 12 伏特之間，避免電壓失控。"
+          "summary": "每一圈執行一次：更新目前轉速、前饋算出維持目標轉速的電壓、控制器補上修正量，再把輸出限制在 0 到 12 伏特之間，避免電壓失控。"
         },
         {
           "name": "shoot",
@@ -7398,7 +7548,7 @@ public class Shooter {
       "狀態機最大的好處，是讓不可能的組合直接消失。例如送球狀態只在飛輪就緒時才進得去，程式不用在每個地方重複檢查轉速，狀態本身就保證了順序正確。",
       "球數管理是輸送帶協調的核心。機器人最多只能帶 5 顆球，程式要靠感測器數進來的球：每有一顆球通過入口，球數加一；每射出一顆球，球數減一，數字永遠要和場上實際球數一致。",
       "數球要靠感測器，不能靠猜。最常見的做法是在輸送帶入口裝一個感測器，球經過時觸發一次就加一。只用時間估算球數很容易錯，球一卡住，時間到了球卻沒進來，數字就全亂了。",
-      "球滿 5 顆時，進球機構一定要停下來。繼續吸球不只違反規則，還會把第六顆球卡在入口，連輸送帶都動不了。狀態機裡要有一個滿球狀態：停下進球、停下輸送帶，等射掉幾顆再恢復取球。",
+      "球滿 5 顆時，進球機構一定要停下來。規則限制的是同時控制超過 5 顆球：帶著第 6 顆球被看到會被判犯規，而且第六顆球還可能卡在入口，連輸送帶都動不了。狀態機裡要有一個滿球狀態：停下進球、停下輸送帶，等射掉幾顆再恢復取球。",
       "飛輪就緒前不能送球，是這堂課最重要的規則。球一推進飛輪，飛輪轉速立刻被拖慢；轉速不夠時球速不夠，球可能直接掉在目標前面，浪費一顆球不說，還可能卡在射手裡。",
       "正確的送球節奏是：一顆一顆送。送一顆、等飛輪轉速回到就緒窗口、再送下一顆。輸送帶一次推太多球，飛輪會被連續拖慢，後面的球一顆比一顆沒力。",
       "卡球是比賽中最常見的意外。球在輸送帶裡歪掉、兩顆球擠在一起、球卡在轉彎處，都會讓輸送帶轉不動。程式要能偵測到卡球：輸送帶馬達在轉，但感測器長時間沒有球通過，就是卡住了。",
@@ -7654,21 +7804,27 @@ public class Shooter {
       {
         "id": "ex3",
         "title": "卡球時反轉輸送帶",
-        "scenario": "輸送帶疑似卡住時，寫出排除方法：先讓輸送帶短暫反轉把球退出來，再停下輸送帶，等操作員確認球路暢通。",
-        "exampleCode": `public class JamClear {
+        "scenario": "輸送帶疑似卡住時，寫出排除方法：先讓輸送帶反轉半秒把球退出來，再停下輸送帶，等操作員確認球路暢通。",
+        "exampleCode": `import edu.wpi.first.wpilibj.Timer;
+
+public class JamClear {
     private Conveyor conveyor = new Conveyor();
 
     public void clearJam() {
         conveyor.set(-0.5);
+        Timer.delay(0.5);
         conveyor.stop();
     }
 }`,
-        "exampleNote": "範例先用負值讓輸送帶反轉退出卡住的球，再停下輸送帶等待下一步。",
-        "starterCode": `public class JamClear {
+        "exampleNote": "範例先用負值讓輸送帶反轉半秒、把卡住的球退出來，再停下輸送帶等待下一步；立刻停下等於沒反轉，所以中間一定要等半秒。",
+        "starterCode": `import edu.wpi.first.wpilibj.Timer;
+
+public class JamClear {
     private Conveyor conveyor = new Conveyor();
 
     public void clearJam() {
         // 練習：讓輸送帶短暫反轉，把卡住的球退出來
+        // 練習：等半秒，讓反轉真的發生
         // 練習：反轉後停下輸送帶
     }
 }`,
@@ -7684,13 +7840,22 @@ public class Shooter {
             "label": "反轉後停下輸送帶",
             "pattern": "conveyor\\.stop\\s*\\(\\s*\\)",
             "hint": "反轉後呼叫停止方法讓輸送帶停下來。"
+          },
+          {
+            "id": "c3",
+            "label": "反轉半秒再停下",
+            "pattern": "Timer\\.delay\\s*\\(\\s*0\\.5\\s*\\)",
+            "hint": "反轉與停下之間要等半秒，用 Timer.delay(0.5)。"
           }
         ],
-        "solution": `public class JamClear {
+        "solution": `import edu.wpi.first.wpilibj.Timer;
+
+public class JamClear {
     private Conveyor conveyor = new Conveyor();
 
     public void clearJam() {
         conveyor.set(-0.5);
+        Timer.delay(0.5);
         conveyor.stop();
     }
 }`
@@ -7712,11 +7877,14 @@ public class BallSystem {
         flywheelReady = ready;
     }
     public void startIntake() {
-        if (state == BallSystemState.IDLE) {
+        if (state == BallSystemState.IDLE || (state == BallSystemState.HOLDING && ballCount < 5)) {
             state = BallSystemState.INTAKING;
         }
     }
     public void onBallDetected() {
+        if (ballCount >= 5) {
+            return;
+        }
         ballCount = ballCount + 1;
         if (ballCount >= 5) {
             state = BallSystemState.HOLDING;
@@ -7725,7 +7893,16 @@ public class BallSystem {
     public void feedToShooter() {
         if (flywheelReady && ballCount > 0) {
             state = BallSystemState.FEEDING;
+        }
+    }
+    public void onBallShot() {
+        if (state == BallSystemState.FEEDING && ballCount > 0) {
             ballCount = ballCount - 1;
+        }
+        if (ballCount > 0) {
+            state = BallSystemState.HOLDING;
+        } else {
+            state = BallSystemState.IDLE;
         }
     }
     public void stopAll() {
@@ -7784,7 +7961,7 @@ public class BallSystem {
           "fn": "startIntake"
         },
         {
-          "note": "只有在待命狀態時才能開始取球，避免中途亂切狀態。"
+          "note": "待命時可以開始取球；等球狀態、而且球還沒滿 5 顆時也可以繼續取球。"
         },
         {
           "note": "把狀態切換到取球。"
@@ -7798,6 +7975,15 @@ public class BallSystem {
         {
           "note": "定義一個方法，感測器偵測到一顆球時呼叫它。",
           "fn": "onBallDetected"
+        },
+        {
+          "note": "球已經滿 5 顆時先進到這個分支，後面直接離開。"
+        },
+        {
+          "note": "直接離開，不再數球，避免球數超過上限。"
+        },
+        {
+          "note": "這個條件判斷結束。"
         },
         {
           "note": "把球數加一。"
@@ -7825,10 +8011,38 @@ public class BallSystem {
           "note": "條件成立才把狀態切換到送球。"
         },
         {
-          "note": "送出一顆球，所以球數減一。"
+          "note": "條件判斷結束。"
         },
         {
-          "note": "條件判斷結束。"
+          "note": "方法結束。"
+        },
+        {
+          "note": "定義一個方法，球真正射出去之後呼叫它。",
+          "fn": "onBallShot"
+        },
+        {
+          "note": "只有在送球狀態、而且還有球時才扣球數。"
+        },
+        {
+          "note": "球數減一，代表一顆球已經離開機器人。"
+        },
+        {
+          "note": "這個條件判斷結束。"
+        },
+        {
+          "note": "檢查射完之後還有沒有球剩下。"
+        },
+        {
+          "note": "還有球就回到等球狀態，等飛輪就緒再送下一顆。"
+        },
+        {
+          "note": "沒有球剩下時進到另一邊。"
+        },
+        {
+          "note": "把狀態切回待命，全部停下來。"
+        },
+        {
+          "note": "這個條件判斷結束。"
         },
         {
           "note": "方法結束。"
@@ -7874,15 +8088,19 @@ public class BallSystem {
         },
         {
           "name": "startIntake",
-          "summary": "開始取球的入口。只有在待命狀態時才切換到取球狀態，避免在送球途中突然開始吸球打亂流程。"
+          "summary": "開始取球的入口。待命時可以開始取球；等球狀態、而且球還沒滿 5 顆時也可以繼續取球，避免在送球途中突然開始吸球打亂流程。"
         },
         {
           "name": "onBallDetected",
-          "summary": "感測器每偵測到一顆球就呼叫一次：球數加一，滿 5 顆時切換到等球狀態，讓進球機構停下來。"
+          "summary": "感測器每偵測到一顆球就呼叫一次：球數加一，滿 5 顆時切換到等球狀態，讓進球機構停下來；球數已經滿 5 顆時直接離開，球數永遠不會超過上限。"
         },
         {
           "name": "feedToShooter",
-          "summary": "送球的唯一入口。同時檢查飛輪就緒且球數大於 0，條件成立才切換到送球狀態並把球數減一；條件不成立就什麼都不做。"
+          "summary": "送球的唯一入口。同時檢查飛輪就緒且球數大於 0，條件成立才切換到送球狀態；球數要等球真正射出去、由 onBallShot 扣，條件不成立就什麼都不做。"
+        },
+        {
+          "name": "onBallShot",
+          "summary": "球真正射出去之後呼叫：只有在送球狀態才把球數減一，還有球就回到等球狀態，沒球了就切回待命。"
         },
         {
           "name": "stopAll",
@@ -7942,13 +8160,13 @@ public class FullAutoRoutine extends SequentialCommandGroup {
       {
         "id": "c3",
         "label": "包含瞄準步驟",
-        "pattern": "Aim",
+        "pattern": "AimCommand",
         "hint": "加入一個名稱含有 Aim 的瞄準指令，例如 AimCommand。"
       },
       {
         "id": "c4",
         "label": "包含射球步驟",
-        "pattern": "Shoot",
+        "pattern": "ShootCommand",
         "hint": "加入一個名稱含有 Shoot 的射球指令，例如 ShootCommand。"
       }
     ],
@@ -8189,13 +8407,19 @@ public class AutoSteps extends SequentialCommandGroup {
       "title": "瞄準指令：看見目標、轉向、對準停下",
       "code": `import edu.wpi.first.math.controller.PIDController;
 import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 public class AimCommand extends Command {
     private PIDController aimPid = new PIDController(0.05, 0.0, 0.0);
+    private Timer timer = new Timer();
     private Drivetrain drivetrain;
     public AimCommand(Drivetrain drivetrain) {
         this.drivetrain = drivetrain;
         addRequirements(drivetrain);
+    }
+    @Override
+    public void initialize() {
+        timer.restart();
     }
     public double getTargetOffset() {
         return NetworkTableInstance.getDefault().getTable("limelight").getEntry("tx").getDouble(0.0);
@@ -8212,7 +8436,7 @@ public class AimCommand extends Command {
     }
     @Override
     public boolean isFinished() {
-        return hasTarget() && Math.abs(getTargetOffset()) < 1.0;
+        return timer.hasElapsed(3.0) || (hasTarget() && Math.abs(getTargetOffset()) < 1.0);
     }
     @Override
     public void end(boolean interrupted) {
@@ -8227,6 +8451,9 @@ public class AimCommand extends Command {
           "note": "引入網路資料表類別，用來讀取視覺感測器的數值。"
         },
         {
+          "note": "引入計時器類別，用來幫瞄準加上超時保護。"
+        },
+        {
           "note": "引入指令類別，這個瞄準動作要寫成一個指令。"
         },
         {
@@ -8234,6 +8461,9 @@ public class AimCommand extends Command {
         },
         {
           "note": "建立一個瞄準用的控制器，設定轉向增益的初始值。"
+        },
+        {
+          "note": "建立一個計時器，記錄瞄準從開始到現在花了多久。"
         },
         {
           "note": "宣告一個底盤物件的存放位置，之後由建構子傳進來。"
@@ -8250,6 +8480,19 @@ public class AimCommand extends Command {
         },
         {
           "note": "建構子結束。"
+        },
+        {
+          "note": "標示下面這個方法是覆寫指令基底的初始化方法。"
+        },
+        {
+          "note": "定義指令開始時執行一次的方法。",
+          "fn": "initialize"
+        },
+        {
+          "note": "重新啟動計時器，從零開始計算瞄準花費的時間。"
+        },
+        {
+          "note": "方法結束。"
         },
         {
           "note": "定義一個方法，讀取目標的水平偏移角。",
@@ -8301,7 +8544,7 @@ public class AimCommand extends Command {
           "fn": "isFinished"
         },
         {
-          "note": "同時滿足兩個條件才算完成：有看到目標，而且偏移角小於 1 度。"
+          "note": "三秒超時或同時滿足兩個條件都算完成：有看到目標，而且偏移角小於 1 度；超時也要往下走，否則自動模式會卡在這一步。"
         },
         {
           "note": "方法結束。"
@@ -8329,6 +8572,10 @@ public class AimCommand extends Command {
           "summary": "建構子：接收底盤物件並存起來，同時宣告獨佔底盤，讓排程器在瞄準期間不會把底盤交給別的指令。"
         },
         {
+          "name": "initialize",
+          "summary": "指令開始時執行一次：重新啟動計時器，讓超時保護從零開始計算。"
+        },
+        {
           "name": "getTargetOffset",
           "summary": "從視覺感測器的資料表讀出目標水平偏移角。偏移角是瞄準控制的誤差來源，正值代表目標在右邊。"
         },
@@ -8342,7 +8589,7 @@ public class AimCommand extends Command {
         },
         {
           "name": "isFinished",
-          "summary": "判斷瞄準是否完成：必須同時有看到目標，而且偏移角絕對值小於 1 度。條件成立時排程器會結束這個指令，流程往下一步走。"
+          "summary": "判斷瞄準是否完成：三秒超時，或同時有看到目標而且偏移角絕對值小於 1 度。條件成立時排程器會結束這個指令，流程往下一步走。"
         },
         {
           "name": "end",
@@ -8362,9 +8609,9 @@ public class AimCommand extends Command {
       "交接的第一個任務，是把狀態同步給操作員。自動模式結束時機器人可能還在瞄準、飛輪可能還在轉、輸送帶可能還有一顆球卡在半路，這些狀態都要在手動開始前整理好，不能留一個爛攤子給操作員。",
       "最簡單可靠的交接做法，是在手動開始時把所有機構回到已知的安全狀態：底盤停下、輸送帶停下、飛輪維持在目標轉速或先停下等指令。操作員從一個乾淨的狀態開始，比從一個不明狀態開始安全得多。",
       "飛輪要不要在交接時維持轉速，要看隊伍的策略。維持轉速可以讓手動一開始馬上射球，但會持續耗電；先停下再重新加速比較省電，但要等幾秒才能射。兩種做法都可以，重點是全隊要講好，不能每次都不一樣。",
-      "比賽流程的時間軸要全隊背起來：開場前檢查、自動模式 15 秒、手動模式 2 分 15 秒、最後 30 秒的爬升或防守階段。每個階段開始前，操作員與程式都要知道自己該做什麼，而不是到了當下才想。",
+      "比賽流程的時間軸要全隊背起來：開場前檢查、自動模式 15 秒、手動模式 2 分 15 秒、最後 30 秒的爬升或防守階段。每個階段開始前，操作員與程式都要知道自己該做什麼，而不是到了當下才想。最後 30 秒的結束階段分數要記清楚：掛在發電機開關上是 25 分，停在指定區域是 5 分，開關保持水平再加 15 分；結束階段總分達到 65 分，聯盟就能拿到 1 個排名積分。",
       "自動模式的最後幾秒，程式應該主動收尾：停止取球、把底盤開到一個手動好接手的位置、讓飛輪維持轉速。不要讓自動模式在場地正中央、面對牆壁的狀態下結束，操作員接手的第一件事就是先轉向，浪費時間。",
-      "場上出問題時，排查要照順序來，不要憑感覺亂調。先看電源與接線，再看感測器讀值，最後才懷疑程式邏輯。八成的場上問題是接線鬆脫或電池沒充飽，不是程式寫錯。",
+      "場上出問題時，排查要照順序來，不要憑感覺亂調。先看電源與接線，再看感測器讀值，最後才懷疑程式邏輯。經驗上很多場上問題是接線鬆脫或電池沒充飽，不是程式寫錯，所以永遠先從最基本的地方開始查。",
       "排查清單要寫在紙上、貼在操作台旁邊，不要只記在腦子裡。緊張的時候人會忘記最基本的步驟，有清單照著勾，才能在 30 秒內判斷問題出在哪裡、該不該叫暫停、能不能繼續打。",
       "賽前檢查表是比賽日的第一道防線。每一場上場前都要照表檢查：電池電壓、接線、保險絲、感測器讀值、飛輪空轉、通訊連線，全部打勾才能上場。跳過檢查上場，省下 2 分鐘，代價可能是整場比賽掛零。",
       "學完這五個階段，你已經走完一台比賽機器人的完整程式：從 Java 語法、馬達控制、指令架構、感測器與 PID，一路做到自動模式、瞄準、球路協調與比賽交接。接下來可以往三個方向進修：更精準的軌跡控制、更聰明的自動策略、以及把程式寫得讓學弟妹也看得懂。",
@@ -8383,7 +8630,7 @@ public class AimCommand extends Command {
           "上場前：照賽前檢查表逐項檢查，全部打勾才能上場。",
           "自動模式 15 秒：程式照流程取球、瞄準、射球，最後幾秒主動收尾到好接手的位置。",
           "手動模式開始：程式把機構回到安全狀態，操作員接手繼續取球與射球。",
-          "最後 30 秒：依策略決定要繼續得分、防守，或移動到指定位置準備結束動作。",
+          "最後 30 秒：依策略決定要繼續得分、防守，或移動到指定位置準備爬升（掛上得 25 分、停在指定區域得 5 分、開關水平再加 15 分，結束階段滿 65 分拿 1 個排名積分）。",
           "比賽結束：停下所有機構，記錄數據與問題，回到維修區檢查。"
         ]
       },
@@ -8497,7 +8744,7 @@ public class AimCommand extends Command {
           "輸送帶速度"
         ],
         "answerIndex": 1,
-        "explanation": "八成的場上問題是電源與接線，排查永遠先從最基本的地方開始。"
+        "explanation": "場上問題很多是電源與接線造成的，排查永遠先從最基本的地方開始。"
       },
       {
         "question": "賽前檢查表最重要的作用是什麼？",
@@ -8565,20 +8812,20 @@ public class AimCommand extends Command {
       {
         "id": "ex2",
         "title": "賽前檢查：電池電壓",
-        "scenario": "寫出賽前檢查的一部分：讀取電池電壓，電壓高於 12 才算通過，低於 12 要印出警告，提醒換電池再上場。",
+        "scenario": "寫出賽前檢查的一部分：讀取電池電壓，電壓高於 12.5 才算通過，低於 12.5 要印出警告，提醒換電池再上場。",
         "exampleCode": `public class BatteryCheck {
     public boolean checkBattery(double voltage) {
-        if (voltage > 12) {
+        if (voltage > 12.5) {
             return true;
         }
         System.out.println("電壓不足，請更換電池");
         return false;
     }
 }`,
-        "exampleNote": "範例用電壓是否高於 12 判斷電池能不能上場，不通過時印出警告並回傳假。",
+        "exampleNote": "範例用電壓是否高於 12.5 判斷電池能不能上場，不通過時印出警告並回傳假。",
         "starterCode": `public class BatteryCheck {
     public boolean checkBattery(double voltage) {
-        // 練習：判斷電壓是否高於十二
+        // 練習：判斷電壓是否高於十二點五
         // 練習：電壓不足時印出警告訊息
         return false;
     }
@@ -8586,9 +8833,9 @@ public class AimCommand extends Command {
         "checks": [
           {
             "id": "c1",
-            "label": "判斷電壓高於 12",
-            "pattern": "voltage\\s*>\\s*12",
-            "hint": "用 voltage > 12 判斷電池電壓夠不夠上場。"
+            "label": "判斷電壓高於 12.5",
+            "pattern": "voltage\\s*>\\s*12\\.5",
+            "hint": "用 voltage > 12.5 判斷電池電壓夠不夠上場。（充飽的電池靜置時約 12.6 伏特以上，用 12 當門檻太低，會把快沒電的電池也放行。）"
           },
           {
             "id": "c2",
@@ -8599,7 +8846,7 @@ public class AimCommand extends Command {
         ],
         "solution": `public class BatteryCheck {
     public boolean checkBattery(double voltage) {
-        if (voltage > 12) {
+        if (voltage > 12.5) {
             return true;
         }
         System.out.println("電壓不足，請更換電池");

@@ -2,7 +2,7 @@
 // chassis（底盤駕駛）、flywheel（PID 飛輪）、autonomous（自動模式）、
 // shooter（2020 射手）、limelight（Limelight 瞄準）。
 // 數值皆經過夾取（clamp）與固定時間步進，避免數值失控。
-// 飛輪模擬：目標 3500 RPM，穩定後收斂到約 3475 RPM（容許誤差內）。
+// 飛輪模擬：目標 3500 RPM，穩定後收斂到約 3488 RPM（容許誤差內）。
 //
 // 畫面：全部模擬共用 640×280 邏輯座標，canvas 背存依 devicePixelRatio 放大，
 // Retina／iPhone 上依然清晰。場地、機器人、球與目標以漸層、陰影、光暈繪製，
@@ -12,9 +12,9 @@ export const SIMULATION_TYPES = ["chassis", "flywheel", "autonomous", "shooter",
 
 export const SIMULATION_META = {
   chassis: { title: "底盤駕駛模擬", description: "用方向鍵駕駛機器人，W/S 前進後退、A/D 左右轉向。" },
-  flywheel: { title: "PID 飛輪模擬", description: "設定目標轉速，觀察飛輪如何收斂。目標 3500 RPM 時會穩定在約 3475 RPM。" },
-  autonomous: { title: "自動模式模擬", description: "自動流程：前進取球、移動到射擊點、射球得分。" },
-  shooter: { title: "2020 射手模擬", description: "飛輪加速到目標轉速後射球，命中內側目標得 3 分。" },
+  flywheel: { title: "PID 飛輪模擬", description: "設定目標轉速，觀察飛輪如何收斂。目標 3500 RPM 時會穩定在約 3488 RPM。" },
+  autonomous: { title: "自動模式模擬", description: "自動流程：離開起始線（+5 分）、前進取球、移動到射擊點、射內側目標（每球 +6 分）。為簡化示範，開場預載球數以 0 計、直接在場上取 3 顆球。" },
+  shooter: { title: "2020 射手模擬", description: "飛輪加速到目標轉速後射球，命中內側目標得 3 分（手動模式計分）。" },
   limelight: { title: "Limelight 瞄準模擬", description: "用 tx 水平偏移角驅動轉向，直到對準目標（tx 接近 0）。" }
 };
 
@@ -27,15 +27,15 @@ function clamp(value, min, max) {
 }
 
 // 飛輪物理：固定時間步進 0.02 秒，一階響應，輸出夾取在 0~12 伏特。
-// 前饋電壓（目標轉速 ÷ 每伏特轉速）加上比例修正，目標 3500 RPM 時穩態約 3476 RPM。
+// 前饋電壓（目標轉速 ÷ 每伏特轉速，NEO 直驅約 473 RPM/V）加上比例修正，目標 3500 RPM 時穩態約 3488 RPM。
 export function simulateFlywheelStep(state, targetRpm, dt) {
   const step = clamp(dt, 0.001, 0.05);
-  const feedforward = targetRpm * 0.00309;
+  const feedforward = targetRpm * 0.0021;
   const proportional = (targetRpm - state.rpm) * 0.002;
   const voltage = clamp(feedforward + proportional, 0, 12);
-  const steadyRpm = voltage * 320;
+  const steadyRpm = voltage * 473;
   const next = state.rpm + (steadyRpm - state.rpm) * (1 - Math.exp(-step / 0.35));
-  return { rpm: clamp(next, 0, 5000), voltage };
+  return { rpm: clamp(next, 0, 6000), voltage };
 }
 
 export function flywheelSettlesNearTarget(targetRpm = 3500, steps = 400) {
@@ -452,7 +452,7 @@ function drawGauge(ctx, cx, cy, r, rpm, target, ready, rot, time) {
   ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 2.25);
   ctx.stroke();
   // 數值弧
-  const frac = clamp(rpm / 4000, 0, 1);
+  const frac = clamp(rpm / 6000, 0, 1);
   const arcColor = ready ? "#22c55e" : frac > 0.75 ? "#f59e0b" : "#f5a623";
   ctx.save();
   ctx.shadowColor = arcColor;
@@ -463,7 +463,7 @@ function drawGauge(ctx, cx, cy, r, rpm, target, ready, rot, time) {
   ctx.stroke();
   ctx.restore();
   // 目標刻度
-  const ta = Math.PI * 0.75 + clamp(target / 4000, 0, 1) * Math.PI * 1.5;
+  const ta = Math.PI * 0.75 + clamp(target / 6000, 0, 1) * Math.PI * 1.5;
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -548,7 +548,7 @@ function drawRpmChart(ctx, history, target) {
     ctx.fillText(String(i * 1000), x0 - 6, y + 3);
   }
   // 目標虛線
-  const ty = y0 + h - clamp(target / 4000, 0, 1) * h;
+  const ty = y0 + h - clamp(target / 6000, 0, 1) * h;
   ctx.strokeStyle = "#f5a623";
   ctx.setLineDash([5, 5]);
   ctx.beginPath();
@@ -565,7 +565,7 @@ function drawRpmChart(ctx, history, target) {
     ctx.beginPath();
     history.forEach((rpm, i) => {
       const x = x0 + (i / 200) * w;
-      const y = y0 + h - clamp(rpm / 4000, 0, 1) * h;
+      const y = y0 + h - clamp(rpm / 6000, 0, 1) * h;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
     ctx.save();
@@ -602,7 +602,7 @@ export function createFlywheelSim(canvas, statusEl) {
     state.time += dt;
     state.history.push(state.rpm);
     if (state.history.length > 200) state.history.shift();
-    visual.rot += (state.rpm / 4000) * 0.3;
+    visual.rot += (state.rpm / 6000) * 0.3;
 
     const ready = Math.abs(state.rpm - state.target) <= 50;
     fit();
@@ -616,8 +616,8 @@ export function createFlywheelSim(canvas, statusEl) {
   }
 
   return {
-    // 物理上限：12V × 320 RPM/V = 3840 RPM，目標超過上限沒有意義，直接夾取。
-    setTarget(rpm) { state.target = clamp(rpm, 0, 3840); },
+    // 物理上限：NEO 直驅 12V × 473 RPM/V = 5676 RPM，目標超過上限沒有意義，直接夾取。
+    setTarget(rpm) { state.target = clamp(rpm, 0, 5676); },
     start() { running = true; last = 0; raf = requestAnimationFrame(step); },
     stop() { running = false; cancelAnimationFrame(raf); }
   };
@@ -646,7 +646,7 @@ function drawPhaseBanner(ctx, text, phase, flash) {
   ctx.restore();
 }
 
-// 自動模式：依序執行前進、取球、移動、射球，跑完顯示得分。
+// 自動模式：依序執行前進、取球、移動、射球，跑完顯示得分。計分採自動模式規則：離開起始線 +5 分，內側目標每球 +6 分。
 export function createAutonomousSim(canvas, statusEl) {
   const ctx = canvas.getContext("2d");
   const fit = makeFitter(canvas, ctx);
@@ -660,7 +660,7 @@ export function createAutonomousSim(canvas, statusEl) {
     state.frame += 1;
     if (state.phase === 0) {
       state.x = clamp(state.x + 2, 60, 200);
-      if (state.x >= 200) { state.phase = 1; state.balls = 3; state.phaseFrames = 0; }
+      if (state.x >= 200) { state.phase = 1; state.balls = 3; state.phaseFrames = 0; state.score += 5; }
     } else if (state.phase === 1) {
       state.x = clamp(state.x + 2, 200, 380);
       state.y = clamp(state.y - 1, 60, 150);
@@ -670,9 +670,9 @@ export function createAutonomousSim(canvas, statusEl) {
       state.phaseFrames += 1;
       if (state.phaseFrames >= 50) { state.phase = 3; state.phaseFrames = 0; }
     } else if (state.phase === 3) {
-      // 每 0.5 秒（25 幀）射一球，共 3 球。
+      // 每 0.5 秒（25 幀）射一球，共 3 球；自動模式內側目標每球 6 分。
       state.phaseFrames += 1;
-      if (state.balls > 0 && state.phaseFrames >= 25) { state.balls -= 1; state.score += 3; state.phaseFrames = 0; }
+      if (state.balls > 0 && state.phaseFrames >= 25) { state.balls -= 1; state.score += 6; state.phaseFrames = 0; }
       if (state.balls <= 0) state.phase = 4;
     }
 
@@ -689,7 +689,7 @@ export function createAutonomousSim(canvas, statusEl) {
     if (state.score > visual.prevScore) {
       burst(visual.particles, VIEW_W - 50, 60, "#fde047", 16);
       burst(visual.particles, VIEW_W - 50, 60, "#f97316", 10);
-      visual.floats.push({ x: VIEW_W - 50, y: 40, text: "+3", life: 1 });
+      visual.floats.push({ x: VIEW_W - 50, y: 40, text: "+" + (state.score - visual.prevScore), life: 1 });
       visual.prevScore = state.score;
     }
     for (let i = visual.shots.length - 1; i >= 0; i--) {
@@ -913,7 +913,7 @@ export function createShooterSim(canvas, statusEl) {
     });
 
     // 純視覺：命中粒子與 +3 漂浮字、飛輪轉動
-    visual.rot += (state.rpm / 4000) * 0.35;
+    visual.rot += (state.rpm / 6000) * 0.35;
     if (state.score > visual.prevScore) {
       burst(visual.particles, VIEW_W - 60, 80, "#fde047", 18);
       burst(visual.particles, VIEW_W - 60, 80, "#f97316", 12);

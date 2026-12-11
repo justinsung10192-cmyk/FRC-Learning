@@ -44,13 +44,13 @@ console.log("\n== B4 程式檢查：註解不算分，骨架給定的部分除�
 // 骨架本來就給定的部分（實碼，非註解）會通過，屬於預期內：
 // wpilib-1：4 個覆寫方法簽名都在骨架裡；wpilib-2：getX/getY 在骨架裡；
 // command-1：extends/execute/isFinished 簽名在骨架裡；command-2：extends＋import 的 ParallelCommandGroup；
-// sensors-1：return 0；sensors-2：new PIDController；ir-1：3500＋isReadyToShoot 方法宣告；
-// ir-2：extends＋建構子參數型別 Shooter。
+// sensors-1：無（起始碼 return 0 不再通過）；sensors-2：無（起始碼只有註解裡的 calculate 呼叫）；
+// ir-1：3500＋isReadyToShoot 方法宣告；ir-2：只剩 extends（ShootCommand 完整名稱不再被 Shooter 型別誤觸）。
 // 新增的 7 堂課（java-4、wpilib-3、command-3、sensors-3、sensors-4、ir-3、ir-4）與 Git 兩堂課（git-1、git-2）起始程式皆為 0 通過，
 // 是刻意設計：骨架只給類別外框，方法內容全部留空讓學員寫。
 const expectedStarter = {
   "java-1": 0, "java-2": 0, "java-3": 0, "java-4": 0, "wpilib-1": 4, "wpilib-2": 2, "wpilib-3": 0,
-  "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 1, "sensors-3": 0, "sensors-2": 1, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 2, "ir-4": 0, "git-1": 0, "git-2": 0
+  "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 0, "sensors-3": 0, "sensors-2": 0, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 1, "ir-4": 0, "git-1": 0, "git-2": 0
 };
 for (const lesson of LESSONS) {
   const results = runChecks(lesson.starterCode, lesson);
@@ -165,25 +165,25 @@ globalThis.window = {
 };
 function statusEl() { return { textContent: "" }; }
 
-console.log("\n== B6 飛輪：3500 收斂約 3476，目標上限 3840 ==");
+console.log("\n== B6 飛輪：3500 收斂約 3488，目標上限 5676 ==");
 const settled3500 = flywheelSettlesNearTarget(3500);
-check("3500 RPM 收斂", near(settled3500, 3476, 5), "實測 " + settled3500.toFixed(1) + " RPM");
-const settled3840 = flywheelSettlesNearTarget(3840);
-check("3840 RPM 可達就緒範圍", Math.abs(settled3840 - 3840) <= 50, "實測 " + settled3840.toFixed(1) + " RPM");
+check("3500 RPM 收斂", near(settled3500, 3488, 5), "實測 " + settled3500.toFixed(1) + " RPM");
+const settled5676 = flywheelSettlesNearTarget(5676);
+check("5676 RPM 可達就緒範圍", Math.abs(settled5676 - 5676) <= 50, "實測 " + settled5676.toFixed(1) + " RPM");
 {
   const { canvas } = fakeCanvas();
   const status = statusEl();
   const sim = createFlywheelSim(canvas, status);
-  sim.setTarget(3900);
+  sim.setTarget(6000);
   sim.start();
   rafCb(16);
   const m = status.textContent.match(/目標 (\d+) RPM/);
-  check("setTarget(3900) 夾取為 3840", m && Number(m[1]) === 3840, status.textContent);
+  check("setTarget(6000) 夾取為 5676", m && Number(m[1]) === 5676, status.textContent);
   sim.setTarget(3500);
   let ts = 16;
   for (let i = 0; i < 400; i++) { ts += 16.7; rafCb(ts); }
   const rpm = Number(status.textContent.match(/目前 (\d+) RPM/)[1]);
-  check("畫面飛輪 3500 收斂約 3476", near(rpm, 3476, 10), "實測 " + rpm + " RPM");
+  check("畫面飛輪 3500 收斂約 3488", near(rpm, 3488, 10), "實測 " + rpm + " RPM");
   check("收斂後顯示已就緒", status.textContent.includes("已就緒"));
   sim.stop();
 }
@@ -216,7 +216,7 @@ console.log("\n== B15 自動模式：整數幀數判斷，不跳拍 ==");
     const m = status.textContent.match(/階段：(.+?)，得分/);
     if (m && !transitions[m[1]]) transitions[m[1]] = i;
   }
-  check("285 幀左右完成、得分 9 分", status.textContent.includes("階段：完成") && status.textContent.includes("得分 9 分"), status.textContent);
+  check("285 幀左右完成、得分 23 分", status.textContent.includes("階段：完成") && status.textContent.includes("得分 23 分"), status.textContent);
   check("階段觸發幀數正確", near(transitions["移動到射擊點"] || 0, 70, 2) && near(transitions["瞄準"] || 0, 160, 2) && near(transitions["射球得分"] || 0, 210, 2) && near(transitions["完成"] || 0, 285, 2), JSON.stringify(transitions));
   sim.stop();
   const simSrc = read("frontend/simulations.js");
@@ -280,7 +280,7 @@ has(workerSrc, 'errorResponse("找不到這個帳號。", 404, request)', "B16�
 has(workerSrc, 'request.headers.get("X-Profile-Id")', "B11：後端 role 端點檢查 X-Profile-Id");
 has(workerSrc, "不能把全站最後一位管理者降級", "最後一位管理者防護");
 has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress 先建列、completed 預設 0");
-has(htmlSrc, 'max="3840"', "B6：飛輪輸入框上限 3840");
+has(htmlSrc, 'max="5676"', "B6：飛輪輸入框上限 5676");
 check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !htmlSrc.includes('id="view-deploy"') && !htmlSrc.includes('data-view="deploy"') && !appSrc.includes('"deploy"'));
 check("B12：index.html 不再寫 worker/ 執行 npm install", !htmlSrc.includes("在 <code>worker/</code> 執行"));
 has(readmeSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：README 安全提醒");

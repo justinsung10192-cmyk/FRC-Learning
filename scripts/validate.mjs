@@ -22,7 +22,7 @@ const ORIGINAL_IDS = ["java-1", "java-2", "java-3", "wpilib-1", "wpilib-2", "com
 check(ORIGINAL_IDS.every((id) => LESSONS.some((l) => l.id === id)), "原本 11 堂課的 id 全部保留（舊學員進度不斷）");
 check(LESSONS.every((l) => l.stageId && l.title && l.summary && l.content.length > 0), "每堂課都有階段、標題、摘要與教學內容");
 check(LESSONS.every((l) => l.content.length >= 8), "每堂課教學內容至少 8 段");
-check(LESSONS.every((l) => l.starterCode && l.starterCode.includes("// 練習：")), "每堂課起始程式都有「// 練習：」提示");
+check(LESSONS.every((l) => l.starterCode && (l.starterCode.includes("// 練習：") || l.starterCode.includes("# 練習："))), "每堂課起始程式都有「練習：」提示（Java 用 //、Shell 用 #）");
 check(LESSONS.every((l) => l.checks.length >= 3), "每堂課至少 3 項程式檢查");
 let detailsOk = true;
 let exerciseOk = true;
@@ -35,7 +35,7 @@ for (const lesson of LESSONS) {
   if (!lesson.exercises || lesson.exercises.length < 2) exerciseOk = false;
   for (const ex of lesson.exercises || []) {
     if (!ex.exampleCode || !ex.exampleNote || !ex.solution) exerciseOk = false;
-    if (!ex.starterCode || !ex.starterCode.includes("// 練習：")) exerciseOk = false;
+    if (!ex.starterCode || !(ex.starterCode.includes("// 練習：") || ex.starterCode.includes("# 練習："))) exerciseOk = false;
     if (!ex.checks || ex.checks.length < 2) exerciseOk = false;
     for (const c of ex.checks) {
       try { new RegExp(c.pattern); } catch { exerciseOk = false; }

@@ -635,9 +635,9 @@ document.getElementById("btn-flywheel-apply").addEventListener("click", () => {
   const raw = Number(document.getElementById("flywheel-target").value);
   if (Number.isNaN(raw)) { alert("請輸入數字目標轉速。"); return; }
   if (currentSim && currentSim.setTarget) currentSim.setTarget(raw);
-  if (raw > 3840) {
+  if (raw > 5676) {
     const status = document.getElementById("sim-status");
-    if (status) status.textContent = "目標超過物理上限 3840 RPM，已以 3840 RPM 計算。";
+    if (status) status.textContent = "目標超過物理上限 5676 RPM，已以 5676 RPM 計算。";
   }
 });
 
