@@ -275,8 +275,8 @@ has(appSrc, "function revealQuiz", "B14：送出後才公布答案（revealQuiz�
   check("B14：對錯只在送出後公布", revealQuizSrc.includes('"correct"') && revealQuizSrc.includes('"wrong"'));
 }
 has(appSrc, "後端連線失敗，已改用本機儲存", "B16：api() 失敗顯示清楚提示");
-has(workerSrc, 'errorResponse("找不到這筆繳交。", 404)', "B16：grade 不存在回 404");
-has(workerSrc, 'errorResponse("找不到這個帳號。", 404)', "B16：role 目標不存在回 404");
+has(workerSrc, 'errorResponse("找不到這筆繳交。", 404, request)', "B16：grade 不存在回 404");
+has(workerSrc, 'errorResponse("找不到這個帳號。", 404, request)', "B16：role 目標不存在回 404");
 has(workerSrc, 'request.headers.get("X-Profile-Id")', "B11：後端 role 端點檢查 X-Profile-Id");
 has(workerSrc, "不能把全站最後一位管理者降級", "最後一位管理者防護");
 has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress 先建列、completed 預設 0");
@@ -301,6 +301,26 @@ try {
   failures.push("test-backend.py");
   console.log((err.stdout || "") + (err.stderr || err.message));
 }
+
+console.log("\n== 後端端到端：本機 node:sqlite 跑真的 Worker ==");
+try {
+  const out = execFileSync("node", [join(root, "scripts/test-worker-local.mjs")], { encoding: "utf8" });
+  console.log(out.replace(/\n$/, ""));
+  check("test-worker-local.mjs 全部通過", /ALL WORKER LOCAL TESTS PASSED/.test(out));
+} catch (err) {
+  failed += 1;
+  failures.push("test-worker-local.mjs");
+  console.log((err.stdout || "") + (err.stderr || err.message));
+}
+
+// 壓力／邊緣／資安修補的靜態接線檢查
+has(workerSrc, "frc-learning.pages.dev", "資安：CORS 只允許正式前端網域");
+has(workerSrc, "請至少提供一項設定", "資安：設定空請求回 400");
+has(workerSrc, "找不到這份作業", "邊緣：繳交先查作業存在");
+has(workerSrc, "UNIQUE constraint failed", "邊緣：重複資料回 409、不洩漏細節");
+has(appSrc, "escapeHtml(a.id)", "資安：作業 id 插值先跳脫");
+has(appSrc, "escapeHtml(s.id)", "資安：繳交 id 插值先跳脫");
+has(appSrc, "escapeHtml(p.id)", "資安：帳號 id 插值先跳脫");
 
 console.log("\n================ 結果 ================");
 console.log("通過 " + passed + " 項，失敗 " + failed + " 項");

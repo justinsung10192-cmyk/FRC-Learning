@@ -315,7 +315,7 @@ function renderLessons() {
         <span class="badge ${done ? "done" : ""}">${done ? "已完成" : "未完成"}</span>
         ${l.simulation ? `<span class="badge">2D 模擬</span>` : ""}
         ${l.exercises ? `<span class="badge">實作 ${l.exercises.length} 題</span>` : ""}
-        <button data-lesson="${l.id}">進入課程</button>
+        <button data-lesson="${escapeHtml(l.id)}">進入課程</button>
       </div>`;
     }).join("");
     return `<h3>${escapeHtml(stage.title)}</h3><p class="muted">${escapeHtml(stage.description)}</p><div class="grid">${cards}</div>`;
@@ -662,8 +662,8 @@ function renderAssignments() {
       <p class="muted">對應課程：${escapeHtml((getLesson(a.lessonId) || {}).title || a.lessonId)}　截止：${escapeHtml(a.dueDate || "未設定")}</p>
       ${graded ? `<p>已批改：${graded.score} 分　評語：${escapeHtml(graded.comment || "")}</p>` : ""}
       <label>繳交內容（程式碼或文字說明）</label>
-      <textarea rows="4" id="submit-${a.id}" placeholder="貼上你的程式碼或寫下做法…"></textarea>
-      <button data-submit="${a.id}">繳交作業</button>
+      <textarea rows="4" id="submit-${escapeHtml(a.id)}" placeholder="貼上你的程式碼或寫下做法…"></textarea>
+      <button data-submit="${escapeHtml(a.id)}">繳交作業</button>
     </div>`;
   }).join("");
   box.querySelectorAll("[data-submit]").forEach((btn) => {
@@ -795,7 +795,7 @@ function renderAdmin() {
   document.getElementById("admin-stats").textContent = "帳號 " + profiles.length + " 人 · 作業 " + assignments.length + " 份 · 繳交 " + submissions.length + " 件 · 課程 " + LESSONS.length + " 堂";
 
   const lessonSelect = document.getElementById("new-assignment-lesson");
-  lessonSelect.innerHTML = LESSONS.map((l) => `<option value="${l.id}">第 ${l.number} 堂：${escapeHtml(l.title)}</option>`).join("");
+  lessonSelect.innerHTML = LESSONS.map((l) => `<option value="${escapeHtml(l.id)}">第 ${l.number} 堂：${escapeHtml(l.title)}</option>`).join("");
   document.getElementById("admin-assignment-list").innerHTML = assignments.length
     ? assignments.map((a) => `<p><strong>${escapeHtml(a.title)}</strong>（${escapeHtml((getLesson(a.lessonId) || {}).title || "")}）　截止：${escapeHtml(a.dueDate || "未設定")}</p>`).join("")
     : "<p class='muted'>尚未建立作業。</p>";
@@ -809,10 +809,10 @@ function renderAdmin() {
           <p class="muted">繳交者：${escapeHtml(p ? p.name : s.profileId)}　時間：${escapeHtml(s.createdAt)}</p>
           <pre>${escapeHtml(s.content)}</pre>
           <label>分數（0–100）</label>
-          <input type="number" min="0" max="100" value="${s.score != null ? s.score : ""}" id="score-${s.id}">
+          <input type="number" min="0" max="100" value="${s.score != null ? s.score : ""}" id="score-${escapeHtml(s.id)}">
           <label>評語</label>
-          <input type="text" value="${escapeHtml(s.comment || "")}" id="comment-${s.id}">
-          <button data-grade="${s.id}">儲存批改</button>
+          <input type="text" value="${escapeHtml(s.comment || "")}" id="comment-${escapeHtml(s.id)}">
+          <button data-grade="${escapeHtml(s.id)}">儲存批改</button>
         </div>`;
       }).join("")
     : "<p class='muted'>目前沒有繳交。</p>";
@@ -841,7 +841,7 @@ function renderAdmin() {
       <td>${escapeHtml(p.email)}</td>
       <td>${p.role === "admin" ? "管理者" : "學員"}</td>
       <td>
-        ${p.id === (currentProfile || {}).id ? "（你自己）" : `<button data-role="${p.id}" data-newrole="${p.role === "admin" ? "student" : "admin"}">改為${p.role === "admin" ? "學員" : "管理者"}</button>`}
+        ${p.id === (currentProfile || {}).id ? "（你自己）" : `<button data-role="${escapeHtml(p.id)}" data-newrole="${p.role === "admin" ? "student" : "admin"}">改為${p.role === "admin" ? "學員" : "管理者"}</button>`}
       </td>
     </tr>`).join("");
   document.querySelectorAll("[data-role]").forEach((btn) => {
