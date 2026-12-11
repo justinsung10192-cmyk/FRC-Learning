@@ -63,6 +63,10 @@ node scripts/validate.mjs
 4. **部署前端**：執行 `npx wrangler pages deploy frontend --project-name frc-learning`，或在 Pages 後台把儲存庫連起來，建置目錄設為 `frontend`。
 5. **設定與驗收**：把前端 `app.js` 的 `API_BASE` 改成你的 Workers 網址，重新部署；建立第一個帳號，它會自動成為初始管理者，再進管理後台確認作業、進度與環境設定都能正常運作。
 
+## 安全提醒
+
+本站帳號免密碼、後端不做身份驗證，僅供教學／小班內使用，請勿放敏感資料。角色指派只有簡易防護（呼叫者須帶管理者帳號 id），可被偽造，不是真正鑑權。
+
 ## 授權
 
 本專案為教學用途，歡迎自由使用與修改。

@@ -106,6 +106,7 @@ textarea.code {
 .quiz-q .options button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
 .quiz-q .options button.correct { border-color: var(--green); background: #052e16; }
 .quiz-q .options button.wrong { border-color: var(--red); background: #450a0a; }
+.quiz-q .options button.selected { border-color: var(--accent); background: #3a2f0b; }
 .explain { background: #0f172a; border-left: 3px solid var(--accent); padding: 8px 12px; border-radius: 0 8px 8px 0; font-size: 14px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }

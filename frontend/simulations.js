@@ -72,7 +72,16 @@ function drawTarget(ctx, x, y, label) {
   ctx.fillText(label, x, y + 4);
 }
 
-// 底盤駕駛：方向鍵控制，速度夾取，場地邊界限制。
+function normalizeKey(key) {
+  const k = key.toLowerCase();
+  if (k === "arrowup") return "w";
+  if (k === "arrowdown") return "s";
+  if (k === "arrowleft") return "a";
+  if (k === "arrowright") return "d";
+  return k;
+}
+
+// 底盤駕駛：方向鍵或 WASD 控制，速度夾取，場地邊界限制。
 export function createChassisSim(canvas) {
   const ctx = canvas.getContext("2d");
   const state = { x: 120, y: 150, angle: 0, speed: 0, keys: {} };
@@ -95,8 +104,11 @@ export function createChassisSim(canvas) {
     if (running) raf = requestAnimationFrame(step);
   }
 
-  function onKeyDown(e) { state.keys[e.key.toLowerCase()] = true; }
-  function onKeyUp(e) { state.keys[e.key.toLowerCase()] = false; }
+  function onKeyDown(e) {
+    if (e.key.startsWith("Arrow")) e.preventDefault();
+    state.keys[normalizeKey(e.key)] = true;
+  }
+  function onKeyUp(e) { state.keys[normalizeKey(e.key)] = false; }
 
   return {
     start() {
@@ -163,7 +175,8 @@ export function createFlywheelSim(canvas, statusEl) {
   }
 
   return {
-    setTarget(rpm) { state.target = clamp(rpm, 0, 5000); },
+    // 物理上限：12V × 320 RPM/V = 3840 RPM，目標超過上限沒有意義，直接夾取。
+    setTarget(rpm) { state.target = clamp(rpm, 0, 3840); },
     start() { running = true; last = 0; raf = requestAnimationFrame(step); },
     stop() { running = false; cancelAnimationFrame(raf); }
   };
@@ -172,24 +185,28 @@ export function createFlywheelSim(canvas, statusEl) {
 // 自動模式：依序執行前進、取球、移動、射球，跑完顯示得分。
 export function createAutonomousSim(canvas, statusEl) {
   const ctx = canvas.getContext("2d");
-  const state = { phase: 0, x: 60, y: 150, score: 0, balls: 0, t: 0 };
+  const state = { phase: 0, x: 60, y: 150, score: 0, balls: 0, frame: 0, phaseFrames: 0 };
   const phases = ["前進取球", "移動到射擊點", "瞄準", "射球得分", "完成"];
   let running = false;
   let raf = 0;
 
   function step() {
-    state.t += 0.02;
+    state.frame += 1;
     if (state.phase === 0) {
       state.x = clamp(state.x + 2, 60, 200);
-      if (state.x >= 200) { state.phase = 1; state.balls = 3; }
+      if (state.x >= 200) { state.phase = 1; state.balls = 3; state.phaseFrames = 0; }
     } else if (state.phase === 1) {
       state.x = clamp(state.x + 2, 200, 380);
       state.y = clamp(state.y - 1, 60, 150);
-      if (state.x >= 380) state.phase = 2;
+      if (state.x >= 380) { state.phase = 2; state.phaseFrames = 0; }
     } else if (state.phase === 2) {
-      if (state.t % 1 < 0.02) state.phase = 3;
+      // 瞄準 1 秒（50 幀，每幀 0.02 秒），用整數幀數判斷，不用浮點數取餘。
+      state.phaseFrames += 1;
+      if (state.phaseFrames >= 50) { state.phase = 3; state.phaseFrames = 0; }
     } else if (state.phase === 3) {
-      if (state.balls > 0 && state.t % 0.5 < 0.02) { state.balls -= 1; state.score += 3; }
+      // 每 0.5 秒（25 幀）射一球，共 3 球。
+      state.phaseFrames += 1;
+      if (state.balls > 0 && state.phaseFrames >= 25) { state.balls -= 1; state.score += 3; state.phaseFrames = 0; }
       if (state.balls <= 0) state.phase = 4;
     }
     drawField(ctx, canvas.width, canvas.height);
@@ -205,7 +222,7 @@ export function createAutonomousSim(canvas, statusEl) {
   }
 
   return {
-    start() { running = true; state.phase = 0; state.x = 60; state.y = 150; state.score = 0; state.balls = 0; state.t = 0; raf = requestAnimationFrame(step); },
+    start() { running = true; state.phase = 0; state.x = 60; state.y = 150; state.score = 0; state.balls = 0; state.frame = 0; state.phaseFrames = 0; raf = requestAnimationFrame(step); },
     stop() { running = false; cancelAnimationFrame(raf); }
   };
 }
@@ -213,7 +230,7 @@ export function createAutonomousSim(canvas, statusEl) {
 // 2020 射手：飛輪加速到 3500 RPM 後射球，命中內側目標得 3 分。
 export function createShooterSim(canvas, statusEl) {
   const ctx = canvas.getContext("2d");
-  const state = { rpm: 0, target: 3500, score: 0, shots: 0, balls: [0, 0, 0], flying: [] };
+  const state = { rpm: 0, target: 3500, score: 0, shots: 0, balls: [0, 0, 0], flying: [], ticks: 0 };
   let running = false;
   let raf = 0;
   let last = 0;
@@ -225,11 +242,14 @@ export function createShooterSim(canvas, statusEl) {
     state.rpm = next.rpm;
     const ready = Math.abs(state.rpm - state.target) <= 50;
     if (ready && state.shots < 3 && state.ticks % 30 === 0) {
-      state.flying.push({ x: 80, y: 200, vx: 6, vy: -3 });
+      // 球以拋物線飛向內側目標（起點 80,200；初速 vx=6、vy=-5.6，每幀重力 +0.1），
+      // 約 84 幀後抵達 x=580、y≈78，落在目標判定範圍內。
+      state.flying.push({ x: 80, y: 200, vx: 6, vy: -5.6 });
       state.shots += 1;
     }
-    state.ticks = (state.ticks || 0) + 1;
+    state.ticks += 1;
     state.flying = state.flying.filter((ball) => {
+      ball.vy += 0.1;
       ball.x += ball.vx;
       ball.y += ball.vy;
       if (ball.x >= canvas.width - 60 && Math.abs(ball.y - 80) < 30) {

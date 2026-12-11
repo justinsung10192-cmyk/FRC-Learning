@@ -1,6 +1,8 @@
 // FRC 程式教學網站後端：Cloudflare Workers + D1
 // API：profiles、assignments、submissions、progress、settings、attempts
 // 帳號：本站帳號（姓名＋Email、免密碼），第一個建立的帳號固定為初始管理者。
+// 提醒：本站帳號免密碼，後端不做真正身份驗證，僅供教學／小班內使用，請勿放敏感資料。
+// 角色指派只有簡易防護：呼叫者須帶 X-Profile-Id 且為現有管理者（可被偽造，不是真正鑑權）。
 // CORS 允許前端網域呼叫；正式部署時請把 ALLOW_ORIGIN 改成你的 Pages 網址。
 
 const ALLOW_ORIGIN = "*";
@@ -9,7 +11,7 @@ function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": ALLOW_ORIGIN,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Profile-Id",
     "Content-Type": "application/json"
   };
 }
@@ -73,6 +75,18 @@ export default {
     if (request.method === "POST" && roleMatch) {
       const body = await readJson(request);
       if (!body || (body.role !== "admin" && body.role !== "student")) return errorResponse("角色必須是 admin 或 student。");
+      // 簡易防護（非真正鑑權，可被偽造）：呼叫者須帶 X-Profile-Id，且該帳號是現有管理者。
+      const callerId = request.headers.get("X-Profile-Id");
+      if (!callerId) return errorResponse("缺少管理者身份（X-Profile-Id）。", 403);
+      const caller = await env.DB.prepare("SELECT id, role FROM profiles WHERE id = ?").bind(callerId).first();
+      if (!caller || caller.role !== "admin") return errorResponse("只有管理者可以指派角色。", 403);
+      const target = await env.DB.prepare("SELECT id, role FROM profiles WHERE id = ?").bind(roleMatch[1]).first();
+      if (!target) return errorResponse("找不到這個帳號。", 404);
+      // 最後一位管理者防護：不能把全站唯一的管理者降級。
+      if (body.role === "student" && target.role === "admin") {
+        const adminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles WHERE role = 'admin'").first();
+        if (adminCount.n <= 1) return errorResponse("不能把全站最後一位管理者降級，請先指派另一位管理者。", 400);
+      }
       await env.DB.prepare("UPDATE profiles SET role = ? WHERE id = ?").bind(body.role, roleMatch[1]).run();
       return jsonResponse({ ok: true });
     }
@@ -112,6 +126,8 @@ export default {
       const body = await readJson(request);
       const score = Number(body && body.score);
       if (Number.isNaN(score) || score < 0 || score > 100) return errorResponse("分數必須在 0 到 100 之間。");
+      const target = await env.DB.prepare("SELECT id FROM submissions WHERE id = ?").bind(gradeMatch[1]).first();
+      if (!target) return errorResponse("找不到這筆繳交。", 404);
       await env.DB.prepare("UPDATE submissions SET score = ?, comment = ? WHERE id = ?")
         .bind(score, (body && body.comment) || "", gradeMatch[1]).run();
       return jsonResponse({ ok: true });
@@ -121,15 +137,18 @@ export default {
     if (request.method === "POST" && path === "/api/progress") {
       const body = await readJson(request);
       if (!requireFields(body, ["lessonId", "profileId"])) return errorResponse("缺少課程或帳號。");
+      const completed = body.completed === true ? 1 : (body.completed === false ? 0 : null);
+      const quizScore = body.quizScore != null ? Number(body.quizScore) : null;
+      if (quizScore != null && (Number.isNaN(quizScore) || quizScore < 0 || quizScore > 100)) return errorResponse("測驗分數必須在 0 到 100 之間。");
+      const now = new Date().toISOString();
+      // 先確保資料列存在（completed 預設 0，絕不寫入 NULL，否則 NOT NULL 檢查會失敗），
+      // 再依傳入的欄位更新；沒傳的欄位保留原本的值，不會把已完成的狀態蓋回 0。
       await env.DB.prepare(
-        "INSERT INTO lesson_progress (profile_id, lesson_id, completed, quiz_score, updated_at) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT(profile_id, lesson_id) DO UPDATE SET completed = COALESCE(excluded.completed, lesson_progress.completed), quiz_score = COALESCE(excluded.quiz_score, lesson_progress.quiz_score), updated_at = excluded.updated_at"
-      ).bind(
-        body.profileId, body.lessonId,
-        body.completed === true ? 1 : (body.completed === false ? 0 : null),
-        body.quizScore != null ? Number(body.quizScore) : null,
-        new Date().toISOString()
-      ).run();
+        "INSERT OR IGNORE INTO lesson_progress (profile_id, lesson_id, completed, quiz_score, updated_at) VALUES (?, ?, 0, NULL, ?)"
+      ).bind(body.profileId, body.lessonId, now).run();
+      await env.DB.prepare(
+        "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN ? ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN ? ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
+      ).bind(completed, completed, quizScore, quizScore, now, body.profileId, body.lessonId).run();
       return jsonResponse({ ok: true });
     }
 

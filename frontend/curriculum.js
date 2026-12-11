@@ -341,7 +341,7 @@ public class FlywheelPID {
 }`,
     checks: [
       { id: "c1", label: "目標轉速設為 3500", pattern: "3500", hint: "把 targetRpm 設為 3500。" },
-      { id: "c2", label: "判斷轉速在容許範圍內", pattern: "Math\\.abs\\s*\\(", hint: "用 Math.abs(currentRpm - targetRpm) <= 50 判斷是否就緒。" },
+      { id: "c2", label: "判斷轉速在容許範圍內", pattern: "(Math\\.abs\\s*\\(|currentRpm\\s*>=\\s*targetRpm\\s*-\\s*50|targetRpm\\s*-\\s*50\\s*<=?\\s*currentRpm)", hint: "用 Math.abs(currentRpm - targetRpm) <= 50，或用區間比較 currentRpm >= targetRpm - 50 && currentRpm <= targetRpm + 50 判斷是否就緒。" },
       { id: "c3", label: "射球前檢查是否就緒", pattern: "isReadyToShoot\\s*\\(\\s*\\)", hint: "在 shoot() 裡先呼叫 isReadyToShoot() 確認轉速足夠。" }
     ],
     quiz: [
