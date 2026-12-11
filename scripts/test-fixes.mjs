@@ -46,11 +46,11 @@ console.log("\n== B4 程式檢查：註解不算分，骨架給定的部分除�
 // command-1：extends/execute/isFinished 簽名在骨架裡；command-2：extends＋import 的 ParallelCommandGroup；
 // sensors-1：return 0；sensors-2：new PIDController；ir-1：3500＋isReadyToShoot 方法宣告；
 // ir-2：extends＋建構子參數型別 Shooter。
-// 新增的 7 堂課（java-4、wpilib-3、command-3、sensors-3、sensors-4、ir-3、ir-4）起始程式皆為 0 通過，
+// 新增的 7 堂課（java-4、wpilib-3、command-3、sensors-3、sensors-4、ir-3、ir-4）與 Git 兩堂課（git-1、git-2）起始程式皆為 0 通過，
 // 是刻意設計：骨架只給類別外框，方法內容全部留空讓學員寫。
 const expectedStarter = {
   "java-1": 0, "java-2": 0, "java-3": 0, "java-4": 0, "wpilib-1": 4, "wpilib-2": 2, "wpilib-3": 0,
-  "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 1, "sensors-3": 0, "sensors-2": 1, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 2, "ir-4": 0
+  "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 1, "sensors-3": 0, "sensors-2": 1, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 2, "ir-4": 0, "git-1": 0, "git-2": 0
 };
 for (const lesson of LESSONS) {
   const results = runChecks(lesson.starterCode, lesson);
@@ -128,7 +128,7 @@ for (const lesson of LESSONS) {
       runChecks(ex.starterCode, { checks: ex.checks }).every((r) => !r.passed));
   }
 }
-check("實作題共 50 道", exTotal === 50);
+check("實作題共 56 道", exTotal === 56);
 check("前端有逐行說明互動（renderAnnotatedExample／showLineNote）",
   appSrc.includes("function renderAnnotatedExample") && appSrc.includes("function showLineNote") && appSrc.includes("code-line"));
 check("前端有實作題互動（renderExercises）", appSrc.includes("function renderExercises") && appSrc.includes("data-ex-check"));
@@ -136,7 +136,7 @@ check("前端有教學細節渲染（renderDetails）", appSrc.includes("functio
 {
   const htmlSrc = read("frontend/index.html");
   check("課程頁有逐行說明與實作題容器", htmlSrc.includes('id="annotated-code"') && htmlSrc.includes('id="exercise-list"') && htmlSrc.includes('id="lesson-details"'));
-  check("課程總覽改為 18 堂", htmlSrc.includes("18 堂課") && htmlSrc.includes("0 / 18 堂"));
+  check("課程總覽改為 20 堂", htmlSrc.includes("20 堂課") && htmlSrc.includes("0 / 20 堂"));
 }
 
 // ---- 假 Canvas / rAF / window，實測模擬 ----
@@ -281,7 +281,7 @@ has(workerSrc, 'request.headers.get("X-Profile-Id")', "B11：後端 role 端點�
 has(workerSrc, "不能把全站最後一位管理者降級", "最後一位管理者防護");
 has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress 先建列、completed 預設 0");
 has(htmlSrc, 'max="3840"', "B6：飛輪輸入框上限 3840");
-has(htmlSrc, "在專案根目錄執行", "B12：部署指南步驟 3 改為專案根目錄");
+check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !htmlSrc.includes('id="view-deploy"') && !htmlSrc.includes('data-view="deploy"') && !appSrc.includes('"deploy"'));
 check("B12：index.html 不再寫 worker/ 執行 npm install", !htmlSrc.includes("在 <code>worker/</code> 執行"));
 has(readmeSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：README 安全提醒");
 has(htmlSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：管理後台畫面安全提醒");

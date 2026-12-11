@@ -1,4 +1,4 @@
-// 完整性驗證：課程 18 堂、模擬 5 種、檢查 regex 可編譯、測驗答案與解說完整、
+// 完整性驗證：課程 20 堂、模擬 5 種、檢查 regex 可編譯、測驗答案與解說完整、
 // 實作題與逐行說明完整、全站檔案不得出現禁止字樣。執行：node scripts/validate.mjs
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -16,8 +16,8 @@ function check(ok, message) {
 }
 
 check(STAGES.length === 5, "階段共 5 個（實際 " + STAGES.length + "）");
-check(LESSONS.length === 18, "課程共 18 堂（實際 " + LESSONS.length + "）");
-check(new Set(LESSONS.map((l) => l.id)).size === 18, "課程 id 不重複");
+check(LESSONS.length === 20, "課程共 20 堂（實際 " + LESSONS.length + "）");
+check(new Set(LESSONS.map((l) => l.id)).size === 20, "課程 id 不重複");
 const ORIGINAL_IDS = ["java-1", "java-2", "java-3", "wpilib-1", "wpilib-2", "command-1", "command-2", "sensors-1", "sensors-2", "ir-1", "ir-2"];
 check(ORIGINAL_IDS.every((id) => LESSONS.some((l) => l.id === id)), "原本 11 堂課的 id 全部保留（舊學員進度不斷）");
 check(LESSONS.every((l) => l.stageId && l.title && l.summary && l.content.length > 0), "每堂課都有階段、標題、摘要與教學內容");

@@ -188,7 +188,7 @@ async function refreshFromBackend() {
 }
 
 // ---- 檢視切換 ----
-const VIEWS = ["account", "lessons", "lesson", "assignments", "admin", "ai", "deploy"];
+const VIEWS = ["account", "lessons", "lesson", "assignments", "admin", "ai"];
 function showView(name) {
   // 切換畫面時一律停止模擬（離開課程頁才停；進入課程頁時模擬剛建立好，不能停）。
   if (name !== "lesson" && currentSim) { currentSim.stop(); currentSim = null; }

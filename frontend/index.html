@@ -15,7 +15,6 @@
       <button data-view="assignments">作業</button>
       <button data-view="admin" id="nav-admin" class="hidden">管理後台</button>
       <button data-view="ai">AI 除錯</button>
-      <button data-view="deploy">部署指南</button>
       <button data-view="account" id="nav-account">建立帳號 / 登入</button>
     </nav>
   </header>
@@ -43,10 +42,10 @@
     <!-- 課程總覽 -->
     <section class="card" id="view-lessons">
       <h2>課程總覽</h2>
-      <p class="muted">5 個階段、18 堂課。點進一堂課可以看教學內容、範例程式碼逐行說明、寫 Java 程式、做實作題、執行程式檢查、做測驗、玩 2D 模擬。</p>
+      <p class="muted">5 個階段、20 堂課。點進一堂課可以看教學內容、範例程式碼逐行說明、寫 Java 程式、做實作題、執行程式檢查、做測驗、玩 2D 模擬。</p>
       <div>
         <span class="muted">我的完成率：</span>
-        <span id="my-progress-text">0 / 18 堂</span>
+        <span id="my-progress-text">0 / 20 堂</span>
         <div class="progress-bar"><div id="my-progress-bar" style="width: 0%"></div></div>
       </div>
       <div id="stage-list"></div>
@@ -214,19 +213,6 @@
       </div>
     </section>
 
-    <!-- 部署指南 -->
-    <section class="card hidden" id="view-deploy">
-      <h2>部署指南</h2>
-      <p class="muted">本站帳號系統，不連接任何外部帳號。部署分成五步：</p>
-      <ol>
-        <li><strong>建立儲存庫：</strong>把這個專案推到你的儲存庫 main 分支。</li>
-        <li><strong>建立 D1 資料庫：</strong>執行 <code>wrangler d1 create frc-learning-db</code>，把回傳的 database_id 填入 <code>wrangler.toml</code>，再執行 <code>wrangler d1 migrations apply frc-learning-db --remote</code>。</li>
-        <li><strong>部署後端：</strong>在專案根目錄執行 <code>npm install</code>，再執行 <code>npx wrangler deploy</code>，記下 Workers 的網址。</li>
-        <li><strong>部署前端：</strong>在專案根目錄執行 <code>npx wrangler pages deploy frontend --project-name frc-learning</code>，或在 Pages 後台把儲存庫連起來，建置目錄設為 <code>frontend</code>。</li>
-        <li><strong>設定與驗收：</strong>把前端 <code>app.js</code> 的 <code>API_BASE</code> 改成你的 Workers 網址，重新部署；建立第一個帳號，它會自動成為初始管理者，再進管理後台確認作業、進度與環境設定都能正常運作。</li>
-      </ol>
-      <p class="muted">本機開發：前端直接用靜態伺服器開啟 <code>frontend/</code> 即可，後端 API 沒有回應時會自動改用瀏覽器 localStorage 備援，不影響上課。</p>
-    </section>
   </main>
 
   <footer>FRC 程式教學網站 · Java · WPILib 2026 · 2020 Infinite Recharge</footer>
