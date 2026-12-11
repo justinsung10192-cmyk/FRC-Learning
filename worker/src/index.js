@@ -265,6 +265,76 @@ async function makeVapidJwt(env, audience) {
   return `${unsigned}.${base64UrlEncode(sig)}`;
 }
 
+// ---- Web Push payload 加密：RFC 8291（ECDH + HKDF）＋ RFC 8188 aes128gcm ----
+// 全部用 WebCrypto，不用 web-push 套件。單一 record（rs=4096），
+// 明文尾端加 0x02 分隔填充（最後一個 record 的標記）。
+function concatBytes(...parts) {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+}
+
+async function hkdf(ikmBytes, saltBytes, infoBytes, lengthBytes) {
+  const baseKey = await crypto.subtle.importKey("raw", ikmBytes, "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: saltBytes, info: infoBytes },
+    baseKey,
+    lengthBytes * 8
+  );
+  return new Uint8Array(bits);
+}
+
+// sub：{ p256dh, auth }（皆 base64url）；plaintext：Uint8Array。
+// 回傳 aes128gcm 編碼的 body：salt(16) || rs(4, BE) || keyid 長度(1) ||
+// 伺服器臨時公鑰(65) || AES-128-GCM 密文（含 16 bytes tag）。
+async function encryptPushPayload(sub, plaintext) {
+  const uaPublic = base64UrlDecode(sub.p256dh);
+  const authSecret = base64UrlDecode(sub.auth);
+  if (uaPublic.length !== 65 || uaPublic[0] !== 0x04) throw new Error("invalid p256dh");
+  if (authSecret.length < 16) throw new Error("invalid auth secret");
+  // 單一 record：明文 + 0x02 分隔 + GCM tag(16) 必須放得進 rs=4096。
+  if (plaintext.length + 1 + 16 > 4096) throw new Error("push payload too large");
+
+  // 伺服器臨時 ECDH 金鑰對（每則通知一把，公鑰放進 body 的 keyid）。
+  const serverKeys = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]
+  );
+  const serverPublic = new Uint8Array(await crypto.subtle.exportKey("raw", serverKeys.publicKey));
+  const uaKey = await crypto.subtle.importKey(
+    "raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []
+  );
+  const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "ECDH", public: uaKey }, serverKeys.privateKey, 256
+  ));
+
+  // RFC 8291 §3.3：IKM = HKDF(salt=auth_secret, IKM=ecdh_secret,
+  // info="WebPush: info\0" || ua_public || as_public, L=32)
+  const keyInfo = concatBytes(
+    new TextEncoder().encode("WebPush: info\0"), uaPublic, serverPublic
+  );
+  const ikm = await hkdf(ecdhSecret, authSecret, keyInfo, 32);
+
+  // RFC 8188 §2.2：CEK 與 NONCE 由 IKM 以隨機 salt 衍生。
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(ikm, salt, new TextEncoder().encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(ikm, salt, new TextEncoder().encode("Content-Encoding: nonce\0"), 12);
+
+  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+  const record = concatBytes(plaintext, new Uint8Array([0x02]));
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce, tagLength: 128 }, aesKey, record
+  ));
+
+  const header = new Uint8Array(16 + 4 + 1 + serverPublic.length);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, 4096, false); // rs，big-endian
+  header[20] = serverPublic.length; // keyid 長度（65）
+  header.set(serverPublic, 21);
+  return concatBytes(header, ciphertext);
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -1110,7 +1180,7 @@ async function handleFetch(request, env) {
     void allowed;
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return errorResponse("推播服務尚未設定，請稍後再試。", 503, request);
     const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions").all();
-    const payload = JSON.stringify({ title: body.title, body: body.body || "", url: body.url || "/" });
+    const payload = new TextEncoder().encode(JSON.stringify({ title: body.title, body: body.body || "", url: body.url || "/" }));
     const jwtByOrigin = new Map();
     let sent = 0;
     let failed = 0;
@@ -1118,21 +1188,27 @@ async function handleFetch(request, env) {
       try {
         const origin = new URL(sub.endpoint).origin;
         if (!jwtByOrigin.has(origin)) jwtByOrigin.set(origin, await makeVapidJwt(env, origin));
-        // 注意：本機測試不實際加密 payload；此處只做到為每筆訂閱產生正確的
-        // VAPID Authorization 標頭並 fetch。正式發送前須補上 ECDH aes128gcm 加密，
-        // 否則推播服務會因無法解密而拒收（計入 failed）。
+        // RFC 8291 + RFC 8188：每筆訂閱用其 p256dh/auth 分別加密，
+        // body 為 aes128gcm 編碼的密文，推播服務無法讀取內容。
+        const encrypted = await encryptPushPayload(sub, payload);
         const res = await fetch(sub.endpoint, {
           method: "POST",
           headers: {
             Authorization: `vapid t=${jwtByOrigin.get(origin)}, k=${env.VAPID_PUBLIC_KEY}`,
             "Content-Encoding": "aes128gcm",
-            "Content-Type": "application/json",
+            "Content-Type": "application/octet-stream",
             TTL: "86400"
           },
-          body: payload
+          body: encrypted
         });
         if (res.ok || res.status === 201) sent += 1;
-        else failed += 1;
+        else {
+          failed += 1;
+          // 404/410 表示訂閱已失效（瀏覽器取消或過期），清掉避免之後每次都失敗。
+          if (res.status === 404 || res.status === 410) {
+            await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+          }
+        }
       } catch {
         failed += 1;
       }
