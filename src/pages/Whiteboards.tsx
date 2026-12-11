@@ -1,0 +1,481 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { ArrowLeft, Plus, RefreshCcw, StickyNote as StickyNoteIcon, Trash2, Users, X } from "lucide-react";
+import { toast } from "sonner";
+import { useProfile } from "@/context/ProfileContext";
+import { useUserRole } from "@/hooks/use-user-role";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { STICKY_COLORS } from "@/lib/constants";
+import { formatDate } from "@/lib/format";
+import type { StickyNote, Whiteboard } from "@/lib/types";
+
+const EMPTY_FORM = { title: "", board_type: "personal" as "personal" | "shared", event_tag: "" };
+
+export default function Whiteboards() {
+  const { profile } = useProfile();
+  const { canModerate, isAdmin } = useUserRole();
+  const [boards, setBoards] = useState<Whiteboard[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [activeBoard, setActiveBoard] = useState<Whiteboard | null>(null);
+  const [notes, setNotes] = useState<StickyNote[]>([]);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [busy, setBusy] = useState(false);
+
+  const [deleting, setDeleting] = useState<Whiteboard | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const activeIdRef = useRef<string | null>(null);
+  const notesRef = useRef<StickyNote[]>([]);
+  const draggingRef = useRef(false);
+  const dragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+
+  const loadBoards = useCallback(async () => {
+    if (!profile) return;
+    try {
+      const data = await apiGet("/api/whiteboards");
+      setBoards(asArray<Whiteboard>(data, "whiteboards"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "讀取白板失敗");
+    } finally {
+      setLoading(false);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    void loadBoards();
+  }, [loadBoards]);
+
+  // Realtime 改輪詢：每 10 秒重抓一次（見 MERGE_PLAN §4）
+  useEffect(() => {
+    const timer = window.setInterval(() => void loadBoards(), 10_000);
+    return () => window.clearInterval(timer);
+  }, [loadBoards]);
+
+  // 輪詢回來時，若正在看的白板有更新且未拖曳中，同步便利貼
+  useEffect(() => {
+    if (!activeIdRef.current || draggingRef.current) return;
+    const next = boards.find((b) => b.id === activeIdRef.current);
+    if (!next) return;
+    const nextNotes = next.scene_data?.notes ?? [];
+    if (JSON.stringify(nextNotes) !== JSON.stringify(notesRef.current)) {
+      setNotes(nextNotes);
+    }
+  }, [boards]);
+
+  const canEdit = activeBoard
+    ? activeBoard.board_type === "personal"
+      ? activeBoard.owner_id === profile?.id
+      : canModerate
+    : false;
+
+  function openBoard(board: Whiteboard) {
+    setActiveBoard(board);
+    activeIdRef.current = board.id;
+    setNotes(board.scene_data?.notes ?? []);
+  }
+
+  function closeBoard() {
+    setActiveBoard(null);
+    activeIdRef.current = null;
+    setNotes([]);
+  }
+
+  async function persistNotes(next: StickyNote[]) {
+    notesRef.current = next;
+    setNotes(next);
+    if (!activeBoard) return;
+    try {
+      await apiPut(`/api/whiteboards/${encodeURIComponent(activeBoard.id)}`, {
+        sceneData: { notes: next },
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "儲存白板失敗");
+    }
+  }
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    setBusy(true);
+    try {
+      await apiPost("/api/whiteboards", {
+        title: form.title.trim(),
+        boardType: form.board_type,
+        eventTag: form.event_tag.trim() || null,
+        sceneData: { notes: [] },
+        isPublicView: form.board_type === "shared",
+      });
+    } catch (err) {
+      setBusy(false);
+      toast.error(err instanceof Error ? err.message : "建立白板失敗");
+      return;
+    }
+    setBusy(false);
+    toast.success("白板已建立");
+    setCreateOpen(false);
+    setForm(EMPTY_FORM);
+    void loadBoards();
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await apiDelete(`/api/whiteboards/${encodeURIComponent(deleting.id)}`);
+    } catch (err) {
+      setDeleteBusy(false);
+      toast.error(err instanceof Error ? err.message : "刪除白板失敗");
+      return;
+    }
+    setDeleteBusy(false);
+    toast.success("白板已刪除");
+    setDeleting(null);
+    if (activeBoard?.id === deleting.id) closeBoard();
+    void loadBoards();
+  }
+
+  function addNote() {
+    if (!activeBoard || !canEdit) return;
+    const i = notesRef.current.length;
+    const note: StickyNote = {
+      id: crypto.randomUUID(),
+      x: 40 + (i % 5) * 28,
+      y: 40 + (i % 5) * 28,
+      w: 220,
+      h: 160,
+      text: "",
+      color: STICKY_COLORS[i % STICKY_COLORS.length],
+    };
+    void persistNotes([...notesRef.current, note]);
+  }
+
+  function deleteNote(id: string) {
+    void persistNotes(notesRef.current.filter((n) => n.id !== id));
+  }
+
+  function updateNoteText(id: string, text: string) {
+    void persistNotes(notesRef.current.map((n) => (n.id === id ? { ...n, text } : n)));
+  }
+
+  function startDrag(e: ReactPointerEvent<HTMLDivElement>, note: StickyNote) {
+    if (!canEdit) return;
+    e.preventDefault();
+    draggingRef.current = true;
+    dragRef.current = {
+      id: note.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: note.x,
+      origY: note.y,
+    };
+
+    const move = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = ev.clientX - d.startX;
+      const dy = ev.clientY - d.startY;
+      const next = notesRef.current.map((n) =>
+        n.id === d.id
+          ? { ...n, x: Math.max(0, d.origX + dx), y: Math.max(0, d.origY + dy) }
+          : n,
+      );
+      notesRef.current = next;
+      setNotes(next);
+    };
+
+    const up = () => {
+      draggingRef.current = false;
+      dragRef.current = null;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      void persistNotes(notesRef.current);
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  const canDelete = (board: Whiteboard) => board.owner_id === profile?.id || isAdmin;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="白板"
+        description="以拖曳便條進行協作與發想"
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => void loadBoards()}>
+              <RefreshCcw className="mr-2 h-4 w-4" />
+              重新整理
+            </Button>
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              新增白板
+            </Button>
+          </div>
+        }
+      />
+
+      {activeBoard ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="sm" className="rounded-xl" onClick={closeBoard}>
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                返回列表
+              </Button>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-bold">{activeBoard.title}</h2>
+                  <Badge variant={activeBoard.board_type === "shared" ? "default" : "outline"}>
+                    {activeBoard.board_type === "shared" ? "共享白板" : "個人白板"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {activeBoard.event_tag ? `${activeBoard.event_tag} · ` : ""}
+                  {formatDate(activeBoard.updated_at, true)} 更新
+                </p>
+              </div>
+            </div>
+            {canEdit && (
+              <Button onClick={addNote}>
+                <Plus className="mr-2 h-4 w-4" />
+                新增便條
+              </Button>
+            )}
+          </div>
+
+          <div className="relative h-[70vh] overflow-hidden rounded-2xl border bg-muted/40">
+            {notes.map((note) => (
+              <div
+                key={note.id}
+                className="absolute flex flex-col overflow-hidden rounded-xl shadow-md"
+                style={{
+                  left: note.x,
+                  top: note.y,
+                  width: note.w,
+                  height: note.h,
+                  backgroundColor: note.color,
+                }}
+              >
+                <div
+                  className={`flex shrink-0 items-center justify-between px-2 py-1 ${
+                    canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+                  }`}
+                  onPointerDown={(e) => startDrag(e, note)}
+                >
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {canEdit ? "拖曳移動" : ""}
+                  </span>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => deleteNote(note.id)}
+                      className="text-slate-400 hover:text-slate-700"
+                      aria-label="刪除便條"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  value={note.text}
+                  placeholder="輸入內容…"
+                  disabled={!canEdit}
+                  onChange={(e) => updateNoteText(note.id, e.target.value)}
+                  className="flex-1 w-full resize-none bg-transparent px-2 pb-2 text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400"
+                />
+              </div>
+            ))}
+            {notes.length === 0 && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <p className="text-sm text-muted-foreground">
+                  {canEdit ? "點擊「新增便條」開始協作" : "這張白板目前是空的"}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : loading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-40 w-full rounded-2xl" />
+          ))}
+        </div>
+      ) : boards.length === 0 ? (
+        <Card className="rounded-2xl">
+          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+              <StickyNoteIcon className="h-7 w-7" />
+            </div>
+            <p className="font-semibold">尚無白板</p>
+            <p className="text-sm text-muted-foreground">建立白板開始協作吧！</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {boards.map((board) => (
+            <Card
+              key={board.id}
+              className="cursor-pointer rounded-2xl transition-all hover:-translate-y-0.5 hover:shadow-md"
+              onClick={() => openBoard(board)}
+            >
+              <CardContent className="p-5">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={board.board_type === "shared" ? "default" : "outline"}>
+                      {board.board_type === "shared" ? (
+                        <Users className="mr-1 h-3 w-3" />
+                      ) : (
+                        <StickyNoteIcon className="mr-1 h-3 w-3" />
+                      )}
+                      {board.board_type === "shared" ? "共享白板" : "個人白板"}
+                    </Badge>
+                    {board.event_tag && <Badge variant="secondary">{board.event_tag}</Badge>}
+                  </div>
+                  {canDelete(board) && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleting(board);
+                      }}
+                      aria-label="刪除白板"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <h3 className="font-bold">{board.title}</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {(board.scene_data?.notes ?? []).length} 張便條 ·{" "}
+                  {formatDate(board.updated_at, true)} 更新
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* 新增白板 */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>新增白板</DialogTitle>
+            <DialogDescription>建立個人或共享協作白板</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="board-title">白板名稱</Label>
+              <Input
+                id="board-title"
+                required
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                className="rounded-xl"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>白板類型</Label>
+              <Select
+                value={form.board_type}
+                onValueChange={(v) =>
+                  setForm({ ...form, board_type: v as "personal" | "shared" })
+                }
+              >
+                <SelectTrigger className="rounded-xl">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="personal">個人白板</SelectItem>
+                  {canModerate && <SelectItem value="shared">共享白板</SelectItem>}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="board-tag">活動標籤（選填）</Label>
+              <Input
+                id="board-tag"
+                placeholder="例如：期初大會"
+                value={form.event_tag}
+                onChange={(e) => setForm({ ...form, event_tag: e.target.value })}
+                className="rounded-xl"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "建立中…" : "建立白板"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 刪除確認 */}
+      <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>刪除白板？</DialogTitle>
+            <DialogDescription>
+              「{deleting?.title}」刪除後將無法復原。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>
+              取消
+            </Button>
+            <Button variant="destructive" disabled={deleteBusy} onClick={() => void handleDelete()}>
+              {deleteBusy ? "刪除中…" : "刪除"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

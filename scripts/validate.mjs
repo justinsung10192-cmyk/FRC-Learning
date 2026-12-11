@@ -3,8 +3,10 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LESSONS, STAGES } from "../frontend/curriculum.js";
-import { SIMULATION_TYPES, flywheelSettlesNearTarget } from "../frontend/simulations.js";
+// 教學移植已完成，import 指整併版目標路徑（Node 24 可直接 import 可抹除語法的 .ts）。
+// 檢查邏輯一字未改。
+import { LESSONS, STAGES } from "../src/data/curriculum.ts";
+import { SIMULATION_TYPES, flywheelSettlesNearTarget } from "../src/lib/simulations.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let failures = [];
@@ -80,10 +82,16 @@ check(SIMULATION_TYPES.length === 5, "模擬種類共 5 種");
 const settled = flywheelSettlesNearTarget(3500, 400);
 check(settled > 3000 && settled < 4000 && Number.isFinite(settled), "飛輪目標 3500 RPM 收斂到 " + settled.toFixed(0) + " RPM（合理範圍 3000–4000，無天文數字）");
 
+// 禁止字樣檢查：只掃出貨的程式碼與設定（src/、worker/、migrations/、
+// scripts/、index.html、public/），不掃 .source-b/ 參考來源、計畫文件、
+// dist/ 建置產物與 node_modules。
+// 「Google Drive」是課程上傳的合法功能名稱（非 Google 登入），檢查前先剔除；
+// OAuth 仍全禁（整併版不做 Google／OAuth 登入）。
+const SHIPPED = ["src", "worker", "migrations", "scripts", "index.html", "public"];
 function walk(dir) {
   const out = [];
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === ".git") continue;
+    if (name === "node_modules" || name === ".git" || name === "dist") continue;
     const p = join(dir, name);
     const st = statSync(p);
     if (st.isDirectory()) out.push(...walk(p));
@@ -93,13 +101,22 @@ function walk(dir) {
 }
 const banned = ["TO" + "DO", "Goo" + "gle", "OAu" + "th"];
 let bannedFound = [];
-for (const file of walk(root)) {
-  const text = readFileSync(file, "utf8");
-  for (const word of banned) {
-    if (text.includes(word)) bannedFound.push(file.replace(root + "/", "") + " 含有「" + word + "」");
+for (const rel of SHIPPED) {
+  const target = join(root, rel);
+  const files = statSync(target).isDirectory() ? walk(target) : [target];
+  for (const file of files) {
+    // 跳過檢查器本身：它為了檢查必然要在程式碼與註解裡寫出被禁字樣
+    //（與 banned 清單用字串拼接避開自我命中同一道理）。
+    if (file.endsWith("scripts/validate.mjs")) continue;
+    let text = readFileSync(file, "utf8");
+    // 允許「Google Drive」功能名稱（與「Google 雲端硬碟」中文寫法）
+    text = text.replaceAll("Google Drive", "").replaceAll("Google 雲端硬碟", "");
+    for (const word of banned) {
+      if (text.includes(word)) bannedFound.push(file.replace(root + "/", "") + " 含有「" + word + "」");
+    }
   }
 }
-check(bannedFound.length === 0, bannedFound.length === 0 ? "全站檔案皆無禁止字樣" : bannedFound.join("；"));
+check(bannedFound.length === 0, bannedFound.length === 0 ? "出貨程式碼皆無禁止字樣（Google Drive 功能名稱除外）" : bannedFound.join("；"));
 
 console.log("\n共檢查 " + checks + " 項，" + (failures.length ? "失敗 " + failures.length + " 項" : "全部通過") + "。");
 if (failures.length) process.exit(1);

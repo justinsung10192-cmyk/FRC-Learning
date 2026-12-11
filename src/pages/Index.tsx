@@ -1,0 +1,203 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  BookOpen,
+  CalendarCheck,
+  CalendarDays,
+  ClipboardList,
+  GraduationCap,
+  Lightbulb,
+  Sparkles,
+  StickyNote,
+  Users,
+} from "lucide-react";
+import { useProfile } from "@/context/ProfileContext";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { formatDate } from "@/lib/format";
+import type { Meeting } from "@/lib/types";
+
+const QUICK_LINKS = [
+  { to: "/learn", title: "學習", desc: "FRC 程式課程", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+  { to: "/ai", title: "AI 除錯", desc: "程式除錯助手", icon: Sparkles, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
+  { to: "/attendance", title: "簽到", desc: "記錄出勤", icon: CalendarCheck, className: "bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300" },
+  { to: "/courses", title: "課程", desc: "學習教材", icon: BookOpen, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
+  { to: "/meetings", title: "集會", desc: "會議紀錄", icon: Users, className: "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300" },
+  { to: "/brainstorming", title: "集思廣益", desc: "提案投票", icon: Lightbulb, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
+  { to: "/assignments", title: "作業", desc: "繳交回饋", icon: ClipboardList, className: "bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300" },
+  { to: "/whiteboards", title: "白板", desc: "協作便條", icon: StickyNote, className: "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300" },
+];
+
+export default function Index() {
+  const { profile } = useProfile();
+  const [stats, setStats] = useState({
+    attendance: 0,
+    submissions: 0,
+    ideas: 0,
+  });
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // 修掉 B 的 bug：卡片寫「我的」卻查全站總數。簽到／繳交改查本人計數
+  // （端點支援 ?profileId=），提案維持全站總數（卡片本就寫「提案總數」）。
+  useEffect(() => {
+    if (!profile) return;
+    void (async () => {
+      try {
+        const nowIso = new Date().toISOString();
+        const [attRes, subRes, ideaRes, meetRes] = await Promise.all([
+          apiGet(`/api/attendance?profileId=${encodeURIComponent(profile.id)}`),
+          apiGet(`/api/team/submissions?profileId=${encodeURIComponent(profile.id)}`),
+          apiGet("/api/ideas"),
+          apiGet("/api/meetings"),
+        ]);
+        const meetings = asArray<Meeting>(meetRes, "meetings")
+          .filter((m) => m.meeting_date && m.meeting_date >= nowIso)
+          .sort((a, b) => (a.meeting_date ?? "").localeCompare(b.meeting_date ?? ""))
+          .slice(0, 3);
+        setStats({
+          attendance: asArray(attRes, "attendance").length,
+          submissions: asArray(subRes, "submissions").length,
+          ideas: asArray(ideaRes, "ideas").length,
+        });
+        setMeetings(meetings);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [profile]);
+
+  const firstName = (profile?.name ?? "社員").split(/[\s　]+/)[0];
+
+  return (
+    <div className="space-y-6">
+      {/* 歡迎橫幅 */}
+      <div className="rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-primary-foreground/80">
+              哈囉，{firstName} 歡迎回來！
+            </p>
+            <h1 className="text-2xl font-black tracking-tight sm:text-3xl">
+              今天也要一起加油 💪
+            </h1>
+          </div>
+          {profile && (
+            <div className="inline-flex rounded-full bg-white/20 px-4 py-2 text-sm font-semibold backdrop-blur">
+              {profile.role === "admin"
+                ? "管理員"
+                : profile.teamRole === "officer"
+                  ? "幹部"
+                  : "社員"}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 統計卡片 */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        {loading ? (
+          Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-28 rounded-2xl" />
+          ))
+        ) : (
+          <>
+            <Card className="rounded-2xl">
+              <CardContent className="flex items-center gap-4 p-5">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
+                  <CalendarCheck className="h-6 w-6" />
+                </div>
+                <div>
+                  <p className="text-2xl font-black">{stats.attendance}</p>
+                  <p className="text-sm text-muted-foreground">我的簽到次數</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardContent className="flex items-center gap-4 p-5">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">
+                  <ClipboardList className="h-6 w-6" />
+                </div>
+                <div>
+                  <p className="text-2xl font-black">{stats.submissions}</p>
+                  <p className="text-sm text-muted-foreground">我的作業繳交</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardContent className="flex items-center gap-4 p-5">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300">
+                  <Lightbulb className="h-6 w-6" />
+                </div>
+                <div>
+                  <p className="text-2xl font-black">{stats.ideas}</p>
+                  <p className="text-sm text-muted-foreground">提案總數</p>
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* 即將到來的集會 */}
+        <Card className="rounded-2xl lg:col-span-1">
+          <CardContent className="p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-primary" />
+              <h2 className="font-bold">即將到來的集會</h2>
+            </div>
+            {meetings.length === 0 ? (
+              <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
+                近期沒有排定的集會
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {meetings.map((m) => (
+                  <Link
+                    key={m.id}
+                    to="/meetings"
+                    className="flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors hover:bg-muted/60"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">{m.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDate(m.meeting_date, true)}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* 快速連結 */}
+        <div className="lg:col-span-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {QUICK_LINKS.map((link) => (
+              <Link
+                key={link.to}
+                to={link.to}
+                className="group flex items-center gap-3 rounded-2xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:shadow-md"
+              >
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${link.className}`}
+                >
+                  <link.icon className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="font-semibold">{link.title}</p>
+                  <p className="text-sm text-muted-foreground">{link.desc}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

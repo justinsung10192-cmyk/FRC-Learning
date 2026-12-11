@@ -25,8 +25,8 @@ function corsHeaders(request) {
   const origin = request ? request.headers.get("Origin") : null;
   return {
     "Access-Control-Allow-Origin": origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0],
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Profile-Id",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Profile-Id, X-Bot-Secret",
     "Vary": "Origin",
     "Content-Type": "application/json"
   };
@@ -59,6 +59,210 @@ function isNonEmptyString(v, max) {
 
 function isValidEmail(email) {
   return typeof email === "string" && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+// ---- 整併版新增小工具（隊務端點共用；A 的小工具一字未動） ----
+function newId() {
+  return crypto.randomUUID();
+}
+
+function isJsonObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function isStringArray(v, maxItem = 200) {
+  return Array.isArray(v) && v.every((x) => typeof x === "string" && x.length <= maxItem);
+}
+
+function parseJsonText(text, fallback) {
+  try {
+    const v = JSON.parse(text == null ? "" : text);
+    return v === undefined ? fallback : v;
+  } catch {
+    return fallback;
+  }
+}
+
+async function getProfile(env, id) {
+  if (!id) return null;
+  return await env.DB.prepare("SELECT id, name, email, role, created_at FROM profiles WHERE id = ?").bind(id).first();
+}
+
+async function isOfficer(env, profileId) {
+  if (!profileId) return false;
+  const row = await env.DB.prepare("SELECT team_role FROM team_members WHERE profile_id = ?").bind(profileId).first();
+  return !!row && row.team_role === "officer";
+}
+
+// 呼叫者須為管理者；否則回傳錯誤 Response（呼叫端直接 return）。
+async function requireAdmin(request, env) {
+  const callerId = request.headers.get("X-Profile-Id");
+  if (!callerId) return { error: errorResponse("缺少管理者身份（X-Profile-Id）。", 403, request) };
+  const caller = await getProfile(env, callerId);
+  if (!caller || caller.role !== "admin") return { error: errorResponse("只有管理者可以執行這個操作。", 403, request) };
+  return { caller };
+}
+
+// 呼叫者須為管理者或幹部；否則回傳錯誤 Response。
+async function requireModerator(request, env) {
+  const callerId = request.headers.get("X-Profile-Id");
+  if (!callerId) return { error: errorResponse("缺少身份（X-Profile-Id）。", 403, request) };
+  const caller = await getProfile(env, callerId);
+  if (!caller) return { error: errorResponse("找不到這個帳號。", 404, request) };
+  if (caller.role === "admin" || (await isOfficer(env, callerId))) return { caller };
+  return { error: errorResponse("只有管理者或幹部可以執行這個操作。", 403, request) };
+}
+
+// 呼叫者須為已建立的帳號（本人操作用）；否則回傳錯誤 Response。
+async function requireCaller(request, env) {
+  const callerId = request.headers.get("X-Profile-Id");
+  if (!callerId) return { error: errorResponse("缺少身份（X-Profile-Id）。", 403, request) };
+  const caller = await getProfile(env, callerId);
+  if (!caller) return { error: errorResponse("找不到這個帳號。", 404, request) };
+  return { caller };
+}
+
+function isBot(request, env) {
+  const secret = env.BOT_SECRET;
+  if (!secret) return false;
+  return request.headers.get("X-Bot-Secret") === secret;
+}
+
+// ---- Drive 上傳共用 helper（drive/upload 與 bot-ingest 共用） ----
+// 用 env 的 GOOGLE_CLIENT_ID／GOOGLE_CLIENT_SECRET／GOOGLE_REFRESH_TOKEN 換 access token，
+// 再以 multipart 上傳到 Drive，成功後設 anyone-reader（沿用 B 的行為）。
+// 缺少任一 secret 時丟出 { status: 503 } 標記，由呼叫端回通用 503，不洩漏細節。
+function driveNotConfigured(env) {
+  return !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN;
+}
+
+async function getDriveAccessToken(env) {
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      refresh_token: env.GOOGLE_REFRESH_TOKEN,
+      grant_type: "refresh_token"
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) throw new Error("drive token exchange failed");
+  return data.access_token;
+}
+
+function buildDriveMultipart(boundary, metadata, fileBytes, mimeType) {
+  const enc = new TextEncoder();
+  const parts = [
+    enc.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`),
+    enc.encode(`--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
+    new Uint8Array(fileBytes),
+    enc.encode(`\r\n--${boundary}--\r\n`)
+  ];
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) { out.set(p, offset); offset += p.length; }
+  return out;
+}
+
+async function uploadToDrive(env, fileBytes, fileName, mimeType) {
+  if (driveNotConfigured(env)) {
+    const err = new Error("drive not configured");
+    err.status = 503;
+    throw err;
+  }
+  const accessToken = await getDriveAccessToken(env);
+  const folderId = env.GOOGLE_DRIVE_FOLDER_ID || "root";
+  const boundary = "merged" + crypto.randomUUID().replace(/-/g, "");
+  const metadata = JSON.stringify({ name: fileName, parents: [folderId], mimeType });
+  const body = buildDriveMultipart(boundary, metadata, fileBytes, mimeType);
+  const uploadRes = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`
+      },
+      body
+    }
+  );
+  const file = await uploadRes.json().catch(() => ({}));
+  if (!uploadRes.ok || !file.id) throw new Error("drive upload failed");
+  // 設為「知道連結的人可檢視」（沿用 B 的行為）；設權限失敗不影響上傳結果。
+  try {
+    await fetch(
+      `https://www.googleapis.com/drive/v3/files/${file.id}/permissions?supportsAllDrives=true`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "reader", type: "anyone" })
+      }
+    );
+  } catch { /* 忽略 */ }
+  return {
+    id: file.id,
+    name: file.name,
+    mimeType: file.mimeType,
+    size: file.size,
+    webViewLink: file.webViewLink,
+    downloadUrl: `https://drive.google.com/uc?export=download&id=${file.id}`,
+    previewUrl: `https://drive.google.com/file/d/${file.id}/preview`,
+    thumbnailUrl: `https://drive.google.com/thumbnail?id=${file.id}&sz=w2000`
+  };
+}
+
+async function deleteDriveFile(env, fileId) {
+  if (driveNotConfigured(env)) {
+    const err = new Error("drive not configured");
+    err.status = 503;
+    throw err;
+  }
+  const accessToken = await getDriveAccessToken(env);
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${fileId}?supportsAllDrives=true`,
+    { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!res.ok && res.status !== 404) throw new Error("drive delete failed");
+}
+
+// ---- Web Push：WebCrypto VAPID JWT（不用 web-push 套件） ----
+function base64UrlEncode(bytes) {
+  const bin = String.fromCharCode(...new Uint8Array(bytes));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(str) {
+  const norm = String(str).replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(norm + "=".repeat((4 - (norm.length % 4)) % 4));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+// VAPID_PRIVATE_KEY 須為 PKCS8 DER 的 base64url 編碼；簽出每組 origin 一份 JWT。
+async function makeVapidJwt(env, audience) {
+  const keyBytes = base64UrlDecode(env.VAPID_PRIVATE_KEY);
+  const key = await crypto.subtle.importKey(
+    "pkcs8", keyBytes, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]
+  );
+  const header = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const now = Math.floor(Date.now() / 1000);
+  const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
+    aud: audience,
+    exp: now + 12 * 60 * 60,
+    sub: env.VAPID_SUBJECT || "mailto:admin@example.com"
+  })));
+  const unsigned = `${header}.${payload}`;
+  const sig = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    key,
+    new TextEncoder().encode(unsigned)
+  );
+  return `${unsigned}.${base64UrlEncode(sig)}`;
 }
 
 export default {
@@ -267,6 +471,731 @@ async function handleFetch(request, env) {
       await env.DB.prepare(
         "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
       ).bind(key, value, new Date().toISOString()).run();
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ================= 整併版新增端點（隊務） =================
+  // 沿用 A 的慣例：X-Profile-Id 識別呼叫者（可被偽造，僅供小班內部使用）；
+  // 管理者操作檢查 profiles.role='admin'；幹部操作檢查 admin 或 team_members.team_role='officer'；
+  // 寫入端點驗證型別／長度；不存在的 id 回 404；錯誤為通用中文訊息。
+
+  // ---- 帳號延伸：隊員列表／幹部指派／學號／停用／刪除／授權碼 ----
+  if (request.method === "GET" && path === "/api/team/members") {
+    const rows = await env.DB.prepare(
+      "SELECT p.id, p.name, p.email, p.role, p.created_at, tm.student_id, tm.avatar_url, tm.team_role, COALESCE(s.disabled, 0) AS disabled FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id LEFT JOIN account_status s ON s.profile_id = p.id ORDER BY p.created_at ASC"
+    ).all();
+    const members = [];
+    for (const r of rows.results) {
+      const att = await env.DB.prepare("SELECT COUNT(*) AS n FROM attendance_logs WHERE profile_id = ?").bind(r.id).first();
+      const sub = await env.DB.prepare("SELECT COUNT(*) AS n FROM team_submissions WHERE profile_id = ?").bind(r.id).first();
+      const idea = await env.DB.prepare("SELECT COUNT(*) AS n FROM ideas WHERE author_id = ?").bind(r.id).first();
+      members.push({
+        id: r.id, name: r.name, email: r.email, role: r.role, created_at: r.created_at,
+        student_id: r.student_id || null, avatar_url: r.avatar_url || null,
+        team_role: r.team_role || null, disabled: r.disabled === 1,
+        stats: { attendance: att.n, submissions: sub.n, ideas: idea.n }
+      });
+    }
+    return jsonResponse({ ok: true, members }, 200, request);
+  }
+
+  const memberRoleMatch = path.match(/^\/api\/team\/members\/([^/]+)\/role$/);
+  if (request.method === "POST" && memberRoleMatch) {
+    const { error, caller } = await requireAdmin(request, env);
+    if (error) return error;
+    void caller;
+    const body = await readJson(request);
+    const teamRole = body && (body.teamRole !== undefined ? body.teamRole : body.role);
+    if (teamRole !== "officer" && teamRole !== "member" && teamRole !== null) return errorResponse("幹部角色格式不正確。", 400, request);
+    const target = await getProfile(env, memberRoleMatch[1]);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    const now = new Date().toISOString();
+    if (teamRole === "officer") {
+      await env.DB.prepare(
+        "INSERT INTO team_members (profile_id, student_id, avatar_url, team_role, updated_at) VALUES (?, NULL, NULL, 'officer', ?) ON CONFLICT(profile_id) DO UPDATE SET team_role = 'officer', updated_at = excluded.updated_at"
+      ).bind(memberRoleMatch[1], now).run();
+    } else {
+      await env.DB.prepare("UPDATE team_members SET team_role = NULL, updated_at = ? WHERE profile_id = ?").bind(now, memberRoleMatch[1]).run();
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const studentIdMatch = path.match(/^\/api\/team\/members\/([^/]+)\/student-id$/);
+  if (request.method === "POST" && studentIdMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const targetId = studentIdMatch[1];
+    if (caller.id !== targetId && caller.role !== "admin") return errorResponse("只能修改自己的學號與頭像。", 403, request);
+    const target = await getProfile(env, targetId);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    const body = await readJson(request);
+    if (!body || typeof body !== "object") return errorResponse("缺少學號或頭像。", 400, request);
+    if (body.studentId != null && (typeof body.studentId !== "string" || body.studentId.length > 64)) return errorResponse("學號格式不正確。", 400, request);
+    if (body.avatarUrl != null && (typeof body.avatarUrl !== "string" || body.avatarUrl.length > 500)) return errorResponse("頭像網址過長（最多 500 字）。", 400, request);
+    if (body.studentId === undefined && body.avatarUrl === undefined) return errorResponse("請至少提供學號或頭像。", 400, request);
+    const now = new Date().toISOString();
+    const existing = await env.DB.prepare("SELECT student_id, avatar_url FROM team_members WHERE profile_id = ?").bind(targetId).first();
+    const studentId = body.studentId !== undefined ? body.studentId : (existing ? existing.student_id : null);
+    const avatarUrl = body.avatarUrl !== undefined ? body.avatarUrl : (existing ? existing.avatar_url : null);
+    await env.DB.prepare(
+      "INSERT INTO team_members (profile_id, student_id, avatar_url, team_role, updated_at) VALUES (?, ?, ?, NULL, ?) ON CONFLICT(profile_id) DO UPDATE SET student_id = excluded.student_id, avatar_url = excluded.avatar_url, updated_at = excluded.updated_at"
+    ).bind(targetId, studentId, avatarUrl, now).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const disableMatch = path.match(/^\/api\/profiles\/([^/]+)\/disable$/);
+  if (request.method === "POST" && disableMatch) {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.disabled !== "boolean") return errorResponse("停用狀態格式不正確。", 400, request);
+    const target = await getProfile(env, disableMatch[1]);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    await env.DB.prepare(
+      "INSERT INTO account_status (profile_id, disabled, updated_at) VALUES (?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET disabled = excluded.disabled, updated_at = excluded.updated_at"
+    ).bind(disableMatch[1], body.disabled ? 1 : 0, new Date().toISOString()).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const deleteProfileMatch = path.match(/^\/api\/profiles\/([^/]+)$/);
+  if (request.method === "DELETE" && deleteProfileMatch) {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const target = await getProfile(env, deleteProfileMatch[1]);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    // 拒刪最後一位管理者；其歷史資料列保留，只刪 profiles 列。
+    if (target.role === "admin") {
+      const adminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles WHERE role = 'admin'").first();
+      if (adminCount.n <= 1) return errorResponse("不能刪除全站最後一位管理者，請先指派另一位管理者。", 400, request);
+    }
+    await env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(deleteProfileMatch[1]).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/admin/redeem") {
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.profileId, 128) || typeof body.code !== "string") return errorResponse("授權碼格式不正確。", 400, request);
+    const target = await getProfile(env, body.profileId);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'admin_code'").first();
+    if (!row || !row.value || body.code !== row.value) return errorResponse("授權碼不正確。", 400, request);
+    await env.DB.prepare("UPDATE profiles SET role = 'admin' WHERE id = ?").bind(body.profileId).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 簽到 ----
+  if (request.method === "GET" && path === "/api/attendance") {
+    const profileId = url.searchParams.get("profileId");
+    const query = profileId
+      ? env.DB.prepare("SELECT * FROM attendance_logs WHERE profile_id = ? ORDER BY check_in_at DESC").bind(profileId)
+      : env.DB.prepare("SELECT * FROM attendance_logs ORDER BY check_in_at DESC LIMIT 100");
+    const rows = await query.all();
+    return jsonResponse({ ok: true, attendance: rows.results }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/attendance") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.profileId, 128)) return errorResponse("缺少帳號。", 400, request);
+    if (body.note != null && (typeof body.note !== "string" || body.note.length > 500)) return errorResponse("備註過長（最多 500 字）。", 400, request);
+    const target = await getProfile(env, body.profileId);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    // 本人簽到，或幹部代簽；其他人不可代簽。
+    if (caller.id !== body.profileId && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+      return errorResponse("只能為自己簽到。", 403, request);
+    }
+    const open = await env.DB.prepare(
+      "SELECT id FROM attendance_logs WHERE profile_id = ? AND check_out_at IS NULL ORDER BY check_in_at DESC LIMIT 1"
+    ).bind(body.profileId).first();
+    if (open) return errorResponse("已有未簽退的簽到紀錄，請先簽退。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      "INSERT INTO attendance_logs (id, profile_id, check_in_at, check_out_at, duration_minutes, note, is_flagged, created_at) VALUES (?, ?, ?, NULL, NULL, ?, 0, ?)"
+    ).bind(id, body.profileId, now, body.note || "", now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const checkoutMatch = path.match(/^\/api\/attendance\/([^/]+)\/checkout$/);
+  if (request.method === "POST" && checkoutMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const log = await env.DB.prepare("SELECT * FROM attendance_logs WHERE id = ?").bind(checkoutMatch[1]).first();
+    if (!log) return errorResponse("找不到這筆簽到紀錄。", 404, request);
+    if (caller.id !== log.profile_id && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+      return errorResponse("只能為自己簽退。", 403, request);
+    }
+    if (log.check_out_at) return errorResponse("這筆紀錄已經簽退。", 400, request);
+    const now = new Date();
+    const duration = Math.max(1, Math.round((now.getTime() - new Date(log.check_in_at).getTime()) / 60000));
+    await env.DB.prepare("UPDATE attendance_logs SET check_out_at = ?, duration_minutes = ? WHERE id = ?")
+      .bind(now.toISOString(), duration, checkoutMatch[1]).run();
+    return jsonResponse({ ok: true, duration_minutes: duration }, 200, request);
+  }
+
+  const flagMatch = path.match(/^\/api\/attendance\/([^/]+)\/flag$/);
+  if (request.method === "POST" && flagMatch) {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const log = await env.DB.prepare("SELECT id, is_flagged FROM attendance_logs WHERE id = ?").bind(flagMatch[1]).first();
+    if (!log) return errorResponse("找不到這筆簽到紀錄。", 404, request);
+    const body = await readJson(request);
+    const flagged = body && typeof body.flagged === "boolean" ? (body.flagged ? 1 : 0) : (log.is_flagged ? 0 : 1);
+    await env.DB.prepare("UPDATE attendance_logs SET is_flagged = ? WHERE id = ?").bind(flagged, flagMatch[1]).run();
+    return jsonResponse({ ok: true, is_flagged: flagged === 1 }, 200, request);
+  }
+
+  // ---- 集會 ----
+  if (request.method === "GET" && path === "/api/meetings") {
+    const rows = await env.DB.prepare("SELECT * FROM meetings ORDER BY meeting_date DESC").all();
+    return jsonResponse({ ok: true, meetings: rows.results.map((m) => ({ ...m, attendees: parseJsonText(m.attendees, []), action_items: parseJsonText(m.action_items, []) })) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/meetings") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200) || !isNonEmptyString(body.meetingDate, 128)) return errorResponse("集會標題或日期格式不正確。", 400, request);
+    if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("集會分類格式不正確。", 400, request);
+    if (body.attendees != null && !isStringArray(body.attendees)) return errorResponse("出席者格式不正確。", 400, request);
+    if (body.contentMarkdown != null && (typeof body.contentMarkdown !== "string" || body.contentMarkdown.length > 20000)) return errorResponse("會議紀錄過長（最多 20000 字）。", 400, request);
+    if (body.actionItems != null && (!Array.isArray(body.actionItems) || body.actionItems.some((a) => !isJsonObject(a) || typeof a.text !== "string" || a.text.length > 500))) return errorResponse("待辦事項格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      "INSERT INTO meetings (id, title, meeting_date, category, attendees, content_markdown, action_items, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, body.title, body.meetingDate, body.category || "", JSON.stringify(body.attendees || []), body.contentMarkdown || "", JSON.stringify(body.actionItems || []), caller.id, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const meetingMatch = path.match(/^\/api\/meetings\/([^/]+)$/);
+  if (meetingMatch && (request.method === "PUT" || request.method === "DELETE")) {
+    const meeting = await env.DB.prepare("SELECT * FROM meetings WHERE id = ?").bind(meetingMatch[1]).first();
+    if (!meeting) return errorResponse("找不到這場集會。", 404, request);
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const canEdit = caller.id === meeting.created_by || caller.role === "admin" || (await isOfficer(env, caller.id));
+    if (!canEdit) return errorResponse("只有建立者或幹部可以修改集會。", 403, request);
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM meetings WHERE id = ?").bind(meetingMatch[1]).run();
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const body = await readJson(request);
+    if (!body || typeof body !== "object") return errorResponse("缺少集會內容。", 400, request);
+    if (body.title != null && !isNonEmptyString(body.title, 200)) return errorResponse("集會標題格式不正確。", 400, request);
+    if (body.meetingDate != null && !isNonEmptyString(body.meetingDate, 128)) return errorResponse("集會日期格式不正確。", 400, request);
+    if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("集會分類格式不正確。", 400, request);
+    if (body.attendees != null && !isStringArray(body.attendees)) return errorResponse("出席者格式不正確。", 400, request);
+    if (body.contentMarkdown != null && (typeof body.contentMarkdown !== "string" || body.contentMarkdown.length > 20000)) return errorResponse("會議紀錄過長（最多 20000 字）。", 400, request);
+    if (body.actionItems != null && (!Array.isArray(body.actionItems) || body.actionItems.some((a) => !isJsonObject(a) || typeof a.text !== "string" || a.text.length > 500))) return errorResponse("待辦事項格式不正確。", 400, request);
+    await env.DB.prepare(
+      "UPDATE meetings SET title = COALESCE(?, title), meeting_date = COALESCE(?, meeting_date), category = COALESCE(?, category), attendees = COALESCE(?, attendees), content_markdown = COALESCE(?, content_markdown), action_items = COALESCE(?, action_items) WHERE id = ?"
+    ).bind(
+      body.title ?? null, body.meetingDate ?? null, body.category ?? null,
+      body.attendees !== undefined ? JSON.stringify(body.attendees) : null,
+      body.contentMarkdown ?? null,
+      body.actionItems !== undefined ? JSON.stringify(body.actionItems) : null,
+      meetingMatch[1]
+    ).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 白板 ----
+  if (request.method === "GET" && path === "/api/whiteboards") {
+    const callerId = request.headers.get("X-Profile-Id");
+    const rows = callerId
+      ? await env.DB.prepare("SELECT * FROM whiteboards WHERE owner_id = ? OR is_public_view = 1 ORDER BY updated_at DESC").bind(callerId).all()
+      : await env.DB.prepare("SELECT * FROM whiteboards WHERE is_public_view = 1 ORDER BY updated_at DESC").all();
+    return jsonResponse({ ok: true, whiteboards: rows.results.map((w) => ({ ...w, scene_data: parseJsonText(w.scene_data, { notes: [] }) })) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/whiteboards") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("白板標題格式不正確。", 400, request);
+    if (body.boardType != null && body.boardType !== "personal" && body.boardType !== "shared") return errorResponse("白板類型格式不正確。", 400, request);
+    if (body.eventTag != null && (typeof body.eventTag !== "string" || body.eventTag.length > 100)) return errorResponse("活動標籤格式不正確。", 400, request);
+    if (body.sceneData != null && !isJsonObject(body.sceneData)) return errorResponse("白板內容格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    const boardType = body.boardType || "personal";
+    const isPublic = boardType === "shared" ? 1 : (body.isPublicView === true ? 1 : 0);
+    await env.DB.prepare(
+      "INSERT INTO whiteboards (id, title, board_type, event_tag, owner_id, scene_data, is_public_view, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, body.title, boardType, body.eventTag || "", caller.id, JSON.stringify(body.sceneData || { notes: [] }), isPublic, now, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const whiteboardMatch = path.match(/^\/api\/whiteboards\/([^/]+)$/);
+  if (whiteboardMatch && (request.method === "PUT" || request.method === "DELETE")) {
+    const board = await env.DB.prepare("SELECT * FROM whiteboards WHERE id = ?").bind(whiteboardMatch[1]).first();
+    if (!board) return errorResponse("找不到這個白板。", 404, request);
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const canEdit = caller.id === board.owner_id || caller.role === "admin" || (await isOfficer(env, caller.id));
+    if (!canEdit) return errorResponse("只有擁有者或幹部可以修改白板。", 403, request);
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM whiteboards WHERE id = ?").bind(whiteboardMatch[1]).run();
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const body = await readJson(request);
+    if (!body || typeof body !== "object") return errorResponse("缺少白板內容。", 400, request);
+    if (body.title != null && !isNonEmptyString(body.title, 200)) return errorResponse("白板標題格式不正確。", 400, request);
+    if (body.boardType != null && body.boardType !== "personal" && body.boardType !== "shared") return errorResponse("白板類型格式不正確。", 400, request);
+    if (body.eventTag != null && (typeof body.eventTag !== "string" || body.eventTag.length > 100)) return errorResponse("活動標籤格式不正確。", 400, request);
+    if (body.sceneData != null && !isJsonObject(body.sceneData)) return errorResponse("白板內容格式不正確。", 400, request);
+    if (body.isPublicView != null && typeof body.isPublicView !== "boolean") return errorResponse("公開設定格式不正確。", 400, request);
+    await env.DB.prepare(
+      "UPDATE whiteboards SET title = COALESCE(?, title), board_type = COALESCE(?, board_type), event_tag = COALESCE(?, event_tag), scene_data = COALESCE(?, scene_data), is_public_view = COALESCE(?, is_public_view), updated_at = ? WHERE id = ?"
+    ).bind(
+      body.title ?? null, body.boardType ?? null, body.eventTag ?? null,
+      body.sceneData !== undefined ? JSON.stringify(body.sceneData) : null,
+      body.isPublicView !== undefined ? (body.isPublicView ? 1 : 0) : null,
+      new Date().toISOString(), whiteboardMatch[1]
+    ).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 集思廣益：提案 ----
+  if (request.method === "GET" && path === "/api/ideas") {
+    const callerId = request.headers.get("X-Profile-Id");
+    const rows = await env.DB.prepare("SELECT * FROM ideas ORDER BY created_at DESC").all();
+    const ideas = [];
+    for (const idea of rows.results) {
+      const voted = callerId
+        ? await env.DB.prepare("SELECT 1 AS x FROM idea_votes WHERE idea_id = ? AND profile_id = ?").bind(idea.id, callerId).first()
+        : null;
+      const comments = await env.DB.prepare("SELECT COUNT(*) AS n FROM idea_comments WHERE idea_id = ?").bind(idea.id).first();
+      ideas.push({
+        ...idea, tags: parseJsonText(idea.tags, []), blocks: parseJsonText(idea.blocks, {}),
+        votedByMe: !!voted, commentsCount: comments.n
+      });
+    }
+    return jsonResponse({ ok: true, ideas }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/ideas") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("提案標題格式不正確。", 400, request);
+    if (body.tags != null && !isStringArray(body.tags, 64)) return errorResponse("標籤格式不正確。", 400, request);
+    if (body.blocks != null && !isJsonObject(body.blocks)) return errorResponse("提案內容格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      "INSERT INTO ideas (id, title, status, tags, blocks, author_id, upvotes_count, created_at) VALUES (?, ?, 'open', ?, ?, ?, 0, ?)"
+    ).bind(id, body.title, JSON.stringify(body.tags || []), JSON.stringify(body.blocks || {}), caller.id, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const ideaVoteMatch = path.match(/^\/api\/ideas\/([^/]+)\/vote$/);
+  if (request.method === "POST" && ideaVoteMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const idea = await env.DB.prepare("SELECT id, upvotes_count FROM ideas WHERE id = ?").bind(ideaVoteMatch[1]).first();
+    if (!idea) return errorResponse("找不到這個提案。", 404, request);
+    const existing = await env.DB.prepare("SELECT 1 AS x FROM idea_votes WHERE idea_id = ? AND profile_id = ?").bind(ideaVoteMatch[1], caller.id).first();
+    let voted;
+    if (existing) {
+      await env.DB.prepare("DELETE FROM idea_votes WHERE idea_id = ? AND profile_id = ?").bind(ideaVoteMatch[1], caller.id).run();
+      voted = false;
+    } else {
+      await env.DB.prepare("INSERT INTO idea_votes (idea_id, profile_id) VALUES (?, ?)").bind(ideaVoteMatch[1], caller.id).run();
+      voted = true;
+    }
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM idea_votes WHERE idea_id = ?").bind(ideaVoteMatch[1]).first();
+    await env.DB.prepare("UPDATE ideas SET upvotes_count = ? WHERE id = ?").bind(count.n, ideaVoteMatch[1]).run();
+    return jsonResponse({ ok: true, voted, upvotes: count.n }, 200, request);
+  }
+
+  const ideaStatusMatch = path.match(/^\/api\/ideas\/([^/]+)\/status$/);
+  if (request.method === "POST" && ideaStatusMatch) {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    const allowed = ["open", "discussing", "adopted", "in_progress", "done"];
+    if (!body || !allowed.includes(body.status)) return errorResponse("提案狀態格式不正確。", 400, request);
+    const idea = await env.DB.prepare("SELECT id FROM ideas WHERE id = ?").bind(ideaStatusMatch[1]).first();
+    if (!idea) return errorResponse("找不到這個提案。", 404, request);
+    await env.DB.prepare("UPDATE ideas SET status = ? WHERE id = ?").bind(body.status, ideaStatusMatch[1]).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const ideaCommentsMatch = path.match(/^\/api\/ideas\/([^/]+)\/comments$/);
+  if (ideaCommentsMatch && (request.method === "GET" || request.method === "POST")) {
+    const idea = await env.DB.prepare("SELECT id FROM ideas WHERE id = ?").bind(ideaCommentsMatch[1]).first();
+    if (!idea) return errorResponse("找不到這個提案。", 404, request);
+    if (request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM idea_comments WHERE idea_id = ? ORDER BY created_at ASC").bind(ideaCommentsMatch[1]).all();
+      return jsonResponse({ ok: true, comments: rows.results }, 200, request);
+    }
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.content, 5000)) return errorResponse("留言內容格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare("INSERT INTO idea_comments (id, idea_id, profile_id, content, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(id, ideaCommentsMatch[1], caller.id, body.content, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  // ---- 集思廣益：討論串 ----
+  if (request.method === "GET" && path === "/api/discussions") {
+    const rows = await env.DB.prepare("SELECT * FROM discussion_threads ORDER BY created_at DESC").all();
+    const threads = [];
+    for (const t of rows.results) {
+      const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM discussion_comments WHERE thread_id = ?").bind(t.id).first();
+      threads.push({ ...t, commentsCount: c.n });
+    }
+    return jsonResponse({ ok: true, discussions: threads }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/discussions") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("討論串標題格式不正確。", 400, request);
+    if (body.content != null && (typeof body.content !== "string" || body.content.length > 20000)) return errorResponse("討論串內容過長（最多 20000 字）。", 400, request);
+    if (body.authorName != null && (typeof body.authorName !== "string" || body.authorName.length > 100)) return errorResponse("作者名稱格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare("INSERT INTO discussion_threads (id, title, content, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, body.title, body.content || "", caller.id, body.authorName || caller.name || "", now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const discussionCommentsMatch = path.match(/^\/api\/discussions\/([^/]+)\/comments$/);
+  if (discussionCommentsMatch && (request.method === "GET" || request.method === "POST")) {
+    const thread = await env.DB.prepare("SELECT id FROM discussion_threads WHERE id = ?").bind(discussionCommentsMatch[1]).first();
+    if (!thread) return errorResponse("找不到這個討論串。", 404, request);
+    if (request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM discussion_comments WHERE thread_id = ? ORDER BY created_at ASC").bind(discussionCommentsMatch[1]).all();
+      return jsonResponse({ ok: true, comments: rows.results }, 200, request);
+    }
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.content, 5000)) return errorResponse("留言內容格式不正確。", 400, request);
+    if (body.authorName != null && (typeof body.authorName !== "string" || body.authorName.length > 100)) return errorResponse("作者名稱格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare("INSERT INTO discussion_comments (id, thread_id, profile_id, author_name, content, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, discussionCommentsMatch[1], caller.id, body.authorName || caller.name || "", body.content, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  // ---- 課程檔案 metadata ----
+  if (request.method === "GET" && path === "/api/courses") {
+    const rows = await env.DB.prepare("SELECT * FROM courses ORDER BY created_at DESC").all();
+    return jsonResponse({ ok: true, courses: rows.results }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/courses") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("課程標題格式不正確。", 400, request);
+    if (body.description != null && (typeof body.description !== "string" || body.description.length > 5000)) return errorResponse("課程說明過長（最多 5000 字）。", 400, request);
+    if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("課程分類格式不正確。", 400, request);
+    if (body.driveFileId != null && (typeof body.driveFileId !== "string" || body.driveFileId.length > 200)) return errorResponse("檔案編號格式不正確。", 400, request);
+    if (body.fileName != null && (typeof body.fileName !== "string" || body.fileName.length > 500)) return errorResponse("檔案名稱過長。", 400, request);
+    if (body.fileType != null && (typeof body.fileType !== "string" || body.fileType.length > 200)) return errorResponse("檔案類型格式不正確。", 400, request);
+    if (body.fileSize != null && (!Number.isInteger(Number(body.fileSize)) || Number(body.fileSize) < 0)) return errorResponse("檔案大小格式不正確。", 400, request);
+    if (body.durationMinutes != null && (!Number.isInteger(Number(body.durationMinutes)) || Number(body.durationMinutes) < 0)) return errorResponse("課程長度格式不正確。", 400, request);
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      "INSERT INTO courses (id, title, description, category, drive_file_id, file_name, file_type, file_size, duration_minutes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, body.title, body.description || "", body.category || "", body.driveFileId || null, body.fileName || null, body.fileType || null, body.fileSize != null ? Number(body.fileSize) : null, body.durationMinutes != null ? Number(body.durationMinutes) : null, caller.id, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const courseMatch = path.match(/^\/api\/courses\/([^/]+)$/);
+  if (request.method === "DELETE" && courseMatch) {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const course = await env.DB.prepare("SELECT id, drive_file_id FROM courses WHERE id = ?").bind(courseMatch[1]).first();
+    if (!course) return errorResponse("找不到這門課程。", 404, request);
+    await env.DB.prepare("DELETE FROM courses WHERE id = ?").bind(courseMatch[1]).run();
+    // 附帶的 Drive 檔案盡力刪除（無憑證或失敗時不影響課程刪除結果）。
+    if (course.drive_file_id) {
+      try { await deleteDriveFile(env, course.drive_file_id); } catch { /* 忽略 */ }
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- Drive 上傳／刪除（multipart；無憑證回 503） ----
+  if (request.method === "POST" && path === "/api/drive/upload") {
+    const { error } = await requireCaller(request, env);
+    if (error) return error;
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return errorResponse("上傳內容格式不正確。", 400, request);
+    }
+    const file = form.get("file");
+    if (!file || typeof file.arrayBuffer !== "function" || file.size === 0) return errorResponse("缺少要上傳的檔案。", 400, request);
+    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    const fileName = (typeof form.get("fileName") === "string" && form.get("fileName")) || file.name || "file";
+    const mimeType = (typeof form.get("fileType") === "string" && form.get("fileType")) || file.type || "application/octet-stream";
+    if (fileName.length > 500) return errorResponse("檔案名稱過長。", 400, request);
+    try {
+      const uploaded = await uploadToDrive(env, await file.arrayBuffer(), fileName, mimeType);
+      return jsonResponse({ ok: true, ...uploaded }, 200, request);
+    } catch (err) {
+      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+      return errorResponse("上傳到雲端硬碟失敗，請稍後再試。", 500, request);
+    }
+  }
+
+  const driveDeleteMatch = path.match(/^\/api\/drive\/([^/]+)$/);
+  if (request.method === "DELETE" && driveDeleteMatch) {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    try {
+      await deleteDriveFile(env, driveDeleteMatch[1]);
+      return jsonResponse({ ok: true }, 200, request);
+    } catch {
+      return errorResponse("刪除雲端硬碟檔案失敗，請稍後再試。", 500, request);
+    }
+  }
+
+  // ---- 隊伍作業 ----
+  if (request.method === "GET" && path === "/api/team/assignments") {
+    const rows = await env.DB.prepare("SELECT * FROM team_assignments ORDER BY created_at DESC").all();
+    return jsonResponse({ ok: true, assignments: rows.results }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/team/assignments") {
+    const { error, caller } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("作業標題格式不正確。", 400, request);
+    if (body.description != null && (typeof body.description !== "string" || body.description.length > 5000)) return errorResponse("作業說明過長（最多 5000 字）。", 400, request);
+    if (body.dueDate != null && (typeof body.dueDate !== "string" || body.dueDate.length > 128)) return errorResponse("截止日期格式不正確。", 400, request);
+    for (const key of ["allowGithub", "allowImage", "allowText"]) {
+      if (body[key] != null && typeof body[key] !== "boolean") return errorResponse("繳交方式格式不正確。", 400, request);
+    }
+    const now = new Date().toISOString();
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      "INSERT INTO team_assignments (id, title, description, due_date, allow_github, allow_image, allow_text, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, body.title, body.description || "", body.dueDate || null, body.allowGithub === false ? 0 : 1, body.allowImage === false ? 0 : 1, body.allowText === false ? 0 : 1, caller.id, now).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  if (request.method === "GET" && path === "/api/team/submissions") {
+    const assignmentId = url.searchParams.get("assignmentId");
+    const profileId = url.searchParams.get("profileId");
+    let rows;
+    if (assignmentId) {
+      rows = await env.DB.prepare("SELECT * FROM team_submissions WHERE assignment_id = ? ORDER BY submitted_at DESC").bind(assignmentId).all();
+    } else if (profileId) {
+      rows = await env.DB.prepare("SELECT * FROM team_submissions WHERE profile_id = ? ORDER BY submitted_at DESC").bind(profileId).all();
+    } else {
+      rows = await env.DB.prepare("SELECT * FROM team_submissions ORDER BY submitted_at DESC").all();
+    }
+    return jsonResponse({ ok: true, submissions: rows.results.map((s) => ({ ...s, github_meta: parseJsonText(s.github_meta, null), drive_images: parseJsonText(s.drive_images, null) })) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/team/submissions") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.assignmentId, 128) || !isNonEmptyString(body.profileId, 128)) return errorResponse("缺少作業或帳號。", 400, request);
+    if (body.githubUrl != null && (typeof body.githubUrl !== "string" || body.githubUrl.length > 1000)) return errorResponse("繳交連結格式不正確。", 400, request);
+    if (body.githubBranch != null && (typeof body.githubBranch !== "string" || body.githubBranch.length > 200)) return errorResponse("分支名稱格式不正確。", 400, request);
+    if (body.githubMeta != null && !isJsonObject(body.githubMeta)) return errorResponse("繳交資料格式不正確。", 400, request);
+    if (body.driveImages != null && !isJsonObject(body.driveImages)) return errorResponse("繳交圖片格式不正確。", 400, request);
+    if (body.textContent != null && (typeof body.textContent !== "string" || body.textContent.length > 20000)) return errorResponse("文字繳交過長（最多 20000 字）。", 400, request);
+    if (caller.id !== body.profileId && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+      return errorResponse("只能為自己繳交作業。", 403, request);
+    }
+    const assignment = await env.DB.prepare("SELECT id FROM team_assignments WHERE id = ?").bind(body.assignmentId).first();
+    if (!assignment) return errorResponse("找不到這份作業。", 404, request);
+    const author = await getProfile(env, body.profileId);
+    if (!author) return errorResponse("找不到這個帳號。", 404, request);
+    const now = new Date().toISOString();
+    // 同一人同一份作業已有繳交時更新該筆（沿用 B 的行為），否則新增。
+    const existing = await env.DB.prepare("SELECT id FROM team_submissions WHERE assignment_id = ? AND profile_id = ?").bind(body.assignmentId, body.profileId).first();
+    if (existing) {
+      await env.DB.prepare(
+        "UPDATE team_submissions SET github_url = ?, github_branch = ?, github_meta = ?, drive_images = ?, text_content = ?, submitted_at = ? WHERE id = ?"
+      ).bind(
+        body.githubUrl ?? null, body.githubBranch ?? null,
+        body.githubMeta !== undefined ? JSON.stringify(body.githubMeta) : null,
+        body.driveImages !== undefined ? JSON.stringify(body.driveImages) : null,
+        body.textContent ?? null, now, existing.id
+      ).run();
+      return jsonResponse({ ok: true, id: existing.id }, 200, request);
+    }
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      "INSERT INTO team_submissions (id, assignment_id, profile_id, github_url, github_branch, github_meta, drive_images, text_content, officer_feedback, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)"
+    ).bind(
+      id, body.assignmentId, body.profileId, body.githubUrl ?? null, body.githubBranch ?? null,
+      body.githubMeta !== undefined ? JSON.stringify(body.githubMeta) : null,
+      body.driveImages !== undefined ? JSON.stringify(body.driveImages) : null,
+      body.textContent ?? null, now
+    ).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+
+  const teamFeedbackMatch = path.match(/^\/api\/team\/submissions\/([^/]+)\/feedback$/);
+  if (request.method === "POST" && teamFeedbackMatch) {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.feedback !== "string" || body.feedback.length > 5000) return errorResponse("回饋內容格式不正確。", 400, request);
+    const target = await env.DB.prepare("SELECT id FROM team_submissions WHERE id = ?").bind(teamFeedbackMatch[1]).first();
+    if (!target) return errorResponse("找不到這筆繳交。", 404, request);
+    await env.DB.prepare("UPDATE team_submissions SET officer_feedback = ? WHERE id = ?").bind(body.feedback, teamFeedbackMatch[1]).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 推播 ----
+  if (request.method === "GET" && path === "/api/push/public-key") {
+    return jsonResponse({ ok: true, publicKey: env.VAPID_PUBLIC_KEY || null }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/push/subscriptions") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.profileId, 128) || !isNonEmptyString(body.endpoint, 1000) || !isNonEmptyString(body.p256dh, 500) || !isNonEmptyString(body.auth, 500)) {
+      return errorResponse("訂閱資料格式不正確。", 400, request);
+    }
+    if (caller.id !== body.profileId && caller.role !== "admin") return errorResponse("只能為自己建立推播訂閱。", 403, request);
+    const target = await getProfile(env, body.profileId);
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    await env.DB.prepare(
+      "INSERT INTO push_subscriptions (profile_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at"
+    ).bind(body.profileId, body.endpoint, body.p256dh, body.auth, new Date().toISOString()).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  if (request.method === "DELETE" && path === "/api/push/subscriptions") {
+    const body = await readJson(request);
+    const profileId = (body && body.profileId) || url.searchParams.get("profileId");
+    const endpoint = (body && body.endpoint) || url.searchParams.get("endpoint");
+    if (!isNonEmptyString(profileId, 128) || !isNonEmptyString(endpoint, 1000)) return errorResponse("缺少訂閱資料。", 400, request);
+    const callerId = request.headers.get("X-Profile-Id");
+    if (!callerId || (callerId !== profileId)) {
+      const caller = callerId ? await getProfile(env, callerId) : null;
+      if (!caller || caller.role !== "admin") return errorResponse("只能刪除自己的推播訂閱。", 403, request);
+    }
+    await env.DB.prepare("DELETE FROM push_subscriptions WHERE profile_id = ? AND endpoint = ?").bind(profileId, endpoint).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/push/send") {
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("缺少通知標題。", 400, request);
+    if (body.body != null && (typeof body.body !== "string" || body.body.length > 2000)) return errorResponse("通知內文過長（最多 2000 字）。", 400, request);
+    if (body.url != null && (typeof body.url !== "string" || body.url.length > 1000)) return errorResponse("通知連結格式不正確。", 400, request);
+    // 管理者（X-Profile-Id）或機器人（x-bot-secret）可發送。
+    let allowed = isBot(request, env);
+    if (!allowed) {
+      const { error } = await requireAdmin(request, env);
+      if (error) return error;
+      allowed = true;
+    }
+    void allowed;
+    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return errorResponse("推播服務尚未設定，請稍後再試。", 503, request);
+    const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions").all();
+    const payload = JSON.stringify({ title: body.title, body: body.body || "", url: body.url || "/" });
+    const jwtByOrigin = new Map();
+    let sent = 0;
+    let failed = 0;
+    for (const sub of subs.results) {
+      try {
+        const origin = new URL(sub.endpoint).origin;
+        if (!jwtByOrigin.has(origin)) jwtByOrigin.set(origin, await makeVapidJwt(env, origin));
+        // 注意：本機測試不實際加密 payload；此處只做到為每筆訂閱產生正確的
+        // VAPID Authorization 標頭並 fetch。正式發送前須補上 ECDH aes128gcm 加密，
+        // 否則推播服務會因無法解密而拒收（計入 failed）。
+        const res = await fetch(sub.endpoint, {
+          method: "POST",
+          headers: {
+            Authorization: `vapid t=${jwtByOrigin.get(origin)}, k=${env.VAPID_PUBLIC_KEY}`,
+            "Content-Encoding": "aes128gcm",
+            "Content-Type": "application/json",
+            TTL: "86400"
+          },
+          body: payload
+        });
+        if (res.ok || res.status === 201) sent += 1;
+        else failed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return jsonResponse({ ok: true, sent, failed, total: subs.results.length }, 200, request);
+  }
+
+  // ---- 機器人錄音上傳（x-bot-secret；收音檔 multipart → Drive 上傳 → courses insert） ----
+  if (request.method === "POST" && path === "/api/bot-ingest") {
+    if (!isBot(request, env)) return errorResponse("未授權。", 401, request);
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return errorResponse("上傳內容格式不正確。", 400, request);
+    }
+    const title = (typeof form.get("title") === "string" && form.get("title").trim()) || "Discord 會議錄音";
+    const fileName = (typeof form.get("fileName") === "string" && form.get("fileName").trim()) || `${title}.webm`;
+    const fileType = (typeof form.get("fileType") === "string" && form.get("fileType").trim()) || "audio/webm";
+    const file = form.get("file");
+    if (!file || typeof file.arrayBuffer !== "function" || file.size === 0) return errorResponse("缺少音訊檔案。", 400, request);
+    if (title.length > 200 || fileName.length > 500) return errorResponse("檔案名稱過長。", 400, request);
+    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    try {
+      const uploaded = await uploadToDrive(env, await file.arrayBuffer(), fileName, fileType);
+      const now = new Date().toISOString();
+      const courseId = newId();
+      await env.DB.prepare(
+        "INSERT INTO courses (id, title, description, category, drive_file_id, file_name, file_type, file_size, duration_minutes, created_by, created_at) VALUES (?, ?, 'Discord 語音頻道會議錄音', '錄音', ?, ?, ?, ?, NULL, NULL, ?)"
+      ).bind(courseId, title, uploaded.id, fileName, fileType, file.size, now).run();
+      return jsonResponse({ ok: true, driveFileId: uploaded.id, courseId }, 200, request);
+    } catch (err) {
+      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+      return errorResponse("上傳到雲端硬碟失敗，請稍後再試。", 500, request);
+    }
+  }
+
+  // ---- 整併版設定（只允許 github_repo、admin_code 兩個 key） ----
+  if (request.method === "GET" && path === "/api/app-settings") {
+    const rows = await env.DB.prepare("SELECT key, value FROM app_settings").all();
+    const settings = {};
+    for (const row of rows.results) settings[row.key] = row.key === "admin_code" ? "" : row.value;
+    return jsonResponse({ ok: true, settings }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/app-settings") {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body !== "object") return errorResponse("缺少設定內容。", 400, request);
+    const allowedKeys = ["github_repo", "admin_code"];
+    const provided = allowedKeys.filter((key) => body[key] !== undefined);
+    if (provided.length === 0) return errorResponse("請至少提供一項設定。", 400, request);
+    for (const key of Object.keys(body)) {
+      if (!allowedKeys.includes(key)) return errorResponse("不允許的設定項目。", 400, request);
+    }
+    for (const key of provided) {
+      const raw = body[key];
+      if (typeof raw !== "string" || raw.length === 0 || raw.length > 200) return errorResponse("設定格式不正確。", 400, request);
+      if (key === "github_repo" && !/^[^/\s]+\/[^/\s]+$/.test(raw.trim())) return errorResponse("設定格式不正確。", 400, request);
+      await env.DB.prepare(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+      ).bind(key, raw.trim(), new Date().toISOString()).run();
     }
     return jsonResponse({ ok: true }, 200, request);
   }

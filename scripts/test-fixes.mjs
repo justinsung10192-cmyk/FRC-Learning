@@ -1,12 +1,16 @@
-// FRC 教學網站 bug 修復驗證測試（B1–B16 實測）
+// FRC 教學網站 bug 修復驗證測試（B1–B16 實測）——整併版
 // 用法：node scripts/test-fixes.mjs
-// 會同時呼叫 scripts/test-backend.py（本機 SQLite＋同一份 migration 驗證後端 SQL）。
+// 整併版說明：教學程式改寫為 React＋TS，檢查函式改從 src/lib/teaching.ts
+// 直接 import（stripJavaComments、runChecks 與 escapeHtml 皆為具名匯出）；
+// 前端接線檢查改對 src/pages、src/context、src/lib/api.ts、src/App.tsx
+// 與 index.html（Vite 殼）；後端 SQL 檢查由 scripts/test-worker-local.mjs
+//（本機 node:sqlite 跑真的 Worker，160 項）取代已無對應物的 test-backend.py。
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { LESSONS } from "../frontend/curriculum.js";
+import { LESSONS } from "../src/data/curriculum.ts";
 import {
   createSimulation,
   flywheelSettlesNearTarget,
@@ -14,7 +18,9 @@ import {
   createFlywheelSim,
   createAutonomousSim,
   createShooterSim
-} from "../frontend/simulations.js";
+} from "../src/lib/simulations.ts";
+// 測的是上線的程式（src/lib/teaching.ts 的具名匯出），不是複製品。
+import { stripJavaComments, runChecks } from "../src/lib/teaching.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(join(root, rel), "utf8");
@@ -28,17 +34,20 @@ function check(name, ok, detail = "") {
 }
 function near(actual, expected, tolerance) { return Math.abs(actual - expected) <= tolerance; }
 
-// ---- 從 app.js 實際程式碼取出檢查函式（測的是上線的程式，不是複製品）----
-function extractFn(src, name) {
-  const m = src.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`));
-  if (!m) throw new Error("app.js 裡找不到 " + name);
-  return m[0];
-}
-const appSrc = read("frontend/app.js");
-const { stripJavaComments, runChecks } = new Function(
-  extractFn(appSrc, "stripJavaComments") + "\n" + extractFn(appSrc, "runChecks") +
-  "\nreturn { stripJavaComments, runChecks };"
-)();
+const teachingSrc = read("src/lib/teaching.ts");
+const lessonPageSrc = read("src/pages/learn/LessonPage.tsx");
+const learnIndexSrc = read("src/pages/learn/LearnIndex.tsx");
+const learnAssignmentsSrc = read("src/pages/learn/LearnAssignments.tsx");
+const teachingAdminSrc = read("src/pages/admin/TeachingAdmin.tsx");
+const profileCtxSrc = read("src/context/ProfileContext.tsx");
+const apiSrc = read("src/lib/api.ts");
+const appSrc = read("src/App.tsx");
+const simSrc = read("src/lib/simulations.ts");
+const htmlSrc = read("index.html");
+const workerSrc = read("worker/src/index.js");
+const readmeSrc = read("README.md");
+const assignmentsSrc = read("src/pages/Assignments.tsx");
+const brainstormingSrc = read("src/pages/Brainstorming.tsx");
 
 console.log("\n== B4 程式檢查：註解不算分，骨架給定的部分除外 ==");
 // 骨架本來就給定的部分（實碼，非註解）會通過，屬於預期內：
@@ -53,7 +62,7 @@ const expectedStarter = {
   "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 0, "sensors-3": 0, "sensors-2": 0, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 1, "ir-4": 0, "git-1": 0, "git-2": 0
 };
 for (const lesson of LESSONS) {
-  const results = runChecks(lesson.starterCode, lesson);
+  const results = runChecks(lesson.starterCode, lesson).results;
   const got = results.filter((r) => r.passed).length;
   check(
     lesson.id + " 未修改起始程式：" + got + "/" + results.length,
@@ -66,20 +75,20 @@ const cheatLine = `public class X {
   // double shooterSpeed = 0.8;
   // System.out.println(ballCount);
 }`;
-check("行註解作弊不通過", runChecks(cheatLine, LESSONS[0]).every((r) => !r.passed));
+check("行註解作弊不通過", runChecks(cheatLine, LESSONS[0]).results.every((r) => !r.passed));
 const cheatBlock = `public class X {
   /* int ballCount = 3;
      double shooterSpeed = 0.8;
      System.out.println(ballCount); */
 }`;
-check("區塊註解作弊不通過", runChecks(cheatBlock, LESSONS[0]).every((r) => !r.passed));
+check("區塊註解作弊不通過", runChecks(cheatBlock, LESSONS[0]).results.every((r) => !r.passed));
 
 console.log("\n== B4 正確解答要全部通過 ==");
 const java1Solution = LESSONS[0].starterCode.replace(
   "    }\n}",
   "        int ballCount = 3;\n        double shooterSpeed = 0.8;\n        System.out.println(ballCount);\n        System.out.println(shooterSpeed);\n    }\n}"
 );
-check("java-1 正確解答 3/3", runChecks(java1Solution, LESSONS[0]).every((r) => r.passed));
+check("java-1 正確解答 3/3", runChecks(java1Solution, LESSONS[0]).results.every((r) => r.passed));
 const ir1Interval = `public class InfiniteRechargeShooter {
     private double targetRpm = 3500;
     private double currentRpm = 0;
@@ -93,12 +102,12 @@ const ir1Interval = `public class InfiniteRechargeShooter {
     }
 }`;
 const ir1 = LESSONS.find((l) => l.id === "ir-1");
-check("ir-1 區間比較寫法 3/3（B4 偽陰性修復）", runChecks(ir1Interval, ir1).every((r) => r.passed));
+check("ir-1 區間比較寫法 3/3（B4 偽陰性修復）", runChecks(ir1Interval, ir1).results.every((r) => r.passed));
 const ir1Abs = ir1Interval.replace(
   "return currentRpm >= targetRpm - 50 && currentRpm <= targetRpm + 50;",
   "return Math.abs(currentRpm - targetRpm) <= 50;"
 );
-check("ir-1 Math.abs 寫法 3/3", runChecks(ir1Abs, ir1).every((r) => r.passed));
+check("ir-1 Math.abs 寫法 3/3", runChecks(ir1Abs, ir1).results.every((r) => r.passed));
 const sensors2Solution = `import edu.wpi.first.math.controller.PIDController;
 public class FlywheelPID {
     private PIDController pid = new PIDController(0.0005, 0.0, 0.0);
@@ -109,7 +118,7 @@ public class FlywheelPID {
     }
 }`;
 const sensors2 = LESSONS.find((l) => l.id === "sensors-2");
-check("sensors-2 正確解答 3/3", runChecks(sensors2Solution, sensors2).every((r) => r.passed));
+check("sensors-2 正確解答 3/3", runChecks(sensors2Solution, sensors2).results.every((r) => r.passed));
 
 console.log("\n== 課程升級：實作題（解答全過、空白全不過）與逐行說明 ==");
 let exTotal = 0;
@@ -124,20 +133,17 @@ for (const lesson of LESSONS) {
   for (const ex of lesson.exercises) {
     exTotal += 1;
     check(lesson.id + "/" + ex.id + " 解答全過、空白全不過",
-      runChecks(ex.solution, { checks: ex.checks }).every((r) => r.passed) &&
-      runChecks(ex.starterCode, { checks: ex.checks }).every((r) => !r.passed));
+      runChecks(ex.solution, { checks: ex.checks }).results.every((r) => r.passed) &&
+      runChecks(ex.starterCode, { checks: ex.checks }).results.every((r) => !r.passed));
   }
 }
 check("實作題共 56 道", exTotal === 56);
-check("前端有逐行說明互動（renderAnnotatedExample／showLineNote）",
-  appSrc.includes("function renderAnnotatedExample") && appSrc.includes("function showLineNote") && appSrc.includes("code-line"));
-check("前端有實作題互動（renderExercises）", appSrc.includes("function renderExercises") && appSrc.includes("data-ex-check"));
-check("前端有教學細節渲染（renderDetails）", appSrc.includes("function renderDetails"));
-{
-  const htmlSrc = read("frontend/index.html");
-  check("課程頁有逐行說明與實作題容器", htmlSrc.includes('id="annotated-code"') && htmlSrc.includes('id="exercise-list"') && htmlSrc.includes('id="lesson-details"'));
-  check("課程總覽改為 20 堂", htmlSrc.includes("20 堂課") && htmlSrc.includes("0 / 20 堂"));
-}
+check("前端有逐行說明互動（selectedLine 點選＋annotatedExample）",
+  lessonPageSrc.includes("selectedLine") && lessonPageSrc.includes("annotatedExample") && lessonPageSrc.includes("cursor-pointer"));
+check("前端有實作題互動（lesson.exercises＋執行檢查）",
+  lessonPageSrc.includes("lesson.exercises") && lessonPageSrc.includes("執行檢查") && lessonPageSrc.includes("runChecks"));
+check("前端有教學細節渲染（lesson.details）", lessonPageSrc.includes("lesson.details"));
+check("課程總覽改為 20 堂", learnIndexSrc.includes("20 堂課") && learnIndexSrc.includes("5 個階段"));
 
 // ---- 假 Canvas / rAF / window，實測模擬 ----
 function fakeCtx() {
@@ -199,7 +205,6 @@ console.log("\n== B5 射手：3 顆球得 9 分 ==");
   check("400 幀內射出 3 球", status.textContent.includes("已射 3 球"), status.textContent);
   check("3 顆球得分 9 分", status.textContent.includes("得分 9 分"), status.textContent);
   sim.stop();
-  const simSrc = read("frontend/simulations.js");
   check("state.ticks 初始為 0（第一幀即可射球）", simSrc.includes("ticks: 0"));
   check("球用拋物線（vy -5.6、重力 +0.1）", simSrc.includes("vy: -5.6") && simSrc.includes("ball.vy += 0.1"));
 }
@@ -219,7 +224,6 @@ console.log("\n== B15 自動模式：整數幀數判斷，不跳拍 ==");
   check("285 幀左右完成、得分 23 分", status.textContent.includes("階段：完成") && status.textContent.includes("得分 23 分"), status.textContent);
   check("階段觸發幀數正確", near(transitions["移動到射擊點"] || 0, 70, 2) && near(transitions["瞄準"] || 0, 160, 2) && near(transitions["射球得分"] || 0, 210, 2) && near(transitions["完成"] || 0, 285, 2), JSON.stringify(transitions));
   sim.stop();
-  const simSrc = read("frontend/simulations.js");
   check("無浮點數取餘判斷", !/state\.t\s*%/.test(simSrc) && !/% 1/.test(simSrc));
 }
 
@@ -245,62 +249,43 @@ console.log("\n== B13 底盤：方向鍵與 WASD 都能駕駛 ==");
 }
 
 console.log("\n== 靜態接線檢查（B1/B2/B3/B7/B8/B9/B10/B11/B14/B16） ==");
-const simSrc = read("frontend/simulations.js");
-const htmlSrc = read("frontend/index.html");
-const workerSrc = read("worker/src/index.js");
-const readmeSrc = read("README.md");
 function has(src, needle, name) { check(name, src.includes(needle)); }
-has(appSrc, 'apiGet("/api/profiles")', "B2：載入時 GET profiles");
-has(appSrc, 'apiGet("/api/assignments")', "B2：載入時 GET assignments");
-has(appSrc, 'apiGet("/api/submissions")', "B2：載入時 GET submissions");
-has(appSrc, 'apiGet("/api/progress")', "B2：載入時 GET progress");
-has(appSrc, 'apiGet("/api/settings")', "B2：載入時 GET settings");
-has(htmlSrc, 'id="offline-banner"', "B2：離線備援提示元素");
-has(appSrc, "quizScore: score, completed", "B1：測驗送出時帶 completed");
-has(appSrc, "currentProfile = created.profile", "B3：建立帳號用後端回傳的 profile");
-has(appSrc, "currentProfile = found", "B3：登入用後端回傳的 profile");
-has(appSrc, "progressOwnerId", "B8：進度依 profile id 分開儲存");
-has(appSrc, 'if (name !== "lesson" && currentSim)', "B9：切換畫面停止模擬");
-has(appSrc, "currentSim.stop(); currentSim.start()", "B9：開始模擬前先停舊迴圈");
-has(appSrc, "admin-denied", "B10：非管理者用顯示／隱藏，不清空容器");
-check("B10：renderAdmin 不再清空 #admin-overview", !appSrc.includes('getElementById("admin-overview").innerHTML = ""'));
-has(appSrc, '"X-Profile-Id": currentProfile.id', "B11：前端 role 呼叫帶管理者 id");
-has(appSrc, "function revealQuiz", "B14：送出後才公布答案（revealQuiz）");
-{
-  // 點選處理器（renderQuiz 內）只標示已選，不應把 correct／wrong 標上去；
-  // 對錯標示只出現在 revealQuiz 內。（remove("correct","wrong") 只是清除舊標示，不算公布。）
-  const renderQuizSrc = extractFn(appSrc, "renderQuiz");
-  const revealQuizSrc = extractFn(appSrc, "revealQuiz");
-  check("B14：點選只記錄、不標對錯", !renderQuizSrc.includes('toggle("correct"') && !renderQuizSrc.includes('toggle("wrong"') && renderQuizSrc.includes('toggle("selected"'));
-  check("B14：對錯只在送出後公布", revealQuizSrc.includes('"correct"') && revealQuizSrc.includes('"wrong"'));
-}
-has(appSrc, "後端連線失敗，已改用本機儲存", "B16：api() 失敗顯示清楚提示");
+has(teachingAdminSrc, 'apiGet("/api/profiles")', "B2：管理後台載入時 GET profiles");
+has(teachingAdminSrc, 'apiGet("/api/assignments")', "B2：管理後台載入時 GET assignments");
+has(teachingAdminSrc, 'apiGet("/api/submissions")', "B2：管理後台載入時 GET submissions");
+has(teachingAdminSrc, 'apiGet("/api/progress")', "B2：管理後台載入時 GET progress");
+has(teachingAdminSrc, 'apiGet("/api/settings")', "B2：管理後台載入時 GET settings");
+has(learnAssignmentsSrc, 'apiGet("/api/assignments")', "B2：學員作業頁 GET assignments");
+has(learnAssignmentsSrc, 'apiGet("/api/submissions")', "B2：學員作業頁 GET submissions");
+has(learnIndexSrc, "?profileId=", "B2：課程總覽依 profile id 取進度");
+has(profileCtxSrc, "後端連不上時沿用本機已存帳號", "B2：離線備援（後端連不上沿用本機帳號）");
+has(lessonPageSrc, "quizScore: score, completed", "B1：測驗送出時帶 completed");
+has(profileCtxSrc, 'apiPost<{ profile: Profile }>("/api/profiles"', "B3：登入／建立走後端 /api/profiles");
+has(profileCtxSrc, "const created = res.profile", "B3：建立帳號用後端回傳的 profile");
+has(lessonPageSrc, "profileId: profile.id", "B8：進度依 profile id 分開儲存");
+has(lessonPageSrc, "sim?.stop()", "B9：切換課程／卸載時停止模擬");
+has(lessonPageSrc, "simRef.current?.stop()", "B9：重開模擬前先停舊迴圈");
+has(teachingAdminSrc, "只有管理者可以進入", "B10：非管理者顯示拒絕訊息、不清空容器");
+check("B10：管理後台不以 innerHTML 清空容器", !teachingAdminSrc.includes('innerHTML = ""'));
+has(apiSrc, 'headers["X-Profile-Id"] = id', "B11：前端請求帶 X-Profile-Id");
+has(teachingAdminSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：管理後台畫面安全提醒");
+has(apiSrc, "僅供小班內部使用，無真正鑑權", "B11：api.ts 安全提醒");
+has(lessonPageSrc, "const isCorrect = quizSubmitted && oi === q.answerIndex", "B14：送出後才公布答案（quizSubmitted 守門）");
+has(lessonPageSrc, "setQuizAnswers((prev) => ({...prev, [qi]: oi}))", "B14：點選只記錄、不標對錯");
+has(profileCtxSrc, "後端連不上時沿用本機已存帳號", "B16：後端連線失敗有清楚備援說明");
+has(apiSrc, "請求失敗（HTTP", "B16：api() 失敗顯示清楚提示");
 has(workerSrc, 'errorResponse("找不到這筆繳交。", 404, request)', "B16：grade 不存在回 404");
 has(workerSrc, 'errorResponse("找不到這個帳號。", 404, request)', "B16：role 目標不存在回 404");
 has(workerSrc, 'request.headers.get("X-Profile-Id")', "B11：後端 role 端點檢查 X-Profile-Id");
 has(workerSrc, "不能把全站最後一位管理者降級", "最後一位管理者防護");
 has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress 先建列、completed 預設 0");
-has(htmlSrc, 'max="5676"', "B6：飛輪輸入框上限 5676");
-check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !htmlSrc.includes('id="view-deploy"') && !htmlSrc.includes('data-view="deploy"') && !appSrc.includes('"deploy"'));
-check("B12：index.html 不再寫 worker/ 執行 npm install", !htmlSrc.includes("在 <code>worker/</code> 執行"));
-has(readmeSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：README 安全提醒");
-has(htmlSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：管理後台畫面安全提醒");
-check("B7：管理後台逐人計算進度（progressStatsByProfile）", appSrc.includes("progressStatsByProfile") && appSrc.includes("stats[p.id]"));
+has(lessonPageSrc, "max={5676}", "B6：飛輪輸入框上限 5676");
+check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !appSrc.includes("deploy") && !lessonPageSrc.includes("部署指南"));
+check("B7：管理後台逐人計算進度（stats[p.id]）", teachingAdminSrc.includes("stats[p.id]"));
 check("B5/B15：createSimulation 仍可建立 5 種模擬", ["chassis", "flywheel", "autonomous", "shooter", "limelight"].every((t) => {
   const { canvas } = fakeCanvas();
   return createSimulation(t, canvas, statusEl()) !== null;
 }));
-
-console.log("\n== 後端 SQL：本機 SQLite＋同一份 migration ==");
-try {
-  const out = execFileSync("python3", [join(root, "scripts/test-backend.py")], { encoding: "utf8" });
-  console.log(out.replace(/\n$/, ""));
-  check("test-backend.py 全部通過", /ALL BACKEND TESTS PASSED/.test(out));
-} catch (err) {
-  failed += 1;
-  failures.push("test-backend.py");
-  console.log((err.stdout || "") + (err.stderr || err.message));
-}
 
 console.log("\n== 後端端到端：本機 node:sqlite 跑真的 Worker ==");
 try {
@@ -318,9 +303,14 @@ has(workerSrc, "frc-learning.pages.dev", "資安：CORS 只允許正式前端網
 has(workerSrc, "請至少提供一項設定", "資安：設定空請求回 400");
 has(workerSrc, "找不到這份作業", "邊緣：繳交先查作業存在");
 has(workerSrc, "UNIQUE constraint failed", "邊緣：重複資料回 409、不洩漏細節");
-has(appSrc, "escapeHtml(a.id)", "資安：作業 id 插值先跳脫");
-has(appSrc, "escapeHtml(s.id)", "資安：繳交 id 插值先跳脫");
-has(appSrc, "escapeHtml(p.id)", "資安：帳號 id 插值先跳脫");
+// 整併版用 React JSX（預設跳脫插值），不再以字串拼接 innerHTML 寫 id；
+// 唯一例外是 shadcn chart 元件注入 <style>（非使用者資料）。
+has(teachingSrc, "export function escapeHtml", "資安：escapeHtml 仍保留供字串拼接處使用");
+check("資安：頁面程式不以 dangerouslySetInnerHTML 寫使用者資料",
+  !lessonPageSrc.includes("dangerouslySetInnerHTML") &&
+  !teachingAdminSrc.includes("dangerouslySetInnerHTML") &&
+  !assignmentsSrc.includes("dangerouslySetInnerHTML") &&
+  !brainstormingSrc.includes("dangerouslySetInnerHTML"));
 
 console.log("\n================ 結果 ================");
 console.log("通過 " + passed + " 項，失敗 " + failed + " 項");

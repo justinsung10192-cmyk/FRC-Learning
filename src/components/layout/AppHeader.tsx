@@ -1,0 +1,165 @@
+import { useState } from "react";
+import { KeyRound, LogOut, Moon, Sun } from "lucide-react";
+import { toast } from "sonner";
+import { useProfile } from "@/context/ProfileContext";
+import { useTheme } from "@/components/theme-provider";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { displayRoleOf, RoleBadge } from "@/components/role-badge";
+import { NotificationBell } from "@/components/notification-bell";
+import { apiPost } from "@/lib/api";
+
+export function AppHeader() {
+  const { profile, logout, refresh } = useProfile();
+  const { resolvedTheme, setTheme } = useTheme();
+
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
+
+  const displayName = profile?.name ?? profile?.email ?? "社員";
+  const initials = displayName.slice(0, 1).toUpperCase();
+
+  async function redeemCode() {
+    const trimmed = code.trim();
+    if (!trimmed || !profile) return;
+    setCodeBusy(true);
+    try {
+      await apiPost("/api/admin/redeem", { profileId: profile.id, code: trimmed });
+      toast.success("已取得管理員權限");
+      setCodeOpen(false);
+      setCode("");
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "授權代碼錯誤");
+    } finally {
+      setCodeBusy(false);
+    }
+  }
+
+  return (
+    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur sm:px-6">
+      <SidebarTrigger />
+      <div className="ml-auto flex items-center gap-2">
+        <NotificationBell />
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+          aria-label="切換深淺色模式"
+        >
+          {resolvedTheme === "dark" ? (
+            <Sun className="h-5 w-5" />
+          ) : (
+            <Moon className="h-5 w-5" />
+          )}
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="flex items-center gap-2 rounded-full outline-none ring-ring focus-visible:ring-2"
+              aria-label="開啟使用者選單"
+            >
+              <Avatar className="h-9 w-9 border">
+                <AvatarImage src={profile?.avatar_url ?? undefined} />
+                <AvatarFallback className="bg-primary/15 text-sm font-bold text-primary">
+                  {initials}
+                </AvatarFallback>
+              </Avatar>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60 rounded-xl">
+            <DropdownMenuLabel>
+              <div className="flex flex-col gap-1.5">
+                <span className="truncate font-semibold">{displayName}</span>
+                {profile && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <RoleBadge role={displayRoleOf(profile)} />
+                    {profile.student_id && (
+                      <span className="text-xs text-muted-foreground">
+                        #{profile.student_id}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {profile?.role !== "admin" && (
+              <DropdownMenuItem onClick={() => setCodeOpen(true)}>
+                <KeyRound className="mr-2 h-4 w-4" />
+                輸入授權代碼
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onClick={() => logout()}>
+              <LogOut className="mr-2 h-4 w-4" />
+              登出
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <Dialog open={codeOpen} onOpenChange={setCodeOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>輸入授權代碼</DialogTitle>
+            <DialogDescription>
+              輸入有效的管理員授權代碼以取得管理員權限。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void redeemCode();
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="admin-code">授權代碼</Label>
+              <Input
+                id="admin-code"
+                autoFocus
+                placeholder="請輸入授權代碼"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="rounded-xl"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCodeOpen(false)}
+              >
+                取消
+              </Button>
+              <Button type="submit" disabled={codeBusy || !code.trim()}>
+                {codeBusy ? "驗證中…" : "確認"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </header>
+  );
+}

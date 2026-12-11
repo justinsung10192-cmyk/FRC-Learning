@@ -1,0 +1,123 @@
+import { Link, useLocation } from "react-router-dom";
+import {
+  BookOpen,
+  Bot,
+  CalendarCheck,
+  ClipboardList,
+  GraduationCap,
+  LayoutDashboard,
+  Lightbulb,
+  ShieldCheck,
+  Sparkles,
+  StickyNote,
+  Users,
+} from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from "@/components/ui/sidebar";
+import { APP_NAME } from "@/lib/constants";
+import { useProfile } from "@/context/ProfileContext";
+
+const NAV_ITEMS = [
+  { title: "首頁", to: "/", icon: LayoutDashboard, exact: true },
+  { title: "學習", to: "/learn", icon: GraduationCap },
+  { title: "AI 除錯", to: "/ai", icon: Sparkles },
+  { title: "簽到", to: "/attendance", icon: CalendarCheck },
+  { title: "課程", to: "/courses", icon: BookOpen },
+  { title: "集會", to: "/meetings", icon: Users },
+  { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
+  { title: "作業", to: "/assignments", icon: ClipboardList },
+  { title: "白板", to: "/whiteboards", icon: StickyNote },
+];
+
+export function AppSidebar() {
+  const { pathname } = useLocation();
+  const { profile } = useProfile();
+  const isActive = (to: string, exact?: boolean) =>
+    exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild>
+              <Link to="/" className="gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <Bot className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col text-left">
+                  <span className="truncate text-sm font-bold">{APP_NAME}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    社團管理與程式教學
+                  </span>
+                </div>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>功能選單</SidebarGroupLabel>
+          <SidebarMenu>
+            {NAV_ITEMS.map((item) => (
+              <SidebarMenuItem key={item.to}>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive(item.to, item.exact)}
+                  tooltip={item.title}
+                >
+                  <Link to={item.to}>
+                    <item.icon />
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
+        {profile?.role === "admin" && (
+          <SidebarGroup>
+            <SidebarGroupLabel>管理</SidebarGroupLabel>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/admin")}
+                  tooltip="帳號管理"
+                >
+                  <Link to="/admin">
+                    <ShieldCheck />
+                    <span>帳號管理</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/admin/teaching")}
+                  tooltip="教學管理"
+                >
+                  <Link to="/admin/teaching">
+                    <GraduationCap />
+                    <span>教學管理</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
+      </SidebarContent>
+      <SidebarRail />
+    </Sidebar>
+  );
+}

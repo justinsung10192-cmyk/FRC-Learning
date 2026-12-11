@@ -1,0 +1,505 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  BookOpen,
+  Clock,
+  Download,
+  Eye,
+  FileText,
+  Film,
+  Plus,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useProfile } from "@/context/ProfileContext";
+import { useUserRole } from "@/hooks/use-user-role";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { formatDuration } from "@/lib/format";
+import type { Course } from "@/lib/types";
+
+const CATEGORY_BADGE: Record<string, string> = {
+  程式設計: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
+  機器人: "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300",
+  電子電路: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+  專題: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
+};
+
+const EMPTY_FORM = {
+  title: "",
+  description: "",
+  category: "",
+  duration_minutes: "",
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
+}
+
+interface DriveFileResult {
+  id: string;
+  name?: string;
+  mimeType?: string;
+  size?: number | string;
+  downloadUrl?: string;
+  previewUrl?: string;
+  thumbnailUrl?: string;
+}
+
+function getDriveUrls(fileId: string | null | undefined) {
+  if (!fileId) return null;
+  return {
+    download: `https://drive.google.com/uc?export=download&id=${fileId}`,
+    preview: `https://drive.google.com/file/d/${fileId}/preview`,
+    thumbnail: `https://drive.google.com/thumbnail?id=${fileId}&sz=w2000`,
+  };
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : "發生未知錯誤";
+}
+
+export default function Courses() {
+  const { profile } = useProfile();
+  const { canModerate } = useUserRole();
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<string>("all");
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [file, setFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [watching, setWatching] = useState<Course | null>(null);
+  const [deleting, setDeleting] = useState<Course | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!profile) return;
+    try {
+      const data = await apiGet("/api/courses");
+      setCourses(asArray<Course>(data, "courses"));
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const categories = Array.from(new Set(courses.map((c) => c.category).filter(Boolean))) as string[];
+  const filtered = filter === "all" ? courses : courses.filter((c) => c.category === filter);
+
+  function openCreate() {
+    setForm(EMPTY_FORM);
+    setFile(null);
+    setCreateOpen(true);
+  }
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    if (!file) {
+      toast.error("請選擇要上傳的檔案");
+      return;
+    }
+    setSaving(true);
+    let driveFile: DriveFileResult | null = null;
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      driveFile = await apiUpload<DriveFileResult>("/api/drive/upload", formData);
+    } catch (err) {
+      setSaving(false);
+      toast.error(errorMessage(err));
+      return;
+    }
+
+    if (!driveFile?.id) {
+      setSaving(false);
+      toast.error("上傳失敗：未取得 Google Drive 檔案 ID");
+      return;
+    }
+
+    try {
+      await apiPost("/api/courses", {
+        title: form.title.trim(),
+        description: form.description.trim() || null,
+        category: form.category.trim() || null,
+        driveFileId: driveFile.id,
+        fileName: driveFile.name || file.name,
+        fileType: driveFile.mimeType || file.type || null,
+        fileSize: driveFile.size != null ? Number(driveFile.size) : file.size,
+        durationMinutes: form.duration_minutes ? Number(form.duration_minutes) : null,
+      });
+    } catch (err) {
+      // 補償刪除：metadata 寫入失敗時刪掉剛上傳的 Drive 檔
+      try {
+        await apiDelete(`/api/drive/${encodeURIComponent(driveFile.id)}`);
+      } catch {
+        // ignore
+      }
+      setSaving(false);
+      toast.error(errorMessage(err));
+      return;
+    }
+    setSaving(false);
+    toast.success("課程已新增");
+    setCreateOpen(false);
+    void load();
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await apiDelete(`/api/courses/${encodeURIComponent(deleting.id)}`);
+    } catch (err) {
+      setDeleteBusy(false);
+      toast.error(errorMessage(err));
+      return;
+    }
+    if (deleting.drive_file_id) {
+      try {
+        await apiDelete(`/api/drive/${encodeURIComponent(deleting.drive_file_id)}`);
+      } catch {
+        // Drive 檔刪除失敗不擋課程刪除結果
+      }
+    }
+    setDeleteBusy(false);
+    toast.success("課程已刪除");
+    setDeleting(null);
+    void load();
+  }
+
+  const driveUrls = watching ? getDriveUrls(watching.drive_file_id) : null;
+  const isVideo = watching?.file_type?.startsWith("video/");
+  const isImage = watching?.file_type?.startsWith("image/");
+  const isPdf = watching?.file_type === "application/pdf";
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="課程影片庫"
+        description="瀏覽學習影片與教材檔案"
+        actions={
+          canModerate ? (
+            <Button onClick={openCreate}>
+              <Plus className="mr-2 h-4 w-4" />
+              新增課程
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {categories.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={filter === "all" ? "default" : "outline"}
+            size="sm"
+            className="rounded-full"
+            onClick={() => setFilter("all")}
+          >
+            全部
+          </Button>
+          {categories.map((cat) => (
+            <Button
+              key={cat}
+              variant={filter === cat ? "default" : "outline"}
+              size="sm"
+              className="rounded-full"
+              onClick={() => setFilter(cat)}
+            >
+              {cat}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-48 w-full rounded-2xl" />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <Card className="rounded-2xl">
+          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+              <BookOpen className="h-7 w-7" />
+            </div>
+            <p className="font-semibold">尚無課程</p>
+            <p className="text-sm text-muted-foreground">
+              {canModerate ? "點擊「新增課程」上傳第一個檔案" : "待幹部新增課程後即可觀看"}
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((course) => {
+            const hasFile = !!course.drive_file_id;
+            const video = course.file_type?.startsWith("video/");
+            return (
+              <Card key={course.id} className="group flex flex-col rounded-2xl">
+                <CardContent className="flex flex-1 flex-col p-5">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    {course.category && (
+                      <Badge
+                        className={
+                          CATEGORY_BADGE[course.category] ??
+                          "bg-muted text-muted-foreground"
+                        }
+                      >
+                        {course.category}
+                      </Badge>
+                    )}
+                    {canModerate && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
+                        onClick={() => setDeleting(course)}
+                        aria-label="刪除課程"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+
+                  <h3 className="font-bold leading-snug">{course.title}</h3>
+                  <p className="mt-2 line-clamp-2 flex-1 text-sm text-muted-foreground">
+                    {course.description ?? "尚無課程說明"}
+                  </p>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    {course.duration_minutes != null && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5" />
+                        {formatDuration(course.duration_minutes)}
+                      </span>
+                    )}
+                    {course.file_name && (
+                      <span className="inline-flex max-w-full items-center gap-1.5 truncate">
+                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{course.file_name}</span>
+                        {course.file_size != null && `（${formatBytes(course.file_size)}）`}
+                      </span>
+                    )}
+                  </div>
+
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-4 w-full rounded-xl"
+                    disabled={!hasFile}
+                    onClick={() => setWatching(course)}
+                  >
+                    {video ? <Film className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
+                    {hasFile ? "預覽" : "尚無檔案"}
+                  </Button>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 新增課程 */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>新增課程</DialogTitle>
+            <DialogDescription>填寫課程資訊並上傳檔案</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="course-title">課程名稱</Label>
+              <Input
+                id="course-title"
+                required
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                className="rounded-xl"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="course-desc">課程說明</Label>
+              <Textarea
+                id="course-desc"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                className="rounded-xl"
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="course-cat">分類</Label>
+                <Input
+                  id="course-cat"
+                  placeholder="例如：程式設計"
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  className="rounded-xl"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="course-duration">影片長度（分鐘）</Label>
+                <Input
+                  id="course-duration"
+                  type="number"
+                  min={0}
+                  placeholder="例如：45"
+                  value={form.duration_minutes}
+                  onChange={(e) => setForm({ ...form, duration_minutes: e.target.value })}
+                  className="rounded-xl"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>課程檔案</Label>
+              <label
+                htmlFor="course-file"
+                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+              >
+                <Upload className="h-6 w-6" />
+                <span className="max-w-full truncate font-medium">
+                  {file ? file.name : "點擊選擇要上傳的檔案"}
+                </span>
+                {file && (
+                  <span className="text-xs opacity-70">{formatBytes(file.size)}</span>
+                )}
+              </label>
+              <input
+                id="course-file"
+                type="file"
+                className="hidden"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+              <p className="text-xs text-muted-foreground">
+                支援影片、圖片、PDF 與其他檔案，影片與圖片可於站內直接預覽
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? "上傳中…" : "新增課程"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 預覽檔案 */}
+      <Dialog open={!!watching} onOpenChange={(open) => !open && setWatching(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{watching?.title}</DialogTitle>
+            {watching?.description && (
+              <DialogDescription>{watching.description}</DialogDescription>
+            )}
+          </DialogHeader>
+          {driveUrls && isVideo && (
+            <iframe
+              src={driveUrls.preview}
+              title={watching?.title}
+              allow="autoplay; encrypted-media; fullscreen"
+              className="aspect-video w-full rounded-2xl border bg-black"
+            />
+          )}
+          {driveUrls && isImage && (
+            <img
+              src={driveUrls.thumbnail}
+              alt={watching?.title}
+              className="max-h-[60vh] w-full rounded-2xl border object-contain"
+            />
+          )}
+          {driveUrls && isPdf && (
+            <iframe
+              src={driveUrls.preview}
+              title={watching?.title}
+              className="h-[60vh] w-full rounded-2xl border bg-muted"
+            />
+          )}
+          {driveUrls && !isVideo && !isImage && !isPdf && (
+            <div className="flex flex-col items-center gap-3 rounded-2xl border bg-muted p-12 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                <FileText className="h-7 w-7" />
+              </div>
+              <p className="font-semibold">{watching?.file_name ?? "檔案"}</p>
+              <p className="text-sm text-muted-foreground">此類型檔案無法直接預覽，請下載後開啟</p>
+            </div>
+          )}
+          {driveUrls && (
+            <a
+              href={driveUrls.download}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2"
+            >
+              <Button variant="outline" size="sm" className="rounded-xl">
+                <Download className="mr-2 h-4 w-4" />
+                下載檔案
+              </Button>
+            </a>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* 刪除確認 */}
+      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>刪除課程？</AlertDialogTitle>
+            <AlertDialogDescription>
+              「{deleting?.title}」刪除後將無法復原。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteBusy}
+              onClick={() => void handleDelete()}
+            >
+              {deleteBusy ? "刪除中…" : "刪除"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

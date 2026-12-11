@@ -1,0 +1,656 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  Lightbulb,
+  MessageSquare,
+  MessagesSquare,
+  Plus,
+  RefreshCcw,
+  Send,
+  ThumbsUp,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useProfile } from "@/context/ProfileContext";
+import { useUserRole } from "@/hooks/use-user-role";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { IDEA_STATUS_BADGE_CLASSES, IDEA_STATUS_LABELS } from "@/lib/constants";
+import { formatDate } from "@/lib/format";
+import type {
+  DiscussionComment,
+  DiscussionThread,
+  Idea,
+  IdeaComment,
+  IdeaStatus,
+} from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const STATUS_FILTERS: { value: IdeaStatus | "all"; label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "open", label: "待討論" },
+  { value: "discussing", label: "討論中" },
+  { value: "adopted", label: "已採用" },
+  { value: "in_progress", label: "進行中" },
+  { value: "done", label: "已完成" },
+];
+
+const STATUS_OPTIONS: IdeaStatus[] = ["open", "discussing", "adopted", "in_progress", "done"];
+
+type TabKey = "ideas" | "threads";
+
+export default function Brainstorming() {
+  const { profile } = useProfile();
+  const { canModerate, isAdmin } = useUserRole();
+
+  const [tab, setTab] = useState<TabKey>("ideas");
+
+  const [ideas, setIdeas] = useState<Idea[]>([]);
+  const [myVotes, setMyVotes] = useState<Set<string>>(new Set());
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<IdeaStatus | "all">("all");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [tags, setTags] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const [viewing, setViewing] = useState<Idea | null>(null);
+  const [comments, setComments] = useState<IdeaComment[]>([]);
+  const [commentText, setCommentText] = useState("");
+
+  const [threads, setThreads] = useState<DiscussionThread[]>([]);
+  const [threadCommentCounts, setThreadCommentCounts] = useState<Record<string, number>>({});
+  const [threadOpen, setThreadOpen] = useState(false);
+  const [threadTitle, setThreadTitle] = useState("");
+  const [threadContent, setThreadContent] = useState("");
+  const [threadSaving, setThreadSaving] = useState(false);
+
+  const [viewingThread, setViewingThread] = useState<DiscussionThread | null>(null);
+  const [threadComments, setThreadComments] = useState<DiscussionComment[]>([]);
+  const [threadCommentText, setThreadCommentText] = useState("");
+
+  // Worker 回傳形狀：GET /api/ideas 每案附 votedByMe／commentsCount；
+  // GET /api/discussions 每串附 commentsCount。由此衍生投票與留言數。
+  const load = useCallback(async () => {
+    if (!profile) return;
+    try {
+      const [ideasRes, threadsRes] = await Promise.all([
+        apiGet("/api/ideas"),
+        apiGet("/api/discussions"),
+      ]);
+      const ideas = asArray<Idea>(ideasRes, "ideas");
+      setIdeas(ideas);
+      setMyVotes(new Set(ideas.filter((i) => i.votedByMe).map((i) => i.id)));
+      setCommentCounts(
+        Object.fromEntries(ideas.map((i) => [i.id, i.commentsCount ?? 0])),
+      );
+      const threads = asArray<DiscussionThread>(threadsRes, "discussions");
+      setThreads(threads);
+      setThreadCommentCounts(
+        Object.fromEntries(threads.map((t) => [t.id, t.commentsCount ?? 0])),
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "讀取提案失敗");
+    } finally {
+      setLoading(false);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Realtime 改輪詢：每 10 秒重抓一次（見 MERGE_PLAN §4）
+  useEffect(() => {
+    const timer = window.setInterval(() => void load(), 10_000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    if (viewing) {
+      void apiGet(`/api/ideas/${encodeURIComponent(viewing.id)}/comments`)
+        .then((res) => setComments(asArray<IdeaComment>(res, "comments")))
+        .catch(() => setComments([]));
+    }
+  }, [viewing]);
+
+  useEffect(() => {
+    if (viewingThread) {
+      void apiGet(`/api/discussions/${encodeURIComponent(viewingThread.id)}/comments`)
+        .then((res) => setThreadComments(asArray<DiscussionComment>(res, "comments")))
+        .catch(() => setThreadComments([]));
+    }
+  }, [viewingThread]);
+
+  const filtered = filter === "all" ? ideas : ideas.filter((i) => i.status === filter);
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    setSaving(true);
+    try {
+      await apiPost("/api/ideas", {
+        title: title.trim(),
+        tags: tags
+          ? tags.split(/[、,，]/).map((s) => s.trim()).filter(Boolean)
+          : [],
+        author_id: profile.id,
+      });
+    } catch (e) {
+      setSaving(false);
+      toast.error(e instanceof Error ? e.message : "提出提案失敗");
+      return;
+    }
+    setSaving(false);
+    toast.success("提案已提出");
+    setCreateOpen(false);
+    setTitle("");
+    setTags("");
+    void load();
+  }
+
+  async function toggleVote(idea: Idea) {
+    if (!profile) return;
+    try {
+      // Worker 端 toggle 投票（已投則取消）
+      await apiPost(`/api/ideas/${encodeURIComponent(idea.id)}/vote`, {
+        profileId: profile.id,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "投票失敗");
+      return;
+    }
+    void load();
+  }
+
+  async function changeStatus(idea: Idea, status: IdeaStatus) {
+    try {
+      await apiPost(`/api/ideas/${encodeURIComponent(idea.id)}/status`, { status });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "更新狀態失敗");
+      return;
+    }
+    toast.success("提案狀態已更新");
+    void load();
+  }
+
+  async function addComment() {
+    if (!profile || !viewing || !commentText.trim()) return;
+    try {
+      await apiPost(`/api/ideas/${encodeURIComponent(viewing.id)}/comments`, {
+        profileId: profile.id,
+        content: commentText.trim(),
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "留言失敗");
+      return;
+    }
+    setCommentText("");
+    try {
+      const res = await apiGet(`/api/ideas/${encodeURIComponent(viewing.id)}/comments`);
+      setComments(asArray<IdeaComment>(res, "comments"));
+    } catch {
+      // ignore
+    }
+    void load();
+  }
+
+  async function handleCreateThread(e: FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    setThreadSaving(true);
+    try {
+      await apiPost("/api/discussions", {
+        title: threadTitle.trim(),
+        content: threadContent.trim() || null,
+        authorName: profile?.name ?? profile.email ?? "管理員",
+      });
+    } catch (e) {
+      setThreadSaving(false);
+      toast.error(e instanceof Error ? e.message : "建立討論串失敗");
+      return;
+    }
+    setThreadSaving(false);
+    toast.success("討論串已建立");
+    setThreadOpen(false);
+    setThreadTitle("");
+    setThreadContent("");
+    void load();
+  }
+
+  async function addThreadComment() {
+    if (!profile || !viewingThread || !threadCommentText.trim()) return;
+    try {
+      await apiPost(`/api/discussions/${encodeURIComponent(viewingThread.id)}/comments`, {
+        profileId: profile.id,
+        author_name: profile?.name ?? profile.email ?? "成員",
+        content: threadCommentText.trim(),
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "留言失敗");
+      return;
+    }
+    setThreadCommentText("");
+    try {
+      const res = await apiGet(`/api/discussions/${encodeURIComponent(viewingThread.id)}/comments`);
+      setThreadComments(asArray<DiscussionComment>(res, "comments"));
+    } catch {
+      // ignore
+    }
+    void load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="集思廣益牆"
+        description="提出點子、投票支持，並參與討論串"
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => void load()}>
+              <RefreshCcw className="mr-2 h-4 w-4" />
+              重新整理
+            </Button>
+            {tab === "ideas" ? (
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                提出點子
+              </Button>
+            ) : isAdmin ? (
+              <Button onClick={() => setThreadOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                建立討論串
+              </Button>
+            ) : undefined}
+          </div>
+        }
+      />
+
+      <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
+        <TabsList className="rounded-xl">
+          <TabsTrigger value="ideas" className="rounded-lg">
+            <Lightbulb className="mr-2 h-4 w-4" />
+            提案
+          </TabsTrigger>
+          <TabsTrigger value="threads" className="rounded-lg">
+            <MessagesSquare className="mr-2 h-4 w-4" />
+            討論串
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="ideas" className="mt-4 space-y-6">
+          {/* 狀態篩選 */}
+          <div className="flex flex-wrap gap-2">
+            {STATUS_FILTERS.map((f) => (
+              <Button
+                key={f.value}
+                variant={filter === f.value ? "default" : "outline"}
+                size="sm"
+                className="rounded-full"
+                onClick={() => setFilter(f.value)}
+              >
+                {f.label}
+              </Button>
+            ))}
+          </div>
+
+          {loading ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton key={i} className="h-44 w-full rounded-2xl" />
+              ))}
+            </div>
+          ) : filtered.length === 0 ? (
+            <Card className="rounded-2xl">
+              <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <Lightbulb className="h-7 w-7" />
+                </div>
+                <p className="font-semibold">尚無提案</p>
+                <p className="text-sm text-muted-foreground">成為第一個提出點子的人吧！</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((idea) => {
+                const voted = myVotes.has(idea.id);
+                return (
+                  <Card key={idea.id} className="flex flex-col rounded-2xl">
+                    <CardContent className="flex flex-1 flex-col p-5">
+                      <div className="mb-2 flex items-start justify-between gap-2">
+                        <Badge className={IDEA_STATUS_BADGE_CLASSES[idea.status]}>
+                          {IDEA_STATUS_LABELS[idea.status]}
+                        </Badge>
+                        {idea.tags?.length > 0 && (
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {idea.tags.map((tag) => (
+                              <Badge key={tag} variant="outline">
+                                #{tag}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <h3 className="flex-1 font-bold leading-snug">{idea.title}</h3>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {formatDate(idea.created_at)}
+                      </p>
+
+                      <div className="mt-4 flex items-center gap-2">
+                        <Button
+                          variant={voted ? "default" : "outline"}
+                          size="sm"
+                          className="flex-1 rounded-xl"
+                          onClick={() => void toggleVote(idea)}
+                        >
+                          <ThumbsUp className={cn("mr-2 h-4 w-4", voted && "fill-current")} />
+                          {idea.upvotes_count}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1 rounded-xl"
+                          onClick={() => {
+                            setViewing(idea);
+                            setCommentText("");
+                          }}
+                        >
+                          <MessageSquare className="mr-2 h-4 w-4" />
+                          {commentCounts[idea.id] ?? 0}
+                        </Button>
+                      </div>
+
+                      {canModerate && (
+                        <div className="mt-3">
+                          <Select
+                            value={idea.status}
+                            onValueChange={(v) => void changeStatus(idea, v as IdeaStatus)}
+                          >
+                            <SelectTrigger className="h-8 rounded-lg text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {STATUS_OPTIONS.map((s) => (
+                                <SelectItem key={s} value={s}>
+                                  {IDEA_STATUS_LABELS[s]}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="threads" className="mt-4 space-y-6">
+          {loading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-24 w-full rounded-2xl" />
+              ))}
+            </div>
+          ) : threads.length === 0 ? (
+            <Card className="rounded-2xl">
+              <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <MessagesSquare className="h-7 w-7" />
+                </div>
+                <p className="font-semibold">尚無討論串</p>
+                <p className="text-sm text-muted-foreground">
+                  {isAdmin ? "由管理員建立第一個討論串吧！" : "管理員建立討論串後，會顯示在這裡"}
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {threads.map((thread) => (
+                <Card key={thread.id} className="rounded-2xl">
+                  <CardContent className="p-5">
+                    <button
+                      className="w-full text-left"
+                      onClick={() => {
+                        setViewingThread(thread);
+                        setThreadCommentText("");
+                      }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold leading-snug">{thread.title}</h3>
+                        <Badge variant="secondary" className="shrink-0">
+                          管理員
+                        </Badge>
+                      </div>
+                      {thread.content && (
+                        <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
+                          {thread.content}
+                        </p>
+                      )}
+                    </button>
+                    <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
+                      <span>{formatDate(thread.created_at)}</span>
+                      <span className="inline-flex items-center gap-1">
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        {threadCommentCounts[thread.id] ?? 0} 則留言
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {/* 提出點子 */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>提出點子</DialogTitle>
+            <DialogDescription>分享你的想法，讓大家一起投票與討論</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="idea-title">點子標題</Label>
+              <Input
+                id="idea-title"
+                required
+                placeholder="例如：舉辦校際機器人交流賽"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="rounded-xl"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="idea-tags">標籤（選填，以頓號分隔）</Label>
+              <Input
+                id="idea-tags"
+                placeholder="例如：活動、競賽"
+                value={tags}
+                onChange={(e) => setTags(e.target.value)}
+                className="rounded-xl"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? "提出中…" : "提出點子"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 建立討論串 */}
+      <Dialog open={threadOpen} onOpenChange={setThreadOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>建立討論串</DialogTitle>
+            <DialogDescription>開啟一個主題，讓社員們留言討論</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateThread} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="thread-title">主題</Label>
+              <Input
+                id="thread-title"
+                required
+                placeholder="例如：社團展覽籌備討論"
+                value={threadTitle}
+                onChange={(e) => setThreadTitle(e.target.value)}
+                className="rounded-xl"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="thread-content">說明（選填）</Label>
+              <Textarea
+                id="thread-content"
+                placeholder="補充這個討論串的背景或討論方向…"
+                value={threadContent}
+                onChange={(e) => setThreadContent(e.target.value)}
+                className="min-h-24 rounded-xl"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setThreadOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={threadSaving || !threadTitle.trim()}>
+                {threadSaving ? "建立中…" : "建立討論串"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 點子詳情與留言 */}
+      <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              {viewing && (
+                <Badge className={IDEA_STATUS_BADGE_CLASSES[viewing.status]}>
+                  {IDEA_STATUS_LABELS[viewing.status]}
+                </Badge>
+              )}
+            </div>
+            <DialogTitle>{viewing?.title}</DialogTitle>
+            <DialogDescription>{viewing ? formatDate(viewing.created_at) : ""}</DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-64 space-y-3 overflow-y-auto">
+            {comments.length === 0 ? (
+              <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
+                尚無留言，來搶頭香吧！
+              </p>
+            ) : (
+              comments.map((c) => (
+                <div key={c.id} className="rounded-xl bg-muted p-3">
+                  <p className="text-sm leading-relaxed">{c.content}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{formatDate(c.created_at, true)}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="flex items-end gap-2">
+            <Textarea
+              placeholder="寫下你的想法…"
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              className="min-h-16 flex-1 rounded-xl"
+            />
+            <Button size="icon" onClick={() => void addComment()} disabled={!commentText.trim()}>
+              <Send className="h-4 w-4" />
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* 討論串詳情與留言 */}
+      <Dialog open={!!viewingThread} onOpenChange={(open) => !open && setViewingThread(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary">管理員</Badge>
+            </div>
+            <DialogTitle>{viewingThread?.title}</DialogTitle>
+            <DialogDescription>
+              {viewingThread ? formatDate(viewingThread.created_at) : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {viewingThread?.content && (
+            <div className="rounded-xl bg-muted p-4">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                {viewingThread.content}
+              </p>
+            </div>
+          )}
+
+          <div className="max-h-56 space-y-3 overflow-y-auto">
+            {threadComments.length === 0 ? (
+              <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
+                尚無留言，來搶頭香吧！
+              </p>
+            ) : (
+              threadComments.map((c) => (
+                <div key={c.id} className="rounded-xl bg-muted p-3">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-semibold">{c.author_name ?? "成員"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(c.created_at, true)}
+                    </p>
+                  </div>
+                  <p className="mt-1 text-sm leading-relaxed">{c.content}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="flex items-end gap-2">
+            <Textarea
+              placeholder="回覆這個討論串…"
+              value={threadCommentText}
+              onChange={(e) => setThreadCommentText(e.target.value)}
+              className="min-h-16 flex-1 rounded-xl"
+            />
+            <Button
+              size="icon"
+              onClick={() => void addThreadComment()}
+              disabled={!threadCommentText.trim()}
+            >
+              <Send className="h-4 w-4" />
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,162 @@
+// D1 / Worker 回傳形狀。profiles.role 維持 A 的 admin | student（D1 CHECK 約束）；
+// B 的 officer 改用 team_members.team_role 表示（Profile.teamRole）。
+// UserRole 是「顯示用角色」（徽章／管理員下拉選單）：admin / officer / member。
+
+export type ProfileRole = "admin" | "student";
+export type UserRole = "admin" | "officer" | "member";
+export type TeamRole = "officer" | null;
+
+export interface Profile {
+  id: string;
+  name: string | null;
+  email: string | null;
+  role: ProfileRole;
+  /** B 的 officer：來自 team_members.team_role */
+  teamRole?: TeamRole;
+  /** B 的 student_id / avatar_url：來自 team_members */
+  student_id?: string | null;
+  avatar_url?: string | null;
+  /** 來自 account_status.disabled */
+  disabled?: boolean;
+  created_at?: string;
+}
+
+export interface Course {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string | null;
+  drive_file_id: string | null;
+  file_name: string | null;
+  file_type: string | null;
+  file_size: number | null;
+  duration_minutes: number | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface ActionItem {
+  id: string;
+  text: string;
+  done: boolean;
+  assignee?: string;
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  meeting_date: string | null;
+  category: string | null;
+  attendees: string[];
+  content_markdown: string | null;
+  action_items: ActionItem[];
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface AttendanceLog {
+  id: string;
+  profile_id: string;
+  check_in_at: string;
+  check_out_at: string | null;
+  duration_minutes: number | null;
+  note: string | null;
+  is_flagged: boolean;
+  created_at?: string;
+}
+
+export type IdeaStatus = "open" | "discussing" | "adopted" | "in_progress" | "done";
+
+export interface Idea {
+  id: string;
+  title: string;
+  status: IdeaStatus;
+  tags: string[];
+  blocks: Record<string, unknown>;
+  author_id: string | null;
+  upvotes_count: number;
+  created_at: string;
+  votedByMe?: boolean;
+  commentsCount?: number;
+}
+
+export interface IdeaComment {
+  id: string;
+  idea_id: string;
+  profile_id: string | null;
+  content: string;
+  created_at: string;
+}
+
+export interface DiscussionThread {
+  id: string;
+  title: string;
+  content: string | null;
+  author_id: string | null;
+  author_name: string | null;
+  created_at: string;
+  commentsCount?: number;
+}
+
+export interface DiscussionComment {
+  id: string;
+  thread_id: string;
+  profile_id: string | null;
+  author_name: string | null;
+  content: string;
+  created_at: string;
+}
+
+export interface Assignment {
+  id: string;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+  allow_github: boolean;
+  allow_image: boolean;
+  allow_text: boolean;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface Submission {
+  id: string;
+  assignment_id: string;
+  profile_id: string;
+  github_url: string | null;
+  github_branch: string | null;
+  github_meta: Record<string, unknown>;
+  drive_images: Record<string, string>;
+  text_content: string | null;
+  officer_feedback: string | null;
+  submitted_at: string;
+}
+
+export type BoardType = "personal" | "shared";
+
+export interface StickyNote {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  color: string;
+}
+
+export interface Whiteboard {
+  id: string;
+  title: string;
+  board_type: BoardType;
+  event_tag: string | null;
+  owner_id: string;
+  scene_data: { notes?: StickyNote[] };
+  is_public_view: boolean;
+  created_at?: string;
+  updated_at: string;
+}
+
+/** GET /api/team/members 單筆（附統計，給 /admin 用） */
+export interface TeamMember extends Profile {
+  stats?: { attendance: number; submissions: number; ideas: number };
+}

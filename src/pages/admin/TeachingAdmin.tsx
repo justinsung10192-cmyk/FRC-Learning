@@ -1,0 +1,439 @@
+// 教學管理（對照 A 的 view-admin / renderAdmin）：總覽、出作業、批改、帳號角色管理、環境設定。
+// 只有 isAdmin 能進，否則顯示拒絕訊息。
+import { useEffect, useState } from "react";
+import { LESSONS, getLesson } from "../../data/curriculum";
+import { apiGet, apiPost } from "../../lib/api";
+import { useProfile } from "../../context/ProfileContext";
+
+function uid(): string {
+  return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+}
+
+interface ProfileRow {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  created_at: string;
+}
+
+interface ProgressRow {
+  profile_id: string;
+  lesson_id: string;
+  completed: number | boolean;
+  quiz_score: number | null;
+}
+
+interface AssignmentRow {
+  id: string;
+  title: string;
+  lesson_id: string;
+  description: string;
+  due_date: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+interface SubmissionRow {
+  id: string;
+  assignment_id: string;
+  profile_id: string;
+  content: string;
+  score: number | null;
+  comment: string;
+  created_at: string;
+}
+
+interface SettingsMap {
+  wpilibVersion?: string;
+  javaVersion?: string;
+  wheelDiameterMeters?: string;
+  gearRatio?: string;
+  maxRpm?: string;
+}
+
+type Tab = "overview" | "assignments" | "grading" | "accounts" | "settings";
+
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "overview", label: "總覽" },
+  { id: "assignments", label: "出作業" },
+  { id: "grading", label: "批改" },
+  { id: "accounts", label: "帳號管理" },
+  { id: "settings", label: "環境設定" },
+];
+
+export default function TeachingAdmin() {
+  const { profile, isAdmin } = useProfile();
+  const [tab, setTab] = useState<Tab>("overview");
+  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
+  const [progressRows, setProgressRows] = useState<ProgressRow[]>([]);
+  const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
+  const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
+  const [settings, setSettings] = useState<SettingsMap>({});
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [roleError, setRoleError] = useState("");
+
+  // 出作業表單
+  const [title, setTitle] = useState("");
+  const [lessonId, setLessonId] = useState(LESSONS[0]?.id || "");
+  const [description, setDescription] = useState("");
+  const [dueDate, setDueDate] = useState("");
+
+  // 批改輸入（每件繳交：分數／評語）
+  const [grades, setGrades] = useState<Record<string, { score: string; comment: string }>>({});
+
+  // 環境設定表單
+  const [wpilib, setWpilib] = useState("2026.1.1");
+  const [java, setJava] = useState("17");
+  const [wheel, setWheel] = useState("0.1524");
+  const [gear, setGear] = useState("8.45");
+  const [maxRpm, setMaxRpm] = useState("5000");
+
+  const load = async () => {
+    try {
+      const [p, pr, a, s, st] = await Promise.all([
+        apiGet("/api/profiles"),
+        apiGet("/api/progress"),
+        apiGet("/api/assignments"),
+        apiGet("/api/submissions"),
+        apiGet("/api/settings"),
+      ]);
+      setProfiles((p as { profiles?: ProfileRow[] }).profiles || []);
+      setProgressRows((pr as { progress?: ProgressRow[] }).progress || []);
+      setAssignments((a as { assignments?: AssignmentRow[] }).assignments || []);
+      setSubmissions((s as { submissions?: SubmissionRow[] }).submissions || []);
+      const stMap = (st as { settings?: SettingsMap }).settings || {};
+      setSettings(stMap);
+      setWpilib(stMap.wpilibVersion || "2026.1.1");
+      setJava(stMap.javaVersion || "17");
+      setWheel(stMap.wheelDiameterMeters != null ? String(stMap.wheelDiameterMeters) : "0.1524");
+      setGear(stMap.gearRatio != null ? String(stMap.gearRatio) : "8.45");
+      setMaxRpm(stMap.maxRpm != null ? String(stMap.maxRpm) : "5000");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "讀取管理資料失敗。");
+    }
+  };
+
+  useEffect(() => {
+    if (isAdmin) load();
+  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!isAdmin) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-4 p-4">
+        <h1 className="text-2xl font-bold">管理後台</h1>
+        <p className="text-sm text-muted-foreground">只有管理者可以進入。可以在這裡出作業、批改繳交、看全班進度、管理帳號角色與環境設定。</p>
+        <p className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm">
+          只有管理者可以進入管理後台。第一個帳號為初始管理者，之後的角色由管理者指派。
+        </p>
+      </div>
+    );
+  }
+
+  const statsByProfile = (): Record<string, { done: number; scores: number[] }> => {
+    const stats: Record<string, { done: number; scores: number[] }> = {};
+    for (const row of progressRows) {
+      if (!stats[row.profile_id]) stats[row.profile_id] = { done: 0, scores: [] };
+      if (row.completed === 1 || row.completed === true) stats[row.profile_id].done += 1;
+      if (row.quiz_score != null) stats[row.profile_id].scores.push(row.quiz_score);
+    }
+    return stats;
+  };
+  const stats = statsByProfile();
+
+  const createAssignment = async () => {
+    if (!title.trim()) {
+      setNotice("請填寫作業標題。");
+      return;
+    }
+    if (!profile) {
+      setNotice("請先建立帳號。");
+      return;
+    }
+    try {
+      await apiPost("/api/assignments", {
+        id: uid(),
+        title: title.trim(),
+        lessonId,
+        description: description.trim(),
+        dueDate: dueDate || null,
+        createdBy: profile.id,
+        createdAt: new Date().toISOString(),
+      });
+      setTitle("");
+      setDescription("");
+      setDueDate("");
+      setNotice("已建立作業。");
+      await load();
+    } catch (err) {
+      setNotice("建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    }
+  };
+
+  const grade = async (id: string) => {
+    const g = grades[id] || { score: "", comment: "" };
+    const score = Number(g.score);
+    if (Number.isNaN(score) || score < 0 || score > 100) {
+      setNotice("分數必須在 0 到 100 之間。");
+      return;
+    }
+    try {
+      await apiPost(`/api/submissions/${id}/grade`, { score, comment: g.comment });
+      setNotice("已儲存批改。");
+      await load();
+    } catch (err) {
+      setNotice("批改失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    }
+  };
+
+  const changeRole = async (target: ProfileRow, newRole: string) => {
+    setRoleError("");
+    try {
+      await apiPost(`/api/profiles/${target.id}/role`, { role: newRole });
+      setNotice(`已將 ${target.name} 改為${newRole === "admin" ? "管理者" : "學員"}。`);
+      await load();
+    } catch (err) {
+      // 後端對最後一位管理者降級會回錯誤訊息，直接顯示。
+      setRoleError("指派角色失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    }
+  };
+
+  const saveSettings = async () => {
+    try {
+      await apiPost("/api/settings", {
+        wpilibVersion: wpilib.trim(),
+        javaVersion: java.trim(),
+        wheelDiameterMeters: Number(wheel),
+        gearRatio: Number(gear),
+        maxRpm: Number(maxRpm),
+      });
+      setNotice("已儲存環境設定。");
+      await load();
+    } catch (err) {
+      setNotice("儲存設定失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 p-4">
+      <div>
+        <h1 className="text-2xl font-bold">管理後台</h1>
+        <p className="text-sm text-muted-foreground">只有管理者可以進入。可以在這裡出作業、批改繳交、看全班進度、管理帳號角色與環境設定。</p>
+        <p className="text-sm text-muted-foreground">安全提醒：本站帳號免密碼、後端不做身份驗證，僅供教學／小班內使用，請勿放敏感資料。</p>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
+
+      <div className="flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`rounded-xl px-4 py-2 text-sm ${tab === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "overview" && (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">全班進度總覽</h2>
+          <p className="text-sm text-muted-foreground">
+            帳號 {profiles.length} 人 · 作業 {assignments.length} 份 · 繳交 {submissions.length} 件 · 課程 {LESSONS.length} 堂
+          </p>
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr>
+                <th className="border px-2 py-1 text-left">姓名</th>
+                <th className="border px-2 py-1 text-left">Email</th>
+                <th className="border px-2 py-1 text-left">角色</th>
+                <th className="border px-2 py-1 text-left">完成課程</th>
+                <th className="border px-2 py-1 text-left">測驗平均</th>
+              </tr>
+            </thead>
+            <tbody>
+              {profiles.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="border px-2 py-1">
+                    尚無帳號資料。
+                  </td>
+                </tr>
+              )}
+              {profiles.map((p) => {
+                const s = stats[p.id] || { done: 0, scores: [] };
+                const avg = s.scores.length ? Math.round(s.scores.reduce((a, b) => a + b, 0) / s.scores.length) : null;
+                return (
+                  <tr key={p.id}>
+                    <td className="border px-2 py-1">{p.name}</td>
+                    <td className="border px-2 py-1">{p.email}</td>
+                    <td className="border px-2 py-1">{p.role === "admin" ? "管理者" : "學員"}</td>
+                    <td className="border px-2 py-1">
+                      {s.done} / {LESSONS.length}
+                    </td>
+                    <td className="border px-2 py-1">{avg != null ? avg + "%" : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {tab === "assignments" && (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">出作業</h2>
+          <label className="block text-sm font-medium">
+            作業標題
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：寫出飛輪 PID 控制器" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="block text-sm font-medium">
+            對應課程
+            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal">
+              {LESSONS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  第 {l.number} 堂：{l.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm font-medium">
+            作業說明
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="寫清楚要完成什麼、繳交格式與截止時間。" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="block text-sm font-medium">
+            截止日期
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <button onClick={createAssignment} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            建立作業
+          </button>
+          <h3 className="pt-2 text-base font-bold">已建立的作業</h3>
+          {assignments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">尚未建立作業。</p>
+          ) : (
+            assignments.map((a) => (
+              <p key={a.id} className="text-sm">
+                <strong>{a.title}</strong>（{(getLesson(a.lesson_id) || {}).title || ""}）　截止：{a.due_date || "未設定"}
+              </p>
+            ))
+          )}
+        </section>
+      )}
+
+      {tab === "grading" && (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">批改繳交</h2>
+          {submissions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">目前沒有繳交。</p>
+          ) : (
+            submissions.map((s) => {
+              const a = assignments.find((x) => x.id === s.assignment_id);
+              const p = profiles.find((x) => x.id === s.profile_id);
+              const g = grades[s.id] || { score: s.score != null ? String(s.score) : "", comment: s.comment || "" };
+              return (
+                <div key={s.id} className="space-y-2 rounded-2xl border p-4">
+                  <h3 className="font-bold">{a ? a.title : s.assignment_id}</h3>
+                  <p className="text-sm text-muted-foreground">
+                    繳交者：{p ? p.name : s.profile_id}　時間：{s.created_at}
+                  </p>
+                  <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3 text-sm">{s.content}</pre>
+                  <label className="block text-sm font-medium">
+                    分數（0–100）
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={g.score}
+                      onChange={(e) => setGrades((prev) => ({ ...prev, [s.id]: { ...g, score: e.target.value } }))}
+                      className="mt-1 w-32 rounded-lg border px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    評語
+                    <input
+                      type="text"
+                      value={g.comment}
+                      onChange={(e) => setGrades((prev) => ({ ...prev, [s.id]: { ...g, comment: e.target.value } }))}
+                      className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                  <button onClick={() => grade(s.id)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+                    儲存批改
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </section>
+      )}
+
+      {tab === "accounts" && (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">帳號管理</h2>
+          <p className="text-sm text-muted-foreground">角色由管理者指派：學員建立帳號時不能自選角色。第一個帳號為初始管理者。</p>
+          {roleError && <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-700">{roleError}</p>}
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr>
+                <th className="border px-2 py-1 text-left">姓名</th>
+                <th className="border px-2 py-1 text-left">Email</th>
+                <th className="border px-2 py-1 text-left">角色</th>
+                <th className="border px-2 py-1 text-left">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {profiles.map((p) => (
+                <tr key={p.id}>
+                  <td className="border px-2 py-1">{p.name}</td>
+                  <td className="border px-2 py-1">{p.email}</td>
+                  <td className="border px-2 py-1">{p.role === "admin" ? "管理者" : "學員"}</td>
+                  <td className="border px-2 py-1">
+                    {p.id === profile?.id ? (
+                      "（你自己）"
+                    ) : (
+                      <button onClick={() => changeRole(p, p.role === "admin" ? "student" : "admin")} className="rounded-lg border px-3 py-1 text-sm">
+                        改為{p.role === "admin" ? "學員" : "管理者"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {tab === "settings" && (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">環境設定</h2>
+          <label className="block text-sm font-medium">
+            WPILib 版本
+            <input type="text" value={wpilib} onChange={(e) => setWpilib(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="block text-sm font-medium">
+            Java 版本
+            <input type="text" value={java} onChange={(e) => setJava(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="block text-sm font-medium">
+            輪子直徑（公尺）
+            <input type="number" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="block text-sm font-medium">
+            齒輪比
+            <input type="number" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="block text-sm font-medium">
+            飛輪最高轉速（RPM）
+            <input type="number" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          </label>
+          <button onClick={saveSettings} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            儲存環境設定
+          </button>
+          <p className="text-sm text-muted-foreground">目前設定：WPILib {settings.wpilibVersion || "—"} · Java {settings.javaVersion || "—"} · 輪徑 {settings.wheelDiameterMeters || "—"} m · 齒比 {settings.gearRatio || "—"} · 最高轉速 {settings.maxRpm || "—"} RPM</p>
+        </section>
+      )}
+    </div>
+  );
+}
