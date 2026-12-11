@@ -6,7 +6,7 @@
 import { STAGES, LESSONS, getLesson } from "./curriculum.js";
 import { createSimulation, SIMULATION_META, flywheelSettlesNearTarget } from "./simulations.js";
 
-const API_BASE = ""; // 部署時改成你的 Workers 網址，例如 https://frc-learning-api.<你的子網域>.workers.dev
+const API_BASE = "https://frc-learning-api.justinsung1019-2.workers.dev"; // 後端 Workers 網址
 const LS = {
   profile: "frc.profile",
   profiles: "frc.profiles",
