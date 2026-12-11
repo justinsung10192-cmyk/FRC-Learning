@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FRC 程式教學網站｜Java × WPILib 2026 × 2020 Infinite Recharge</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>FRC 程式教學網站</h1>
+    <span class="tagline">Java · WPILib 2026 · 2020 Infinite Recharge · 從零到高手</span>
+    <nav>
+      <button data-view="lessons">課程</button>
+      <button data-view="assignments">作業</button>
+      <button data-view="admin" id="nav-admin" class="hidden">管理後台</button>
+      <button data-view="ai">AI 除錯</button>
+      <button data-view="deploy">部署指南</button>
+      <button data-view="account" id="nav-account">建立帳號 / 登入</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 帳號區 -->
+    <section class="card" id="view-account">
+      <h2>帳號</h2>
+      <p class="muted">本站帳號系統：用姓名與 Email 建立帳號，不需要密碼，也不連接任何外部帳號。第一個建立的帳號固定為初始管理者，之後的角色由管理者指派。</p>
+      <div id="account-status"></div>
+      <div id="account-form">
+        <label for="profile-name">姓名</label>
+        <input id="profile-name" type="text" placeholder="例如：宋明仁" autocomplete="name">
+        <label for="profile-email">Email</label>
+        <input id="profile-email" type="email" placeholder="例如：name@example.com" autocomplete="email">
+        <button class="primary" id="btn-create-profile">建立帳號</button>
+        <p class="muted" id="first-account-note"></p>
+      </div>
+      <div id="account-actions" class="hidden">
+        <button id="btn-logout">登出</button>
+      </div>
+    </section>
+
+    <!-- 課程總覽 -->
+    <section class="card" id="view-lessons">
+      <h2>課程總覽</h2>
+      <p class="muted">5 個階段、11 堂課。點進一堂課可以看教學內容、寫 Java 程式、執行程式檢查、做測驗、玩 2D 模擬。</p>
+      <div>
+        <span class="muted">我的完成率：</span>
+        <span id="my-progress-text">0 / 11 堂</span>
+        <div class="progress-bar"><div id="my-progress-bar" style="width: 0%"></div></div>
+      </div>
+      <div id="stage-list"></div>
+    </section>
+
+    <!-- 單一課程 -->
+    <section class="card hidden" id="view-lesson">
+      <button id="btn-back-lessons">← 回課程總覽</button>
+      <h2 id="lesson-title"></h2>
+      <p class="muted" id="lesson-summary"></p>
+      <div id="lesson-content"></div>
+
+      <h3>動手寫程式</h3>
+      <textarea class="code" id="lesson-code" spellcheck="false"></textarea>
+      <div class="sim-controls">
+        <button class="primary" id="btn-run-check">執行程式檢查</button>
+        <button id="btn-reset-code">還原起始程式</button>
+        <span id="check-result" class="muted"></span>
+      </div>
+      <ul class="check-list" id="check-list"></ul>
+
+      <div id="sim-section" class="hidden">
+        <h3 id="sim-title"></h3>
+        <p class="muted" id="sim-desc"></p>
+        <canvas class="sim" id="sim-canvas" width="640" height="280"></canvas>
+        <div class="sim-controls">
+          <button class="primary" id="btn-sim-start">開始模擬</button>
+          <button id="btn-sim-stop">停止</button>
+          <span id="sim-status" class="muted"></span>
+        </div>
+        <div id="flywheel-controls" class="sim-controls hidden">
+          <label for="flywheel-target">目標轉速（RPM）</label>
+          <input id="flywheel-target" type="number" value="3500" min="0" max="5000" step="100">
+          <button id="btn-flywheel-apply">套用目標</button>
+        </div>
+      </div>
+
+      <h3>測驗</h3>
+      <div id="quiz-list"></div>
+      <div class="sim-controls">
+        <button class="primary" id="btn-submit-quiz">送出測驗成績</button>
+        <span id="quiz-result" class="muted"></span>
+      </div>
+      <div class="sim-controls">
+        <button id="btn-mark-complete">標記本課完成</button>
+        <span id="complete-result" class="muted"></span>
+      </div>
+    </section>
+
+    <!-- 作業區 -->
+    <section class="card hidden" id="view-assignments">
+      <h2>作業</h2>
+      <p class="muted">管理者出題後會出現在這裡，學員可以繳交程式碼或文字說明，管理者會批改分數與評語。</p>
+      <div id="assignment-list"></div>
+    </section>
+
+    <!-- AI 除錯 -->
+    <section class="card hidden" id="view-ai">
+      <h2>AI 除錯</h2>
+      <p class="muted">用你自己的 OpenAI 相容 API Key 與端點來除錯。Key 只存在你的瀏覽器 localStorage，不會上傳或存進資料庫。</p>
+      <div id="ai-setup">
+        <label for="ai-endpoint">API 端點（OpenAI 相容）</label>
+        <input id="ai-endpoint" type="url" placeholder="例如：https://api.openai.com/v1/chat/completions">
+        <label for="ai-key">API Key（只存瀏覽器）</label>
+        <input id="ai-key" type="password" placeholder="貼上你的 API Key" autocomplete="off">
+        <label for="ai-model">模型名稱</label>
+        <input id="ai-model" type="text" placeholder="例如：gpt-4o-mini" value="gpt-4o-mini">
+        <button class="primary" id="btn-save-ai">儲存到瀏覽器</button>
+        <button id="btn-clear-ai">清除已存 Key</button>
+        <p class="muted" id="ai-key-status"></p>
+      </div>
+      <div id="ai-guide" class="notice">
+        還沒有設定 API Key：請先向你使用的 AI 服務商申請一個 OpenAI 相容的 API Key，填入上方欄位後按「儲存到瀏覽器」，就能開始除錯。沒有 Key 也能正常上課、寫程式、做測驗。
+      </div>
+      <label for="ai-code">要除錯的程式碼</label>
+      <textarea class="code" id="ai-code" spellcheck="false" placeholder="貼上你的 Java 程式碼…"></textarea>
+      <label for="ai-question">問題描述</label>
+      <textarea id="ai-question" rows="3" placeholder="例如：飛輪轉速一直上不去，應該怎麼檢查？"></textarea>
+      <button class="primary" id="btn-ask-ai">送出除錯請求</button>
+      <div id="ai-answer" class="notice hidden"></div>
+    </section>
+
+    <!-- 管理後台 -->
+    <section class="card hidden" id="view-admin">
+      <h2>管理後台</h2>
+      <p class="muted">只有管理者可以進入。可以在這裡出作業、批改繳交、看全班進度、管理帳號角色與環境設定。</p>
+      <div class="tabs">
+        <button data-admin-tab="overview" class="active">總覽</button>
+        <button data-admin-tab="assignments">出作業</button>
+        <button data-admin-tab="grading">批改</button>
+        <button data-admin-tab="accounts">帳號管理</button>
+        <button data-admin-tab="settings">環境設定</button>
+      </div>
+
+      <div id="admin-overview">
+        <h3>全班進度總覽</h3>
+        <div id="admin-stats" class="muted">載入中…</div>
+        <table>
+          <thead><tr><th>姓名</th><th>Email</th><th>角色</th><th>完成課程</th><th>測驗平均</th></tr></thead>
+          <tbody id="admin-progress-table"></tbody>
+        </table>
+      </div>
+
+      <div id="admin-assignments" class="hidden">
+        <h3>出作業</h3>
+        <label for="new-assignment-title">作業標題</label>
+        <input id="new-assignment-title" type="text" placeholder="例如：寫出飛輪 PID 控制器">
+        <label for="new-assignment-lesson">對應課程</label>
+        <select id="new-assignment-lesson"></select>
+        <label for="new-assignment-desc">作業說明</label>
+        <textarea id="new-assignment-desc" rows="3" placeholder="寫清楚要完成什麼、繳交格式與截止時間。"></textarea>
+        <label for="new-assignment-due">截止日期</label>
+        <input id="new-assignment-due" type="date">
+        <button class="primary" id="btn-create-assignment">建立作業</button>
+        <h3>已建立的作業</h3>
+        <div id="admin-assignment-list"></div>
+      </div>
+
+      <div id="admin-grading" class="hidden">
+        <h3>批改繳交</h3>
+        <div id="grading-list"></div>
+      </div>
+
+      <div id="admin-accounts" class="hidden">
+        <h3>帳號管理</h3>
+        <p class="muted">角色由管理者指派：學員建立帳號時不能自選角色。第一個帳號為初始管理者。</p>
+        <table>
+          <thead><tr><th>姓名</th><th>Email</th><th>角色</th><th>操作</th></tr></thead>
+          <tbody id="admin-accounts-table"></tbody>
+        </table>
+      </div>
+
+      <div id="admin-settings" class="hidden">
+        <h3>環境設定</h3>
+        <label for="setting-wpilib">WPILib 版本</label>
+        <input id="setting-wpilib" type="text" value="2026.1.1">
+        <label for="setting-java">Java 版本</label>
+        <input id="setting-java" type="text" value="17">
+        <label for="setting-wheel">輪子直徑（公尺）</label>
+        <input id="setting-wheel" type="number" step="0.01" value="0.1524">
+        <label for="setting-gear">齒輪比</label>
+        <input id="setting-gear" type="number" step="0.1" value="8.45">
+        <label for="setting-maxrpm">飛輪最高轉速（RPM）</label>
+        <input id="setting-maxrpm" type="number" step="100" value="5000">
+        <button class="primary" id="btn-save-settings">儲存環境設定</button>
+        <p class="muted" id="settings-result"></p>
+      </div>
+    </section>
+
+    <!-- 部署指南 -->
+    <section class="card hidden" id="view-deploy">
+      <h2>部署指南</h2>
+      <p class="muted">本站帳號系統，不連接任何外部帳號。部署分成五步：</p>
+      <ol>
+        <li><strong>建立儲存庫：</strong>把這個專案推到你的儲存庫 main 分支。</li>
+        <li><strong>建立 D1 資料庫：</strong>執行 <code>wrangler d1 create frc-learning-db</code>，把回傳的 database_id 填入 <code>wrangler.toml</code>，再執行 <code>wrangler d1 migrations apply frc-learning-db --remote</code>。</li>
+        <li><strong>部署後端：</strong>在 <code>worker/</code> 執行 <code>npm install</code>，再執行 <code>npx wrangler deploy</code>，記下 Workers 的網址。</li>
+        <li><strong>部署前端：</strong>在專案根目錄執行 <code>npx wrangler pages deploy frontend --project-name frc-learning</code>，或在 Pages 後台把儲存庫連起來，建置目錄設為 <code>frontend</code>。</li>
+        <li><strong>設定與驗收：</strong>把前端 <code>app.js</code> 的 <code>API_BASE</code> 改成你的 Workers 網址，重新部署；建立第一個帳號，它會自動成為初始管理者，再進管理後台確認作業、進度與環境設定都能正常運作。</li>
+      </ol>
+      <p class="muted">本機開發：前端直接用靜態伺服器開啟 <code>frontend/</code> 即可，後端 API 沒有回應時會自動改用瀏覽器 localStorage 備援，不影響上課。</p>
+    </section>
+  </main>
+
+  <footer>FRC 程式教學網站 · Java · WPILib 2026 · 2020 Infinite Recharge</footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
