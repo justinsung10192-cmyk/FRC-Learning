@@ -118,5 +118,21 @@ for (const rel of SHIPPED) {
 }
 check(bannedFound.length === 0, bannedFound.length === 0 ? "出貨程式碼皆無禁止字樣（Google Drive 功能名稱除外）" : bannedFound.join("；"));
 
+// 迴歸檢查（2026-12-11 事故）：正式建置的 JS bundle 必須含有正式 Worker
+// 網址，否則前端會打相對路徑、被 SPA fallback 回傳 index.html，整個 API
+// 靜默失效。需先 npm run build 再跑本驗證。
+const WORKER_HOST = "frc-learning-api.justinsung1019-2.workers.dev";
+let bundleOk = false;
+let bundleNote = "";
+try {
+  const assetDir = join(root, "dist", "assets");
+  const jsFiles = readdirSync(assetDir).filter((n) => n.endsWith(".js"));
+  bundleOk = jsFiles.some((n) => readFileSync(join(assetDir, n), "utf8").includes(WORKER_HOST));
+  bundleNote = jsFiles.length ? "dist/assets 共 " + jsFiles.length + " 個 JS" : "dist/assets 沒有 JS 檔案";
+} catch {
+  bundleNote = "找不到 dist/assets，請先 npm run build";
+}
+check(bundleOk, "dist JS bundle 含有正式 Worker 網址 " + WORKER_HOST + "（" + bundleNote + "）");
+
 console.log("\n共檢查 " + checks + " 項，" + (failures.length ? "失敗 " + failures.length + " 項" : "全部通過") + "。");
 if (failures.length) process.exit(1);

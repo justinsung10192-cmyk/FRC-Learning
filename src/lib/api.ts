@@ -1,6 +1,8 @@
 // 唯一 API 出口：所有對 Cloudflare Worker 的呼叫都走這裡。
-// base：VITE_API_BASE（未設時預設正式 Worker 網址；本機開發建議留空，
-// 走 vite.config.ts 的 /api proxy → http://localhost:8787）。
+// base：VITE_API_BASE 有設以它為準；未設時正式建置預設打正式 Worker 網址，
+// 只有本機開發（import.meta.env.DEV）才用相對路徑走 vite.config.ts 的
+// /api proxy → http://localhost:8787。正式站若用相對路徑，請求會被 Pages
+// 的 SPA fallback 回傳 index.html，整個 API 會靜默失效（2026-12-11 事故）。
 // 身分識別：X-Profile-Id 表頭，取自 localStorage 的 frc.profile（A 的 key）。
 // 注意：X-Profile-Id 可被偽造，僅供小班內部使用，無真正鑑權。
 
@@ -20,17 +22,27 @@ function profileId(): string | null {
 
 function resolveUrl(path: string): string {
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
-  // 未設 VITE_API_BASE 時用相對路徑，讓本機 Vite proxy 接手（/api → :8787）。
-  if (!RAW_BASE?.trim()) return path;
+  // 只有本機開發且未設 VITE_API_BASE 時才用相對路徑，讓 Vite proxy 接手
+  // （/api → :8787）；正式建置一律打 API_BASE（預設正式 Worker 網址）。
+  if (import.meta.env.DEV && !RAW_BASE?.trim()) return path;
   return `${API_BASE.replace(/\/+$/, "")}${path}`;
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {
-  let data: unknown = null;
+  // Worker 所有端點都回 JSON；唯一非 JSON 是 OPTIONS 預檢的 204 空 body
+  // （瀏覽器自行處理，前端 fetch 不會拿到），保留相容：成功且空 body 視為空物件。
+  // 非 JSON 內容（例如誤打到 SPA fallback 拿回 index.html）必須丟出明確錯誤，
+  // 不可靜默回傳 null，否則呼叫端會把「連錯地方」誤判成「伺服器未設定」。
+  const text = await res.text();
+  if (!text.trim()) {
+    if (res.ok) return {} as T;
+    throw new Error(`請求失敗（HTTP ${res.status}）`);
+  }
+  let data: unknown;
   try {
-    data = await res.json();
+    data = JSON.parse(text);
   } catch {
-    // 無 JSON 內容時視為空物件
+    throw new Error(`伺服器回應格式不正確（HTTP ${res.status}），請稍後再試`);
   }
   const body = (data ?? {}) as { ok?: boolean; error?: string };
   if (!res.ok || body.ok === false) {
