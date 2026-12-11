@@ -46,9 +46,11 @@ console.log("\n== B4 程式檢查：註解不算分，骨架給定的部分除�
 // command-1：extends/execute/isFinished 簽名在骨架裡；command-2：extends＋import 的 ParallelCommandGroup；
 // sensors-1：return 0；sensors-2：new PIDController；ir-1：3500＋isReadyToShoot 方法宣告；
 // ir-2：extends＋建構子參數型別 Shooter。
+// 新增的 7 堂課（java-4、wpilib-3、command-3、sensors-3、sensors-4、ir-3、ir-4）起始程式皆為 0 通過，
+// 是刻意設計：骨架只給類別外框，方法內容全部留空讓學員寫。
 const expectedStarter = {
-  "java-1": 0, "java-2": 0, "java-3": 0, "wpilib-1": 4, "wpilib-2": 2,
-  "command-1": 3, "command-2": 2, "sensors-1": 1, "sensors-2": 1, "ir-1": 2, "ir-2": 2
+  "java-1": 0, "java-2": 0, "java-3": 0, "java-4": 0, "wpilib-1": 4, "wpilib-2": 2, "wpilib-3": 0,
+  "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 1, "sensors-3": 0, "sensors-2": 1, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 2, "ir-4": 0
 };
 for (const lesson of LESSONS) {
   const results = runChecks(lesson.starterCode, lesson);
@@ -108,6 +110,34 @@ public class FlywheelPID {
 }`;
 const sensors2 = LESSONS.find((l) => l.id === "sensors-2");
 check("sensors-2 正確解答 3/3", runChecks(sensors2Solution, sensors2).every((r) => r.passed));
+
+console.log("\n== 課程升級：實作題（解答全過、空白全不過）與逐行說明 ==");
+let exTotal = 0;
+for (const lesson of LESSONS) {
+  check(lesson.id + " 至少 2 道實作題", lesson.exercises.length >= 2);
+  check(lesson.id + " 教學細節 3–5 個且含常見錯誤",
+    lesson.details.length >= 3 && lesson.details.length <= 5 && lesson.details.some((d) => d.kind === "mistake"));
+  check(lesson.id + " 逐行說明覆蓋全部程式行",
+    lesson.annotatedExample.lines.length === lesson.annotatedExample.code.split("\n").length &&
+    lesson.annotatedExample.lines.every((x) => x.note && x.note.trim()) &&
+    lesson.annotatedExample.functions.length > 0);
+  for (const ex of lesson.exercises) {
+    exTotal += 1;
+    check(lesson.id + "/" + ex.id + " 解答全過、空白全不過",
+      runChecks(ex.solution, { checks: ex.checks }).every((r) => r.passed) &&
+      runChecks(ex.starterCode, { checks: ex.checks }).every((r) => !r.passed));
+  }
+}
+check("實作題共 50 道", exTotal === 50);
+check("前端有逐行說明互動（renderAnnotatedExample／showLineNote）",
+  appSrc.includes("function renderAnnotatedExample") && appSrc.includes("function showLineNote") && appSrc.includes("code-line"));
+check("前端有實作題互動（renderExercises）", appSrc.includes("function renderExercises") && appSrc.includes("data-ex-check"));
+check("前端有教學細節渲染（renderDetails）", appSrc.includes("function renderDetails"));
+{
+  const htmlSrc = read("frontend/index.html");
+  check("課程頁有逐行說明與實作題容器", htmlSrc.includes('id="annotated-code"') && htmlSrc.includes('id="exercise-list"') && htmlSrc.includes('id="lesson-details"'));
+  check("課程總覽改為 18 堂", htmlSrc.includes("18 堂課") && htmlSrc.includes("0 / 18 堂"));
+}
 
 // ---- 假 Canvas / rAF / window，實測模擬 ----
 function fakeCtx() {

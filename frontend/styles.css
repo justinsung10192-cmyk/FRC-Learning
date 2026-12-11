@@ -124,6 +124,41 @@ canvas.sim { width: 100%; max-width: 640px; aspect-ratio: 640 / 280; background:
 .tabs button.active { background: var(--accent); color: #1a1000; border-color: var(--accent); font-weight: 700; }
 
 .hidden { display: none !important; }
+
+/* ---- 教學細節區塊 ---- */
+.detail-block { border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: #0f172a; }
+.detail-block h4 { margin: 0 0 6px; font-size: 15px; }
+.detail-block p, .detail-block li { font-size: 14px; margin: 4px 0; }
+.detail-block ol { margin: 4px 0; padding-left: 22px; }
+.detail-block table { margin-top: 6px; }
+.detail-concept { border-left-color: #38bdf8; }
+.detail-why { border-left-color: var(--accent); }
+.detail-steps { border-left-color: #a78bfa; }
+.detail-table { border-left-color: #38bdf8; }
+.detail-mistake { border-left-color: var(--red); background: #2a1215; }
+.detail-tip { border-left-color: var(--green); }
+
+/* ---- 範例程式碼逐行說明 ---- */
+#function-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.fn-chip { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; }
+.fn-chip:hover { border-color: var(--accent); }
+.annotated-code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; line-height: 1.6; background: #0b1220; border: 1px solid var(--border); border-radius: 10px; padding: 8px 0; overflow-x: auto; }
+.code-line { display: flex; flex-wrap: wrap; align-items: baseline; padding: 1px 12px; cursor: pointer; white-space: pre; }
+.code-line:hover { background: #1e293b; }
+.code-line.selected { background: #3a2f0b; outline: 1px solid var(--accent); outline-offset: -1px; }
+.code-line .ln { flex: 0 0 34px; color: var(--muted); text-align: right; margin-right: 12px; user-select: none; }
+.code-line code { color: var(--text); }
+.fn-badge { color: var(--accent); font-size: 12px; margin-left: 8px; }
+.line-note-inline { flex: 1 1 100%; white-space: normal; font-family: "Noto Sans TC", system-ui, sans-serif; font-size: 13px; color: var(--muted); background: #0f172a; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 6px 10px; margin: 4px 0 6px 46px; }
+.line-note { background: #0f172a; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 14px; font-size: 14px; margin: 10px 0; }
+.line-note p { margin: 4px 0; }
+
+/* ---- 實作題 ---- */
+.exercise-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin: 12px 0; }
+.exercise-card h4 { margin: 0 0 6px; }
+.exercise-card p { font-size: 14px; }
+.code-block { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; line-height: 1.5; background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-x: auto; white-space: pre; margin: 8px 0; }
+.ex-code { min-height: 180px; }
 .notice { background: #0f172a; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
 .notice.error { border-color: var(--red); }
 footer { text-align: center; color: var(--muted); font-size: 13px; padding: 20px; }

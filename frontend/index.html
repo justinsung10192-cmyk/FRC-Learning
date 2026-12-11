@@ -43,10 +43,10 @@
     <!-- 課程總覽 -->
     <section class="card" id="view-lessons">
       <h2>課程總覽</h2>
-      <p class="muted">5 個階段、11 堂課。點進一堂課可以看教學內容、寫 Java 程式、執行程式檢查、做測驗、玩 2D 模擬。</p>
+      <p class="muted">5 個階段、18 堂課。點進一堂課可以看教學內容、範例程式碼逐行說明、寫 Java 程式、做實作題、執行程式檢查、做測驗、玩 2D 模擬。</p>
       <div>
         <span class="muted">我的完成率：</span>
-        <span id="my-progress-text">0 / 11 堂</span>
+        <span id="my-progress-text">0 / 18 堂</span>
         <div class="progress-bar"><div id="my-progress-bar" style="width: 0%"></div></div>
       </div>
       <div id="stage-list"></div>
@@ -58,6 +58,16 @@
       <h2 id="lesson-title"></h2>
       <p class="muted" id="lesson-summary"></p>
       <div id="lesson-content"></div>
+      <div id="lesson-details"></div>
+
+      <h3>範例程式碼逐行說明</h3>
+      <p class="muted">點程式碼的某一行，下面會顯示那一行的白話說明；點函式名稱可以看整個函式在做什麼。按「展開全部說明」可以一次看完每一行的說明。</p>
+      <div id="function-chips"></div>
+      <div class="annotated-code" id="annotated-code"></div>
+      <div class="sim-controls">
+        <button id="btn-toggle-all-notes">展開全部說明</button>
+      </div>
+      <div id="line-note" class="line-note hidden"></div>
 
       <h3>動手寫程式</h3>
       <textarea class="code" id="lesson-code" spellcheck="false"></textarea>
@@ -67,6 +77,10 @@
         <span id="check-result" class="muted"></span>
       </div>
       <ul class="check-list" id="check-list"></ul>
+
+      <h3>實作題</h3>
+      <p class="muted">先看參考範例，再把下方空白處的「練習：」填起來，寫完按「執行檢查」。卡住時可以按「查看參考答案」對照思路。</p>
+      <div id="exercise-list"></div>
 
       <div id="sim-section" class="hidden">
         <h3 id="sim-title"></h3>

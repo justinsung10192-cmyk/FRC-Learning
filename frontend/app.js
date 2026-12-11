@@ -314,6 +314,7 @@ function renderLessons() {
         <p>${escapeHtml(l.summary)}${quizScore}</p>
         <span class="badge ${done ? "done" : ""}">${done ? "已完成" : "未完成"}</span>
         ${l.simulation ? `<span class="badge">2D 模擬</span>` : ""}
+        ${l.exercises ? `<span class="badge">實作 ${l.exercises.length} 題</span>` : ""}
         <button data-lesson="${l.id}">進入課程</button>
       </div>`;
     }).join("");
@@ -342,6 +343,153 @@ function runChecks(code, lesson) {
   });
 }
 
+// ---- 教學細節區塊（概念／為什麼／步驟／對照表／常見錯誤／小提醒） ----
+const DETAIL_KINDS = {
+  concept: "概念",
+  why: "為什麼這樣設計",
+  steps: "步驟拆解",
+  table: "對照表",
+  mistake: "常見錯誤",
+  tip: "小提醒"
+};
+function renderDetails(lesson) {
+  const box = document.getElementById("lesson-details");
+  if (!lesson.details || lesson.details.length === 0) { box.innerHTML = ""; return; }
+  box.innerHTML = lesson.details.map((d) => {
+    const label = DETAIL_KINDS[d.kind] || "補充";
+    let body = "";
+    if (d.kind === "steps") {
+      body = "<ol>" + d.items.map((it) => "<li>" + escapeHtml(it) + "</li>").join("") + "</ol>";
+    } else if (d.kind === "table") {
+      body = "<table><thead><tr>" + d.headers.map((h) => "<th>" + escapeHtml(h) + "</th>").join("") + "</tr></thead><tbody>" +
+        d.rows.map((row) => "<tr>" + row.map((cell) => "<td>" + escapeHtml(cell) + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
+    } else {
+      body = "<p>" + escapeHtml(d.body || "") + "</p>";
+    }
+    return `<div class="detail-block detail-${d.kind}"><h4>【${label}】${escapeHtml(d.title)}</h4>${body}</div>`;
+  }).join("");
+}
+
+// ---- 範例程式碼逐行說明：點某一行顯示該行說明，點函式名稱顯示函式整體說明 ----
+function renderAnnotatedExample(lesson) {
+  const ae = lesson.annotatedExample;
+  const codeEl = document.getElementById("annotated-code");
+  const chipsEl = document.getElementById("function-chips");
+  const noteEl = document.getElementById("line-note");
+  const toggleBtn = document.getElementById("btn-toggle-all-notes");
+  noteEl.classList.add("hidden");
+  noteEl.innerHTML = "";
+  toggleBtn.textContent = "展開全部說明";
+  if (!ae) { codeEl.innerHTML = ""; chipsEl.innerHTML = ""; return; }
+  chipsEl.innerHTML = (ae.functions || []).map((f) => `<button class="fn-chip" data-fn="${escapeHtml(f.name)}">${escapeHtml(f.name)}()</button>`).join("");
+  const lines = ae.code.split("\n");
+  codeEl.innerHTML = lines.map((line, i) => {
+    const meta = ae.lines[i] || {};
+    const fnMark = meta.fn ? ` <span class="fn-badge">函式 ${escapeHtml(meta.fn)}</span>` : "";
+    return `<div class="code-line" data-line="${i}"><span class="ln">${i + 1}</span><code>${escapeHtml(line) || "&nbsp;"}</code>${fnMark}<div class="line-note-inline hidden">${escapeHtml(meta.note || "")}</div></div>`;
+  }).join("");
+  codeEl.querySelectorAll(".code-line").forEach((row) => {
+    row.addEventListener("click", () => {
+      codeEl.querySelectorAll(".code-line").forEach((r) => r.classList.remove("selected"));
+      row.classList.add("selected");
+      showLineNote(lesson, Number(row.dataset.line));
+    });
+  });
+  chipsEl.querySelectorAll(".fn-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const name = chip.dataset.fn;
+      const idx = (ae.lines || []).findIndex((m) => m.fn === name);
+      if (idx < 0) return;
+      codeEl.querySelectorAll(".code-line").forEach((r) => r.classList.toggle("selected", Number(r.dataset.line) === idx));
+      showLineNote(lesson, idx);
+      const row = codeEl.querySelector(`[data-line="${idx}"]`);
+      if (row) row.scrollIntoView({ block: "nearest" });
+    });
+  });
+  toggleBtn.onclick = () => {
+    const expanded = codeEl.classList.toggle("show-all-notes");
+    codeEl.querySelectorAll(".line-note-inline").forEach((el) => el.classList.toggle("hidden", !expanded));
+    toggleBtn.textContent = expanded ? "收起全部說明" : "展開全部說明";
+  };
+}
+
+function showLineNote(lesson, idx) {
+  const ae = lesson.annotatedExample;
+  if (!ae) return;
+  const meta = ae.lines[idx] || {};
+  const noteEl = document.getElementById("line-note");
+  let html = "<p><strong>第 " + (idx + 1) + " 行：</strong> " + escapeHtml(meta.note || "") + "</p>";
+  if (meta.fn) {
+    const fn = (ae.functions || []).find((f) => f.name === meta.fn);
+    if (fn) html += "<p><strong>函式 " + escapeHtml(fn.name) + "：</strong> " + escapeHtml(fn.summary) + "</p>";
+  }
+  noteEl.innerHTML = html;
+  noteEl.classList.remove("hidden");
+}
+
+// ---- 實作題：範例＋空白起始程式，各自執行檢查、還原空白、查看參考答案 ----
+function renderExercises(lesson) {
+  const box = document.getElementById("exercise-list");
+  const exercises = lesson.exercises || [];
+  box.innerHTML = exercises.map((ex, i) => `
+    <div class="exercise-card" data-ex="${escapeHtml(ex.id)}">
+      <h4>實作 ${i + 1}：${escapeHtml(ex.title)}</h4>
+      <p>${escapeHtml(ex.scenario)}</p>
+      <p><strong>參考範例：</strong></p>
+      <pre class="code-block">${escapeHtml(ex.exampleCode)}</pre>
+      <p class="muted">${escapeHtml(ex.exampleNote)}</p>
+      <label>你的程式碼（把「練習：」的地方填起來）</label>
+      <textarea class="code ex-code" rows="10" spellcheck="false">${escapeHtml(ex.starterCode)}</textarea>
+      <div class="sim-controls">
+        <button class="primary" data-ex-check="${escapeHtml(ex.id)}">執行檢查</button>
+        <button data-ex-reset="${escapeHtml(ex.id)}">還原空白</button>
+        <button data-ex-solution="${escapeHtml(ex.id)}">查看參考答案</button>
+        <span class="muted ex-result"></span>
+      </div>
+      <ul class="check-list ex-check-list"></ul>
+      <pre class="code-block ex-solution hidden">${escapeHtml(ex.solution)}</pre>
+    </div>`).join("");
+  box.querySelectorAll("[data-ex-check]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const card = btn.closest(".exercise-card");
+      const ex = exercises.find((e) => e.id === btn.dataset.exCheck);
+      if (!ex) return;
+      const code = card.querySelector(".ex-code").value;
+      const results = runChecks(code, { checks: ex.checks });
+      const passed = results.filter((r) => r.passed).length;
+      card.querySelector(".ex-result").textContent = "通過 " + passed + " / " + results.length + " 項";
+      card.querySelector(".ex-check-list").innerHTML = results.map((r) => `
+        <li class="${r.passed ? "pass" : "fail"}">${r.passed ? "✓" : "✗"} ${escapeHtml(r.label)}
+          ${r.passed ? "" : `<span class="hint">提示：${escapeHtml(r.hint)}</span>`}
+        </li>`).join("");
+      const attempts = loadLS(LS.attempts, []);
+      attempts.push({ id: uid(), lessonId: lesson.id, profileId: currentProfile ? currentProfile.id : null, passed, total: results.length, createdAt: new Date().toISOString() });
+      saveLS(LS.attempts, attempts);
+      try {
+        await api("/api/attempts", { method: "POST", body: JSON.stringify(attempts[attempts.length - 1]) });
+      } catch { /* 後端失敗時本機已有紀錄，離線提示由 api() 顯示 */ }
+    });
+  });
+  box.querySelectorAll("[data-ex-reset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const card = btn.closest(".exercise-card");
+      const ex = exercises.find((e) => e.id === btn.dataset.exReset);
+      if (!ex) return;
+      card.querySelector(".ex-code").value = ex.starterCode;
+      card.querySelector(".ex-result").textContent = "";
+      card.querySelector(".ex-check-list").innerHTML = "";
+    });
+  });
+  box.querySelectorAll("[data-ex-solution]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const card = btn.closest(".exercise-card");
+      const sol = card.querySelector(".ex-solution");
+      const hidden = sol.classList.toggle("hidden");
+      btn.textContent = hidden ? "查看參考答案" : "收起參考答案";
+    });
+  });
+}
+
 function openLesson(id) {
   const lesson = getLesson(id);
   if (!lesson) return;
@@ -351,6 +499,9 @@ function openLesson(id) {
   document.getElementById("lesson-title").textContent = "第 " + lesson.number + " 堂：" + lesson.title;
   document.getElementById("lesson-summary").textContent = lesson.summary;
   document.getElementById("lesson-content").innerHTML = lesson.content.map((p) => "<p>" + escapeHtml(p) + "</p>").join("");
+  renderDetails(lesson);
+  renderAnnotatedExample(lesson);
+  renderExercises(lesson);
   document.getElementById("lesson-code").value = lesson.starterCode;
   document.getElementById("check-list").innerHTML = "";
   document.getElementById("check-result").textContent = "";
