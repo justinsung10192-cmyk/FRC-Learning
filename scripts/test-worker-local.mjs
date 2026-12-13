@@ -388,6 +388,113 @@ async function callForm(method, path, form, headers = {}) {
   check("bot-ingest 有 secret 但缺檔案回 400", (await callForm("POST", "/api/bot-ingest", form4, { "X-Bot-Secret": "test-secret" })).status === 400);
 }
 
+console.log("\n== 整併版：Drive resumable upload-session／finalize（mock Google Drive） ==");
+{
+  const validSession = { fileName: "影片.mp4", fileType: "video/mp4", fileSize: 3 * 1024 * 1024 * 1024 };
+  // 權限：未登入／不存在帳號
+  check("upload-session 無身份回 403", (await call("POST", "/api/drive/upload-session", validSession)).status === 403);
+  check("upload-session 不存在帳號回 404", (await call("POST", "/api/drive/upload-session", validSession, { "X-Profile-Id": "ghost" })).status === 404);
+  check("finalize 無身份回 403", (await call("POST", "/api/drive/finalize", { fileId: "drivefile123456" })).status === 403);
+  // 驗證失敗（一般學生 u5 也可呼叫 requireCaller，驗證應先擋下）
+  const asStudent = { "X-Profile-Id": "u5" };
+  check("upload-session 缺檔名回 400", (await call("POST", "/api/drive/upload-session", { fileSize: 10 }, asStudent)).status === 400);
+  check("upload-session 檔名 501 字回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileName: "名".repeat(501) }, asStudent)).status === 400);
+  check("upload-session fileSize 0 回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileSize: 0 }, asStudent)).status === 400);
+  check("upload-session fileSize 負數回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileSize: -5 }, asStudent)).status === 400);
+  check("upload-session fileSize 非整數回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileSize: 1.5 }, asStudent)).status === 400);
+  check("upload-session fileSize 字串回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileSize: "123" }, asStudent)).status === 400);
+  const tooBig = await call("POST", "/api/drive/upload-session", { ...validSession, fileSize: 21 * 1024 * 1024 * 1024 }, asStudent);
+  check("upload-session 超過 20 GB 回 400 並說明上限", tooBig.status === 400 && tooBig.data.error.includes("20 GB"), JSON.stringify(tooBig.data));
+  check("upload-session fileType 格式錯誤回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileType: "notmime" }, asStudent)).status === 400);
+  check("finalize fileId 太短回 400", (await call("POST", "/api/drive/finalize", { fileId: "x" }, asStudent)).status === 400);
+  check("finalize fileId 含非法字元回 400", (await call("POST", "/api/drive/finalize", { fileId: "bad id!../etc" }, asStudent)).status === 400);
+  // 未設定憑證：合法請求回 503 且訊息正確
+  const noCredSession = await call("POST", "/api/drive/upload-session", validSession, asStudent);
+  check("無憑證 upload-session 回 503", noCredSession.status === 503 && noCredSession.data.error === "檔案上傳服務尚未設定，請稍後再試。", JSON.stringify(noCredSession.data));
+  const noCredFinalize = await call("POST", "/api/drive/finalize", { fileId: "drivefile123456" }, asStudent);
+  check("無憑證 finalize 回 503", noCredFinalize.status === 503 && noCredFinalize.data.error === "檔案上傳服務尚未設定，請稍後再試。");
+
+  // 設定假憑證並 mock Google Drive（token／session 建立／權限／metadata）
+  env.GOOGLE_CLIENT_ID = "test-client";
+  env.GOOGLE_CLIENT_SECRET = "test-secret";
+  env.GOOGLE_REFRESH_TOKEN = "test-refresh";
+  env.GOOGLE_DRIVE_FOLDER_ID = "folder-123";
+  const realFetch = globalThis.fetch;
+  const googleCalls = [];
+  let sessionMode = "ok";
+  globalThis.fetch = async (url, init = {}) => {
+    googleCalls.push({ url: String(url), init });
+    if (String(url).startsWith("https://oauth2.googleapis.com/token")) {
+      return Response.json({ access_token: "fake-token" });
+    }
+    if (String(url).includes("uploadType=resumable")) {
+      if (sessionMode === "fail") return new Response("google error", { status: 500 });
+      return new Response(null, {
+        status: 200,
+        headers: { Location: "https://www.googleapis.com/upload/drive/v3/files?upload_id=SESSION123" },
+      });
+    }
+    if (String(url).includes("/permissions")) return Response.json({ id: "perm1" });
+    if (String(url).startsWith("https://www.googleapis.com/drive/v3/files/")) {
+      if (String(url).includes("missingfile123")) return Response.json({ error: { code: 404 } }, { status: 404 });
+      return Response.json({
+        id: "drivefile123456",
+        name: "影片.mp4",
+        mimeType: "video/mp4",
+        size: "3221225472",
+        webViewLink: "https://drive.google.com/file/d/drivefile123456/view",
+      });
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+  try {
+    const ok = await call("POST", "/api/drive/upload-session", validSession, asStudent);
+    check("upload-session 成功回 sessionUrl", ok.status === 200 && ok.data.sessionUrl === "https://www.googleapis.com/upload/drive/v3/files?upload_id=SESSION123", JSON.stringify(ok.data));
+    const initCall = googleCalls.find((c) => c.url.includes("uploadType=resumable"));
+    check("session 建立帶 supportsAllDrives", initCall.url.includes("supportsAllDrives=true"));
+    check("session 建立帶 Origin（正式網域，讓 Google Drive 回 CORS）", initCall.init.headers.Origin === "https://frc-learning.pages.dev", initCall.init.headers.Origin);
+    check("session 建立帶 X-Upload-Content-Length（3GB）", initCall.init.headers["X-Upload-Content-Length"] === String(3 * 1024 * 1024 * 1024));
+    check("session 建立帶 X-Upload-Content-Type", initCall.init.headers["X-Upload-Content-Type"] === "video/mp4");
+    check("session 建立帶 Authorization", initCall.init.headers.Authorization === "Bearer fake-token");
+    const metadata = JSON.parse(initCall.init.body);
+    check("session metadata 帶 name／mimeType／parents", metadata.name === "影片.mp4" && metadata.mimeType === "video/mp4" && JSON.stringify(metadata.parents) === JSON.stringify(["folder-123"]), JSON.stringify(metadata));
+
+    const preview = await call("POST", "/api/drive/upload-session", validSession, { ...asStudent, Origin: "https://abc.frc-learning.pages.dev" });
+    const previewCall = googleCalls.filter((c) => c.url.includes("uploadType=resumable")).at(-1);
+    check("預覽子網域 Origin 會轉給 Google Drive", preview.status === 200 && previewCall.init.headers.Origin === "https://abc.frc-learning.pages.dev");
+
+    const evil = await call("POST", "/api/drive/upload-session", validSession, { ...asStudent, Origin: "https://evil.example" });
+    const evilCall = googleCalls.filter((c) => c.url.includes("uploadType=resumable")).at(-1);
+    check("惡意 Origin 不轉給 Google Drive（改用正式網域）", evil.status === 200 && evilCall.init.headers.Origin === "https://frc-learning.pages.dev");
+
+    sessionMode = "fail";
+    const failedSession = await call("POST", "/api/drive/upload-session", validSession, asStudent);
+    check("Google Drive 建立 session 失敗回 500 中文訊息、不洩漏細節",
+      failedSession.status === 500 && failedSession.data.error === "建立上傳工作階段失敗，請稍後再試。", JSON.stringify(failedSession.data));
+    sessionMode = "ok";
+
+    const fin = await call("POST", "/api/drive/finalize", { fileId: "drivefile123456" }, asStudent);
+    check("finalize 成功回與舊上傳相同形狀",
+      fin.status === 200 && fin.data.id === "drivefile123456" && fin.data.name === "影片.mp4" &&
+      fin.data.mimeType === "video/mp4" && fin.data.size === "3221225472" &&
+      fin.data.downloadUrl === "https://drive.google.com/uc?export=download&id=drivefile123456" &&
+      fin.data.previewUrl === "https://drive.google.com/file/d/drivefile123456/preview" &&
+      fin.data.thumbnailUrl === "https://drive.google.com/thumbnail?id=drivefile123456&sz=w2000",
+      JSON.stringify(fin.data));
+    const permCall = googleCalls.find((c) => c.url.includes("/permissions"));
+    check("finalize 有設 anyone-reader 權限",
+      !!permCall && JSON.parse(permCall.init.body).role === "reader" && JSON.parse(permCall.init.body).type === "anyone");
+    check("finalize 不存在的檔案回 404", (await call("POST", "/api/drive/finalize", { fileId: "missingfile123" }, asStudent)).status === 404);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.GOOGLE_CLIENT_ID;
+    delete env.GOOGLE_CLIENT_SECRET;
+    delete env.GOOGLE_REFRESH_TOKEN;
+    delete env.GOOGLE_DRIVE_FOLDER_ID;
+  }
+  check("移除假憑證後 upload-session 回 503", (await call("POST", "/api/drive/upload-session", validSession, asStudent)).status === 503);
+}
+
 console.log("\n================ 結果 ================");
 console.log(`通過 ${passed} 項，失敗 ${failed} 項`);
 if (failed) { console.log("失敗項目：" + failures.join("、")); process.exit(1); }

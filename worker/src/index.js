@@ -235,6 +235,93 @@ async function deleteDriveFile(env, fileId) {
   if (!res.ok && res.status !== 404) throw new Error("drive delete failed");
 }
 
+// ---- Drive resumable upload（瀏覽器直傳 Google Drive，支援數 GB 影片） ----
+// 舊 multipart 路徑要把整包檔案載入 Worker 記憶體，約 100MB 就爆；
+// 新架構由 Worker 只負責建立 resumable session 與完成後設權限，
+// 檔案本體由瀏覽器分段 PUT 直傳 Google Drive（見 src/lib/drive-upload.ts），
+// 因此可傳數 GB，並能在前端顯示進度條與預估時間。
+const DRIVE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024 * 1024; // 單檔上限 20 GB
+
+function driveResultFromFile(file) {
+  return {
+    id: file.id,
+    name: file.name,
+    mimeType: file.mimeType,
+    size: file.size,
+    webViewLink: file.webViewLink,
+    downloadUrl: `https://drive.google.com/uc?export=download&id=${file.id}`,
+    previewUrl: `https://drive.google.com/file/d/${file.id}/preview`,
+    thumbnailUrl: `https://drive.google.com/thumbnail?id=${file.id}&sz=w2000`
+  };
+}
+
+// 設為「知道連結的人可檢視」（沿用 uploadToDrive 的行為）；失敗不影響結果。
+async function setDriveAnyoneReader(accessToken, fileId) {
+  try {
+    await fetch(
+      `https://www.googleapis.com/drive/v3/files/${fileId}/permissions?supportsAllDrives=true`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "reader", type: "anyone" })
+      }
+    );
+  } catch { /* 忽略 */ }
+}
+
+// 建立 resumable upload session，回傳 Google Drive 給的 session URL（Location header）。
+// 帶 Origin header 讓 Google Drive 回 CORS，瀏覽器才能分段直傳並讀到 Range 回應。
+async function createDriveUploadSession(env, { fileName, fileType, fileSize, origin }) {
+  if (driveNotConfigured(env)) {
+    const err = new Error("drive not configured");
+    err.status = 503;
+    throw err;
+  }
+  const accessToken = await getDriveAccessToken(env);
+  const metadata = { name: fileName, mimeType: fileType };
+  if (env.GOOGLE_DRIVE_FOLDER_ID) metadata.parents = [env.GOOGLE_DRIVE_FOLDER_ID];
+  const res = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": fileType,
+        "X-Upload-Content-Length": String(fileSize),
+        Origin: origin
+      },
+      body: JSON.stringify(metadata)
+    }
+  );
+  const sessionUrl = res.headers.get("Location");
+  if (!res.ok || !sessionUrl) throw new Error("drive upload session failed");
+  return sessionUrl;
+}
+
+// 瀏覽器直傳完成後呼叫：設 anyone-reader 權限並回傳檔案 metadata，
+// 回傳形狀與舊 /api/drive/upload 相同，前端既有流程幾乎不用改。
+async function finalizeDriveUpload(env, fileId) {
+  if (driveNotConfigured(env)) {
+    const err = new Error("drive not configured");
+    err.status = 503;
+    throw err;
+  }
+  const accessToken = await getDriveAccessToken(env);
+  await setDriveAnyoneReader(accessToken, fileId);
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  const file = await res.json().catch(() => ({}));
+  if (!res.ok || !file.id) {
+    const err = new Error("drive finalize failed");
+    err.status = res.status === 404 ? 404 : 500;
+    throw err;
+  }
+  return driveResultFromFile(file);
+}
+
 // ---- Web Push：WebCrypto VAPID JWT（不用 web-push 套件） ----
 function base64UrlEncode(bytes) {
   const bin = String.fromCharCode(...new Uint8Array(bytes));
@@ -1029,6 +1116,51 @@ async function handleFetch(request, env) {
     } catch (err) {
       if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
       return errorResponse("上傳到雲端硬碟失敗，請稍後再試。", 500, request);
+    }
+  }
+
+  // ---- Drive resumable upload：建立 session（瀏覽器分段直傳 Google Drive） ----
+  if (request.method === "POST" && path === "/api/drive/upload-session") {
+    const { error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.fileName, 500)) return errorResponse("檔案名稱格式不正確（最多 500 字）。", 400, request);
+    const fileType = body.fileType == null || body.fileType === "" ? "application/octet-stream" : body.fileType;
+    if (typeof fileType !== "string" || fileType.length > 200 || !/^[\w.+-]+\/[\w.+-]+$/.test(fileType)) return errorResponse("檔案類型格式不正確。", 400, request);
+    if (!Number.isInteger(body.fileSize) || body.fileSize <= 0) return errorResponse("檔案大小格式不正確。", 400, request);
+    if (body.fileSize > DRIVE_UPLOAD_MAX_BYTES) return errorResponse("檔案太大，單一檔案上限為 20 GB。", 400, request);
+    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    // Origin 讓 Google Drive 回 CORS 給瀏覽器直傳；只接受本站網域，其餘用正式網域。
+    const requestOrigin = request.headers.get("Origin");
+    const origin = requestOrigin && isAllowedOrigin(requestOrigin) ? requestOrigin : ALLOWED_ORIGINS[0];
+    try {
+      const sessionUrl = await createDriveUploadSession(env, {
+        fileName: body.fileName,
+        fileType,
+        fileSize: body.fileSize,
+        origin
+      });
+      return jsonResponse({ ok: true, sessionUrl }, 200, request);
+    } catch (err) {
+      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+      return errorResponse("建立上傳工作階段失敗，請稍後再試。", 500, request);
+    }
+  }
+
+  // ---- Drive resumable upload：直傳完成後設權限並回傳檔案資訊 ----
+  if (request.method === "POST" && path === "/api/drive/finalize") {
+    const { error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.fileId !== "string" || !/^[A-Za-z0-9_-]{10,200}$/.test(body.fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
+    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    try {
+      const uploaded = await finalizeDriveUpload(env, body.fileId);
+      return jsonResponse({ ok: true, ...uploaded }, 200, request);
+    } catch (err) {
+      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+      if (err && err.status === 404) return errorResponse("找不到這個雲端硬碟檔案。", 404, request);
+      return errorResponse("完成上傳失敗，請稍後再試。", 500, request);
     }
   }
 

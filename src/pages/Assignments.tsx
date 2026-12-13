@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
   ClipboardList,
@@ -44,7 +44,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
+import {
+  startDriveUpload,
+  type DriveUploadHandle,
+  type DriveUploadResult,
+  type UploadProgress,
+} from "@/lib/drive-upload";
+import { UploadProgressView } from "@/components/upload-progress";
 import { formatDate } from "@/lib/format";
 import {
   fetchFileBlobUrl,
@@ -73,13 +80,6 @@ const EMPTY_SUBMIT = {
   image: null as File | null,
   text: "",
 };
-
-interface DriveFileResult {
-  id: string;
-  name?: string;
-  mimeType?: string;
-  size?: number | string;
-}
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "發生未知錯誤";
@@ -117,6 +117,9 @@ export default function Assignments() {
   const [submitting, setSubmitting] = useState<Assignment | null>(null);
   const [submitForm, setSubmitForm] = useState(EMPTY_SUBMIT);
   const [submitBusy, setSubmitBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
   const [branches, setBranches] = useState<string[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [branchesError, setBranchesError] = useState("");
@@ -263,31 +266,55 @@ export default function Assignments() {
     });
     setBranches([]);
     setBranchesError("");
+    setUploadProgress(null);
+    setUploadError(null);
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!profile || !submitting) return;
+  async function doSubmit() {
+    if (!profile || !submitting || submitBusy) return;
     if (submitting.allow_github && githubRepo && branches.length > 0 && !submitForm.branch) {
       toast.error("請選擇 GitHub 分支");
       return;
     }
 
     setSubmitBusy(true);
+    setUploadError(null);
+    setUploadProgress(null);
     const existing = mySubmissions[submitting.id];
     let uploadedImageId: string | null = null;
 
     if (submitting.allow_image && submitForm.image) {
       try {
-        const formData = new FormData();
-        formData.append("file", submitForm.image);
-        const driveFile = await apiUpload<DriveFileResult>("/api/drive/upload", formData);
-        if (!driveFile?.id) throw new Error("上傳失敗：未取得 Google Drive 檔案 ID");
+        // 分段直傳 Google Drive：顯示進度條、速度與預估剩餘時間，可取消。
+        const handle = startDriveUpload(
+          submitForm.image,
+          {
+            createSession: (f) =>
+              apiPost<{ sessionUrl: string }>("/api/drive/upload-session", {
+                fileName: f.name,
+                fileType: f.type || undefined,
+                fileSize: f.size,
+              }),
+            finalize: (fileId) =>
+              apiPost<DriveUploadResult>("/api/drive/finalize", { fileId }),
+          },
+          setUploadProgress,
+        );
+        uploadHandleRef.current = handle;
+        const driveFile = await handle.promise;
+        if (!driveFile?.id) throw new Error("上傳失敗：未取得 Google Drive 檔案 ID，請重新上傳。");
         uploadedImageId = driveFile.id;
       } catch (e) {
         setSubmitBusy(false);
-        toast.error(errorMessage(e));
+        setUploadProgress(null);
+        const message = errorMessage(e);
+        if (message !== "已取消上傳") {
+          setUploadError(message);
+          toast.error(message);
+        }
         return;
+      } finally {
+        uploadHandleRef.current = null;
       }
     }
 
@@ -314,13 +341,22 @@ export default function Assignments() {
       await apiPost("/api/team/submissions", payload);
     } catch (e) {
       setSubmitBusy(false);
-      toast.error(e instanceof Error ? e.message : "繳交失敗");
+      setUploadProgress(null);
+      const message = e instanceof Error ? e.message : "繳交失敗";
+      setUploadError(`繳交儲存失敗：${message}`);
+      toast.error(message);
       return;
     }
     setSubmitBusy(false);
+    setUploadProgress(null);
     toast.success(existing ? "作業已更新" : "作業已繳交");
     setSubmitting(null);
     void load();
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void doSubmit();
   }
 
   async function openReview(assignment: Assignment) {
@@ -648,7 +684,14 @@ export default function Assignments() {
       </Dialog>
 
       {/* 繳交作業 */}
-      <Dialog open={!!submitting} onOpenChange={(open) => !open && setSubmitting(null)}>
+      <Dialog
+        open={!!submitting}
+        onOpenChange={(open) => {
+          // 上傳／繳交中不關閉對話框，避免上傳被中斷或狀態遺失。
+          if (!open && submitBusy) return;
+          if (!open) setSubmitting(null);
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>繳交作業</DialogTitle>
@@ -716,7 +759,12 @@ export default function Assignments() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => setSubmitForm({ ...submitForm, image: e.target.files?.[0] ?? null })}
+                  disabled={submitBusy}
+                  onChange={(e) => {
+                    setSubmitForm({ ...submitForm, image: e.target.files?.[0] ?? null });
+                    setUploadError(null);
+                    setUploadProgress(null);
+                  }}
                 />
               </div>
             )}
@@ -732,8 +780,20 @@ export default function Assignments() {
                 />
               </div>
             )}
+            <UploadProgressView
+              progress={uploadProgress}
+              fileName={submitForm.image?.name}
+              error={uploadError}
+              onCancel={() => uploadHandleRef.current?.cancel()}
+              onRetry={() => void doSubmit()}
+            />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setSubmitting(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitBusy}
+                onClick={() => setSubmitting(null)}
+              >
                 取消
               </Button>
               <Button type="submit" disabled={submitBusy}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   BookOpen,
   Clock,
@@ -39,8 +39,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { formatDuration } from "@/lib/format";
+import {
+  formatBytes,
+  startDriveUpload,
+  type DriveUploadHandle,
+  type DriveUploadResult,
+  type UploadProgress,
+} from "@/lib/drive-upload";
+import { UploadProgressView } from "@/components/upload-progress";
 import type { Course } from "@/lib/types";
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -56,23 +64,6 @@ const EMPTY_FORM = {
   category: "",
   duration_minutes: "",
 };
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
-}
-
-interface DriveFileResult {
-  id: string;
-  name?: string;
-  mimeType?: string;
-  size?: number | string;
-  downloadUrl?: string;
-  previewUrl?: string;
-  thumbnailUrl?: string;
-}
 
 function getDriveUrls(fileId: string | null | undefined) {
   if (!fileId) return null;
@@ -98,6 +89,9 @@ export default function Courses() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
 
   const [watching, setWatching] = useState<Course | null>(null);
   const [deleting, setDeleting] = useState<Course | null>(null);
@@ -125,31 +119,57 @@ export default function Courses() {
   function openCreate() {
     setForm(EMPTY_FORM);
     setFile(null);
+    setUploadProgress(null);
+    setUploadError(null);
     setCreateOpen(true);
   }
 
-  async function handleCreate(e: FormEvent) {
-    e.preventDefault();
-    if (!profile) return;
+  async function doCreate() {
+    if (!profile || saving) return;
     if (!file) {
       toast.error("請選擇要上傳的檔案");
       return;
     }
     setSaving(true);
-    let driveFile: DriveFileResult | null = null;
+    setUploadError(null);
+    setUploadProgress(null);
+    let driveFile: DriveUploadResult | null = null;
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      driveFile = await apiUpload<DriveFileResult>("/api/drive/upload", formData);
+      // 分段直傳 Google Drive：顯示進度條、速度與預估剩餘時間，可取消。
+      const handle = startDriveUpload(
+        file,
+        {
+          createSession: (f) =>
+            apiPost<{ sessionUrl: string }>("/api/drive/upload-session", {
+              fileName: f.name,
+              fileType: f.type || undefined,
+              fileSize: f.size,
+            }),
+          finalize: (fileId) =>
+            apiPost<DriveUploadResult>("/api/drive/finalize", { fileId }),
+        },
+        setUploadProgress,
+      );
+      uploadHandleRef.current = handle;
+      driveFile = await handle.promise;
     } catch (err) {
       setSaving(false);
-      toast.error(errorMessage(err));
+      setUploadProgress(null);
+      const message = errorMessage(err);
+      // 取消不算錯誤；其餘失敗顯示在對話框內並可重新上傳。
+      if (message !== "已取消上傳") {
+        setUploadError(message);
+        toast.error(message);
+      }
       return;
+    } finally {
+      uploadHandleRef.current = null;
     }
 
     if (!driveFile?.id) {
       setSaving(false);
-      toast.error("上傳失敗：未取得 Google Drive 檔案 ID");
+      setUploadProgress(null);
+      setUploadError("上傳失敗：未取得 Google Drive 檔案 ID，請重新上傳。");
       return;
     }
 
@@ -172,13 +192,21 @@ export default function Courses() {
         // ignore
       }
       setSaving(false);
+      setUploadProgress(null);
+      setUploadError(`課程資料儲存失敗：${errorMessage(err)}`);
       toast.error(errorMessage(err));
       return;
     }
     setSaving(false);
+    setUploadProgress(null);
     toast.success("課程已新增");
     setCreateOpen(false);
     void load();
+  }
+
+  function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    void doCreate();
   }
 
   async function handleDelete() {
@@ -337,7 +365,14 @@ export default function Courses() {
       )}
 
       {/* 新增課程 */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          // 上傳中不關閉對話框，避免大檔案上傳被中斷或狀態遺失。
+          if (!open && saving) return;
+          setCreateOpen(open);
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>新增課程</DialogTitle>
@@ -405,14 +440,32 @@ export default function Courses() {
                 id="course-file"
                 type="file"
                 className="hidden"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                disabled={saving}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null);
+                  setUploadError(null);
+                  setUploadProgress(null);
+                }}
               />
               <p className="text-xs text-muted-foreground">
-                支援影片、圖片、PDF 與其他檔案，影片與圖片可於站內直接預覽
+                支援影片、圖片、PDF 與其他檔案，單檔上限 20 GB，數 GB 影片可直接上傳；
+                上傳時會顯示進度與預估時間，請勿關閉頁面。影片與圖片可於站內直接預覽
               </p>
             </div>
+            <UploadProgressView
+              progress={uploadProgress}
+              fileName={file?.name}
+              error={uploadError}
+              onCancel={() => uploadHandleRef.current?.cancel()}
+              onRetry={() => void doCreate()}
+            />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setCreateOpen(false)}
+              >
                 取消
               </Button>
               <Button type="submit" disabled={saving}>
