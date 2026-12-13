@@ -428,6 +428,113 @@ async function encryptPushPayload(sub, plaintext) {
   return concatBytes(header, ciphertext);
 }
 
+// 對所有推播訂閱者發送一則 Web Push（/api/push/send 與 Discord 公告排程共用）。
+// 呼叫端須先確認 VAPID 金鑰已設定；失效訂閱（404/410）自動清除。
+async function sendPushToAll(env, { title, body, url }) {
+  const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions").all();
+  const payload = new TextEncoder().encode(JSON.stringify({ title, body: body || "", url: url || "/" }));
+  const jwtByOrigin = new Map();
+  let sent = 0;
+  let failed = 0;
+  for (const sub of subs.results) {
+    try {
+      const origin = new URL(sub.endpoint).origin;
+      if (!jwtByOrigin.has(origin)) jwtByOrigin.set(origin, await makeVapidJwt(env, origin));
+      // RFC 8291 + RFC 8188：每筆訂閱用其 p256dh/auth 分別加密，
+      // body 為 aes128gcm 編碼的密文，推播服務無法讀取內容。
+      const encrypted = await encryptPushPayload(sub, payload);
+      const res = await fetch(sub.endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `vapid t=${jwtByOrigin.get(origin)}, k=${env.VAPID_PUBLIC_KEY}`,
+          "Content-Encoding": "aes128gcm",
+          "Content-Type": "application/octet-stream",
+          TTL: "86400"
+        },
+        body: encrypted
+      });
+      if (res.ok || res.status === 201) sent += 1;
+      else {
+        failed += 1;
+        // 404/410 表示訂閱已失效（瀏覽器取消或過期），清掉避免之後每次都失敗。
+        if (res.status === 404 || res.status === 410) {
+          await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+        }
+      }
+    } catch {
+      failed += 1;
+    }
+  }
+  return { sent, failed, total: subs.results.length };
+}
+
+// ---- Discord 公告推播（免主機版：Cron 每分鐘輪詢公告頻道） ----
+// 需要 env.DISCORD_TOKEN（Secret）與 env.ANNOUNCEMENT_CHANNEL_ID；
+// 任一未設定就 no-op，使用者之後在 Cloudflare 後台設定後自動啟動。
+// last seen message id 存 app_settings（key: discord_last_message_id），
+// 直接寫 DB，不經 app-settings API 的 key 白名單。
+async function handleDiscordAnnouncementPush(env) {
+  if (!env.DISCORD_TOKEN || !env.ANNOUNCEMENT_CHANNEL_ID || !env.DB) return;
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+
+  let messages;
+  try {
+    const res = await fetch(
+      `https://discord.com/api/v10/channels/${encodeURIComponent(env.ANNOUNCEMENT_CHANNEL_ID)}/messages?limit=10`,
+      {
+        headers: {
+          Authorization: `Bot ${env.DISCORD_TOKEN}`,
+          "User-Agent": "FRC7526-AnnouncementPush (https://frc-learning.pages.dev, 1.0)"
+        }
+      }
+    );
+    if (res.status === 429) return; // 被限流就跳過本次，下分鐘再試。
+    if (!res.ok) {
+      // 401 Token 錯誤／403 無權限／404 頻道不存在：記錄後結束，不要 throw 洗版。
+      console.error(`Discord 公告讀取失敗：HTTP ${res.status}`);
+      return;
+    }
+    messages = await res.json();
+  } catch (err) {
+    console.error(`Discord 公告讀取失敗：${err && err.message ? err.message : err}`);
+    return;
+  }
+  if (!Array.isArray(messages) || messages.length === 0) return;
+
+  // Discord 回傳由新到舊；snowflake id 以 BigInt 比較大小（即時間順序）。
+  const sorted = [...messages]
+    .filter((m) => m && typeof m.id === "string" && /^\d+$/.test(m.id))
+    .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+  if (sorted.length === 0) return;
+  const latestId = sorted[sorted.length - 1].id;
+
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'discord_last_message_id'").first();
+  const lastSeen = row && typeof row.value === "string" && /^\d+$/.test(row.value) ? row.value : null;
+
+  const saveLastSeen = () => env.DB.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('discord_last_message_id', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+  ).bind(latestId, new Date().toISOString()).run();
+
+  if (lastSeen === null) {
+    // 首次執行：只記錄目前最新訊息，不推播舊公告。
+    await saveLastSeen();
+    return;
+  }
+
+  const fresh = sorted.filter(
+    (m) => BigInt(m.id) > BigInt(lastSeen) && !(m.author && m.author.bot)
+  );
+  for (const message of fresh) {
+    const content = typeof message.content === "string" ? message.content.trim() : "";
+    const body = content
+      ? content.slice(0, 200)
+      : "（附件或嵌入內容，請至 Discord 查看）";
+    await sendPushToAll(env, { title: "📢 社團公告", body, url: "/" });
+  }
+  // 即使最新訊息是 bot 發的也要更新，避免每分鐘重複掃描同一批。
+  if (BigInt(latestId) > BigInt(lastSeen)) await saveLastSeen();
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -443,6 +550,11 @@ export default {
       }
       return errorResponse("伺服器發生錯誤，請稍後再試。", 500, request);
     }
+  },
+
+  // Cron Trigger（每分鐘）：Discord 公告頻道新訊息 → Web Push。
+  async scheduled(event, env) {
+    await handleDiscordAnnouncementPush(env);
   }
 };
 
@@ -1319,41 +1431,12 @@ async function handleFetch(request, env) {
     }
     void allowed;
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return errorResponse("推播服務尚未設定，請稍後再試。", 503, request);
-    const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions").all();
-    const payload = new TextEncoder().encode(JSON.stringify({ title: body.title, body: body.body || "", url: body.url || "/" }));
-    const jwtByOrigin = new Map();
-    let sent = 0;
-    let failed = 0;
-    for (const sub of subs.results) {
-      try {
-        const origin = new URL(sub.endpoint).origin;
-        if (!jwtByOrigin.has(origin)) jwtByOrigin.set(origin, await makeVapidJwt(env, origin));
-        // RFC 8291 + RFC 8188：每筆訂閱用其 p256dh/auth 分別加密，
-        // body 為 aes128gcm 編碼的密文，推播服務無法讀取內容。
-        const encrypted = await encryptPushPayload(sub, payload);
-        const res = await fetch(sub.endpoint, {
-          method: "POST",
-          headers: {
-            Authorization: `vapid t=${jwtByOrigin.get(origin)}, k=${env.VAPID_PUBLIC_KEY}`,
-            "Content-Encoding": "aes128gcm",
-            "Content-Type": "application/octet-stream",
-            TTL: "86400"
-          },
-          body: encrypted
-        });
-        if (res.ok || res.status === 201) sent += 1;
-        else {
-          failed += 1;
-          // 404/410 表示訂閱已失效（瀏覽器取消或過期），清掉避免之後每次都失敗。
-          if (res.status === 404 || res.status === 410) {
-            await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
-          }
-        }
-      } catch {
-        failed += 1;
-      }
-    }
-    return jsonResponse({ ok: true, sent, failed, total: subs.results.length }, 200, request);
+    const { sent, failed, total } = await sendPushToAll(env, {
+      title: body.title,
+      body: body.body || "",
+      url: body.url || "/"
+    });
+    return jsonResponse({ ok: true, sent, failed, total }, 200, request);
   }
 
   // ---- 機器人錄音上傳（x-bot-secret；收音檔 multipart → Drive 上傳 → courses insert） ----
@@ -1390,7 +1473,11 @@ async function handleFetch(request, env) {
   if (request.method === "GET" && path === "/api/app-settings") {
     const rows = await env.DB.prepare("SELECT key, value FROM app_settings").all();
     const settings = {};
-    for (const row of rows.results) settings[row.key] = row.key === "admin_code" ? "" : row.value;
+    // discord_* 為排程內部狀態（如公告 last seen），不對外露出。
+    for (const row of rows.results) {
+      if (row.key.startsWith("discord_")) continue;
+      settings[row.key] = row.key === "admin_code" ? "" : row.value;
+    }
     return jsonResponse({ ok: true, settings }, 200, request);
   }
 
