@@ -473,6 +473,46 @@ async function sendPushToAll(env, { title, body, url }) {
 // 任一未設定就 no-op，使用者之後在 Cloudflare 後台設定後自動啟動。
 // last seen message id 存 app_settings（key: discord_last_message_id），
 // 直接寫 DB，不經 app-settings API 的 key 白名單。
+const DISCORD_USER_AGENT = "FRC7526-AnnouncementPush (https://frc-learning.pages.dev, 1.0)";
+
+// 網站管理者發通知時，同步一則到 Discord 公告頻道。
+// Discord 失敗只記錄並回傳 false，不影響 Web Push 的結果。
+async function postDiscordAnnouncement(env, { title, body, url }) {
+  if (!env.DISCORD_TOKEN || !env.ANNOUNCEMENT_CHANNEL_ID) return false;
+
+  const lines = [`📢 ${title}`];
+  if (body) lines.push(body);
+  if (url && url !== "/") {
+    lines.push(/^https?:\/\//i.test(url)
+      ? url
+      : `https://frc-learning.pages.dev${url.startsWith("/") ? url : `/${url}`}`);
+  }
+  const content = lines.join("\n").slice(0, 2000);
+
+  try {
+    const res = await fetch(
+      `https://discord.com/api/v10/channels/${encodeURIComponent(env.ANNOUNCEMENT_CHANNEL_ID)}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bot ${env.DISCORD_TOKEN}`,
+          "Content-Type": "application/json",
+          "User-Agent": DISCORD_USER_AGENT
+        },
+        body: JSON.stringify({ content })
+      }
+    );
+    if (!res.ok) {
+      console.error(`Discord 公告同步失敗：HTTP ${res.status}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`Discord 公告同步失敗：${err && err.message ? err.message : err}`);
+    return false;
+  }
+}
+
 async function handleDiscordAnnouncementPush(env) {
   if (!env.DISCORD_TOKEN || !env.ANNOUNCEMENT_CHANNEL_ID || !env.DB) return;
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
@@ -484,7 +524,7 @@ async function handleDiscordAnnouncementPush(env) {
       {
         headers: {
           Authorization: `Bot ${env.DISCORD_TOKEN}`,
-          "User-Agent": "FRC7526-AnnouncementPush (https://frc-learning.pages.dev, 1.0)"
+          "User-Agent": DISCORD_USER_AGENT
         }
       }
     );
@@ -1423,20 +1463,25 @@ async function handleFetch(request, env) {
     if (body.body != null && (typeof body.body !== "string" || body.body.length > 2000)) return errorResponse("通知內文過長（最多 2000 字）。", 400, request);
     if (body.url != null && (typeof body.url !== "string" || body.url.length > 1000)) return errorResponse("通知連結格式不正確。", 400, request);
     // 管理者（X-Profile-Id）或機器人（x-bot-secret）可發送。
-    let allowed = isBot(request, env);
-    if (!allowed) {
+    // 保留呼叫者身分：只有網站管理者發的通知才同步到 Discord，
+    // bot-secret 呼叫多半源自 Discord 公告本身，同步回去會重複發。
+    let callerType = isBot(request, env) ? "bot" : null;
+    if (!callerType) {
       const { error } = await requireAdmin(request, env);
       if (error) return error;
-      allowed = true;
+      callerType = "admin";
     }
-    void allowed;
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return errorResponse("推播服務尚未設定，請稍後再試。", 503, request);
-    const { sent, failed, total } = await sendPushToAll(env, {
+    const notification = {
       title: body.title,
       body: body.body || "",
       url: body.url || "/"
-    });
-    return jsonResponse({ ok: true, sent, failed, total }, 200, request);
+    };
+    const { sent, failed, total } = await sendPushToAll(env, notification);
+    const discord = callerType === "admin"
+      ? await postDiscordAnnouncement(env, notification)
+      : false;
+    return jsonResponse({ ok: true, sent, failed, total, discord }, 200, request);
   }
 
   // ---- 機器人錄音上傳（x-bot-secret；收音檔 multipart → Drive 上傳 → courses insert） ----

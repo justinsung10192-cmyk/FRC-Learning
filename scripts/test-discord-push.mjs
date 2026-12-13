@@ -65,12 +65,23 @@ db.prepare("INSERT INTO push_subscriptions (profile_id, endpoint, p256dh, auth, 
 
 // mock fetch：Discord 訊息清單由 discordResponse 控制，推播 POST 計數。
 let discordResponse = { status: 200, body: [] };
+let discordPostResponse = { status: 201, body: { id: "999" } };
+let discordPostShouldThrow = false;
 let discordCalls = [];
+let discordPostCalls = [];
 let pushCalls = 0;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u.startsWith("https://discord.com/api/v10/channels/")) {
+    if (init && init.method === "POST") {
+      discordPostCalls.push({ url: u, init });
+      if (discordPostShouldThrow) throw new Error("mock network error");
+      return new Response(JSON.stringify(discordPostResponse.body), {
+        status: discordPostResponse.status,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
     discordCalls.push({ url: u, init });
     return new Response(JSON.stringify(discordResponse.body), {
       status: discordResponse.status,
@@ -175,6 +186,129 @@ console.log("\n== app-settings API 不外露 discord 內部狀態 ==");
   const data = await res.json();
   check("GET /api/app-settings 不含 discord_last_message_id",
     res.status === 200 && !("discord_last_message_id" in data.settings));
+}
+
+console.log("\n== 網站管理者發通知：同步到 Discord ==");
+env.BOT_SECRET = "fake-bot-secret";
+const callPushSend = async (headers, payload, callEnv = env) => {
+  const res = await worker.fetch(new Request("https://test.local/api/push/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(payload)
+  }), callEnv);
+  return { res, data: await res.json() };
+};
+const resetSendMocks = () => {
+  discordPostCalls = [];
+  discordPostResponse = { status: 201, body: { id: "999" } };
+  discordPostShouldThrow = false;
+  pushCalls = 0;
+};
+
+{
+  resetSendMocks();
+  const { res, data } = await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "集會通知", body: "明天晚上七點集會", url: "/courses" }
+  );
+  const call = discordPostCalls[0];
+  const sentBody = call ? JSON.parse(call.init.body) : {};
+  check("admin 呼叫推播成功且 discord:true",
+    res.status === 200 && data.ok === true && data.sent === 1 && data.discord === true);
+  check("admin 呼叫同步 POST 到公告頻道",
+    discordPostCalls.length === 1
+    && call.url === "https://discord.com/api/v10/channels/123456789012345678/messages"
+    && call.init.method === "POST"
+    && call.init.headers.Authorization === "Bot fake-token"
+    && call.init.headers["Content-Type"] === "application/json"
+    && call.init.headers["User-Agent"] === "FRC7526-AnnouncementPush (https://frc-learning.pages.dev, 1.0)");
+  check("Discord content 格式與相對連結正確",
+    sentBody.content === "📢 集會通知\n明天晚上七點集會\nhttps://frc-learning.pages.dev/courses",
+    sentBody.content);
+}
+
+{
+  resetSendMocks();
+  const { data } = await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "只有標題", body: "", url: "/" }
+  );
+  const sentBody = JSON.parse(discordPostCalls[0].init.body);
+  check("body 空且 url=/ 時只送標題行",
+    data.discord === true && sentBody.content === "📢 只有標題", sentBody.content);
+}
+
+{
+  resetSendMocks();
+  await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "外部連結", body: "請看說明", url: "https://example.com/info" }
+  );
+  const sentBody = JSON.parse(discordPostCalls[0].init.body);
+  check("絕對 url 直接使用",
+    sentBody.content === "📢 外部連結\n請看說明\nhttps://example.com/info",
+    sentBody.content);
+}
+
+{
+  resetSendMocks();
+  const { data } = await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "長公告", body: "字".repeat(2000), url: "/courses" }
+  );
+  const sentBody = JSON.parse(discordPostCalls[0].init.body);
+  check("Discord content 截斷至 2000 字",
+    data.discord === true && sentBody.content.length === 2000,
+    `length=${sentBody.content.length}`);
+}
+
+console.log("\n== bot 呼叫、未設定、Discord 失敗：不同步或不影響推播 ==");
+{
+  resetSendMocks();
+  const { res, data } = await callPushSend(
+    { "X-Bot-Secret": "fake-bot-secret" },
+    { title: "Discord 公告", body: "來源就是 Discord", url: "/" }
+  );
+  check("bot-secret 呼叫不同步且 discord:false",
+    res.status === 200 && data.sent === 1 && data.discord === false && discordPostCalls.length === 0);
+}
+
+{
+  resetSendMocks();
+  const unsetEnv = { ...env };
+  delete unsetEnv.DISCORD_TOKEN;
+  delete unsetEnv.ANNOUNCEMENT_CHANNEL_ID;
+  const { res, data } = await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "未設定 Discord", body: "只推播", url: "/" },
+    unsetEnv
+  );
+  check("未設定 Discord env 不同步且 discord:false",
+    res.status === 200 && data.sent === 1 && data.discord === false && discordPostCalls.length === 0);
+}
+
+{
+  resetSendMocks();
+  discordPostResponse = { status: 403, body: { message: "Missing Access" } };
+  const { res, data } = await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "Discord 失敗", body: "推播仍要成功", url: "/" }
+  );
+  check("Discord 回 403 時 push 仍成功且 discord:false",
+    res.status === 200 && data.ok === true && data.sent === 1 && data.discord === false
+    && discordPostCalls.length === 1);
+}
+
+{
+  resetSendMocks();
+  discordPostShouldThrow = true;
+  const { res, data } = await callPushSend(
+    { "X-Profile-Id": "admin1" },
+    { title: "Discord 網路錯誤", body: "推播仍要成功", url: "/" }
+  );
+  check("Discord 網路錯誤時 push 仍成功且 discord:false",
+    res.status === 200 && data.ok === true && data.sent === 1 && data.discord === false
+    && discordPostCalls.length === 1);
 }
 
 globalThis.fetch = realFetch;
