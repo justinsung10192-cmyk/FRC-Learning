@@ -70,6 +70,8 @@ export default function TeachingAdmin() {
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
   const [settings, setSettings] = useState<SettingsMap>({});
+  const [ojAc, setOjAc] = useState<Record<string, number>>({});
+  const [ojTotal, setOjTotal] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [roleError, setRoleError] = useState("");
@@ -105,6 +107,13 @@ export default function TeachingAdmin() {
       setSubmissions((s as { submissions?: SubmissionRow[] }).submissions || []);
       const stMap = (st as { settings?: SettingsMap }).settings || {};
       setSettings(stMap);
+      try {
+        const oj = await apiGet("/api/oj/admin-summary") as { summary?: { profile_id: string; ac_problems: number }[]; totalProblems?: number };
+        const map: Record<string, number> = {};
+        (oj.summary || []).forEach((r) => { map[r.profile_id] = r.ac_problems; });
+        setOjAc(map);
+        setOjTotal(oj.totalProblems || 0);
+      } catch { /* OJ 統計失敗不影響其他管理功能 */ }
       setWpilib(stMap.wpilibVersion || "2026.1.1");
       setJava(stMap.javaVersion || "17");
       setWheel(stMap.wheelDiameterMeters != null ? String(stMap.wheelDiameterMeters) : "0.1524");
@@ -251,12 +260,13 @@ export default function TeachingAdmin() {
                 <th className="border px-2 py-1 text-left">角色</th>
                 <th className="border px-2 py-1 text-left">完成課程</th>
                 <th className="border px-2 py-1 text-left">測驗平均</th>
+                <th className="border px-2 py-1 text-left">判題 AC</th>
               </tr>
             </thead>
             <tbody>
               {profiles.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="border px-2 py-1">
+                  <td colSpan={6} className="border px-2 py-1">
                     尚無帳號資料。
                   </td>
                 </tr>
@@ -273,6 +283,7 @@ export default function TeachingAdmin() {
                       {s.done} / {LESSONS.length}
                     </td>
                     <td className="border px-2 py-1">{avg != null ? avg + "%" : "—"}</td>
+                    <td className="border px-2 py-1">{ojAc[p.id] ?? 0} / {ojTotal}</td>
                   </tr>
                 );
               })}

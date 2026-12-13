@@ -19,6 +19,8 @@ import LearnIndex from "./pages/learn/LearnIndex";
 import LessonPage from "./pages/learn/LessonPage";
 import LearnAssignments from "./pages/learn/LearnAssignments";
 import AiDebug from "./pages/AiDebug";
+import OjIndex from "./pages/oj/OjIndex";
+import OjProblemPage from "./pages/oj/OjProblem";
 import TeachingAdmin from "./pages/admin/TeachingAdmin";
 
 const App = () => (
@@ -37,6 +39,8 @@ const App = () => (
             <Route path="/learn/:lessonId" element={<LessonPage />} />
             <Route path="/learn/assignments" element={<LearnAssignments />} />
             <Route path="/ai" element={<AiDebug />} />
+            <Route path="/oj" element={<OjIndex />} />
+            <Route path="/oj/:problemId" element={<OjProblemPage />} />
             <Route path="/attendance" element={<Attendance />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/meetings" element={<Meetings />} />

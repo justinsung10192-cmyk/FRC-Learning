@@ -9,6 +9,7 @@ import {
   Lightbulb,
   ShieldCheck,
   Sparkles,
+  TerminalSquare,
   StickyNote,
   Users,
 } from "lucide-react";
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { title: "首頁", to: "/", icon: LayoutDashboard, exact: true },
   { title: "學習", to: "/learn", icon: GraduationCap },
   { title: "AI 除錯", to: "/ai", icon: Sparkles },
+  { title: "線上判題", to: "/oj", icon: TerminalSquare },
   { title: "簽到", to: "/attendance", icon: CalendarCheck },
   { title: "課程", to: "/courses", icon: BookOpen },
   { title: "集會", to: "/meetings", icon: Users },

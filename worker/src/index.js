@@ -8,6 +8,8 @@
 // 所有寫入端點都會驗證欄位型別、長度與數值範圍；不存在的帳號／作業／繳交一律回 404，
 // 不會寫入孤兒資料；未預期的資料庫錯誤一律回通用 500，不洩漏內部錯誤細節。
 
+import { OJ_PROBLEMS } from "./oj-problems.js";
+
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
 function isAllowedOrigin(origin) {
@@ -573,6 +575,95 @@ async function handleDiscordAnnouncementPush(env) {
   }
   // 即使最新訊息是 bot 發的也要更新，避免每分鐘重複掃描同一批。
   if (BigInt(latestId) > BigInt(lastSeen)) await saveLastSeen();
+}
+
+// ---- 線上判題（OJ）：ZeroJudge 式，Judge0 CE 免費判題服務 ----
+// 題目與隱藏測資在 ./oj-problems.js（部署 Worker 時必須連同該模組一起上傳）。
+// 判題服務：https://ce.judge0.com，Java (JDK 17) language_id=91，base64 傳輸。
+// Piston 公開執行端點 2026-12 實測回 401 需授權，故不用。
+const JUDGE0_BASE = "https://ce.judge0.com";
+const JUDGE0_JAVA_ID = 91;
+const OJ_CODE_MAX_CHARS = 20000;
+const OJ_MIN_INTERVAL_MS = 10000;
+const OJ_DAILY_LIMIT = 100;
+
+function ojB64Encode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+function ojB64Decode(b64) {
+  if (!b64) return "";
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+// 輸出比對：逐行去除尾端空白、忽略文末空行；floatTolerance 有值時改逐 token 數值容差比對。
+function ojOutputMatches(actual, expected, floatTolerance) {
+  const norm = (s) => String(s ?? "").replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/[ \t]+$/, ""));
+  const a = norm(actual), e = norm(expected);
+  while (a.length && a[a.length - 1] === "") a.pop();
+  while (e.length && e[e.length - 1] === "") e.pop();
+  if (floatTolerance != null) {
+    const at = a.join("\n").split(/\s+/).filter(Boolean);
+    const et = e.join("\n").split(/\s+/).filter(Boolean);
+    if (at.length !== et.length) return false;
+    return at.every((tok, i) => {
+      const an = Number(tok), en = Number(et[i]);
+      if (Number.isFinite(an) && Number.isFinite(en)) return Math.abs(an - en) <= floatTolerance;
+      return tok === et[i];
+    });
+  }
+  return a.length === e.length && a.every((line, i) => line === e[i]);
+}
+
+// 送一組測資到 Judge0（wait=true 同步等結果）。回傳 {statusId, stdout, stderr, compileOutput, timeMs}
+// 網路錯誤/逾時 throw，由呼叫端轉 502。
+async function ojRunOne(code, stdin) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch(`${JUDGE0_BASE}/submissions?base64_encoded=true&wait=true`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; frc-learning-oj/1.0)",
+      },
+      body: JSON.stringify({
+        language_id: JUDGE0_JAVA_ID,
+        source_code: ojB64Encode(code),
+        stdin: ojB64Encode(stdin),
+        cpu_time_limit: 2,
+        wall_time_limit: 5,
+        memory_limit: 262144,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`judge http ${res.status}`);
+    const data = await res.json();
+    return {
+      statusId: data.status?.id ?? 13,
+      stdout: ojB64Decode(data.stdout),
+      stderr: ojB64Decode(data.stderr),
+      compileOutput: ojB64Decode(data.compile_output),
+      timeMs: data.time != null ? Math.round(Number(data.time) * 1000) : null,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function ojPublicProblem(p) {
+  return {
+    id: p.id, title: p.title, category: p.category, difficulty: p.difficulty,
+    tags: p.tags, statement: p.statement, inputSpec: p.inputSpec,
+    outputSpec: p.outputSpec, constraints: p.constraints, samples: p.samples,
+    testCount: p.tests.length,
+  };
 }
 
 export default {
@@ -1546,6 +1637,127 @@ async function handleFetch(request, env) {
       ).bind(key, raw.trim(), new Date().toISOString()).run();
     }
     return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 線上判題（OJ）----
+  if (request.method === "GET" && path === "/api/oj/problems") {
+    const stats = await env.DB.prepare(
+      "SELECT problem_id, COUNT(*) AS total, SUM(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac FROM oj_submissions GROUP BY problem_id"
+    ).all();
+    const statMap = new Map(stats.results.map((r) => [r.problem_id, r]));
+    let myMap = new Map();
+    const callerId = request.headers.get("X-Profile-Id");
+    if (callerId) {
+      const mine = await env.DB.prepare(
+        "SELECT problem_id, MAX(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac, COUNT(*) AS tries FROM oj_submissions WHERE profile_id = ? GROUP BY problem_id"
+      ).bind(callerId).all();
+      myMap = new Map(mine.results.map((r) => [r.problem_id, r]));
+    }
+    const problems = OJ_PROBLEMS.map((p) => {
+      const s = statMap.get(p.id);
+      const m = myMap.get(p.id);
+      return {
+        id: p.id, title: p.title, category: p.category, difficulty: p.difficulty, tags: p.tags,
+        submissions: s ? s.total : 0,
+        acSubmissions: s ? s.ac : 0,
+        acRate: s && s.total > 0 ? Math.round((s.ac / s.total) * 1000) / 10 : null,
+        myStatus: m ? (m.ac ? "ac" : "attempted") : "none",
+        myTries: m ? m.tries : 0,
+      };
+    });
+    return jsonResponse({ ok: true, problems }, 200, request);
+  }
+
+  const ojProblemMatch = path.match(/^\/api\/oj\/problems\/([^/]+)$/);
+  if (request.method === "GET" && ojProblemMatch) {
+    const problem = OJ_PROBLEMS.find((p) => p.id === decodeURIComponent(ojProblemMatch[1]));
+    if (!problem) return errorResponse("找不到這道題目。", 404, request);
+    let mySubmissions = [];
+    const callerId = request.headers.get("X-Profile-Id");
+    if (callerId) {
+      const rows = await env.DB.prepare(
+        "SELECT id, verdict, passed, total, code, created_at FROM oj_submissions WHERE profile_id = ? AND problem_id = ? ORDER BY created_at DESC LIMIT 20"
+      ).bind(callerId, problem.id).all();
+      mySubmissions = rows.results;
+    }
+    return jsonResponse({ ok: true, problem: ojPublicProblem(problem), mySubmissions }, 200, request);
+  }
+
+  if (request.method === "GET" && path === "/api/oj/admin-summary") {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' THEN problem_id END) AS ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
+    ).all();
+    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/oj/submit") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.problemId !== "string" || typeof body.code !== "string" || !body.code.trim()) {
+      return errorResponse("缺少題目或程式碼。", 400, request);
+    }
+    if (body.code.length > OJ_CODE_MAX_CHARS) {
+      return errorResponse(`程式碼太長（上限 ${OJ_CODE_MAX_CHARS} 字）。`, 400, request);
+    }
+    const problem = OJ_PROBLEMS.find((p) => p.id === body.problemId);
+    if (!problem) return errorResponse("找不到這道題目。", 404, request);
+
+    // 保護免費判題服務：送出間隔與每日上限（以台北時間日期計）。
+    const last = await env.DB.prepare(
+      "SELECT created_at FROM oj_submissions WHERE profile_id = ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(caller.id).first();
+    const now = Date.now();
+    if (last && now - Date.parse(last.created_at) < OJ_MIN_INTERVAL_MS) {
+      return errorResponse("送出太頻繁，請等 10 秒再試。", 429, request);
+    }
+    const taipeiToday = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const todayCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM oj_submissions WHERE profile_id = ? AND date(created_at, '+8 hours') = ?"
+    ).bind(caller.id, taipeiToday).first();
+    if (todayCount && todayCount.n >= OJ_DAILY_LIMIT) {
+      return errorResponse(`今天送出次數已達上限（${OJ_DAILY_LIMIT} 次），明天再來練習。`, 429, request);
+    }
+
+    let runs;
+    try {
+      runs = await Promise.all(problem.tests.map((t) => ojRunOne(body.code, t.input)));
+    } catch {
+      return errorResponse("判題服務暫時無法使用，請稍後再試。", 502, request);
+    }
+    if (runs.some((r) => r.statusId === 13 || r.statusId === 14)) {
+      return errorResponse("判題服務暫時無法使用，請稍後再試。", 502, request);
+    }
+
+    const results = runs.map((r, i) => {
+      let verdict;
+      if (r.statusId === 6) verdict = "CE";
+      else if (r.statusId === 5) verdict = "TLE";
+      else if (r.statusId >= 7 && r.statusId <= 12) verdict = "RE";
+      else verdict = ojOutputMatches(r.stdout, problem.tests[i].output, problem.floatTolerance) ? "AC" : "WA";
+      return { index: i + 1, verdict, timeMs: r.timeMs };
+    });
+    const passed = results.filter((r) => r.verdict === "AC").length;
+    let verdict;
+    if (results.every((r) => r.verdict === "CE")) verdict = "CE";
+    else if (passed === results.length) verdict = "AC";
+    else verdict = results.find((r) => r.verdict !== "AC").verdict;
+    const compileError = verdict === "CE"
+      ? (runs.find((r) => r.compileOutput)?.compileOutput || "").slice(0, 2000)
+      : undefined;
+
+    const submissionId = newId();
+    const createdAt = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO oj_submissions (id, profile_id, profile_name, problem_id, verdict, passed, total, code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(submissionId, caller.id, caller.name, problem.id, verdict, passed, results.length, body.code, createdAt).run();
+
+    return jsonResponse({
+      ok: true, submissionId, verdict, passed, total: results.length, results,
+      ...(compileError ? { compileError } : {}),
+    }, 200, request);
   }
 
   return errorResponse("找不到這個 API 路徑。", 404, request);
