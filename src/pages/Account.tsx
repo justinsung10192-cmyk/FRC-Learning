@@ -170,7 +170,7 @@ export default function Account() {
                     id="account-name"
                     autoFocus
                     required
-                    placeholder="例如：宋明仁"
+                    placeholder="例如：王小明"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="rounded-xl"
