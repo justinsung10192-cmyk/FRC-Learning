@@ -133,9 +133,9 @@ console.log("\n== 進度驗證與讀寫 ==");
     ["lessonId 無前綴", { track: "fusion", lessonId: "sketch", passed: true }],
     ["lessonId 過長", { track: "fusion", lessonId: "fusion-" + "a".repeat(64), passed: true }],
     ["lessonId 含空白", { track: "fusion", lessonId: "fusion-a b", passed: true }],
-    ["passed 非布林", { track: "fusion", lessonId: "fusion-sketch", passed: "yes" }],
-    ["metrics 非物件", { track: "fusion", lessonId: "fusion-sketch", passed: true, metrics: [1] }],
-    ["metrics 過大", { track: "fusion", lessonId: "fusion-sketch", passed: true, metrics: { x: "y".repeat(5000) } }],
+    ["passed 非布林", { track: "fusion", lessonId: "fusion-1", passed: "yes" }],
+    ["metrics 非物件", { track: "fusion", lessonId: "fusion-1", passed: true, metrics: [1] }],
+    ["metrics 過大", { track: "fusion", lessonId: "fusion-1", passed: true, metrics: { x: "y".repeat(5000) } }],
   ]) {
     const r = await call("PUT", "/api/tracks/progress", body, "u1");
     check(`PUT progress ${name} 400`, r.status === 400, `status=${r.status}`);
@@ -150,17 +150,17 @@ console.log("\n== 進度驗證與讀寫 ==");
     empty.data.programming.currentLessonId === "java-1");
 
   const att = await call("PUT", "/api/tracks/progress",
-    { track: "fusion", lessonId: "fusion-sketch", passed: false, metrics: { score: 40 } }, "u1");
+    { track: "fusion", lessonId: "fusion-1", passed: false, metrics: { score: 40 } }, "u1");
   check("第一次嘗試 attempted、attempts=1",
     att.status === 200 && att.data.record.status === "attempted" &&
     att.data.record.passed === false && att.data.record.attempts === 1 &&
     att.data.record.metrics.score === 40);
   const pass = await call("PUT", "/api/tracks/progress",
-    { track: "fusion", lessonId: "fusion-sketch", passed: true, metrics: { score: 100 } }, "u1");
+    { track: "fusion", lessonId: "fusion-1", passed: true, metrics: { score: 100 } }, "u1");
   check("通過後 passed、attempts=2",
     pass.data.record.status === "passed" && pass.data.record.attempts === 2);
   const retry = await call("PUT", "/api/tracks/progress",
-    { track: "fusion", lessonId: "fusion-sketch", passed: false }, "u1");
+    { track: "fusion", lessonId: "fusion-1", passed: false }, "u1");
   check("之後失敗 passed 不倒退、attempts=3、metrics 保留",
     retry.data.record.status === "passed" && retry.data.record.attempts === 3 &&
     retry.data.record.metrics.score === 100);
@@ -170,31 +170,31 @@ console.log("\n== 進度驗證與讀寫 ==");
               VALUES ('u1', 'java-1', 'x', 'x', 1, 1, NULL, ?)`).run(now);
   // 學員二 machining 通過一課，驗證隔離。
   await call("PUT", "/api/tracks/progress",
-    { track: "machining", lessonId: "machining-safety", passed: true }, "u2");
+    { track: "machining", lessonId: "machining-1", passed: true }, "u2");
 
   const mine = await call("GET", "/api/tracks/progress", undefined, "u1");
   check("GET 自己進度：fusion passed=1、machining=0、程式完成 1 課",
     mine.data.summary.fusion.passed === 1 &&
-    mine.data.summary.fusion.passedLessonIds.includes("fusion-sketch") &&
+    mine.data.summary.fusion.passedLessonIds.includes("fusion-1") &&
     mine.data.summary.machining.passed === 0 &&
     mine.data.programming.completedLessons === 1 &&
     mine.data.programming.currentLessonId === "java-2");
   const other = await call("GET", "/api/tracks/progress", undefined, "u2");
   check("學員二只讀到自己（machining passed=1、無 fusion 紀錄）",
     other.data.summary.machining.passed === 1 && other.data.records.length === 1 &&
-    other.data.records[0].lessonId === "machining-safety");
+    other.data.records[0].lessonId === "machining-1");
 }
 
 console.log("\n== 簽核提交驗證與通知 ==");
 let bracketId;
 {
   for (const [name, body] of [
-    ["content 與 fileUrl 皆空", { track: "fusion", lessonId: "fusion-bracket", content: "  " }],
-    ["fileUrl 非 https", { track: "fusion", lessonId: "fusion-bracket", content: "x", fileUrl: "http://example.com/a.stl" }],
-    ["fileUrl javascript:", { track: "fusion", lessonId: "fusion-bracket", content: "x", fileUrl: "javascript:alert(1)" }],
-    ["content 過長", { track: "fusion", lessonId: "fusion-bracket", content: "x".repeat(5001) }],
-    ["fileName 過長", { track: "fusion", lessonId: "fusion-bracket", content: "x", fileName: "x".repeat(256) }],
-    ["lessonId 前綴不符", { track: "machining", lessonId: "fusion-bracket", content: "x" }],
+    ["content 與 fileUrl 皆空", { track: "fusion", lessonId: "fusion-8", content: "  " }],
+    ["fileUrl 非 https", { track: "fusion", lessonId: "fusion-8", content: "x", fileUrl: "http://example.com/a.stl" }],
+    ["fileUrl javascript:", { track: "fusion", lessonId: "fusion-8", content: "x", fileUrl: "javascript:alert(1)" }],
+    ["content 過長", { track: "fusion", lessonId: "fusion-8", content: "x".repeat(5001) }],
+    ["fileName 過長", { track: "fusion", lessonId: "fusion-8", content: "x", fileName: "x".repeat(256) }],
+    ["lessonId 前綴不符", { track: "machining", lessonId: "fusion-8", content: "x" }],
   ]) {
     const r = await call("POST", "/api/tracks/signoff", body, "u1");
     check(`POST signoff ${name} 400`, r.status === 400, `status=${r.status}`);
@@ -202,7 +202,7 @@ let bracketId;
 
   const discordBefore = discordPosts.length, pushBefore = pushPosts.length;
   const sub = await call("POST", "/api/tracks/signoff", {
-    track: "fusion", lessonId: "fusion-bracket",
+    track: "fusion", lessonId: "fusion-8",
     content: "支架建模完成，附 STEP 檔。",
     fileUrl: "https://drive.google.com/file/d/abc/view", fileName: "bracket.step",
   }, "u1");
@@ -214,11 +214,11 @@ let bracketId;
     sub.data.notified.push.sent === 2 && sub.data.notified.discord === true &&
     pushPosts.length === pushBefore + 2 && discordPosts.length === discordBefore + 1 &&
     discordPosts.at(-1).content.includes("學員一") &&
-    discordPosts.at(-1).content.includes("fusion-bracket"),
+    discordPosts.at(-1).content.includes("fusion-8"),
     JSON.stringify(sub.data.notified));
 
   const resub = await call("POST", "/api/tracks/signoff", {
-    track: "fusion", lessonId: "fusion-bracket", content: "補上工程圖說明。",
+    track: "fusion", lessonId: "fusion-8", content: "補上工程圖說明。",
   }, "u1");
   check("重複提交更新同一筆 pending（200、updated=true、同 id、內容更新）",
     resub.status === 200 && resub.data.updated === true &&
@@ -235,7 +235,7 @@ let bracketId;
   let dupBlocked = false;
   try {
     db.prepare(`INSERT INTO signoff_submissions (id, profile_id, track, lesson_id, content, status, created_at)
-                VALUES ('dup', 'u1', 'fusion', 'fusion-bracket', 'x', 'pending', ?)`).run(now);
+                VALUES ('dup', 'u1', 'fusion', 'fusion-8', 'x', 'pending', ?)`).run(now);
   } catch { dupBlocked = true; }
   check("partial unique index 擋同課第二筆 pending", dupBlocked);
 }
@@ -282,7 +282,7 @@ console.log("\n== 審核核准 → 進度 passed ==");
     pushPosts.at(-1).endsWith("/u1"));
 
   const prog = await call("GET", "/api/tracks/progress", undefined, "u1");
-  const bracket = prog.data.records.find((r) => r.lessonId === "fusion-bracket");
+  const bracket = prog.data.records.find((r) => r.lessonId === "fusion-8");
   check("核准寫進度 passed（fusion passed=2）",
     bracket?.status === "passed" && prog.data.summary.fusion.passed === 2);
   const mineList = await call("GET", "/api/tracks/signoff/mine", undefined, "u1");
@@ -301,7 +301,7 @@ console.log("\n== 審核核准 → 進度 passed ==");
 console.log("\n== 退回附評語 → 重新提交 → 核准 ==");
 {
   const sub = await call("POST", "/api/tracks/signoff",
-    { track: "machining", lessonId: "machining-lathe", content: "車削練習照片。" }, "u1");
+    { track: "machining", lessonId: "machining-3", content: "車削練習照片。" }, "u1");
   const latheId = sub.data.submission.id;
   check("加工簽核提交 201", sub.status === 201 && sub.data.submission.status === "pending");
 
@@ -317,10 +317,10 @@ console.log("\n== 退回附評語 → 重新提交 → 核准 ==");
   const prog = await call("GET", "/api/tracks/progress", undefined, "u1");
   check("退回不寫 passed（machining passed 仍 0）",
     prog.data.summary.machining.passed === 0 &&
-    !prog.data.records.some((r) => r.lessonId === "machining-lathe" && r.passed));
+    !prog.data.records.some((r) => r.lessonId === "machining-3" && r.passed));
 
   const resub = await call("POST", "/api/tracks/signoff",
-    { track: "machining", lessonId: "machining-lathe", content: "補拍刻度特寫。" }, "u1");
+    { track: "machining", lessonId: "machining-3", content: "補拍刻度特寫。" }, "u1");
   check("退回後重新提交為新一筆 pending（201、新 id）",
     resub.status === 201 && resub.data.updated === false &&
     resub.data.submission.id !== latheId && resub.data.submission.status === "pending");
@@ -343,7 +343,7 @@ console.log("\n== 通知失敗不擋提交/審核 ==");
 {
   discordFail = true; pushFail = true;
   const sub = await call("POST", "/api/tracks/signoff",
-    { track: "fusion", lessonId: "fusion-shaft", content: "軸件建模。" }, "u2");
+    { track: "fusion", lessonId: "fusion-9", content: "軸件建模。" }, "u2");
   check("Discord+推播全掛時提交仍 201 pending",
     sub.status === 201 && sub.data.submission.status === "pending" &&
     sub.data.notified.discord === false &&
@@ -356,15 +356,15 @@ console.log("\n== 通知失敗不擋提交/審核 ==");
     review.data.notified.push.sent === 0);
   discordFail = false; pushFail = false;
   const prog = await call("GET", "/api/tracks/progress", undefined, "u2");
-  check("學員二 fusion-shaft 已 passed",
-    prog.data.records.some((r) => r.lessonId === "fusion-shaft" && r.passed));
+  check("學員二 fusion-9 已 passed",
+    prog.data.records.some((r) => r.lessonId === "fusion-9" && r.passed));
 }
 
 console.log("\n== 三主線總覽 ==");
 {
   // 留一筆 pending 驗證總覽待簽核數。
   await call("POST", "/api/tracks/signoff",
-    { track: "machining", lessonId: "machining-drill", content: "鑽孔練習。" }, "u2");
+    { track: "machining", lessonId: "machining-5", content: "鑽孔練習。" }, "u2");
   for (const [label, pid] of [["officer", "o1"], ["admin", "a1"]]) {
     const ov = await call("GET", "/api/admin/tracks-overview", undefined, pid);
     const u1 = ov.data?.students?.find((s) => s.profileId === "u1");

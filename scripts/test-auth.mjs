@@ -146,7 +146,8 @@ console.log("\n== 註冊全流程（寄信未設定，admin 看碼）==");
     !db.prepare("SELECT id FROM profiles WHERE email='new@test.local'").get());
   const reg = await call("POST", "/api/auth/register", { email: "new@test.local", code: regCode, name: "新人", password: "new-pass-1234", teamKey });
   check("正確金鑰註冊成功為 student、直接 approved 並發 token", reg.status === 201 && reg.data.profile.role === "student" && reg.data.profile.approval_status === "approved" && !!reg.data.token);
-  check("金鑰註冊後可直接存取 API", (await call("GET", "/api/profiles", undefined, bearer(reg.data.token))).status === 200);
+  check("金鑰註冊後可直接存取 API", (await call("GET", "/api/auth/me", undefined, bearer(reg.data.token))).status === 200);
+  check("學員不可讀全員 profiles 清單", (await call("GET", "/api/profiles", undefined, bearer(reg.data.token))).status === 403);
   check("手動核准端點已移除", (await call("GET", "/api/admin/pending-approvals", undefined, bearer(adminToken))).status === 404);
   check("已註冊 Email 再取註冊碼回 409 email_exists",
     (await call("POST", "/api/auth/request-code", { email: "new@test.local", purpose: "register" })).status === 409);
@@ -191,7 +192,7 @@ console.log("\n== 既有 pending 帳號以金鑰啟用、舊帳號不受影響 =
     (await call("POST", "/api/auth/register", { email: "pend@test.local", name: "待啟用", password: "admin-pass-123", teamKey: "WRONG-KEY" })).status === 403);
   const act = await call("POST", "/api/auth/register", { email: "pend@test.local", name: "待啟用", password: "admin-pass-123", teamKey });
   check("pending 用正確金鑰+原密碼啟用", act.status === 200 && act.data.profile.approval_status === "approved" &&
-    (await call("GET", "/api/profiles", undefined, bearer(act.data.token))).status === 200);
+    (await call("GET", "/api/auth/me", undefined, bearer(act.data.token))).status === 200);
 }
 
 console.log("\n== 驗證碼錯誤上限 / 過期 / 每日上限 / 登入鎖定 ==");
@@ -282,7 +283,7 @@ console.log("\n== 驗證碼停用模式（2026-12-14 緊急改版）==");
   check("admin 看得到預設金鑰", typeof teamKey === "string" && teamKey.length >= 6);
   const r2 = await call("POST", "/api/auth/register", { email: "stu@test.local", name: "學員", password: "stu-pass-123", teamKey });
   check("正確金鑰註冊直接 approved", r2.status === 201 && r2.data.profile.approval_status === "approved");
-  check("金鑰註冊後可存取 API", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 200);
+  check("金鑰註冊後可存取 API", (await call("GET", "/api/auth/me", undefined, bearer(r2.data.token))).status === 200);
   // 錯誤密碼被擋
   check("錯誤密碼登入 401", (await call("POST", "/api/auth/login", { email: "stu@test.local", password: "wrong-pass" })).status === 401);
   // 重新產生金鑰：舊失效、新可用；學員不能看/改

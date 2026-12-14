@@ -88,7 +88,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const status = (err as { status?: number }).status;
       if (status === 401 || status === 403) {
-        if (status === 403) setDisabledReason(err instanceof Error ? err.message : "這個帳號已被停用。");
+        const code = (err as { code?: string | null }).code;
+        if (status === 403 && code !== "upgrade_required") {
+          setDisabledReason(err instanceof Error ? err.message : "這個帳號已被停用。");
+        }
         clearAuth();
       }
       // 其他錯誤（離線等）沿用本機快取，不把人登出。

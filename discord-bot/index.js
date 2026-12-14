@@ -5,6 +5,7 @@ const {
   GatewayIntentBits,
   SlashCommandBuilder,
   ChannelType,
+  PermissionFlagsBits,
 } = require("discord.js");
 const {
   joinVoiceChannel,
@@ -58,6 +59,7 @@ const client = new Client({
 
 // guildId -> { connection, dir, files: Array<{ pcmPath, finishPromise }>, active: Set<userId> }
 const recordings = new Map();
+let announcementPushTimes = [];
 
 function cleanup(dir) {
   fs.rm(dir, { recursive: true, force: true }, () => {});
@@ -247,6 +249,12 @@ client.once("ready", async () => {
 
 client.on("interactionCreate", async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
+  // 錄音會上傳到隊上 Drive 並公開在課程區，限具管理權限的幹部操作，
+  // 一般成員不可任意開始/停止錄音。
+  const perms = interaction.memberPermissions;
+  if (!perms || !(perms.has(PermissionFlagsBits.ManageGuild) || perms.has(PermissionFlagsBits.ModerateMembers))) {
+    return interaction.reply({ content: "只有幹部可以操作錄音。", ephemeral: true });
+  }
   try {
     if (interaction.commandName === "record-start") {
       await startRecording(interaction);
@@ -272,6 +280,11 @@ client.on("messageCreate", async (message) => {
     return;
   }
 
+  // 公告推播限流：每分鐘最多 5 則，避免頻道洗版連帶推播轟炸全員。
+  const nowMs = Date.now();
+  announcementPushTimes = announcementPushTimes.filter((t) => nowMs - t < 60000);
+  if (announcementPushTimes.length >= 5) return;
+  announcementPushTimes.push(nowMs);
   try {
     const content =
       message.cleanContent?.trim() || message.content?.trim() || "";

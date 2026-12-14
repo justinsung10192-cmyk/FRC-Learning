@@ -49,14 +49,33 @@ public final class Main {
       System.out.println(jsonError("程式碼超過長度上限 " + MAX_CODE_CHARS + " 字元", null));
       return;
     }
-    if (Pattern.compile("(?m)^\\s*import\\s+harness\\.|\\bharness\\.SimWorld\\b|\\bharness\\.Scenarios\\b").matcher(code).find()) {
-      System.out.println(jsonError("學員程式不可使用 harness 內部類別，請只用 WPILib/REV stub API", null));
+    // 資安掃描：先把 Java unicode escape（\\uXXXX，編譯器會先翻譯）還原再比對，
+    // 避免用 escape 繞過關鍵字檢查。學員程式只應使用 WPILib/REV stub API，
+    // 不需反射、檔案、網路、子程序或 System.exit（容器隔離之外的第二道防線，
+    // 主要目的是擋竄改模擬狀態作弊與讀取主機檔案）。
+    String scanCode = decodeUnicodeEscapes(code);
+    if (Pattern.compile("(?m)^\\s*import\\s+harness\\.|\\bharness\\.SimWorld\\b|\\bharness\\.Scenarios\\b"
+        + "|java\\.lang\\.reflect|Class\\.forName|getClassLoader|setAccessible"
+        + "|ProcessBuilder|Runtime\\.getRuntime|System\\.exit|System\\.getenv"
+        + "|java\\.io\\.File|java\\.nio\\.file|java\\.net\\.|java\\.lang\\.invoke"
+        + "|sun\\.misc|jdk\\.internal").matcher(scanCode).find()) {
+      System.out.println(jsonError("學員程式不可使用 harness 內部類別或反射/檔案/網路 API，請只用 WPILib/REV stub API", null));
       return;
     }
 
     // ---- 編譯學員程式 ----
     Matcher pkgM = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;").matcher(code);
     String pkg = pkgM.find() ? pkgM.group(1) : "";
+    // package 名逐段驗證為合法識別字，擋 "package ....;" 之類路徑穿越
+    // （pkg 會轉成目錄路徑寫入暫存區）。
+    if (!pkg.isEmpty()) {
+      for (String seg : pkg.split("\\.", -1)) {
+        if (!seg.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
+          System.out.println(jsonError("package 名稱格式不正確", null));
+          return;
+        }
+      }
+    }
     Matcher clsM = Pattern.compile("public\\s+(?:final\\s+)?class\\s+(\\w+)").matcher(code);
     if (!clsM.find()) {
       System.out.println(jsonError("找不到 public class，請照 starter 的類別名稱撰寫", "找不到 public class 宣告"));
@@ -67,7 +86,11 @@ public final class Main {
     Class<?> studentClass;
     try {
       tmp = Files.createTempDirectory("frc-harness-");
-      Path srcDir = tmp.resolve("src").resolve(pkg.replace('.', '/'));
+      Path srcDir = tmp.resolve("src").resolve(pkg.replace('.', '/')).normalize();
+      if (!srcDir.startsWith(tmp)) {
+        System.out.println(jsonError("package 名稱格式不正確", null));
+        return;
+      }
       Files.createDirectories(srcDir);
       Path srcFile = srcDir.resolve(className + ".java");
       Files.writeString(srcFile, code, StandardCharsets.UTF_8);
@@ -101,9 +124,18 @@ public final class Main {
           return;
         }
       }
+      // 學員 classloader 拒絕載入 harness.* 內部類別（反射作弊防線）；
+      // initialize=false：static initializer 留到 worker thread 執行，
+      // 受牆鐘逾時保護，不卡住 main thread。
       URLClassLoader loader = new URLClassLoader(
-          new URL[]{outDir.toUri().toURL()}, Main.class.getClassLoader());
-      studentClass = Class.forName(pkg.isEmpty() ? className : pkg + "." + className, true, loader);
+          new URL[]{outDir.toUri().toURL()}, Main.class.getClassLoader()) {
+        @Override protected Class<?> loadClass(String name, boolean resolve)
+            throws ClassNotFoundException {
+          if (name.startsWith("harness.")) throw new ClassNotFoundException(name);
+          return super.loadClass(name, resolve);
+        }
+      };
+      studentClass = Class.forName(pkg.isEmpty() ? className : pkg + "." + className, false, loader);
     } catch (Exception e) {
       System.out.println(jsonError("編譯學員程式時發生錯誤：" + e, null));
       return;
@@ -117,7 +149,16 @@ public final class Main {
     String[] errorHolder = new String[1];
     PrintStream originalOut = System.out;
     PrintStream originalErr = System.err;
-    ByteArrayOutputStream capture = new ByteArrayOutputStream();
+    // 輸出擷取上限 256KB：學員狂印 System.out 不可把 JVM 記憶體灌爆。
+    ByteArrayOutputStream capture = new ByteArrayOutputStream() {
+      @Override public synchronized void write(byte[] b, int off, int len) {
+        int room = 262144 - size();
+        if (room > 0) super.write(b, off, Math.min(len, room));
+      }
+      @Override public synchronized void write(int b) {
+        if (size() < 262144) super.write(b);
+      }
+    };
     Thread worker = new Thread(() -> {
       try {
         Object instance = studentClass.getDeclaredConstructor().newInstance();
@@ -205,6 +246,27 @@ public final class Main {
       .append(",\"log\":").append(jsonLog(null))
       .append('}');
     System.out.println(sb);
+  }
+
+  // 還原 Java unicode escape（\\uXXXX，可重複 u），供資安掃描比對。
+  private static String decodeUnicodeEscapes(String s) {
+    StringBuilder sb = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\\' && i + 1 < s.length() && s.charAt(i + 1) == 'u') {
+        int j = i + 1;
+        while (j < s.length() && s.charAt(j) == 'u') j++;
+        if (j + 4 <= s.length()) {
+          try {
+            sb.append((char) Integer.parseInt(s.substring(j, j + 4), 16));
+            i = j + 3;
+            continue;
+          } catch (NumberFormatException ignored) { /* 不是合法 escape，照原樣 */ }
+        }
+      }
+      sb.append(c);
+    }
+    return sb.toString();
   }
 
   private static String jsonError(String message, String compileError) {

@@ -678,6 +678,18 @@ export default function OfficialSite() {
   const approved = !!profile && (!profile.approval_status || profile.approval_status === "approved");
   const pendingOrRejected = !!profile && !approved;
 
+  // 直接開啟 /#sponsors 等錨點連結時捲到該區塊（SPA 渲染前瀏覽器
+  // 找不到元素，舊版會停在頁首）；同時同步 <html lang> 供螢幕閱讀器。
+  useEffect(() => {
+    document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
+  }, [lang]);
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (hash.length > 1) {
+      document.querySelector(hash)?.scrollIntoView();
+    }
+  }, []);
+
   function toggleLang() {
     const next: Lang = lang === "zh" ? "en" : "zh";
     setLang(next);

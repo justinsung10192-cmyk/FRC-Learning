@@ -295,7 +295,7 @@ export function TracksOverviewAdmin() {
       {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
       {!loading && (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full min-w-[720px] border-collapse text-sm">
             <thead>
               <tr>
                 <th className="border px-2 py-1 text-left">姓名</th>

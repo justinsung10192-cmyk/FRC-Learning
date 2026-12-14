@@ -89,7 +89,7 @@ export default function Leaderboard() {
           </div>
 
           <section className="overflow-x-auto rounded-2xl border p-4">
-            <table className="w-full border-collapse text-sm">
+            <table className="w-full min-w-[760px] border-collapse text-sm">
               <thead>
                 <tr>
                   <th className="border px-2 py-1 text-left">名次</th>
@@ -107,9 +107,15 @@ export default function Leaderboard() {
                 {sorted.length === 0 && (
                   <tr><td colSpan={9} className="border px-2 py-1">尚無學員資料。</td></tr>
                 )}
-                {sorted.map((e, i) => (
+                {sorted.map((e, i) => {
+                  // 並列名次：與前一名同分（依目前排序欄位）共用名次/獎牌，
+                  // 不因姓名排序把同分者硬分高下。
+                  const rank = i > 0 && (sorted[i - 1][sortKey] ?? 0) === (e[sortKey] ?? 0)
+                    ? sorted.findIndex((x) => (x[sortKey] ?? 0) === (e[sortKey] ?? 0)) + 1
+                    : i + 1;
+                  return (
                   <tr key={`${e.name}-${i}`} className={e.isMe ? "bg-blue-50 font-medium dark:bg-blue-950" : ""}>
-                    <td className="border px-2 py-1">{MEDALS[i] || i + 1}</td>
+                    <td className="border px-2 py-1">{MEDALS[rank - 1] || rank}</td>
                     <td className="border px-2 py-1">{e.name}{e.isMe ? "（你）" : ""}</td>
                     <td className="border px-2 py-1">{e.score}</td>
                     <td className="border px-2 py-1">{e.completedLessons} / {e.totalLessons}</td>
@@ -119,7 +125,8 @@ export default function Leaderboard() {
                     <td className="border px-2 py-1">{e.attendanceDays}</td>
                     <td className="border px-2 py-1">{renderBadges(e)}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </section>

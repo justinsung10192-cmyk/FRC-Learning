@@ -245,18 +245,18 @@ let attId;
 console.log("\n== 整併版：集會 建立 → 讀取 → 更新 → 刪除 ==");
 let meetingId;
 {
-  const r = await call("POST", "/api/meetings", { title: "週會", meetingDate: "2026-12-12", category: "例會", attendees: ["學生甲"], contentMarkdown: "# 紀錄", actionItems: [{ id: "t1", text: "做功課", done: false }] }, { "Authorization": "Bearer test-token-u2" });
+  const r = await call("POST", "/api/meetings", { title: "週會", meetingDate: "2026-12-12", category: "例會", attendees: ["學生甲"], contentMarkdown: "# 紀錄", actionItems: [{ id: "t1", text: "做功課", done: false }] }, { "Authorization": "Bearer test-token-u3" });
   check("建立集會回 201", r.status === 201 && r.data.id, JSON.stringify(r.data));
   meetingId = r.data.id;
   const list = await call("GET", "/api/meetings");
   check("讀取集會含新建一筆、attendees 為陣列", list.data.meetings.some((m) => m.id === meetingId && Array.isArray(m.attendees) && m.attendees[0] === "學生甲"));
   check("他人更新集會回 403", (await call("PUT", `/api/meetings/${meetingId}`, { title: "竄改" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
-  check("建立者更新集會回 200", (await call("PUT", `/api/meetings/${meetingId}`, { title: "週會（更新）" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  check("建立者更新集會回 200", (await call("PUT", `/api/meetings/${meetingId}`, { title: "週會（更新）" }, { "Authorization": "Bearer test-token-u3" })).status === 200);
   const list2 = await call("GET", "/api/meetings");
   check("更新後標題已改", list2.data.meetings.find((m) => m.id === meetingId).title === "週會（更新）");
   check("更新不存在集會回 404", (await call("PUT", "/api/meetings/ghost", { title: "x" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
   check("他人刪除集會回 403", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "Authorization": "Bearer test-token-u5" })).status === 403);
-  check("建立者刪除集會回 200", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  check("建立者刪除集會回 200", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "Authorization": "Bearer test-token-u3" })).status === 200);
   const list3 = await call("GET", "/api/meetings");
   check("刪除後集會消失", !list3.data.meetings.some((m) => m.id === meetingId));
   check("刪除不存在集會回 404", (await call("DELETE", "/api/meetings/ghost", undefined, { "Authorization": "Bearer test-token-u1" })).status === 404);
@@ -339,7 +339,7 @@ let boardId;
 console.log("\n== 整併版：課程檔案 metadata；隊伍作業 建立 → 繳交 → 幹部回饋 ==");
 let teamAssignmentId, teamSubmissionId;
 {
-  const c = await call("POST", "/api/courses", { title: "錄影課程", description: "說明", category: "程式設計", driveFileId: "drive-123", fileName: "a.mp4", fileType: "video/mp4", fileSize: 12345 }, { "Authorization": "Bearer test-token-u2" });
+  const c = await call("POST", "/api/courses", { title: "錄影課程", description: "說明", category: "程式設計", driveFileId: "drive-123", fileName: "a.mp4", fileType: "video/mp4", fileSize: 12345 }, { "Authorization": "Bearer test-token-u3" });
   check("建立課程 metadata 回 201", c.status === 201 && c.data.id);
   const cl = await call("GET", "/api/courses");
   check("課程列表含新建課程", cl.data.courses.some((x) => x.id === c.data.id && x.drive_file_id === "drive-123"));
@@ -561,9 +561,9 @@ console.log("\n== 大欄位大小上限（S6） ==");
   check("ideas tags 超過 20 個回 400",
     (await call("POST", "/api/ideas", { title: "多標籤", tags: Array.from({ length: 21 }, (_, i) => "t" + i) }, asU5)).status === 400);
   check("meetings attendees 超過 200 人回 400",
-    (await call("POST", "/api/meetings", { title: "大會", meetingDate: "2026-12-20", attendees: Array.from({ length: 201 }, (_, i) => "人" + i) }, asU5)).status === 400);
+    (await call("POST", "/api/meetings", { title: "大會", meetingDate: "2026-12-20", attendees: Array.from({ length: 201 }, (_, i) => "人" + i) }, { "Authorization": "Bearer test-token-u3" })).status === 400);
   check("meetings actionItems 超過 100 項回 400",
-    (await call("POST", "/api/meetings", { title: "大會", meetingDate: "2026-12-20", actionItems: Array.from({ length: 101 }, (_, i) => ({ text: "事項" + i })) }, asU5)).status === 400);
+    (await call("POST", "/api/meetings", { title: "大會", meetingDate: "2026-12-20", actionItems: Array.from({ length: 101 }, (_, i) => ({ text: "事項" + i })) }, { "Authorization": "Bearer test-token-u3" })).status === 400);
   check("team-submissions githubMeta 超過 20KB 回 400",
     (await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", githubMeta: { pad: "x".repeat(20001) } }, asU2)).status === 400);
   check("team-submissions driveImages 超過 20KB 回 400",
@@ -595,6 +595,32 @@ console.log("\n== Cron 清理過期認證資料 + 0007 索引 ==");
     !db.prepare("SELECT 1 AS x FROM auth_rate WHERE email = 'stale@example.com'").get());
 }
 
+
+
+console.log("\n== 資安修補：學員越權/資料最小化/URL scheme ==");
+{
+  const asStudent = { "Authorization": "Bearer test-token-u5" }; // u5 為一般學員（u2 已在前面兌換成 admin）
+  const asOfficer = { "Authorization": "Bearer test-token-u3" };
+  check("學員 GET /api/profiles 回 403", (await call("GET", "/api/profiles", undefined, asStudent)).status === 403);
+  check("幹部 GET /api/profiles 回 200", (await call("GET", "/api/profiles", undefined, asOfficer)).status === 200);
+  check("學員 GET /api/team/members 回 403", (await call("GET", "/api/team/members", undefined, asStudent)).status === 403);
+  check("幹部 GET /api/team/members 回 200", (await call("GET", "/api/team/members", undefined, asOfficer)).status === 200);
+  const attOther = await call("GET", "/api/attendance?profileId=u5", undefined, asStudent);
+  check("學員查他人簽到只回自己", attOther.status === 200 && attOther.data.attendance.every((l) => l.profile_id === "u5"));
+  check("學員 POST /api/courses 回 403", (await call("POST", "/api/courses", { title: "x" }, asStudent)).status === 403);
+  check("學員 POST /api/meetings 回 403", (await call("POST", "/api/meetings", { title: "x", meetingDate: "2026-12-20" }, asStudent)).status === 403);
+  check("githubUrl javascript: 回 400",
+    (await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u5", githubUrl: "javascript:alert(1)" }, asStudent)).status === 400);
+  check("avatarUrl javascript: 回 400",
+    (await call("POST", "/api/team/members/u5/student-id", { avatarUrl: "javascript:alert(1)" }, asStudent)).status === 400);
+  check("push/send javascript: url 回 400",
+    (await call("POST", "/api/push/send", { title: "x", url: "javascript:alert(1)" })).status === 400);
+  check("drive delete 非法 fileId 回 400",
+    (await call("DELETE", "/api/drive/..%2F..%2Fsecret", undefined, asOfficer)).status === 400);
+  const hdr = await call("GET", "/api/health", undefined, { Authorization: null });
+  check("API 安全標頭", hdr.headers.get("x-content-type-options") === "nosniff" &&
+    hdr.headers.get("cache-control") === "no-store" && hdr.headers.get("x-frame-options") === "DENY");
+}
 
 console.log("\n================ 結果 ================");
 console.log(`通過 ${passed} 項，失敗 ${failed} 項`);

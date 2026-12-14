@@ -129,6 +129,16 @@ console.log("\n== robot-code 讀寫與驗證 ==");
     first.status === 200 && first.data.record.attempts === 1 &&
     first.data.record.passed === false && first.data.record.passedCode === null &&
     first.data.record.metrics.score === 40);
+  // 階段一 passed 需該課全部 rb 題 AC 佐證：先種 AC，再驗通過；無佐證自報會被降級。
+  const forge = await call("PUT", "/api/robot-code",
+    { lessonId: "git-1", code: "// forge", passed: true }, asU1);
+  check("無 AC 佐證自報 passed 被降級", forge.data.record.passed === false);
+  const seedAc = db.prepare(
+    "INSERT INTO oj_submissions (id, profile_id, profile_name, problem_id, verdict, passed, total, code, created_at) VALUES (?, ?, 'x', ?, 'AC', 1, 1, 'x', ?)");
+  for (const pr of ROBOT_PROBLEMS) {
+    seedAc.run(`seed-ac-u1-${pr.id}`, "u1", pr.id, new Date().toISOString());
+    seedAc.run(`seed-ac-u2-${pr.id}`, "u2", pr.id, new Date().toISOString());
+  }
   const second = await call("PUT", "/api/robot-code",
     { lessonId: "java-1", code: "// passing", passed: true, metrics: { score: 100, timeSec: 12.5 } }, asU1);
   check("通過後 attempts=2、passed=true、passedCode 更新",
@@ -143,7 +153,7 @@ console.log("\n== robot-code 讀寫與驗證 ==");
 
   const mine = await call("GET", "/api/robot-code", undefined, asU1);
   check("GET 自己紀錄含 code/passedCode、完成 1 課、目前課程 java-2",
-    mine.data.records.length === 1 && mine.data.records[0].passedCode === "// passing" &&
+    mine.data.records.find((r) => r.lessonId === "java-1")?.passedCode === "// passing" &&
     mine.data.completedLessons === 1 && mine.data.currentLessonId === "java-2");
   const other = await call("GET", "/api/robot-code", undefined, asU2);
   check("學員二讀不到學員一紀錄（只回自己）", other.data.records.length === 0);
@@ -226,6 +236,7 @@ console.log("\n== rb- 判題（mock Judge0）與列表隔離 ==");
     ac.status === 200 && ac.data.verdict === "AC" && ac.data.passed === rb.tests.length,
     `status=${ac.status} verdict=${ac.data?.verdict} passed=${ac.data?.passed}/${ac.data?.total}`);
   db.exec("DELETE FROM oj_submissions");
+  db.exec("DELETE FROM auth_rate WHERE kind = 'oj_submit'");
   judgeMode = "wa";
   const wa = await call("POST", "/api/oj/submit",
     { problemId: rb.id, code: `// ${rb.id}\npublic class Main {}` }, asU1);

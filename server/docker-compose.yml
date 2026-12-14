@@ -15,6 +15,10 @@ services:
       PORT: "8080"
       SIM_MAX_CONCURRENT: "${SIM_MAX_CONCURRENT:-4}"
       SIM_TIMEOUT_MS: "${SIM_TIMEOUT_MS:-20000}"
+    # 學員程式在此容器執行：只接 internal 網路（無對外路由/DNS），
+    # 擋 SSRF/外連/挖礦回連；入站仍走下方 127.0.0.1 port publish 給 Caddy。
+    networks:
+      - sim-internal
     ports:
       # 預設只綁本機，前面放 Caddy 等 HTTPS 反向代理（README 有範例）。
       # 若要直接對外（不建議，secret 會走明文 HTTP），改成 "8080:8080"。
@@ -23,8 +27,13 @@ services:
     user: "10001:10001"
     read_only: true
     tmpfs:
-      - /tmp:size=64m,noexec,nosuid,nodev
-    mem_limit: 768m
+      - /tmp:size=128m,noexec,nosuid,nodev
+    # 4 並發 × JVM -Xmx160m + metaspace/native + Node，768m 會 OOM 連帶砍容器。
+    mem_limit: 1g
+    ulimits:
+      nofile:
+        soft: 256
+        hard: 256
     cpus: "1.5"
     pids_limit: 128
     cap_drop:
@@ -100,6 +109,10 @@ services:
         required: false
     restart: unless-stopped
     logging: *judge0-logging
+
+networks:
+  sim-internal:
+    internal: true
 
 volumes:
   judge0-postgres-data:

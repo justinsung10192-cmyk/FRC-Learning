@@ -39,6 +39,7 @@ export default function Attendance() {
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkInNote, setCheckInNote] = useState("");
   const [checkInBusy, setCheckInBusy] = useState(false);
+  const [checkOutBusy, setCheckOutBusy] = useState(false);
 
   const [proxyOpen, setProxyOpen] = useState(false);
   const [proxyForm, setProxyForm] = useState({
@@ -97,12 +98,16 @@ export default function Attendance() {
   }
 
   async function handleCheckOut(log: AttendanceLog) {
+    if (checkOutBusy) return;
+    setCheckOutBusy(true);
     // 簽退時數由 Worker 計算（duration_minutes）
     try {
       await apiPost(`/api/attendance/${encodeURIComponent(log.id)}/checkout`, {});
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "簽退失敗");
       return;
+    } finally {
+      setCheckOutBusy(false);
     }
     toast.success("已簽退");
     void load();
@@ -186,9 +191,10 @@ export default function Attendance() {
             </div>
           </div>
           {activeLog ? (
-            <Button variant="outline" onClick={() => void handleCheckOut(activeLog)}>
+            <Button variant="outline" disabled={checkOutBusy}
+              onClick={() => void handleCheckOut(activeLog)}>
               <LogOut className="mr-2 h-4 w-4" />
-              簽退
+              {checkOutBusy ? "簽退中…" : "簽退"}
             </Button>
           ) : (
             <Button onClick={() => setCheckInOpen(true)}>

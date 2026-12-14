@@ -71,7 +71,9 @@ const ROLE_OPTIONS: UserRole[] = ["member", "officer", "admin"];
 
 function formatDate(iso: string | null) {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("zh-TW");
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" });
 }
 
 export default function AdminAccounts() {
@@ -165,7 +167,7 @@ export default function AdminAccounts() {
   }
   async function saveCustomTeamKey(e: FormEvent) {
     e.preventDefault();
-    if (customKey.trim().length < 6) { toast.error("金鑰至少需要 6 個字"); return; }
+    if (customKey.trim().length < 10) { toast.error("金鑰至少需要 10 個字"); return; }
     setTeamKeyBusy(true);
     try {
       const res = await apiPost<{ teamKey: string }>("/api/admin/team-key", { teamKey: customKey.trim() });
@@ -554,12 +556,12 @@ export default function AdminAccounts() {
           </div>
           <form onSubmit={saveCustomTeamKey} className="flex flex-col gap-3 sm:flex-row">
             <Input
-              placeholder="自訂金鑰（6–64 個字，不能含空白）"
+              placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
               onChange={(e) => setCustomKey(e.target.value)}
               className="flex-1 rounded-xl"
             />
-            <Button type="submit" variant="outline" disabled={teamKeyBusy || customKey.trim().length < 6} className="rounded-xl">
+            <Button type="submit" variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
               {teamKeyBusy ? "處理中…" : "改用自訂金鑰"}
             </Button>
           </form>

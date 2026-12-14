@@ -261,7 +261,7 @@ export default function TeachingAdmin() {
             帳號 {profiles.length} 人 · 作業 {assignments.length} 份 · 繳交 {submissions.length} 件 · 課程 {LESSONS.length} 堂
           </p>
           <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr>
                 <th className="border px-2 py-1 text-left">姓名</th>
@@ -402,7 +402,7 @@ export default function TeachingAdmin() {
           <p className="text-sm text-muted-foreground">角色由管理者指派：學員建立帳號時不能自選角色。第一個帳號為初始管理者。</p>
           {roleError && <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-700">{roleError}</p>}
           <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr>
                 <th className="border px-2 py-1 text-left">姓名</th>
@@ -593,7 +593,9 @@ function RobotCourseAdmin() {
 
   const exportCsv = () => {
     const esc = (v: string | number) => {
-      const text = String(v);
+      let text = String(v);
+      // CSV injection 防護：以 = + - @ 開頭的姓名等欄位加單引號，避免被當公式。
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
       return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
     };
     const header = [
@@ -673,7 +675,7 @@ function RobotCourseAdmin() {
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!loading && !error && (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr>
                 <th className="border px-2 py-1 text-left">學員</th>
@@ -769,7 +771,7 @@ function RobotCourseAdmin() {
           {detailError && <p className="text-sm text-red-600">{detailError}</p>}
           {detail && (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
+              <table className="w-full min-w-[640px] border-collapse text-sm">
                 <thead>
                   <tr>
                     <th className="border px-2 py-1 text-left">課程</th>

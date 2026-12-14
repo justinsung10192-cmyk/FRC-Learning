@@ -27,7 +27,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/";
+  // 只導向站內路徑，避免推播 payload 被塞外部釣魚連結。
+  let url = (event.notification.data && event.notification.data.url) || "/";
+  try {
+    const parsed = new URL(url, self.location.origin);
+    url = parsed.origin === self.location.origin ? parsed.pathname + parsed.search : "/";
+  } catch { url = "/"; }
 
   event.waitUntil(
     self.clients

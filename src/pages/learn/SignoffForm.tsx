@@ -81,6 +81,8 @@ export function SignoffForm({
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
+  // 已上傳成功的檔案快取：簽核 POST 失敗重試時不重傳整檔（避免 Drive 重複檔）。
+  const uploadedRef = useRef<{ file: File; url: string; name: string } | null>(null);
 
   if (existing?.status === "approved") {
     return (
@@ -110,7 +112,10 @@ export function SignoffForm({
     let fileUrl: string | null = trimmedLink || null;
     let fileName: string | null = null;
 
-    if (file) {
+    if (file && uploadedRef.current?.file === file) {
+      fileUrl = uploadedRef.current.url;
+      fileName = uploadedRef.current.name;
+    } else if (file) {
       try {
         const handle = startDriveUpload(
           file,
@@ -134,6 +139,7 @@ export function SignoffForm({
         }
         fileUrl = url;
         fileName = driveFile.name || file.name;
+        uploadedRef.current = { file, url, name: fileName };
       } catch (err) {
         const message = err instanceof Error ? err.message : "上傳失敗，請重新上傳。";
         setBusy(false);
@@ -162,6 +168,7 @@ export function SignoffForm({
           : "已提交待簽核，幹部審核後會通知你。",
       );
       setFile(null);
+      uploadedRef.current = null;
       onSubmitted(submission);
     } catch (err) {
       setError(err instanceof Error ? err.message : "提交失敗，請稍後再試。");
@@ -188,7 +195,7 @@ export function SignoffForm({
         附上檔案（選用，照片/截圖/STL/STEP 等，上傳至隊上 Google Drive）
         <input
           type="file"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          onChange={(e) => { uploadedRef.current = null; setFile(e.target.files?.[0] ?? null); }}
           className="mt-1 block w-full text-sm font-normal"
         />
       </label>

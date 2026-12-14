@@ -126,7 +126,10 @@ export async function fetchAttendanceReport(
 /** 出席率 CSV（UTF-8 BOM 讓 Excel 正確顯示中文）。 */
 export function attendanceCsv(report: AttendanceReport): string {
   const esc = (v: string | number | null) => {
-    const s = v == null ? "" : String(v);
+    let s = v == null ? "" : String(v);
+    // CSV injection 防護：姓名等使用者欄位以 = + - @ 開頭時加單引號，
+    // 避免 Excel/Sheets 把儲存格當公式執行。
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [

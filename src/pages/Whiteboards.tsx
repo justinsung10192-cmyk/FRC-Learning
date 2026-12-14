@@ -100,13 +100,14 @@ export default function Whiteboards() {
     notesRef.current = notes;
   }, [notes]);
 
-  const loadBoards = useCallback(async () => {
+  const loadBoards = useCallback(async (silent = false) => {
     if (!profile) return;
     try {
       const data = await apiGet("/api/whiteboards");
       setBoards(asArray<Whiteboard>(data, "whiteboards"));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "讀取白板失敗");
+      // 輪詢失敗靜默（離線時不要每 10 秒跳一次錯誤 toast）。
+      if (!silent) toast.error(err instanceof Error ? err.message : "讀取白板失敗");
     } finally {
       setLoading(false);
     }
@@ -118,7 +119,9 @@ export default function Whiteboards() {
 
   // Realtime 改輪詢：每 10 秒重抓一次（見 MERGE_PLAN §4）
   useEffect(() => {
-    const timer = window.setInterval(() => void loadBoards(), 10_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadBoards(true);
+    }, 10_000);
     return () => window.clearInterval(timer);
   }, [loadBoards]);
 

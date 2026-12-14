@@ -216,6 +216,10 @@ export default function TrackLessonPage() {
     setGeometryResult(null);
     if (!file || !lesson.geometrySpec) return;
     setGeometryFileName(file.name);
+    if (file.size > 50 * 1024 * 1024) {
+      setGeometryError("STL 檔案太大（上限 50MB），請降低 Fusion 匯出精細度後再試。");
+      return;
+    }
     try {
       const buffer = await file.arrayBuffer();
       const result = checkStlAgainstSpec(lesson.geometrySpec, buffer);

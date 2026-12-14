@@ -93,7 +93,7 @@ export default function Brainstorming() {
 
   // Worker 回傳形狀：GET /api/ideas 每案附 votedByMe／commentsCount；
   // GET /api/discussions 每串附 commentsCount。由此衍生投票與留言數。
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!profile) return;
     try {
       const [ideasRes, threadsRes] = await Promise.all([
@@ -112,7 +112,7 @@ export default function Brainstorming() {
         Object.fromEntries(threads.map((t) => [t.id, t.commentsCount ?? 0])),
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "讀取提案失敗");
+      if (!silent) toast.error(e instanceof Error ? e.message : "讀取提案失敗");
     } finally {
       setLoading(false);
     }
@@ -124,7 +124,9 @@ export default function Brainstorming() {
 
   // Realtime 改輪詢：每 10 秒重抓一次（見 MERGE_PLAN §4）
   useEffect(() => {
-    const timer = window.setInterval(() => void load(), 10_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load(true);
+    }, 10_000);
     return () => window.clearInterval(timer);
   }, [load]);
 

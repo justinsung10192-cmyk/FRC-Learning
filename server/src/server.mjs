@@ -17,12 +17,12 @@ const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const HARNESS_JAR = process.env.HARNESS_JAR || '/app/harness.jar';
 const JAVA_BIN = process.env.JAVA_BIN || 'java';
-const TIMEOUT_MS = Number(process.env.SIM_TIMEOUT_MS || 20000);
-const MAX_CONCURRENT = Number(process.env.SIM_MAX_CONCURRENT || 4);
+const TIMEOUT_MS = Math.min(Math.max(Number(process.env.SIM_TIMEOUT_MS || 20000) || 20000, 1000), 60000);
+const MAX_CONCURRENT = Math.min(Math.max(Number(process.env.SIM_MAX_CONCURRENT || 4) || 4, 1), 16);
 const MAX_CODE_CHARS = Number(process.env.SIM_MAX_CODE_CHARS || 30000);
 const MAX_OUTPUT_BYTES = Number(process.env.SIM_MAX_OUTPUT_BYTES || 5 * 1024 * 1024);
 const MAX_BODY_BYTES = 256 * 1024;
-const JAVA_XMX = process.env.SIM_JAVA_XMX || '256m';
+const JAVA_XMX = process.env.SIM_JAVA_XMX || '160m';
 
 // 15 課白名單（SPEC.md：課 6-20）
 const LESSONS = new Set([

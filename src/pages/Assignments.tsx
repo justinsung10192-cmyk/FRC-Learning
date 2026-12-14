@@ -211,7 +211,11 @@ export default function Assignments() {
       await apiPost("/api/team/assignments", {
         title: form.title.trim(),
         description: form.description.trim() || null,
-        dueDate: form.due_date ? new Date(form.due_date).toISOString() : null,
+        // datetime-local 視為台北時間（與後端 parseDueDate 一致），
+        // 不依賴裝置時區。
+        dueDate: form.due_date
+          ? new Date(form.due_date.length === 16 ? `${form.due_date}:00+08:00` : `${form.due_date}+08:00`).toISOString()
+          : null,
         allowGithub: form.allow_github,
         allowImage: form.allow_image,
         allowText: form.allow_text,

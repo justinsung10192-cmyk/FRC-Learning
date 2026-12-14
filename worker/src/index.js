@@ -31,7 +31,13 @@ function corsHeaders(request) {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret",
     "Vary": "Origin",
-    "Content-Type": "application/json"
+    "Content-Type": "application/json",
+    // API 回應含個資/進度，一律不快取；nosniff/frame 保護避免被當文件嵌入。
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
   };
 }
 
@@ -89,8 +95,9 @@ function jsonTooLarge(v, maxChars) {
 }
 
 function parseJsonText(text, fallback) {
+  if (text == null || text === "") return fallback;
   try {
-    const v = JSON.parse(text == null ? "" : text);
+    const v = JSON.parse(text);
     return v === undefined ? fallback : v;
   } catch {
     return fallback;
@@ -173,10 +180,13 @@ async function verifyPassword(password, storedHash, storedSalt) {
   const parts = String(storedHash).split("$");
   if (parts.length !== 3 || parts[0] !== "pbkdf2") return false;
   const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations < 1000) return false;
+  // 上限 100k（Workers PBKDF2 上限）：DB 被竄改成天文數字時不讓登入變成 DoS。
+  if (!Number.isInteger(iterations) || iterations < 1000 || iterations > 100000) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  let salt;
+  try { salt = b64decode(storedSalt); } catch { return false; }
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: b64decode(storedSalt), iterations }, key, 256);
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
   return timingSafeEqual(b64encode(new Uint8Array(bits)), parts[2]);
 }
 function isStrongEnoughPassword(pw) {
@@ -390,6 +400,61 @@ function isLocked(row) {
   return !!(row && row.locked_until && new Date(row.locked_until).getTime() > Date.now());
 }
 
+// ---- 通用視窗限流（借 auth_rate 表：email 欄存主體 key、fail_count 為窗內次數、
+// last_at 為窗起點）與 IP 主體。IP 只存 SHA-256 前綴，不存原始位址。
+async function ipRateKey(request) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip) return null;
+  return "ip:" + (await sha256Hex(ip)).slice(0, 32);
+}
+async function windowRateCount(env, key, kind, windowMs) {
+  if (!key) return 0;
+  const row = await env.DB.prepare(
+    "SELECT fail_count, last_at FROM auth_rate WHERE email = ? AND kind = ?"
+  ).bind(key, kind).first();
+  if (!row || Date.now() - Date.parse(row.last_at) >= windowMs) return 0;
+  return row.fail_count;
+}
+async function bumpWindowRate(env, key, kind, windowMs) {
+  if (!key) return;
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    "SELECT fail_count, last_at FROM auth_rate WHERE email = ? AND kind = ?"
+  ).bind(key, kind).first();
+  if (!row || now - Date.parse(row.last_at) >= windowMs) {
+    await env.DB.prepare(
+      "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, ?, 1, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET fail_count = 1, locked_until = NULL, last_at = excluded.last_at"
+    ).bind(key, kind, new Date(now).toISOString()).run();
+  } else {
+    await env.DB.prepare(
+      "UPDATE auth_rate SET fail_count = fail_count + 1 WHERE email = ? AND kind = ?"
+    ).bind(key, kind).run();
+  }
+}
+// 原子搶占間隔槽（判題/模擬）：條件 UPDATE 成功（changes>0）才算搶到，
+// 併發請求只有一個能通過，避免「先查後寫」被同時送出繞過間隔限制。
+async function claimIntervalSlot(env, key, kind, intervalMs) {
+  const now = Date.now();
+  const cutoff = new Date(now - intervalMs).toISOString();
+  const nowIso = new Date(now).toISOString();
+  const upd = await env.DB.prepare(
+    "UPDATE auth_rate SET last_at = ? WHERE email = ? AND kind = ? AND last_at <= ?"
+  ).bind(nowIso, key, kind, cutoff).run();
+  if (upd.meta && upd.meta.changes > 0) return true;
+  const ins = await env.DB.prepare(
+    "INSERT OR IGNORE INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, ?, 0, NULL, ?)"
+  ).bind(key, kind, nowIso).run();
+  return !!(ins.meta && ins.meta.changes > 0);
+}
+// 使用者提供的連結一律限 https 且不帶帳密（擋 javascript:/data: stored XSS 與釣魚）。
+function isHttpsUrl(v, max = 2048) {
+  if (typeof v !== "string" || v.length === 0 || v.length > max) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && !u.username && !u.password;
+  } catch { return false; }
+}
+
 // ---- 團隊加入金鑰（新會員註冊用，取代管理員手動核准）----
 // 金鑰以 AES-GCM 加密存 app_settings.team_join_key（encryptCode/decryptCode，
 // key 由既有 secret 衍生），管理者可在帳號管理頁查看/重新產生/自訂；
@@ -520,10 +585,36 @@ async function deleteDriveFile(env, fileId) {
   }
   const accessToken = await getDriveAccessToken(env);
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${fileId}?supportsAllDrives=true`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
     { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!res.ok && res.status !== 404) throw new Error("drive delete failed");
+}
+
+// 幹部手動刪除 Drive 檔的歸屬驗證：只允許刪「已被課程/繳交引用」或
+// 「近 7 天建立且在隊上資料夾（有設定時）」的檔案，避免幹部帳號被盜/誤用時
+// 刪掉 Drive 帳號內任意既有檔案（finalize 同款檢查）。
+async function assertDriveDeletable(env, fileId) {
+  if (env.DB) {
+    const refCourse = await env.DB.prepare(
+      "SELECT id FROM courses WHERE drive_file_id = ? LIMIT 1").bind(fileId).first();
+    const refSub = refCourse ? null : await env.DB.prepare(
+      "SELECT id FROM team_submissions WHERE drive_images IS NOT NULL AND instr(drive_images, ?) > 0 LIMIT 1"
+    ).bind(fileId).first();
+    if (refCourse || refSub) return;
+  }
+  const accessToken = await getDriveAccessToken(env);
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,createdTime,parents,trashed`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  const file = await res.json().catch(() => ({}));
+  const reject = (status) => { const e = new Error("drive delete rejected"); e.status = status; throw e; };
+  if (!res.ok || !file.id || file.trashed) reject(404);
+  const createdMs = Date.parse(file.createdTime || "");
+  if (!Number.isFinite(createdMs) || createdMs < Date.now() - DRIVE_FINALIZE_MAX_AGE_MS) reject(403);
+  if (env.GOOGLE_DRIVE_FOLDER_ID &&
+      !(Array.isArray(file.parents) && file.parents.includes(env.GOOGLE_DRIVE_FOLDER_ID))) reject(403);
 }
 
 // ---- Drive resumable upload（瀏覽器直傳 Google Drive，支援數 GB 影片） ----
@@ -1190,39 +1281,54 @@ function computeBadges(stats, totalActivityDays) {
 // completedLessons 維持程式主線完成數（前端既有欄位），繪圖/加工另回
 // fusionPassed / machiningPassed 並同權重計入綜合分。
 // 出席天數 = 台北日期 distinct 簽到天數；ojAc 只計 /oj 30 題（排除 lesson-/rb-）。
+let leaderboardCache = null; // { at, entries(with _pid), totalActivityDays }
+let ojStatsCache = null; // { at, rows } OJ 全班統計快取
+const LEADERBOARD_CACHE_MS = 30000;
 async function computeLeaderboard(env, callerId) {
-  const profiles = await env.DB.prepare(
+  if (leaderboardCache && Date.now() - leaderboardCache.at < LEADERBOARD_CACHE_MS) {
+    return {
+      entries: leaderboardCache.entries.map((e) => {
+        const { _pid, ...rest } = e;
+        return { ...rest, isMe: _pid === callerId };
+      }),
+      totalActivityDays: leaderboardCache.totalActivityDays,
+    };
+  }
+  const [profiles, codeRows, ojRows, attendRows, activity, trackRows] = await Promise.all([
+    env.DB.prepare(
     `SELECT p.id, p.name FROM profiles p
      LEFT JOIN account_status a ON a.profile_id = p.id
      WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
      ORDER BY p.created_at ASC`
-  ).all();
-  const codeRows = await env.DB.prepare(
-    "SELECT profile_id, lesson_id FROM robot_code WHERE passed = 1"
-  ).all();
-  const ojRows = await env.DB.prepare(
-    `SELECT profile_id, COUNT(DISTINCT problem_id) AS oj_ac FROM oj_submissions
-     WHERE verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%'
-     GROUP BY profile_id`
-  ).all();
-  const attendRows = await env.DB.prepare(
-    `SELECT profile_id, COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days, COUNT(*) AS checkins
-     FROM attendance_logs GROUP BY profile_id`
-  ).all();
-  const activity = await env.DB.prepare(
-    "SELECT COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days FROM attendance_logs"
-  ).first();
-  // 繪圖/加工完成數（track_progress passed）。migration 0009 尚未套用的環境
-  // （部署順序或舊測試）查不到表時視為 0，不讓排行榜整體失敗。
-  let trackRows = { results: [] };
-  try {
-    trackRows = await env.DB.prepare(
-      `SELECT profile_id, track, COUNT(*) AS n FROM track_progress
-       WHERE status = 'passed' GROUP BY profile_id, track`
-    ).all();
-  } catch (err) {
-    console.error(`排行榜主線完成數查詢失敗（0009 未套用？）：${err && err.message ? err.message : err}`);
-  }
+    ).all(),
+    env.DB.prepare(
+      "SELECT profile_id, lesson_id FROM robot_code WHERE passed = 1"
+    ).all(),
+    env.DB.prepare(
+      `SELECT profile_id, COUNT(DISTINCT problem_id) AS oj_ac FROM oj_submissions
+       WHERE verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%'
+       GROUP BY profile_id`
+    ).all(),
+    env.DB.prepare(
+      `SELECT profile_id, COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days, COUNT(*) AS checkins
+       FROM attendance_logs GROUP BY profile_id`
+    ).all(),
+    env.DB.prepare(
+      "SELECT COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days FROM attendance_logs"
+    ).first(),
+    // 繪圖/加工完成數（track_progress passed）。migration 0009 尚未套用的環境
+    // （部署順序或舊測試）查不到表時視為 0，不讓排行榜整體失敗。
+    (async () => {
+      try {
+        return await env.DB.prepare(
+          `SELECT profile_id, track, lesson_id FROM track_progress WHERE status = 'passed'`
+        ).all();
+      } catch (err) {
+        console.error(`排行榜主線完成數查詢失敗（0009 未套用？）：${err && err.message ? err.message : err}`);
+        return { results: [] };
+      }
+    })(),
+  ]);
   const totalActivityDays = activity ? activity.days : 0;
   const passedBy = new Map();
   for (const r of codeRows.results) {
@@ -1234,8 +1340,10 @@ async function computeLeaderboard(env, callerId) {
   const attendBy = new Map(attendRows.results.map((r) => [r.profile_id, r]));
   const trackBy = new Map();
   for (const r of trackRows.results) {
+    // 只計白名單內的真實課程，忽略歷史/異常的假 lesson_id 列。
+    if (!isValidTrackLesson(r.track, r.lesson_id)) continue;
     if (!trackBy.has(r.profile_id)) trackBy.set(r.profile_id, { fusion: 0, machining: 0 });
-    if (r.track === "fusion" || r.track === "machining") trackBy.get(r.profile_id)[r.track] = r.n;
+    trackBy.get(r.profile_id)[r.track] += 1;
   }
   const entries = profiles.results.map((p) => {
     const passedLessonIds = passedBy.get(p.id) || new Set();
@@ -1250,6 +1358,7 @@ async function computeLeaderboard(env, callerId) {
       { passedLessonIds, completedLessons, ojAc, attendanceDays, fusionPassed, machiningPassed },
       totalActivityDays);
     return {
+      _pid: p.id,
       name: p.name, isMe: p.id === callerId,
       completedLessons, totalLessons: ROBOT_LESSON_IDS.length,
       fusionPassed, machiningPassed,
@@ -1259,7 +1368,11 @@ async function computeLeaderboard(env, callerId) {
   entries.sort((a, b) => b.score - a.score || b.completedLessons - a.completedLessons ||
     b.ojAc - a.ojAc || b.attendanceDays - a.attendanceDays || a.name.localeCompare(b.name, "zh-Hant"));
   entries.forEach((e, i) => { e.rank = i + 1; });
-  return { entries, totalActivityDays };
+  leaderboardCache = { at: Date.now(), entries, totalActivityDays };
+  return {
+    entries: entries.map((e) => { const { _pid, ...rest } = e; return rest; }),
+    totalActivityDays,
+  };
 }
 
 // ---- 賽季日曆：隊伍專屬日期（區域賽/營隊等）管理員編輯，存 app_settings JSON ----
@@ -1313,11 +1426,14 @@ function parseDueDate(due) {
   if (typeof due !== "string" || !due.trim()) return null;
   const v = due.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    // 不存在的曆日（2026-02-30）Date.parse 會默默進位到 3/2，必須先擋。
+    if (!isValidDateOnly(v)) return null;
     // 純日期 = 台北時間當天 23:59:59 截止（前端 date input 慣例）。
     const t = Date.parse(`${v}T23:59:59+08:00`);
     return Number.isNaN(t) ? null : t;
   }
   if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(v)) {
+    if (!isValidDateOnly(v.slice(0, 10))) return null;
     // 無時區的 datetime-local 視為台北時間。
     const t = Date.parse(`${v.replace(" ", "T")}+08:00`);
     return Number.isNaN(t) ? null : t;
@@ -1412,20 +1528,22 @@ function bucketKey(dateStr, granularity) {
 }
 
 async function attendanceReport(env, from, to, granularity) {
-  const profiles = await env.DB.prepare(
-    `SELECT p.id, p.name, p.role, tm.team_role FROM profiles p
-     LEFT JOIN team_members tm ON tm.profile_id = p.id
-     LEFT JOIN account_status a ON a.profile_id = p.id
-     WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
-     ORDER BY p.created_at ASC`
-  ).all();
   // check_in_at 為 ISO UTC；以台北日期範圍過濾（from 00:00+08 ~ to 23:59+08）。
   const fromMs = Date.parse(`${from}T00:00:00+08:00`);
   const toMs = Date.parse(`${to}T23:59:59+08:00`);
-  const logs = await env.DB.prepare(
-    `SELECT profile_id, check_in_at, duration_minutes FROM attendance_logs
-     WHERE check_in_at >= ? AND check_in_at <= ? ORDER BY check_in_at ASC`
-  ).bind(new Date(fromMs).toISOString(), new Date(toMs).toISOString()).all();
+  const [profiles, logs] = await Promise.all([
+    env.DB.prepare(
+      `SELECT p.id, p.name, p.role, tm.team_role FROM profiles p
+       LEFT JOIN team_members tm ON tm.profile_id = p.id
+       LEFT JOIN account_status a ON a.profile_id = p.id
+       WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+       ORDER BY p.created_at ASC`
+    ).all(),
+    env.DB.prepare(
+      `SELECT profile_id, check_in_at, duration_minutes FROM attendance_logs
+       WHERE check_in_at >= ? AND check_in_at <= ? ORDER BY check_in_at ASC`
+    ).bind(new Date(fromMs).toISOString(), new Date(toMs).toISOString()).all(),
+  ]);
   const activityDays = new Set();
   const perPerson = new Map(profiles.results.map((p) => [p.id, {
     name: p.name, role: p.role, teamRole: p.team_role || null,
@@ -1489,14 +1607,39 @@ const SIGNOFF_FILE_URL_MAX = 2048;
 const SIGNOFF_FILE_NAME_MAX = 255;
 const SIGNOFF_COMMENT_MAX = 2000;
 
-// lessonId 白名單：track 限 fusion/machining，lessonId 須以 "<track>-" 開頭、
-// 長度上限內、僅英數與 . _ -（內容檔 fusion-course.ts / machining-course.ts
-// 定義 id 後若需更嚴格清單，在此同步；前綴規則已擋跨主線與任意字串灌入）。
+// lessonId 白名單（2026-12-14 bug 修復）：只接受內容檔實際存在的 10+10 課。
+// 舊版只驗 "<track>-" 前綴，學員可用 API 灌入任意假課（fusion-xxx）刷
+// 排行榜分數/徽章並讓完成數超過總課數。課程增減時須同步此清單與
+// src/data/fusion-course.ts、src/data/machining-course.ts。
+const TRACK_LESSON_IDS = {
+  fusion: Array.from({ length: 10 }, (_, i) => `fusion-${i + 1}`),
+  machining: Array.from({ length: 10 }, (_, i) => `machining-${i + 1}`),
+};
+// 簽核課（acceptance="signoff"）：只能由幹部核准寫入 passed，
+// 學員不可用 PUT /api/tracks/progress passed=true 自行繞過簽核，
+// 也不可對非簽核課提交簽核。與內容檔 acceptance 欄位同步。
+const TRACK_SIGNOFF_LESSON_IDS = {
+  fusion: ["fusion-8", "fusion-9"],
+  machining: ["machining-3", "machining-5", "machining-6", "machining-7", "machining-9", "machining-10"],
+};
+// 可提交簽核的課程 = 簽核課 + geometry 課的幹部簽核備援（fusion-4/5，
+// 前端 TrackLessonPage 在幾何判定爭議時提供備援表單）。
+const TRACK_SIGNOFF_ALLOWED_IDS = {
+  fusion: [...TRACK_SIGNOFF_LESSON_IDS.fusion, "fusion-4", "fusion-5"],
+  machining: [...TRACK_SIGNOFF_LESSON_IDS.machining],
+};
 function isValidTrackLesson(track, lessonId) {
-  if (!TRACKS.includes(track)) return false;
-  if (typeof lessonId !== "string" || lessonId.length > TRACK_LESSON_ID_MAX) return false;
-  if (!lessonId.startsWith(`${track}-`) || lessonId.length <= track.length + 1) return false;
-  return /^[A-Za-z0-9._-]+$/.test(lessonId);
+  return TRACKS.includes(track) &&
+    typeof lessonId === "string" && lessonId.length <= TRACK_LESSON_ID_MAX &&
+    TRACK_LESSON_IDS[track].includes(lessonId);
+}
+function isSignoffTrackLesson(track, lessonId) {
+  return isValidTrackLesson(track, lessonId) &&
+    TRACK_SIGNOFF_LESSON_IDS[track].includes(lessonId);
+}
+function isSignoffAllowedLesson(track, lessonId) {
+  return isValidTrackLesson(track, lessonId) &&
+    TRACK_SIGNOFF_ALLOWED_IDS[track].includes(lessonId);
 }
 
 // fileUrl 限 https（Drive 上傳元件回傳的連結），擋 javascript:/data:/http 與帶帳密的 URL。
@@ -1687,8 +1830,15 @@ async function handleFetch(request, env) {
       if (isLocked(await authRateRow(env, email, "join_key"))) {
         return errorResponse("金鑰錯誤次數過多，請稍後再試。", 429, request);
       }
+      // 每 Email 鎖定可被輪換 Email 繞過，另加每 IP 視窗上限（學校 NAT 共用 IP，
+      // 門檻放寬為每小時 30 次失敗）。
+      const ipKey = await ipRateKey(request);
+      if ((await windowRateCount(env, ipKey, "join_key_ip", 3600_000)) >= 30) {
+        return errorResponse("金鑰錯誤次數過多，請稍後再試。", 429, request);
+      }
       if (!(await teamKeyMatches(env, body.teamKey))) {
         await recordAuthFailure(env, email, "join_key");
+        await bumpWindowRate(env, ipKey, "join_key_ip", 3600_000);
         return jsonResponse({ ok: false, error: "invalid_team_key", message: "加入金鑰不正確，請向管理者取得正確金鑰後再註冊。" }, 403, request);
       }
       await clearAuthFailures(env, email, "join_key");
@@ -1776,6 +1926,11 @@ async function handleFetch(request, env) {
     if (isLocked(await authRateRow(env, email, "login"))) {
       return errorResponse("登入失敗次數過多，請稍後再試。", 429, request);
     }
+    // 每 IP 失敗上限擋跨帳號 credential stuffing（共用 NAT 門檻放寬）。
+    const loginIpKey = await ipRateKey(request);
+    if ((await windowRateCount(env, loginIpKey, "login_ip", 3600_000)) >= 60) {
+      return errorResponse("登入失敗次數過多，請稍後再試。", 429, request);
+    }
     const existing = await getProfileByEmail(env, email);
     if (existing && !existing.password_hash) {
       // 舊帳號強制更新（規格流程）：導向驗證碼 + 設密碼。
@@ -1786,6 +1941,7 @@ async function handleFetch(request, env) {
       : await verifyPassword(body.password, `pbkdf2$${PBKDF2_ITERATIONS}$${b64encode(new Uint8Array(32))}`, b64encode(new Uint8Array(16)));
     if (!existing || !ok) {
       await recordAuthFailure(env, email, "login");
+      await bumpWindowRate(env, loginIpKey, "login_ip", 3600_000);
       return errorResponse("Email 或密碼不正確。", 401, request);
     }
     const status = await env.DB.prepare("SELECT disabled FROM account_status WHERE profile_id = ?").bind(existing.id).first();
@@ -1891,8 +2047,8 @@ async function handleFetch(request, env) {
       key = generateTeamKey();
     } else if (body && typeof body.teamKey === "string") {
       key = body.teamKey.trim();
-      if (key.length < 6 || key.length > 64 || /\s/.test(key)) {
-        return errorResponse("金鑰需為 6–64 個字且不能含空白。", 400, request);
+      if (key.length < 10 || key.length > 64 || /\s/.test(key)) {
+        return errorResponse("金鑰需為 10–64 個字且不能含空白（太短容易被猜中）。", 400, request);
       }
     } else {
       return errorResponse("請提供 action=regenerate 或自訂 teamKey。", 400, request);
@@ -1930,6 +2086,9 @@ async function handleFetch(request, env) {
 
   // ---- 帳號 ----
   if (request.method === "GET" && path === "/api/profiles") {
+    // 全員 email 清單限幹部以上（管理後台用），一般學員不需取得。
+    const { error: profAuthError } = await requireModerator(request, env);
+    if (profAuthError) return profAuthError;
     const rows = await env.DB.prepare("SELECT id, name, email, role, created_at, email_verified FROM profiles ORDER BY created_at ASC").all();
     return jsonResponse({ ok: true, profiles: rows.results }, 200, request);
   }
@@ -1968,7 +2127,7 @@ async function handleFetch(request, env) {
     if (body.createdBy != null && (typeof body.createdBy !== "string" || body.createdBy.length > 128)) return errorResponse("建立者格式不正確。", 400, request);
     await env.DB.prepare(
       "INSERT INTO assignments (id, title, lesson_id, description, due_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    ).bind(body.id, body.title, body.lessonId, body.description || "", body.dueDate || null, caller.id, body.createdAt || new Date().toISOString()).run();
+    ).bind(body.id, body.title, body.lessonId, body.description || "", body.dueDate || null, caller.id, new Date().toISOString()).run();
     return jsonResponse({ ok: true }, 201, request);
   }
 
@@ -1997,7 +2156,7 @@ async function handleFetch(request, env) {
     if (!author) return errorResponse("找不到這個帳號。", 404, request);
     await env.DB.prepare(
       "INSERT INTO submissions (id, assignment_id, profile_id, content, score, comment, created_at) VALUES (?, ?, ?, ?, NULL, '', ?)"
-    ).bind(body.id, body.assignmentId, body.profileId, body.content, body.createdAt || new Date().toISOString()).run();
+    ).bind(body.id, body.assignmentId, body.profileId, body.content, new Date().toISOString()).run();
     return jsonResponse({ ok: true }, 201, request);
   }
 
@@ -2102,21 +2261,28 @@ async function handleFetch(request, env) {
 
   // ---- 帳號延伸：隊員列表／幹部指派／學號／停用／刪除／授權碼 ----
   if (request.method === "GET" && path === "/api/team/members") {
+    // 含全員 email/學號/停用狀態/統計，限幹部以上（簽到代簽、繳交審閱、管理頁用）。
+    const { error: memAuthError } = await requireModerator(request, env);
+    if (memAuthError) return memAuthError;
     const rows = await env.DB.prepare(
       "SELECT p.id, p.name, p.email, p.role, p.created_at, p.email_verified, p.approval_status, tm.student_id, tm.avatar_url, tm.team_role, COALESCE(s.disabled, 0) AS disabled FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id LEFT JOIN account_status s ON s.profile_id = p.id ORDER BY p.created_at ASC"
     ).all();
-    const members = [];
-    for (const r of rows.results) {
-      const att = await env.DB.prepare("SELECT COUNT(*) AS n FROM attendance_logs WHERE profile_id = ?").bind(r.id).first();
-      const sub = await env.DB.prepare("SELECT COUNT(*) AS n FROM team_submissions WHERE profile_id = ?").bind(r.id).first();
-      const idea = await env.DB.prepare("SELECT COUNT(*) AS n FROM ideas WHERE author_id = ?").bind(r.id).first();
-      members.push({
-        id: r.id, name: r.name, email: r.email, role: r.role, created_at: r.created_at, email_verified: r.email_verified === 1, approval_status: r.approval_status,
-        student_id: r.student_id || null, avatar_url: r.avatar_url || null,
-        team_role: r.team_role || null, disabled: r.disabled === 1,
-        stats: { attendance: att.n, submissions: sub.n, ideas: idea.n }
-      });
-    }
+    // 計數以 3 條 GROUP BY 一次取回（原為每位成員 3 條查詢的 N+1，
+    // 100 人 = 301 條 D1 往返；壓力測試見 scripts/stress-local.mjs）。
+    const [attRows, subRows, ideaRows] = await Promise.all([
+      env.DB.prepare("SELECT profile_id, COUNT(*) AS n FROM attendance_logs GROUP BY profile_id").all(),
+      env.DB.prepare("SELECT profile_id, COUNT(*) AS n FROM team_submissions GROUP BY profile_id").all(),
+      env.DB.prepare("SELECT author_id AS profile_id, COUNT(*) AS n FROM ideas GROUP BY author_id").all(),
+    ]);
+    const attBy = new Map(attRows.results.map((r) => [r.profile_id, r.n]));
+    const subBy = new Map(subRows.results.map((r) => [r.profile_id, r.n]));
+    const ideaBy = new Map(ideaRows.results.map((r) => [r.profile_id, r.n]));
+    const members = rows.results.map((r) => ({
+      id: r.id, name: r.name, email: r.email, role: r.role, created_at: r.created_at, email_verified: r.email_verified === 1, approval_status: r.approval_status,
+      student_id: r.student_id || null, avatar_url: r.avatar_url || null,
+      team_role: r.team_role || null, disabled: r.disabled === 1,
+      stats: { attendance: attBy.get(r.id) || 0, submissions: subBy.get(r.id) || 0, ideas: ideaBy.get(r.id) || 0 }
+    }));
     return jsonResponse({ ok: true, members }, 200, request);
   }
 
@@ -2152,7 +2318,7 @@ async function handleFetch(request, env) {
     const body = await readJson(request);
     if (!body || typeof body !== "object") return errorResponse("缺少學號或頭像。", 400, request);
     if (body.studentId != null && (typeof body.studentId !== "string" || body.studentId.length > 64)) return errorResponse("學號格式不正確。", 400, request);
-    if (body.avatarUrl != null && (typeof body.avatarUrl !== "string" || body.avatarUrl.length > 500)) return errorResponse("頭像網址過長（最多 500 字）。", 400, request);
+    if (body.avatarUrl != null && body.avatarUrl !== "" && !isHttpsUrl(body.avatarUrl, 500)) return errorResponse("頭像網址格式不正確（限 https 連結、最多 500 字）。", 400, request);
     if (body.studentId === undefined && body.avatarUrl === undefined) return errorResponse("請至少提供學號或頭像。", 400, request);
     const now = new Date().toISOString();
     const existing = await env.DB.prepare("SELECT student_id, avatar_url FROM team_members WHERE profile_id = ?").bind(targetId).first();
@@ -2172,6 +2338,17 @@ async function handleFetch(request, env) {
     if (!body || typeof body.disabled !== "boolean") return errorResponse("停用狀態格式不正確。", 400, request);
     const target = await getProfile(env, disableMatch[1]);
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    // 防鎖死（比照降級/刪除的最後管理者防護）：停用後該帳號無法登入，
+    // 停用全站最後一位未停用管理者會讓後台無人能進。
+    if (body.disabled && target.role === "admin") {
+      const activeAdmins = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM profiles p
+         LEFT JOIN account_status s ON s.profile_id = p.id
+         WHERE p.role = 'admin' AND COALESCE(s.disabled, 0) = 0`).first();
+      if (activeAdmins.n <= 1) {
+        return errorResponse("不能停用全站最後一位管理者，請先指派另一位管理者。", 400, request);
+      }
+    }
     await env.DB.prepare(
       "INSERT INTO account_status (profile_id, disabled, updated_at) VALUES (?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET disabled = excluded.disabled, updated_at = excluded.updated_at"
     ).bind(disableMatch[1], body.disabled ? 1 : 0, new Date().toISOString()).run();
@@ -2217,7 +2394,10 @@ async function handleFetch(request, env) {
 
   // ---- 簽到 ----
   if (request.method === "GET" && path === "/api/attendance") {
-    const profileId = url.searchParams.get("profileId");
+    // 一般學員只能看自己簽到（含備註）；幹部可看全員或指定成員。
+    const { caller: attCaller } = await requireCaller(request, env);
+    const attCanSeeAll = attCaller.role === "admin" || (await isOfficer(env, attCaller.id));
+    const profileId = attCanSeeAll ? url.searchParams.get("profileId") : attCaller.id;
     const query = profileId
       ? env.DB.prepare("SELECT * FROM attendance_logs WHERE profile_id = ? ORDER BY check_in_at DESC").bind(profileId)
       : env.DB.prepare("SELECT * FROM attendance_logs ORDER BY check_in_at DESC LIMIT 100");
@@ -2237,15 +2417,23 @@ async function handleFetch(request, env) {
     if (caller.id !== body.profileId && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
       return errorResponse("只能為自己簽到。", 403, request);
     }
-    const open = await env.DB.prepare(
-      "SELECT id FROM attendance_logs WHERE profile_id = ? AND check_out_at IS NULL ORDER BY check_in_at DESC LIMIT 1"
-    ).bind(body.profileId).first();
-    if (open) return errorResponse("已有未簽退的簽到紀錄，請先簽退。", 400, request);
+    // 簽到/簽退循環會洗 Discord 簽到頻道：每人每小時簽到上限 10 次。
+    if ((await windowRateCount(env, caller.id, "checkin", 3600_000)) >= 10) {
+      return errorResponse("簽到次數太頻繁，請稍後再試。", 429, request);
+    }
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
-    await env.DB.prepare(
-      "INSERT INTO attendance_logs (id, profile_id, check_in_at, check_out_at, duration_minutes, note, is_flagged, created_at) VALUES (?, ?, ?, NULL, NULL, ?, 0, ?)"
-    ).bind(id, body.profileId, now, body.note || "", now).run();
+    // 原子插入（2026-12-14 競態修復）：WHERE NOT EXISTS 在同一 SQL 內檢查
+    // 未簽退紀錄，併發/重複點擊只有一筆能寫入，其餘回 400 且不發 Discord。
+    const inserted = await env.DB.prepare(
+      `INSERT INTO attendance_logs (id, profile_id, check_in_at, check_out_at, duration_minutes, note, is_flagged, created_at)
+       SELECT ?, ?, ?, NULL, NULL, ?, 0, ?
+       WHERE NOT EXISTS (SELECT 1 FROM attendance_logs WHERE profile_id = ? AND check_out_at IS NULL)`
+    ).bind(id, body.profileId, now, body.note || "", now, body.profileId).run();
+    if (!inserted.meta || inserted.meta.changes === 0) {
+      return errorResponse("已有未簽退的簽到紀錄，請先簽退。", 400, request);
+    }
+    await bumpWindowRate(env, caller.id, "checkin", 3600_000);
     // 簽到成功後同步 Discord 簽到頻道（代簽時顯示被簽到者姓名）；
     // 未設定頻道或 Discord 失敗只回 discord:false，不影響簽到結果。
     const checkInName = String(target.name || "").replace(/\s+/g, " ").trim() || "隊員";
@@ -2268,8 +2456,13 @@ async function handleFetch(request, env) {
     if (log.check_out_at) return errorResponse("這筆紀錄已經簽退。", 400, request);
     const now = new Date();
     const duration = Math.max(1, Math.round((now.getTime() - new Date(log.check_in_at).getTime()) / 60000));
-    await env.DB.prepare("UPDATE attendance_logs SET check_out_at = ?, duration_minutes = ? WHERE id = ?")
+    // 原子簽退：WHERE check_out_at IS NULL 防併發重複簽退覆寫時長/重發 Discord。
+    const updated = await env.DB.prepare(
+      "UPDATE attendance_logs SET check_out_at = ?, duration_minutes = ? WHERE id = ? AND check_out_at IS NULL")
       .bind(now.toISOString(), duration, checkoutMatch[1]).run();
+    if (!updated.meta || updated.meta.changes === 0) {
+      return errorResponse("這筆紀錄已經簽退。", 400, request);
+    }
     // 簽退成功後同步 Discord 簽到頻道（代簽退時顯示被簽退者姓名）；
     // 未設定頻道或 Discord 失敗只回 discord:false，不影響簽退結果。
     let checkOutName = caller.id === log.profile_id ? caller.name : null;
@@ -2308,7 +2501,8 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/meetings") {
-    const { error, caller } = await requireCaller(request, env);
+    // 前端「新增會議」限幹部，後端同步（一般學員不可建立集會紀錄）。
+    const { error, caller } = await requireModerator(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200) || !isNonEmptyString(body.meetingDate, 128)) return errorResponse("集會標題或日期格式不正確。", 400, request);
@@ -2443,6 +2637,8 @@ async function handleFetch(request, env) {
     if (body.tags != null && !isStringArray(body.tags, 64, 20)) return errorResponse("標籤格式不正確（最多 20 個）。", 400, request);
     if (body.blocks != null && !isJsonObject(body.blocks)) return errorResponse("提案內容格式不正確。", 400, request);
     if (jsonTooLarge(body.blocks, 100000)) return errorResponse("提案內容過大（上限約 100KB）。", 400, request);
+    if ((await windowRateCount(env, caller.id, "post", 3600_000)) >= 60) return errorResponse("發文太頻繁，請稍後再試。", 429, request);
+    await bumpWindowRate(env, caller.id, "post", 3600_000);
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     await env.DB.prepare(
@@ -2519,6 +2715,8 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("討論串標題格式不正確。", 400, request);
+    if ((await windowRateCount(env, caller.id, "post", 3600_000)) >= 60) return errorResponse("發文太頻繁，請稍後再試。", 429, request);
+    await bumpWindowRate(env, caller.id, "post", 3600_000);
     if (body.content != null && (typeof body.content !== "string" || body.content.length > 20000)) return errorResponse("討論串內容過長（最多 20000 字）。", 400, request);
     if (body.authorName != null && (typeof body.authorName !== "string" || body.authorName.length > 100)) return errorResponse("作者名稱格式不正確。", 400, request);
     const now = new Date().toISOString();
@@ -2555,13 +2753,14 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/courses") {
-    const { error, caller } = await requireCaller(request, env);
+    // 前端「新增課程」限幹部，後端同步（避免學員塞任意 Drive 檔進課程區）。
+    const { error, caller } = await requireModerator(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("課程標題格式不正確。", 400, request);
     if (body.description != null && (typeof body.description !== "string" || body.description.length > 5000)) return errorResponse("課程說明過長（最多 5000 字）。", 400, request);
     if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("課程分類格式不正確。", 400, request);
-    if (body.driveFileId != null && (typeof body.driveFileId !== "string" || body.driveFileId.length > 200)) return errorResponse("檔案編號格式不正確。", 400, request);
+    if (body.driveFileId != null && (typeof body.driveFileId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(body.driveFileId))) return errorResponse("檔案編號格式不正確。", 400, request);
     if (body.fileName != null && (typeof body.fileName !== "string" || body.fileName.length > 500)) return errorResponse("檔案名稱過長。", 400, request);
     if (body.fileType != null && (typeof body.fileType !== "string" || body.fileType.length > 200)) return errorResponse("檔案類型格式不正確。", 400, request);
     if (body.fileSize != null && (!Number.isInteger(Number(body.fileSize)) || Number(body.fileSize) < 0)) return errorResponse("檔案大小格式不正確。", 400, request);
@@ -2596,6 +2795,11 @@ async function handleFetch(request, env) {
     if (!body || !isNonEmptyString(body.fileName, 500)) return errorResponse("檔案名稱格式不正確（最多 500 字）。", 400, request);
     const fileType = body.fileType == null || body.fileType === "" ? "application/octet-stream" : body.fileType;
     if (typeof fileType !== "string" || fileType.length > 200 || !/^[\w.+-]+\/[\w.+-]+$/.test(fileType)) return errorResponse("檔案類型格式不正確。", 400, request);
+    // 上傳後會設 anyone-reader，擋可在瀏覽器直接執行的類型（HTML/SVG script/JS），
+    // 避免隊上 Drive 被當釣魚/惡意頁面代管。
+    if (["text/html", "application/xhtml+xml", "image/svg+xml", "text/javascript", "application/javascript"].includes(fileType.toLowerCase())) {
+      return errorResponse("不支援這種檔案類型，請改上傳影片、圖片、文件或壓縮檔。", 400, request);
+    }
     if (!Number.isInteger(body.fileSize) || body.fileSize <= 0) return errorResponse("檔案大小格式不正確。", 400, request);
     if (body.fileSize > DRIVE_UPLOAD_MAX_BYTES) return errorResponse("檔案太大，單一檔案上限為 20 GB。", 400, request);
     if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
@@ -2642,11 +2846,15 @@ async function handleFetch(request, env) {
   if (request.method === "DELETE" && driveDeleteMatch) {
     const { error } = await requireModerator(request, env);
     if (error) return error;
+    if (!/^[A-Za-z0-9_-]{1,200}$/.test(driveDeleteMatch[1])) return errorResponse("檔案編號格式不正確。", 400, request);
     if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
     try {
+      await assertDriveDeletable(env, driveDeleteMatch[1]);
       await deleteDriveFile(env, driveDeleteMatch[1]);
       return jsonResponse({ ok: true }, 200, request);
-    } catch {
+    } catch (err) {
+      if (err && err.status === 404) return errorResponse("找不到這個雲端硬碟檔案。", 404, request);
+      if (err && err.status === 403) return errorResponse("這個檔案不是本站上傳的檔案，無法在此刪除。", 403, request);
       return errorResponse("刪除雲端硬碟檔案失敗，請稍後再試。", 500, request);
     }
   }
@@ -2698,12 +2906,15 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.assignmentId, 128) || !isNonEmptyString(body.profileId, 128)) return errorResponse("缺少作業或帳號。", 400, request);
-    if (body.githubUrl != null && (typeof body.githubUrl !== "string" || body.githubUrl.length > 1000)) return errorResponse("繳交連結格式不正確。", 400, request);
+    if (body.githubUrl != null && body.githubUrl !== "" && !isHttpsUrl(body.githubUrl, 1000)) return errorResponse("繳交連結格式不正確（限 https 連結）。", 400, request);
     if (body.githubBranch != null && (typeof body.githubBranch !== "string" || body.githubBranch.length > 200)) return errorResponse("分支名稱格式不正確。", 400, request);
     if (body.githubMeta != null && !isJsonObject(body.githubMeta)) return errorResponse("繳交資料格式不正確。", 400, request);
     if (jsonTooLarge(body.githubMeta, 20000)) return errorResponse("繳交資料過大（上限約 20KB）。", 400, request);
     if (body.driveImages != null && !isJsonObject(body.driveImages)) return errorResponse("繳交圖片格式不正確。", 400, request);
     if (jsonTooLarge(body.driveImages, 20000)) return errorResponse("繳交圖片資料過大（上限約 20KB）。", 400, request);
+    if (body.driveImages != null && Object.values(body.driveImages).some(
+      (v) => v != null && v !== "" && !(typeof v === "string" && (/^[A-Za-z0-9_-]{10,200}$/.test(v) || isHttpsUrl(v, 1000)))
+    )) return errorResponse("繳交圖片格式不正確。", 400, request);
     if (body.textContent != null && (typeof body.textContent !== "string" || body.textContent.length > 20000)) return errorResponse("文字繳交過長（最多 20000 字）。", 400, request);
     if (caller.id !== body.profileId && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
       return errorResponse("只能為自己繳交作業。", 403, request);
@@ -2768,6 +2979,15 @@ async function handleFetch(request, env) {
     if (caller.id !== body.profileId && caller.role !== "admin") return errorResponse("只能為自己建立推播訂閱。", 403, request);
     const target = await getProfile(env, body.profileId);
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    // 每人訂閱數上限，避免灌入大量 endpoint 放大每次推播的對外請求。
+    const subCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM push_subscriptions WHERE profile_id = ?").bind(body.profileId).first();
+    const already = await env.DB.prepare(
+      "SELECT 1 AS x FROM push_subscriptions WHERE profile_id = ? AND endpoint = ?"
+    ).bind(body.profileId, body.endpoint).first();
+    if (!already && subCount && subCount.n >= 10) {
+      return errorResponse("推播訂閱裝置數已達上限，請先在舊裝置取消訂閱。", 429, request);
+    }
     await env.DB.prepare(
       "INSERT INTO push_subscriptions (profile_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at"
     ).bind(body.profileId, body.endpoint, body.p256dh, body.auth, new Date().toISOString()).run();
@@ -2791,6 +3011,13 @@ async function handleFetch(request, env) {
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("缺少通知標題。", 400, request);
     if (body.body != null && (typeof body.body !== "string" || body.body.length > 2000)) return errorResponse("通知內文過長（最多 2000 字）。", 400, request);
     if (body.url != null && (typeof body.url !== "string" || body.url.length > 1000)) return errorResponse("通知連結格式不正確。", 400, request);
+    // 推播連結限站內路徑或 https（管理者發外部說明連結為既有功能；
+    // SW 點擊時只導向站內，外部連結僅出現在 Discord 同步訊息）。
+    if (body.url) {
+      const u = body.url.trim();
+      const okUrl = (u.startsWith("/") && !u.startsWith("//")) || isHttpsUrl(u, 1000);
+      if (!okUrl) return errorResponse("通知連結格式不正確（限站內路徑或 https 連結）。", 400, request);
+    }
     // 管理者（Bearer token）或機器人（x-bot-secret）可發送。
     // 保留呼叫者身分：只有網站管理者發的通知才同步到 Discord，
     // bot-secret 呼叫多半源自 Discord 公告本身，同步回去會重複發。
@@ -2830,6 +3057,7 @@ async function handleFetch(request, env) {
     // multipart 會把整包檔案載入 Worker 記憶體，上限 100MB（錄音遠低於此）。
     if (file.size > 100 * 1024 * 1024) return errorResponse("音訊檔案太大（上限 100MB）。", 413, request);
     if (title.length > 200 || fileName.length > 500) return errorResponse("檔案名稱過長。", 400, request);
+    if (!/^audio\/[\w.+-]+$/.test(fileType)) return errorResponse("檔案類型格式不正確（限音訊）。", 400, request);
     if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
     try {
       const uploaded = await uploadToDrive(env, await file.arrayBuffer(), fileName, fileType);
@@ -2923,7 +3151,21 @@ async function handleFetch(request, env) {
         (!isJsonObject(body.metrics) || JSON.stringify(body.metrics).length > ROBOT_METRICS_MAX_CHARS)) {
       return errorResponse("metrics 格式不正確。", 400, request);
     }
-    const passed = body.passed === true ? 1 : 0;
+    let passed = body.passed === true ? 1 : 0;
+    // 階段一（前 5 課）由伺服器判題：passed 須有該課全部 rb 題 AC 紀錄佐證，
+    // 否則降級為未通過（嘗試照常記錄），擋直接打 API 自報通過。
+    // 階段二至五為行為模擬（瀏覽器備援模式無伺服器佐證），維持前端判定。
+    if (passed === 1 && ROBOT_LESSON_IDS.indexOf(body.lessonId) < 5) {
+      const lessonProblems = ROBOT_PROBLEMS.filter((pr) => pr.lessonId === body.lessonId);
+      if (lessonProblems.length > 0) {
+        const placeholders = lessonProblems.map(() => "?").join(",");
+        const ac = await env.DB.prepare(
+          `SELECT COUNT(DISTINCT problem_id) AS n FROM oj_submissions
+           WHERE profile_id = ? AND verdict = 'AC' AND problem_id IN (${placeholders})`
+        ).bind(caller.id, ...lessonProblems.map((pr) => pr.id)).first();
+        if (!ac || ac.n < lessonProblems.length) passed = 0;
+      }
+    }
     const now = new Date().toISOString();
     await env.DB.prepare(
       `INSERT INTO robot_code (profile_id, lesson_id, code, passed_code, passed, attempts, metrics, updated_at)
@@ -2964,16 +3206,9 @@ async function handleFetch(request, env) {
       return jsonResponse({ ok: false, mode: "fallback", reason: "not_configured" }, 200, request);
     }
     // 每人送出間隔限制（借 auth_rate kind='sim_run'，5 秒一次，防伺服器被灌爆）。
-    const nowMs = Date.now();
-    const rateRow = await env.DB.prepare(
-      "SELECT last_at FROM auth_rate WHERE email = ? AND kind = 'sim_run'"
-    ).bind(caller.id).first();
-    if (rateRow && rateRow.last_at && nowMs - Date.parse(rateRow.last_at) < 5000) {
+    if (!(await claimIntervalSlot(env, caller.id, "sim_run", 5000))) {
       return jsonResponse({ ok: false, mode: "fallback", reason: "rate_limited" }, 200, request);
     }
-    await env.DB.prepare(
-      "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, 'sim_run', 0, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET last_at = excluded.last_at"
-    ).bind(caller.id, new Date(nowMs).toISOString()).run();
     try {
       const base = String(env.SIM_SERVER_URL).replace(/\/+$/, "");
       const res = await fetch(base + "/api/sim/run", {
@@ -3000,18 +3235,20 @@ async function handleFetch(request, env) {
   if (request.method === "GET" && path === "/api/admin/robot-overview") {
     const { error } = await requireModerator(request, env);
     if (error) return error;
-    const profiles = await env.DB.prepare(
-      "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
-    ).all();
-    const codeRows = await env.DB.prepare(
-      "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
-    ).all();
-    const ojRows = await env.DB.prepare(
-      `SELECT profile_id,
-         COUNT(DISTINCT CASE WHEN verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS oj_ac,
-         MAX(created_at) AS last_oj
-       FROM oj_submissions GROUP BY profile_id`
-    ).all();
+    const [profiles, codeRows, ojRows] = await Promise.all([
+      env.DB.prepare(
+        "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
+      ).all(),
+      env.DB.prepare(
+        "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
+      ).all(),
+      env.DB.prepare(
+        `SELECT profile_id,
+           COUNT(DISTINCT CASE WHEN verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS oj_ac,
+           MAX(created_at) AS last_oj
+         FROM oj_submissions GROUP BY profile_id`
+      ).all(),
+    ]);
     const codeByProfile = new Map();
     for (const r of codeRows.results) {
       if (!codeByProfile.has(r.profile_id)) codeByProfile.set(r.profile_id, []);
@@ -3083,7 +3320,9 @@ async function handleFetch(request, env) {
     const rows = await env.DB.prepare(
       "SELECT track, lesson_id, status, attempts, metrics, updated_at FROM track_progress WHERE profile_id = ? ORDER BY track ASC, lesson_id ASC"
     ).bind(caller.id).all();
-    const records = rows.results.map(trackProgressRecord);
+    const records = rows.results
+      .filter((r) => isValidTrackLesson(r.track, r.lesson_id))
+      .map(trackProgressRecord);
     const summary = {};
     for (const track of TRACKS) {
       const mine = records.filter((r) => r.track === track);
@@ -3115,7 +3354,10 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isValidTrackLesson(body.track, body.lessonId)) {
-      return errorResponse("主線或課程不存在（track 限 fusion/machining，lessonId 須以對應主線前綴開頭）。", 400, request);
+      return errorResponse("主線或課程不存在。", 400, request);
+    }
+    if (body.passed === true && isSignoffTrackLesson(body.track, body.lessonId)) {
+      return errorResponse("本課為幹部簽核課，需提交簽核並經幹部核准才算通過。", 403, request);
     }
     if (body.passed !== undefined && typeof body.passed !== "boolean") {
       return errorResponse("passed 必須是布林值。", 400, request);
@@ -3155,7 +3397,10 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isValidTrackLesson(body.track, body.lessonId)) {
-      return errorResponse("主線或課程不存在（track 限 fusion/machining，lessonId 須以對應主線前綴開頭）。", 400, request);
+      return errorResponse("主線或課程不存在。", 400, request);
+    }
+    if (!isSignoffAllowedLesson(body.track, body.lessonId)) {
+      return errorResponse("本課不是幹部簽核課，請依課程頁的驗收方式完成。", 400, request);
     }
     if (body.content != null && (typeof body.content !== "string" || body.content.length > SIGNOFF_CONTENT_MAX)) {
       return errorResponse(`提交說明過長（最多 ${SIGNOFF_CONTENT_MAX} 字）。`, 400, request);
@@ -3172,6 +3417,11 @@ async function handleFetch(request, env) {
     if (!content && !fileUrl) {
       return errorResponse("請填寫提交說明或附上檔案連結。", 400, request);
     }
+    // 每次提交都會推播+Discord 通知幹部，限每人每小時 20 次防洗版。
+    if ((await windowRateCount(env, caller.id, "signoff", 3600_000)) >= 20) {
+      return errorResponse("簽核提交太頻繁，請稍後再試。", 429, request);
+    }
+    await bumpWindowRate(env, caller.id, "signoff", 3600_000);
     const now = new Date().toISOString();
     const updatePending = async (id) => {
       const res = await env.DB.prepare(
@@ -3317,18 +3567,20 @@ async function handleFetch(request, env) {
   if (request.method === "GET" && path === "/api/admin/tracks-overview") {
     const { error } = await requireModerator(request, env);
     if (error) return error;
-    const profiles = await env.DB.prepare(
-      "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
-    ).all();
-    const codeRows = await env.DB.prepare(
-      "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
-    ).all();
-    const trackRows = await env.DB.prepare(
-      "SELECT profile_id, track, lesson_id, status, updated_at FROM track_progress"
-    ).all();
-    const pendingRows = await env.DB.prepare(
-      "SELECT profile_id, COUNT(*) AS n FROM signoff_submissions WHERE status = 'pending' GROUP BY profile_id"
-    ).all();
+    const [profiles, codeRows, trackRows, pendingRows] = await Promise.all([
+      env.DB.prepare(
+        "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
+      ).all(),
+      env.DB.prepare(
+        "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
+      ).all(),
+      env.DB.prepare(
+        "SELECT profile_id, track, lesson_id, status, updated_at FROM track_progress"
+      ).all(),
+      env.DB.prepare(
+        "SELECT profile_id, COUNT(*) AS n FROM signoff_submissions WHERE status = 'pending' GROUP BY profile_id"
+      ).all(),
+    ]);
     const codeByProfile = new Map();
     for (const r of codeRows.results) {
       if (!codeByProfile.has(r.profile_id)) codeByProfile.set(r.profile_id, []);
@@ -3344,7 +3596,8 @@ async function handleFetch(request, env) {
     const students = profiles.results.map((p) => {
       const codeMine = codeByProfile.get(p.id) || [];
       const robotSummary = robotProgressSummary(codeMine);
-      const trackMine = trackByProfile.get(p.id) || [];
+      const trackMine = (trackByProfile.get(p.id) || [])
+        .filter((r) => isValidTrackLesson(r.track, r.lesson_id));
       const trackSummary = {};
       for (const track of TRACKS) {
         const mine = trackMine.filter((r) => r.track === track);
@@ -3382,19 +3635,27 @@ async function handleFetch(request, env) {
 
   // ---- 線上判題（OJ）----
   if (request.method === "GET" && path === "/api/oj/problems") {
-    const stats = await env.DB.prepare(
-      "SELECT problem_id, COUNT(*) AS total, SUM(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac FROM oj_submissions GROUP BY problem_id"
-    ).all();
-    const statMap = new Map(stats.results.map((r) => [r.problem_id, r]));
-    let myMap = new Map();
     const { caller } = await requireCaller(request, env);
     const callerId = caller.id;
-    if (callerId) {
-      const mine = await env.DB.prepare(
-        "SELECT problem_id, MAX(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac, COUNT(*) AS tries FROM oj_submissions WHERE profile_id = ? GROUP BY problem_id"
-      ).bind(callerId).all();
-      myMap = new Map(mine.results.map((r) => [r.problem_id, r]));
-    }
+    const [stats, mine] = await Promise.all([
+      // 全班統計掃 oj_submissions 全表，30 秒 isolate 快取省 D1 rows-read；
+      // 本 isolate 送出成功時失效（見 /api/oj/submit），個人狀態即時查。
+      (async () => {
+        if (ojStatsCache && Date.now() - ojStatsCache.at < 30000) return ojStatsCache.rows;
+        const rows = await env.DB.prepare(
+          "SELECT problem_id, COUNT(*) AS total, SUM(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac FROM oj_submissions GROUP BY problem_id"
+        ).all();
+        ojStatsCache = { at: Date.now(), rows };
+        return rows;
+      })(),
+      callerId
+        ? env.DB.prepare(
+            "SELECT problem_id, MAX(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac, COUNT(*) AS tries FROM oj_submissions WHERE profile_id = ? GROUP BY problem_id"
+          ).bind(callerId).all()
+        : Promise.resolve({ results: [] }),
+    ]);
+    const statMap = new Map(stats.results.map((r) => [r.problem_id, r]));
+    const myMap = new Map(mine.results.map((r) => [r.problem_id, r]));
     const problems = OJ_PROBLEMS.map((p) => {
       const s = statMap.get(p.id);
       const m = myMap.get(p.id);
@@ -3490,6 +3751,9 @@ async function handleFetch(request, env) {
     const dayStartMs = Date.UTC(
       taipeiNow.getUTCFullYear(), taipeiNow.getUTCMonth(), taipeiNow.getUTCDate()
     ) - 8 * 3600 * 1000;
+    if (!(await claimIntervalSlot(env, caller.id, "oj_submit", OJ_MIN_INTERVAL_MS))) {
+      return errorResponse("送出太頻繁，請等 10 秒再試。", 429, request);
+    }
     const todayCount = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM oj_submissions WHERE profile_id = ? AND created_at >= ? AND created_at < ?"
     ).bind(caller.id, new Date(dayStartMs).toISOString(), new Date(dayStartMs + 24 * 3600 * 1000).toISOString()).first();
@@ -3546,6 +3810,8 @@ async function handleFetch(request, env) {
     await env.DB.prepare(
       "INSERT INTO oj_submissions (id, profile_id, profile_name, problem_id, verdict, passed, total, code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(submissionId, caller.id, caller.name, problem.id, verdict, passed, results.length, body.code, createdAt).run();
+    ojStatsCache = null;
+    leaderboardCache = null;
 
     return jsonResponse({
       ok: true, submissionId, verdict, passed, total: results.length, results,

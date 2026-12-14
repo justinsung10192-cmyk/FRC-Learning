@@ -81,7 +81,7 @@ async function call(method, path, body, headers = {}) {
 const asUser = { "Authorization": "Bearer test-token-u1" };
 const code = "public class Main { public static void main(String[] a) {} }";
 // 清掉送出紀錄，避免 10 秒間隔干擾各案例
-const clearSubs = () => db.exec("DELETE FROM oj_submissions");
+const clearSubs = () => { db.exec("DELETE FROM oj_submissions"); db.exec("DELETE FROM auth_rate WHERE kind = 'oj_submit'"); };
 
 console.log("\n== 題庫列表與詳情不洩漏測資 ==");
 {
@@ -147,6 +147,7 @@ console.log("\n== 保護與錯誤處理 ==");
   clearSubs(); judgeMode = "down";
   const down = await call("POST", "/api/oj/submit", { problemId: problem.id, code }, asUser);
   check("判題服務掛掉回 502", down.status === 502);
+  clearSubs();
   judgeMode = "internal";
   const internal = await call("POST", "/api/oj/submit", { problemId: problem.id, code }, asUser);
   check("判題內部錯誤回 502", internal.status === 502);

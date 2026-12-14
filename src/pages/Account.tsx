@@ -1,7 +1,7 @@
 // 帳號頁：Email + 密碼登入/註冊。驗證碼功能暫時停用（2026-12-14），
 // 註冊不需驗證碼；忘記密碼請聯絡管理者在後台重設。
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { LogIn, LogOut, ShieldCheck, UserRound, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -30,6 +30,15 @@ export default function Account() {
   const [avatarUrl, setAvatarUrl] = useState("");
   const [savingMember, setSavingMember] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
+
+  // 學號/頭像欄位以目前值初始化（2026-12-14 修復：舊版欄位初始為空、
+  // 只以 placeholder 顯示現值，只改一項送出會把另一項清掉）。
+  useEffect(() => {
+    setStudentId(profile?.student_id ?? "");
+    setAvatarUrl(profile?.avatar_url ?? "");
+    // 只在換帳號時同步，避免 refresh 覆蓋正在輸入的內容。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -122,7 +131,7 @@ export default function Account() {
                 帳號尚未啟用
               </CardTitle>
               <CardDescription>
-"請登出後用原 Email、原密碼與管理者提供的加入金鑰重新註冊，即可啟用帳號。"
+請登出後用原 Email、原密碼與管理者提供的加入金鑰重新註冊，即可啟用帳號。
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -186,7 +195,7 @@ export default function Account() {
                     <Label htmlFor="account-student-id">學號</Label>
                     <Input
                       id="account-student-id"
-                      placeholder={profile.student_id ?? "例如：110123"}
+                      placeholder="例如：110123"
                       value={studentId}
                       onChange={(e) => setStudentId(e.target.value)}
                       className="rounded-xl"
@@ -197,7 +206,7 @@ export default function Account() {
                     <Input
                       id="account-avatar-url"
                       type="url"
-                      placeholder={profile.avatar_url ?? "https://…"}
+                      placeholder="https://…"
                       value={avatarUrl}
                       onChange={(e) => setAvatarUrl(e.target.value)}
                       className="rounded-xl"

@@ -137,7 +137,7 @@ export default function AttendanceReport() {
 
           <section className="overflow-x-auto rounded-2xl border p-4">
             <h2 className="mb-3 text-lg font-bold">個人出席率</h2>
-            <table className="w-full border-collapse text-sm">
+            <table className="w-full min-w-[640px] border-collapse text-sm">
               <thead>
                 <tr>
                   <th className="border px-2 py-1 text-left">姓名</th>

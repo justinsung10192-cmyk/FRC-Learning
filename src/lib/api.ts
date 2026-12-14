@@ -88,7 +88,20 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   };
   const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(resolveUrl(path), { ...init, headers });
+  // 逾時保護（2026-12-14）：斷線/伺服器無回應時不要讓畫面無限轉圈，
+  // 也把瀏覽器英文 TypeError 換成中文可行動訊息。OJ 判題最長約 30 秒，
+  // 故上限放寬至 60 秒。
+  let res: Response;
+  try {
+    res = await fetch(resolveUrl(path), {
+      ...init, headers, signal: AbortSignal.timeout(60_000),
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new Error("連線逾時，請檢查網路後再試一次。");
+    }
+    throw new Error("無法連線到伺服器，請檢查網路後再試一次。");
+  }
   return handleResponse<T>(res, path);
 }
 

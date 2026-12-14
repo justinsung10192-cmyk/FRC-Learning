@@ -80,8 +80,11 @@ export default function Meetings() {
     setEditing(meeting);
     setForm({
       title: meeting.title,
+      // datetime-local 顯示台北牆鐘時間（舊版直接切 UTC 字串，
+      // 編輯一次就位移 +8 小時）。
       meeting_date: meeting.meeting_date
-        ? new Date(meeting.meeting_date).toISOString().slice(0, 16)
+        ? new Date(new Date(meeting.meeting_date).getTime() + 8 * 3600 * 1000)
+            .toISOString().slice(0, 16)
         : "",
       category: meeting.category ?? "",
       attendees: (meeting.attendees ?? []).join("、"),
@@ -114,7 +117,9 @@ export default function Meetings() {
 
     const payload = {
       title: form.title.trim(),
-      meetingDate: form.meeting_date ? new Date(form.meeting_date).toISOString() : null,
+      meetingDate: form.meeting_date
+        ? new Date(form.meeting_date.length === 16 ? `${form.meeting_date}:00+08:00` : `${form.meeting_date}+08:00`).toISOString()
+        : null,
       category: form.category.trim() || null,
       attendees,
       contentMarkdown: form.content_markdown.trim() || null,

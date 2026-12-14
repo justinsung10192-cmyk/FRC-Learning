@@ -10,9 +10,11 @@
 學員程式會在 sim-server **容器內**編譯執行。這是設計如此，但要清楚邊界：
 
 - 容器以非 root（uid 10001）跑、唯讀檔案系統、`/tmp` 為 tmpfs、drop 全部 capabilities、
-  `no-new-privileges`，compose 已設 `mem_limit: 768m`、`cpus: 1.5`、`pids_limit: 128`。
+  `no-new-privileges`，compose 已設 `mem_limit: 1g`、`cpus: 1.5`、`pids_limit: 128`，
+  且只接 Docker internal 網路（學員程式無法對外連線/SSRF；入站走 127.0.0.1 port 給 Caddy）。
 - 服務本身有：secret 驗證（timing-safe 比對）、lessonId 白名單（15 課）、code 上限 30000 字元、
-  子程序 20 秒逾時強制砍除、JVM `-Xmx256m`、輸出上限、同時最多 4 個並發（超過回 429）。
+  子程序 20 秒逾時強制砍除、JVM `-Xmx160m`、輸出上限、同時最多 4 個並發（超過回 429）；
+  harness 另擋反射/檔案/網路 API 與 harness 內部類別（防竄改模擬狀態）。
 - **但容器不是虛擬機**：核心漏洞理論上可逃逸。建議這台主機**專門跑這個服務**，
   不要同時放個人檔案、其他網站或重要資料；主機層級再開防火牆，只放行 80/443（與 SSH）。
 - secret 產生：`openssl rand -hex 32`。secret 只放主機的 `.env` 與網站端 secret，
@@ -153,7 +155,7 @@ curl http://127.0.0.1:2358/about
 | `SIM_MAX_CONCURRENT` | 4 | 同時執行上限，超過回 429 |
 | `SIM_TIMEOUT_MS` | 20000 | 單次模擬逾時（毫秒），逾時回 504 |
 | `SIM_MAX_CODE_CHARS` | 30000 | code 字元上限，超過回 413 |
-| `SIM_JAVA_XMX` | 256m | harness JVM 記憶體上限 |
+| `SIM_JAVA_XMX` | 160m | harness JVM 記憶體上限 |
 | `HARNESS_JAR` / `JAVA_BIN` | /app/harness.jar / java | 一般不用改 |
 
 ## 故障排除
