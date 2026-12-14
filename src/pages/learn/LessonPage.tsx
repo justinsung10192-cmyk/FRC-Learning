@@ -17,6 +17,14 @@ import {
   type RobotCodeRecord,
 } from "../../lib/robot-code-api";
 import { scoreQuiz } from "../../lib/teaching";
+import {
+  AiDebugLink,
+  HintBox,
+  JudgeResultPanel,
+  SolutionUnlock,
+  type JudgeResultLike,
+} from "../../components/judge-help";
+import { clearDraft, loadDraft, saveDraft } from "../../lib/code-draft";
 import { apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 
@@ -126,7 +134,10 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
       <h3 className="text-lg font-bold">
-        測驗
+        測驗（選做，不影響驗收完成）
+        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
+          選做
+        </span>
         {score != null && (
           <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
             測驗 {score}%
@@ -188,7 +199,22 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
             答對 {correctCount} / {quiz.length} 題，得分 {score} 分
           </span>
         )}
+        {submitted && (
+          <button
+            onClick={() => {
+              setAnswers({});
+              setSubmitted(false);
+              setError("");
+            }}
+            className="rounded-xl border px-4 py-2 text-sm"
+          >
+            重新作答
+          </button>
+        )}
       </div>
+      <p className="text-xs text-muted-foreground">
+        測驗是選做練習，不影響本課驗收完成；答錯可以按「重新作答」再試，成績以最後一次送出為準。
+      </p>
       {error && <p className="text-sm text-amber-700">{error}</p>}
     </section>
   );
@@ -209,31 +235,23 @@ interface JudgeProblem {
   testCount: number;
 }
 
-interface JudgeResult {
-  verdict: string;
-  passed: number;
-  total: number;
-  results: { index: number; verdict: string; timeMs: number | null }[];
-  compileError?: string;
-}
+type JudgeResult = JudgeResultLike;
 
 const JUDGE_STARTER = `import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        // 在這裡讀取輸入、計算、印出答案
+        // 讀輸入（依題目輸入說明，順序與型別要對）：
+        //   int n = sc.nextInt();       // 讀一個整數
+        //   double x = sc.nextDouble(); // 讀一個小數
+        //   String word = sc.next();    // 讀一個字串
+        // 計算後印出答案：
+        //   System.out.println(n);            // 印整數/字串並換行
+        //   System.out.printf("%.2f\\n", x);  // 印小數到第 2 位（位數照題目）
     }
 }
 `;
-
-const VERDICT_LABEL: Record<string, string> = {
-  AC: "AC 通過",
-  WA: "WA 答案錯誤",
-  CE: "CE 編譯錯誤",
-  RE: "RE 執行錯誤",
-  TLE: "TLE 逾時",
-};
 
 // 判題課的 robot-code 保存格式：各題程式以標記行串接，管理頁可讀、進頁可還原。
 const JUDGE_CODE_MARKER = "// ===== ";
@@ -257,6 +275,8 @@ function JudgeProblemCard({
   problemId,
   index,
   code,
+  hint,
+  profileId,
   onCodeChange,
   onAcChange,
   onAttempt,
@@ -264,6 +284,8 @@ function JudgeProblemCard({
   problemId: string;
   index: number;
   code: string;
+  hint?: string;
+  profileId: string | null;
   onCodeChange: (code: string) => void;
   onAcChange: (problemId: string, ac: boolean) => void;
   onAttempt: (problemId: string, code: string, ac: boolean) => void;
@@ -274,6 +296,7 @@ function JudgeProblemCard({
   const [judging, setJudging] = useState(false);
   const [result, setResult] = useState<JudgeResult | null>(null);
   const [submitError, setSubmitError] = useState("");
+  const [failedAttempts, setFailedAttempts] = useState(0);
 
   const load = useCallback(() => {
     apiGet(`/api/oj/problems/${encodeURIComponent(problemId)}`)
@@ -283,6 +306,7 @@ function JudgeProblemCard({
           mySubmissions?: { verdict: string; code?: string }[];
         };
         setProblem(d.problem);
+        setFailedAttempts((d.mySubmissions || []).filter((x) => x.verdict !== "AC").length);
         const isAc = (d.mySubmissions || []).some((x) => x.verdict === "AC");
         setAc(isAc);
         onAcChange(problemId, isAc);
@@ -301,6 +325,7 @@ function JudgeProblemCard({
     try {
       const data = (await apiPost("/api/oj/submit", { problemId, code })) as JudgeResult;
       setResult(data);
+      if (data.verdict !== "AC") setFailedAttempts((n) => n + 1);
       const isAc = data.verdict === "AC" || ac;
       if (data.verdict === "AC") {
         setAc(true);
@@ -381,39 +406,24 @@ function JudgeProblemCard({
         >
           {judging ? "判題中（約 5–15 秒）…" : "送出判題"}
         </button>
-        <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。</span>
+        <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。</span>
+        <button
+          onClick={() => {
+            if (window.confirm("還原範本會清掉這題目前的程式（草稿也會清除），確定嗎？")) {
+              clearDraft(`judge:${problemId}`, profileId);
+              onCodeChange(JUDGE_STARTER);
+            }
+          }}
+          className="rounded-xl border px-3 py-1 text-sm"
+        >
+          還原範本
+        </button>
+        <AiDebugLink problemId={problemId} title={problem?.title} code={code} verdict={result?.verdict} />
       </div>
+      <HintBox hint={hint} />
       {submitError && <p className="mt-2 text-sm text-red-600">{submitError}</p>}
-      {result && (
-        <div className="mt-3 rounded-lg border p-3">
-          <p className="font-bold">
-            <span className={result.verdict === "AC" ? "text-green-700" : "text-red-700"}>
-              {VERDICT_LABEL[result.verdict] ?? result.verdict}
-            </span>
-            <span className="ml-2 text-sm font-normal">
-              通過 {result.passed}/{result.total} 組測資
-            </span>
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {result.results.map((r) => (
-              <span
-                key={r.index}
-                className={`rounded-full px-2 py-0.5 text-xs ${
-                  r.verdict === "AC" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
-                }`}
-              >
-                #{r.index} {r.verdict}
-                {r.timeMs != null ? ` ${r.timeMs}ms` : ""}
-              </span>
-            ))}
-          </div>
-          {result.compileError && (
-            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
-              {result.compileError}
-            </pre>
-          )}
-        </div>
-      )}
+      {result && <JudgeResultPanel result={result} />}
+      <SolutionUnlock problemId={problemId} failedAttempts={failedAttempts} ac={ac} />
     </div>
   );
 }
@@ -430,7 +440,14 @@ function JudgeSection({
   onPassed: () => void;
 }) {
   const problemIds = lesson.judgeProblemIds;
-  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [codes, setCodes] = useState<Record<string, string>>(() => {
+    const drafts: Record<string, string> = {};
+    for (const id of problemIds) {
+      const draft = loadDraft(`judge:${id}`, profileId);
+      if (draft != null) drafts[id] = draft;
+    }
+    return drafts;
+  });
   const [acMap, setAcMap] = useState<Record<string, boolean>>({});
   const [saveError, setSaveError] = useState("");
   const restoredRef = useRef(false);
@@ -449,6 +466,7 @@ function JudgeSection({
       setCodes((prev) => ({ ...saved, ...prev }));
     }
     if (record.passed) completionSentRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record]);
 
   const saveAttempt = useCallback(
@@ -519,6 +537,16 @@ function JudgeSection({
           {problemIds.length} 題。
           {allAc && <span className="ml-2 font-bold text-green-700">全部通過，本課完成！</span>}
         </p>
+        {allAc && lesson.number < 20 && LESSONS[lesson.number] && (
+          <p className="mt-2">
+            <Link
+              to={`/learn/${LESSONS[lesson.number].id}`}
+              className="font-medium text-blue-700 underline"
+            >
+              前往第 {lesson.number + 1} 課：{LESSONS[lesson.number].title} →
+            </Link>
+          </p>
+        )}
         {!profileId && (
           <p className="mt-2 text-sm text-amber-700">
             請先建立帳號，判題與完成進度才會記在你的帳號上。
@@ -532,7 +560,12 @@ function JudgeSection({
           problemId={id}
           index={i}
           code={codes[id] ?? JUDGE_STARTER}
-          onCodeChange={(code) => setCodes((prev) => ({ ...prev, [id]: code }))}
+          hint={lesson.judgeHints[id]}
+          profileId={profileId}
+          onCodeChange={(code) => {
+            saveDraft(`judge:${id}`, profileId, code);
+            setCodes((prev) => ({ ...prev, [id]: code }));
+          }}
           onAcChange={handleAcChange}
           onAttempt={handleAttempt}
         />
@@ -584,11 +617,11 @@ function SimTaskSection({
     if (statusRef.current) statusRef.current.textContent = state.statusText();
   }, []);
 
-  // 初始畫面（未執行先看場景）與換課重置。
+  // 初始畫面（未執行先看場景）與換課重置；有未送出草稿先還原草稿。
   useEffect(() => {
     restoredRef.current = false;
     codeDirtyRef.current = false;
-    setCode(task.starter);
+    setCode(loadDraft(`lesson:${lesson.id}:sim`, profileId) ?? task.starter);
     setError("");
     setResult(null);
     setSaveError("");
@@ -599,6 +632,7 @@ function SimTaskSection({
       runnerRef.current?.terminate();
       runnerRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task, drawState]);
 
   // 還原上次保存的程式與嘗試次數（學員已開始編輯就不覆蓋）。
@@ -606,7 +640,14 @@ function SimTaskSection({
     if (!record || restoredRef.current) return;
     restoredRef.current = true;
     setAttempts(record.attempts);
-    if (record.code && !codeDirtyRef.current) setCode(record.code);
+    // 草稿（未送出編輯）優先於後端保存版，不覆蓋學員寫到一半的程式。
+    if (
+      record.code &&
+      !codeDirtyRef.current &&
+      loadDraft(`lesson:${lesson.id}:sim`, profileId) == null
+    ) {
+      setCode(record.code);
+    }
   }, [record]);
 
   const stop = useCallback(() => {
@@ -760,6 +801,7 @@ function SimTaskSection({
         value={code}
         onChange={(v) => {
           codeDirtyRef.current = true;
+          saveDraft(`lesson:${lesson.id}:sim`, profileId, v);
           setCode(v);
         }}
         rows={18}
@@ -785,13 +827,17 @@ function SimTaskSection({
         </button>
         <button
           onClick={() => {
-            codeDirtyRef.current = true;
-            setCode(task.starter);
+            if (window.confirm("還原範本會清掉目前編輯的程式（草稿也會清除），確定嗎？")) {
+              codeDirtyRef.current = true;
+              clearDraft(`lesson:${lesson.id}:sim`, profileId);
+              setCode(task.starter);
+            }
           }}
           className="rounded-xl border px-4 py-2 text-sm"
         >
           還原範本
         </button>
+        <span className="text-xs text-muted-foreground">編輯會自動保存草稿，重新整理不會消失。</span>
         {!profileId && (
           <span className="text-xs text-amber-700">
             未登入可練習，但驗收結果不會保存；請先建立帳號。
@@ -829,6 +875,13 @@ function SimTaskSection({
         <summary className="cursor-pointer font-medium">提示</summary>
         <p className="mt-2 text-slate-600">{task.hint}</p>
       </details>
+      <div>
+        <AiDebugLink
+          problemId={`第 ${lesson.number} 課模擬驗收`}
+          title={lesson.title}
+          code={code}
+        />
+      </div>
     </section>
   );
 }

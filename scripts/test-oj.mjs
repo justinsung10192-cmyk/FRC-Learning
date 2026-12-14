@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
 import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 import { OJ_PROBLEMS } from "../worker/src/oj-problems.js";
-import { LESSON_PROBLEMS } from "../worker/src/lesson-problems.js";
+import { ROBOT_PROBLEMS } from "../worker/src/robot-problems.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0, failed = 0;
@@ -55,7 +55,7 @@ globalThis.fetch = async (url, init) => {
   if (judgeMode === "down") throw new Error("network down");
   const body = JSON.parse(init.body);
   const stdin = Buffer.from(body.stdin, "base64").toString();
-  const test = [...OJ_PROBLEMS, ...LESSON_PROBLEMS].flatMap((p) => p.tests).find((t) => t.input === stdin);
+  const test = [...OJ_PROBLEMS, ...ROBOT_PROBLEMS].flatMap((p) => p.tests).find((t) => t.input === stdin);
   const b64 = (s) => Buffer.from(s).toString("base64");
   const payloads = {
     ac: { status: { id: 3 }, stdout: b64(test ? test.output : ""), time: "0.05" },
@@ -108,6 +108,14 @@ for (const [mode, expect] of [["ac", "AC"], ["wa", "WA"], ["ce", "CE"], ["re", "
     `status=${r.status} verdict=${r.data?.verdict} passed=${r.data?.passed}/${r.data?.total}`);
   if (mode === "ac") check("AC 全組通過", r.data.passed === r.data.total && r.data.total === problem.tests.length);
   if (mode === "ce") check("CE 附編譯錯誤訊息", typeof r.data.compileError === "string" && r.data.compileError.includes("error"));
+  if (mode === "wa") check("WA 附第一組失敗測資 input/expected/actual",
+    r.data.failure && r.data.failure.index === 1 &&
+    r.data.failure.input === problem.tests[0].input.slice(0, 500) &&
+    r.data.failure.expected === problem.tests[0].output.slice(0, 500) &&
+    r.data.failure.actual === "999999\n", JSON.stringify(r.data.failure));
+  if (mode === "re") check("RE 附 stderr 摘要",
+    typeof r.data.runtimeError === "string" && r.data.runtimeError.includes("Exception in thread main"),
+    JSON.stringify(r.data.runtimeError));
 }
 {
   const row = db.prepare("SELECT COUNT(*) AS n FROM oj_submissions").get();
@@ -161,30 +169,59 @@ console.log("\n== 統計與管理員摘要 ==");
 }
 
 
-console.log("\n== 課程練習判題（lesson-*） ==");
+console.log("\n== 舊 lesson-* 題已移除 ==");
 {
-  check("課程題庫 56 題", LESSON_PROBLEMS.length === 56);
-  const lp = LESSON_PROBLEMS[0];
   const list = await call("GET", "/api/oj/problems", undefined, asUser);
-  check("OJ 列表仍只有 30 題、不含課程題",
+  check("OJ 列表仍只有 30 題、不含 lesson-",
     list.data.problems.length === OJ_PROBLEMS.length &&
     !list.data.problems.some((p) => p.id.startsWith("lesson-")));
-  const d = await call("GET", `/api/oj/problems/${lp.id}`, undefined, asUser);
-  check("課程題詳情 200 含範例", d.status === 200 && d.data.problem.samples.length === 2);
-  const draw = JSON.stringify(d.data);
-  check("課程題詳情不含隱藏測資與參考解",
-    !draw.includes('"tests"') && !draw.includes('"solution"') && !draw.includes("public class Main"));
+  check("lesson 題詳情 404",
+    (await call("GET", "/api/oj/problems/lesson-java-1-ex1", undefined, asUser)).status === 404);
   clearSubs(); judgeMode = "ac";
-  const ac = await call("POST", "/api/oj/submit", { problemId: lp.id, code }, asUser);
-  check("課程題 AC", ac.status === 200 && ac.data.verdict === "AC" && ac.data.passed === lp.tests.length,
-    `status=${ac.status} verdict=${ac.data?.verdict}`);
-  clearSubs(); judgeMode = "wa";
-  const wa = await call("POST", "/api/oj/submit", { problemId: lp.id, code }, asUser);
-  check("課程題 WA", wa.status === 200 && wa.data.verdict === "WA");
+  check("lesson 題送出 404",
+    (await call("POST", "/api/oj/submit", { problemId: "lesson-java-1-ex1", code }, asUser)).status === 404);
+  check("lesson 題 solution 404",
+    (await call("GET", "/api/oj/problems/lesson-java-1-ex1/solution", undefined, asUser)).status === 404);
   const summary = await call("GET", "/api/oj/admin-summary", undefined, { "Authorization": "Bearer test-token-a1" });
-  check("管理員摘要課程 AC 分開計",
-    summary.status === 200 && summary.data.totalLessonProblems === 56 &&
-    summary.data.summary.some((r) => r.profile_id === "u1" && r.lesson_ac_problems === 0 && r.ac_problems === 0));
+  check("admin-summary 不再回 totalLessonProblems",
+    summary.status === 200 && !("totalLessonProblems" in summary.data) &&
+    summary.data.totalProblems === OJ_PROBLEMS.length);
+}
+
+console.log("\n== 參考解解鎖（失敗 >=5 或已 AC） ==");
+{
+  clearSubs();
+  const locked0 = await call("GET", `/api/oj/problems/${problem.id}/solution`, undefined, asUser);
+  check("0 次失敗 solution 403 附 failedAttempts=0",
+    locked0.status === 403 && locked0.data.failedAttempts === 0 &&
+    locked0.data.requiredFailedAttempts === 5 && !JSON.stringify(locked0.data).includes("public class Main"),
+    JSON.stringify(locked0.data));
+  const ins = db.prepare("INSERT INTO oj_submissions (id, profile_id, profile_name, problem_id, verdict, passed, total, code, created_at) VALUES (?, 'u1', '學員一', ?, ?, 0, 1, 'x', ?)");
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < 4; i++) ins.run(`fail-${i}`, problem.id, "WA", nowIso);
+  const locked4 = await call("GET", `/api/oj/problems/${problem.id}/solution`, undefined, asUser);
+  check("4 次失敗仍 403、failedAttempts=4",
+    locked4.status === 403 && locked4.data.failedAttempts === 4);
+  ins.run("fail-4", problem.id, "CE", nowIso);
+  const unlocked = await call("GET", `/api/oj/problems/${problem.id}/solution`, undefined, asUser);
+  check("5 次失敗解鎖 solution",
+    unlocked.status === 200 && unlocked.data.solution === problem.solution &&
+    unlocked.data.failedAttempts === 5 && unlocked.data.unlocked === true);
+  const p2 = OJ_PROBLEMS[1];
+  ins.run("ac-1", p2.id, "AC", nowIso);
+  const acUnlocked = await call("GET", `/api/oj/problems/${p2.id}/solution`, undefined, asUser);
+  check("已 AC 解鎖 solution", acUnlocked.status === 200 && acUnlocked.data.solution === p2.solution);
+  const rb = ROBOT_PROBLEMS[0];
+  const rbLocked = await call("GET", `/api/oj/problems/${rb.id}/solution`, undefined, asUser);
+  check("rb 題未解鎖 403", rbLocked.status === 403 && rbLocked.data.failedAttempts === 0);
+  for (let i = 0; i < 5; i++) ins.run(`rb-fail-${i}`, rb.id, "RE", nowIso);
+  const rbUnlocked = await call("GET", `/api/oj/problems/${rb.id}/solution`, undefined, asUser);
+  check("rb 題 5 次失敗解鎖 solution",
+    rbUnlocked.status === 200 && rbUnlocked.data.solution === rb.solution);
+  check("不存在題目 solution 404",
+    (await call("GET", "/api/oj/problems/nope-404/solution", undefined, asUser)).status === 404);
+  check("未登入 solution 401",
+    (await call("GET", `/api/oj/problems/${problem.id}/solution`)).status === 401);
 }
 
 globalThis.fetch = realFetch;

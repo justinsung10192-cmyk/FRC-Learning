@@ -16,7 +16,7 @@ import { displayRoleOf, RoleBadge } from "@/components/role-badge";
 type Mode = "login" | "register";
 
 export default function Account() {
-  const { profile, login, register, logout, refresh, disabledReason } = useProfile();
+  const { profile, loading, login, register, logout, refresh, disabledReason } = useProfile();
   const [searchParams] = useSearchParams();
   const [mode, setMode] = useState<Mode>(() => (searchParams.get("mode") === "register" ? "register" : "login"));
   const [name, setName] = useState("");
@@ -56,7 +56,6 @@ export default function Account() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "操作失敗，請稍後再試";
       setError(msg);
-      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -77,20 +76,37 @@ export default function Account() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "更新失敗，請稍後再試";
       setMemberError(msg);
-      toast.error(msg);
     } finally {
       setSavingMember(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
           <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與程式教學</h1>
           <p className="mt-1 text-sm text-muted-foreground">隊務管理與 FRC 程式教學平台</p>
           <Link to="/" className="mt-2 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">← 回官方網站</Link>
         </div>
+
+        {loading && !profile ? (
+          <Card className="rounded-2xl">
+            <CardContent className="flex flex-col items-center gap-3 p-8">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              <p className="text-sm text-muted-foreground">確認登入狀態中…</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+        {searchParams.get("notice") === "upgrade" && !profile && (
+          <Card className="rounded-2xl border-amber-300">
+            <CardContent className="p-4 text-sm">
+              你的舊帳號尚未設定密碼，無法直接登入。請切換到「註冊新帳號」，用原
+              Email 設定新密碼並輸入管理者提供的加入金鑰，即可啟用帳號；有問題請聯絡管理者。
+            </CardContent>
+          </Card>
+        )}
 
         {disabledReason && (
           <Card className="rounded-2xl border-destructive/50">
@@ -219,7 +235,8 @@ export default function Account() {
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="account-email">Email</Label>
-                  <Input id="account-email" type="email" required autoFocus={mode === "login"}
+                  <Input id="account-email" type="email" required
+                    autoFocus={mode === "login" && typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
                     placeholder="例如：name@example.com" value={email}
                     onChange={(e) => setEmail(e.target.value)} className="rounded-xl" />
                 </div>
@@ -264,6 +281,8 @@ export default function Account() {
               </p>
             </CardContent>
           </Card>
+        )}
+          </>
         )}
       </div>
     </div>

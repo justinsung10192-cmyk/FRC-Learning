@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { formatDate, formatDuration } from "@/lib/format";
 import type { AttendanceLog, Profile } from "@/lib/types";
 

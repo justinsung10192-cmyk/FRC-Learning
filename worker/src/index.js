@@ -1,5 +1,5 @@
 // FRC 程式教學網站後端：Cloudflare Workers + D1
-// API：profiles、assignments、submissions、progress、settings、attempts
+// API：profiles、assignments、submissions、progress、settings
 // 帳號：Email 驗證碼註冊 + 密碼登入（PBKDF2），opaque session token（Bearer）鑑權；
 // 第一個建立的帳號固定為初始管理者。舊免密碼帳號登入時強制走驗證碼更新流程。
 // 寄信可插拔：設定 RESEND_API_KEY + EMAIL_FROM 後自動寄碼；未設定時管理者在管理頁看碼轉交。
@@ -9,7 +9,6 @@
 // 不會寫入孤兒資料；未預期的資料庫錯誤一律回通用 500，不洩漏內部錯誤細節。
 
 import { OJ_PROBLEMS } from "./oj-problems.js";
-import { LESSON_PROBLEMS } from "./lesson-problems.js";
 import { ROBOT_PROBLEMS } from "./robot-problems.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
@@ -80,8 +79,13 @@ function sceneDataTooLarge(sceneData) {
   return sceneData != null && JSON.stringify(sceneData).length > SCENE_DATA_MAX_CHARS;
 }
 
-function isStringArray(v, maxItem = 200) {
-  return Array.isArray(v) && v.every((x) => typeof x === "string" && x.length <= maxItem);
+function isStringArray(v, maxItem = 200, maxCount = 200) {
+  return Array.isArray(v) && v.length <= maxCount && v.every((x) => typeof x === "string" && x.length <= maxItem);
+}
+
+// 大型 JSON 欄位大小上限（字元數）：避免單一請求把超大物件塞進 D1。
+function jsonTooLarge(v, maxChars) {
+  return v != null && JSON.stringify(v).length > maxChars;
 }
 
 function parseJsonText(text, fallback) {
@@ -107,7 +111,8 @@ async function isOfficer(env, profileId) {
 function isBot(request, env) {
   const secret = env.BOT_SECRET;
   if (!secret) return false;
-  return request.headers.get("X-Bot-Secret") === secret;
+  // timingSafeEqual 定義於下方登入系統段（function 宣告會 hoist）。
+  return timingSafeEqual(request.headers.get("X-Bot-Secret"), secret);
 }
 
 // ---- 登入系統（Email 驗證碼 + 密碼 + opaque session token）----
@@ -420,7 +425,7 @@ async function teamKeyMatches(env, supplied) {
 }
 
 
-// ---- Drive 上傳共用 helper（drive/upload 與 bot-ingest 共用） ----
+// ---- Drive 上傳共用 helper（bot-ingest 使用；瀏覽器上傳走 resumable session） ----
 // 用 env 的 GOOGLE_CLIENT_ID／GOOGLE_CLIENT_SECRET／GOOGLE_REFRESH_TOKEN 換 access token，
 // 再以 multipart 上傳到 Drive，成功後設 anyone-reader（沿用 B 的行為）。
 // 缺少任一 secret 時丟出 { status: 503 } 標記，由呼叫端回通用 503，不洩漏細節。
@@ -585,8 +590,15 @@ async function createDriveUploadSession(env, { fileName, fileType, fileSize, ori
   return sessionUrl;
 }
 
-// 瀏覽器直傳完成後呼叫：設 anyone-reader 權限並回傳檔案 metadata，
-// 回傳形狀與舊 /api/drive/upload 相同，前端既有流程幾乎不用改。
+// finalize 歸屬／新近驗證：避免任何登入者拿任意既有 fileId 呼叫 finalize
+// 把不屬於本次上傳的檔案設成 anyone-reader。檢查（全部通過才設權限）：
+// 1) 檔案存在且未被丟進垃圾桶；2) createdTime 在近 7 天內（直傳完成後
+//    立即 finalize 的正常流程遠在此窗內；大檔上傳數小時亦不受影響）；
+// 3) 有設定 GOOGLE_DRIVE_FOLDER_ID 時，parents 必須包含該資料夾
+//    （upload-session 建立的檔案必在此資料夾）；
+// 4) 檔案尚未被課程條目或隊伍繳交引用（已被引用代表不是本次新上傳，
+//    重複 finalize 不應再改權限；正常流程是 finalize 後才建立引用）。
+const DRIVE_FINALIZE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 async function finalizeDriveUpload(env, fileId) {
   if (driveNotConfigured(env)) {
     const err = new Error("drive not configured");
@@ -594,9 +606,8 @@ async function finalizeDriveUpload(env, fileId) {
     throw err;
   }
   const accessToken = await getDriveAccessToken(env);
-  await setDriveAnyoneReader(accessToken, fileId);
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink,createdTime,parents,trashed`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   const file = await res.json().catch(() => ({}));
@@ -605,7 +616,61 @@ async function finalizeDriveUpload(env, fileId) {
     err.status = res.status === 404 ? 404 : 500;
     throw err;
   }
+  const reject = (status) => {
+    const err = new Error("drive finalize rejected");
+    err.status = status;
+    throw err;
+  };
+  if (file.trashed) reject(404);
+  const createdMs = Date.parse(file.createdTime || "");
+  // 允許 1 天時鐘誤差的未來時間；查不到建立時間一律拒絕。
+  if (!Number.isFinite(createdMs) || createdMs < Date.now() - DRIVE_FINALIZE_MAX_AGE_MS ||
+      createdMs > Date.now() + 24 * 60 * 60 * 1000) reject(403);
+  if (env.GOOGLE_DRIVE_FOLDER_ID &&
+      !(Array.isArray(file.parents) && file.parents.includes(env.GOOGLE_DRIVE_FOLDER_ID))) reject(403);
+  if (Number(file.size) > DRIVE_UPLOAD_MAX_BYTES) reject(403);
+  if (env.DB) {
+    const referencedCourse = await env.DB.prepare(
+      "SELECT id FROM courses WHERE drive_file_id = ? LIMIT 1").bind(fileId).first();
+    const referencedSubmission = referencedCourse ? null : await env.DB.prepare(
+      "SELECT id FROM team_submissions WHERE drive_images IS NOT NULL AND instr(drive_images, ?) > 0 LIMIT 1"
+    ).bind(fileId).first();
+    if (referencedCourse || referencedSubmission) reject(409);
+  }
+  await setDriveAnyoneReader(accessToken, fileId);
   return driveResultFromFile(file);
+}
+
+// upload-session 每人頻率限制：借用 auth_rate 表（kind='drive_upload'，
+// email 欄存 profile id），fail_count 為目前 1 小時窗內的建立次數、
+// last_at 為窗起點、locked_until 為超限後的鎖定截止。每人每小時 30 次，
+// 正常上傳（課程影片／作業圖片）遠低於此；超限回 429。
+const DRIVE_SESSION_LIMIT = 30;
+const DRIVE_SESSION_WINDOW_MS = 60 * 60 * 1000;
+async function checkDriveSessionRate(env, profileId) {
+  const now = Date.now();
+  // authRateRow 不回 last_at（窗起點），這裡自行查詢。
+  const row = await env.DB.prepare(
+    "SELECT fail_count, locked_until, last_at FROM auth_rate WHERE email = ? AND kind = 'drive_upload'"
+  ).bind(profileId).first();
+  if (row && isLocked(row)) return false;
+  const windowStart = row ? Date.parse(row.last_at) : NaN;
+  if (!row || !Number.isFinite(windowStart) || now - windowStart >= DRIVE_SESSION_WINDOW_MS) {
+    await env.DB.prepare(
+      "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, 'drive_upload', 1, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET fail_count = 1, locked_until = NULL, last_at = excluded.last_at"
+    ).bind(profileId, new Date(now).toISOString()).run();
+    return true;
+  }
+  if (row.fail_count >= DRIVE_SESSION_LIMIT) {
+    await env.DB.prepare(
+      "UPDATE auth_rate SET locked_until = ? WHERE email = ? AND kind = 'drive_upload'"
+    ).bind(new Date(now + DRIVE_SESSION_WINDOW_MS).toISOString(), profileId).run();
+    return false;
+  }
+  await env.DB.prepare(
+    "UPDATE auth_rate SET fail_count = fail_count + 1 WHERE email = ? AND kind = 'drive_upload'"
+  ).bind(profileId).run();
+  return true;
 }
 
 // ---- Web Push：WebCrypto VAPID JWT（不用 web-push 套件） ----
@@ -714,22 +779,38 @@ async function encryptPushPayload(sub, plaintext) {
   return concatBytes(header, ciphertext);
 }
 
+// 推播訂閱 endpoint 驗證：只接受 https 且 host 為已知推播服務，
+// 避免訂閱被當成 SSRF／任意 URL 的 POST 目標（sendPushToSubs 會對
+// endpoint 發 POST 並帶 VAPID Authorization）。keys 須為合法 base64url：
+// p256dh 解碼後 65 bytes 且首 byte 0x04（未壓縮 P-256 公鑰），
+// auth 解碼後至少 16 bytes（RFC 8291 auth secret）。
+const PUSH_ENDPOINT_HOSTS = ["fcm.googleapis.com", "web.push.apple.com"];
+const PUSH_ENDPOINT_SUFFIXES = [".push.services.mozilla.com", ".notify.windows.com", ".wns.windows.com"];
+function isValidPushEndpoint(endpoint) {
+  let u;
+  try { u = new URL(endpoint); } catch { return false; }
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  return PUSH_ENDPOINT_HOSTS.includes(host) ||
+    host === "push.services.mozilla.com" ||
+    PUSH_ENDPOINT_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+function isValidPushKeys(p256dh, auth) {
+  const b64url = /^[A-Za-z0-9_-]+={0,2}$/;
+  if (!b64url.test(p256dh) || !b64url.test(auth)) return false;
+  try {
+    const pub = base64UrlDecode(p256dh);
+    const secret = base64UrlDecode(auth);
+    return pub.length === 65 && pub[0] === 0x04 && secret.length >= 16 && secret.length <= 64;
+  } catch {
+    return false;
+  }
+}
+
 // 對所有推播訂閱者發送一則 Web Push（/api/push/send 與 Discord 公告排程共用）。
 // 呼叫端須先確認 VAPID 金鑰已設定；失效訂閱（404/410）自動清除。
 async function sendPushToAll(env, notification) {
   const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions").all();
-  return sendPushToSubs(env, subs.results, notification);
-}
-
-// 推播給指定帳號（核准通知等）；無訂閱或未設定 VAPID 時回 sent=0，不丟錯。
-async function sendPushToProfiles(env, profileIds, notification) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || profileIds.length === 0) {
-    return { sent: 0, failed: 0, total: 0 };
-  }
-  const marks = profileIds.map(() => "?").join(",");
-  const subs = await env.DB.prepare(
-    `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE profile_id IN (${marks})`
-  ).bind(...profileIds).all();
   return sendPushToSubs(env, subs.results, notification);
 }
 
@@ -778,23 +859,14 @@ async function sendPushToSubs(env, subsList, { title, body, url }) {
 // 直接寫 DB，不經 app-settings API 的 key 白名單。
 const DISCORD_USER_AGENT = "FRC7526-AnnouncementPush (https://frc-learning.pages.dev, 1.0)";
 
-// 網站管理者發通知時，同步一則到 Discord 公告頻道。
-// Discord 失敗只記錄並回傳 false，不影響 Web Push 的結果。
-async function postDiscordAnnouncement(env, { title, body, url }) {
-  if (!env.DISCORD_TOKEN || !env.ANNOUNCEMENT_CHANNEL_ID) return false;
-
-  const lines = [`📢 ${title}`];
-  if (body) lines.push(body);
-  if (url && url !== "/") {
-    lines.push(/^https?:\/\//i.test(url)
-      ? url
-      : `https://frc-learning.pages.dev${url.startsWith("/") ? url : `/${url}`}`);
-  }
-  const content = lines.join("\n").slice(0, 2000);
-
+// 共用：POST 一則訊息到 Discord 頻道。allowed_mentions 關閉解析，
+// 避免標題／姓名含 @everyone 等字樣時誤觸全體提及。
+// Discord 失敗只記錄並回傳 false，不影響呼叫端主流程。
+async function postDiscordMessage(env, channelId, content, logLabel) {
+  if (!env.DISCORD_TOKEN || !channelId) return false;
   try {
     const res = await fetch(
-      `https://discord.com/api/v10/channels/${encodeURIComponent(env.ANNOUNCEMENT_CHANNEL_ID)}/messages`,
+      `https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages`,
       {
         method: "POST",
         headers: {
@@ -802,18 +874,30 @@ async function postDiscordAnnouncement(env, { title, body, url }) {
           "Content-Type": "application/json",
           "User-Agent": DISCORD_USER_AGENT
         },
-        body: JSON.stringify({ content })
+        body: JSON.stringify({ content: String(content).slice(0, 2000), allowed_mentions: { parse: [] } })
       }
     );
     if (!res.ok) {
-      console.error(`Discord 公告同步失敗：HTTP ${res.status}`);
+      console.error(`Discord ${logLabel}失敗：HTTP ${res.status}`);
       return false;
     }
     return true;
   } catch (err) {
-    console.error(`Discord 公告同步失敗：${err && err.message ? err.message : err}`);
+    console.error(`Discord ${logLabel}失敗：${err && err.message ? err.message : err}`);
     return false;
   }
+}
+
+// 網站管理者發通知時，同步一則到 Discord 公告頻道。
+async function postDiscordAnnouncement(env, { title, body, url }) {
+  const lines = [`📢 ${title}`];
+  if (body) lines.push(body);
+  if (url && url !== "/") {
+    lines.push(/^https?:\/\//i.test(url)
+      ? url
+      : `https://frc-learning.pages.dev${url.startsWith("/") ? url : `/${url}`}`);
+  }
+  return postDiscordMessage(env, env.ANNOUNCEMENT_CHANNEL_ID, lines.join("\n"), "公告同步");
 }
 
 // ---- Discord 簽到通知（簽到／簽退成功後同步到簽到頻道） ----
@@ -831,31 +915,7 @@ function formatTaipeiDateTime(date) {
 }
 
 async function postDiscordAttendance(env, content) {
-  if (!env.DISCORD_TOKEN || !env.ATTENDANCE_CHANNEL_ID) return false;
-
-  try {
-    const res = await fetch(
-      `https://discord.com/api/v10/channels/${encodeURIComponent(env.ATTENDANCE_CHANNEL_ID)}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bot ${env.DISCORD_TOKEN}`,
-          "Content-Type": "application/json",
-          "User-Agent": DISCORD_USER_AGENT
-        },
-        // allowed_mentions 關閉解析，避免姓名含 @everyone 等字樣時誤觸全體提及。
-        body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } })
-      }
-    );
-    if (!res.ok) {
-      console.error(`Discord 簽到通知失敗：HTTP ${res.status}`);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error(`Discord 簽到通知失敗：${err && err.message ? err.message : err}`);
-    return false;
-  }
+  return postDiscordMessage(env, env.ATTENDANCE_CHANNEL_ID, content, "簽到通知");
 }
 
 async function handleDiscordAnnouncementPush(env) {
@@ -930,9 +990,10 @@ const OJ_CODE_MAX_CHARS = 20000;
 const OJ_MIN_INTERVAL_MS = 10000;
 const OJ_DAILY_LIMIT = 100;
 
-// 課程練習題（lesson-*，舊相容）與實戰主線階段一判題題（rb-*）與 OJ 題庫共用判題接口；
-// /api/oj/problems 列表仍只回 OJ 30 題，lesson- 與 rb- 題不進列表。
-const ALL_OJ_PROBLEMS = [...OJ_PROBLEMS, ...LESSON_PROBLEMS, ...ROBOT_PROBLEMS];
+// 實戰主線階段一判題題（rb-*）與 OJ 題庫共用判題接口；
+// /api/oj/problems 列表仍只回 OJ 30 題，rb- 題不進列表。
+// （舊 lesson-* 56 題已移除；歷史 oj_submissions 紀錄保留不動。）
+const ALL_OJ_PROBLEMS = [...OJ_PROBLEMS, ...ROBOT_PROBLEMS];
 
 function ojB64Encode(str) {
   const bytes = new TextEncoder().encode(str);
@@ -1045,6 +1106,27 @@ function robotProgressSummary(rows) {
   return { byLesson, completedLessonIds, completedLessons: completedLessonIds.length, currentLessonId };
 }
 
+// Cron 清理過期認證資料（每分鐘跑，DELETE 皆以時間條件限定、量小）:
+// - sessions：已過期者（resolveCaller 本來就擋，清理只是回收空間）。
+// - email_codes：過期超過 48 小時者（保留 48 小時確保不影響
+//   createEmailCode 的 24 小時每日上限計數）。
+// - auth_rate：30 天未活動且未在鎖定期者（登入失敗升級計數 30 天後重置）。
+async function cleanupExpiredAuthData(env) {
+  if (!env.DB) return;
+  try {
+    const now = Date.now();
+    await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?")
+      .bind(new Date(now).toISOString()).run();
+    await env.DB.prepare("DELETE FROM email_codes WHERE expires_at <= ?")
+      .bind(new Date(now - 48 * 60 * 60 * 1000).toISOString()).run();
+    await env.DB.prepare(
+      "DELETE FROM auth_rate WHERE last_at <= ? AND (locked_until IS NULL OR locked_until <= ?)"
+    ).bind(new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString(), new Date(now).toISOString()).run();
+  } catch (err) {
+    console.error(`過期認證資料清理失敗：${err && err.message ? err.message : err}`);
+  }
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -1063,9 +1145,11 @@ export default {
     }
   },
 
-  // Cron Trigger（每分鐘）：Discord 公告頻道新訊息 → Web Push。
+  // Cron Trigger（每分鐘）：Discord 公告頻道新訊息 → Web Push，
+  // 並順手清理過期 sessions／email_codes／auth_rate（見 cleanupExpiredAuthData）。
   async scheduled(event, env) {
     await handleDiscordAnnouncementPush(env);
+    await cleanupExpiredAuthData(env);
   }
 };
 
@@ -1464,7 +1548,7 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
-  // ---- 進度與程式檢查紀錄 ----
+  // ---- 進度 ----
   if (request.method === "POST" && path === "/api/progress") {
     const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
@@ -1499,20 +1583,6 @@ async function handleFetch(request, env) {
       : env.DB.prepare("SELECT * FROM lesson_progress ORDER BY updated_at DESC");
     const rows = await query.all();
     return jsonResponse({ ok: true, progress: rows.results }, 200, request);
-  }
-
-  if (request.method === "POST" && path === "/api/attempts") {
-    const { caller } = await requireCaller(request, env);
-    const body = await readJson(request);
-    if (!requireFields(body, ["id", "lessonId"])) return errorResponse("缺少課程。", 400, request);
-    if (!isNonEmptyString(body.id, 128) || !isNonEmptyString(body.lessonId, 64)) return errorResponse("課程資料格式不正確。", 400, request);
-    const passedRaw = body.passed == null ? 0 : Number(body.passed);
-    const totalRaw = body.total == null ? 0 : Number(body.total);
-    if (Number.isNaN(passedRaw) || Number.isNaN(totalRaw) || !Number.isInteger(passedRaw) || !Number.isInteger(totalRaw) || passedRaw < 0 || totalRaw < 0 || passedRaw > totalRaw) return errorResponse("檢查結果格式不正確。", 400, request);
-    await env.DB.prepare(
-      "INSERT INTO code_attempts (id, lesson_id, profile_id, passed, total, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(body.id, body.lessonId, caller.id, passedRaw, totalRaw, body.createdAt || new Date().toISOString()).run();
-    return jsonResponse({ ok: true }, 201, request);
   }
 
   // ---- 環境設定 ----
@@ -1656,13 +1726,23 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
+  // 管理者授權碼兌換：比照 join_key 用 auth_rate(kind='admin_redeem') 鎖定，
+  // 5 次失敗起鎖定且時間倍增，避免已登入帳號暴力猜測授權碼。
   if (request.method === "POST" && path === "/api/admin/redeem") {
     const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
     if (!body || typeof body.code !== "string") return errorResponse("授權碼格式不正確。", 400, request);
     if (body.profileId && body.profileId !== caller.id) return errorResponse("只能為自己兌換管理者授權碼。", 403, request);
+    const redeemKey = normalizeEmail(caller.email) || caller.id;
+    if (isLocked(await authRateRow(env, redeemKey, "admin_redeem"))) {
+      return errorResponse("授權碼錯誤次數過多，請稍後再試。", 429, request);
+    }
     const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'admin_code'").first();
-    if (!row || !row.value || !timingSafeEqual(body.code, row.value)) return errorResponse("授權碼不正確。", 400, request);
+    if (!row || !row.value || !timingSafeEqual(body.code, row.value)) {
+      await recordAuthFailure(env, redeemKey, "admin_redeem");
+      return errorResponse("授權碼不正確。", 400, request);
+    }
+    await clearAuthFailures(env, redeemKey, "admin_redeem");
     await env.DB.prepare("UPDATE profiles SET role = 'admin' WHERE id = ?").bind(caller.id).run();
     return jsonResponse({ ok: true }, 200, request);
   }
@@ -1765,9 +1845,9 @@ async function handleFetch(request, env) {
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200) || !isNonEmptyString(body.meetingDate, 128)) return errorResponse("集會標題或日期格式不正確。", 400, request);
     if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("集會分類格式不正確。", 400, request);
-    if (body.attendees != null && !isStringArray(body.attendees)) return errorResponse("出席者格式不正確。", 400, request);
+    if (body.attendees != null && !isStringArray(body.attendees, 200, 200)) return errorResponse("出席者格式不正確（最多 200 人）。", 400, request);
     if (body.contentMarkdown != null && (typeof body.contentMarkdown !== "string" || body.contentMarkdown.length > 20000)) return errorResponse("會議紀錄過長（最多 20000 字）。", 400, request);
-    if (body.actionItems != null && (!Array.isArray(body.actionItems) || body.actionItems.some((a) => !isJsonObject(a) || typeof a.text !== "string" || a.text.length > 500))) return errorResponse("待辦事項格式不正確。", 400, request);
+    if (body.actionItems != null && (!Array.isArray(body.actionItems) || body.actionItems.length > 100 || jsonTooLarge(body.actionItems, 50000) || body.actionItems.some((a) => !isJsonObject(a) || typeof a.text !== "string" || a.text.length > 500))) return errorResponse("待辦事項格式不正確（最多 100 項）。", 400, request);
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     await env.DB.prepare(
@@ -1793,9 +1873,9 @@ async function handleFetch(request, env) {
     if (body.title != null && !isNonEmptyString(body.title, 200)) return errorResponse("集會標題格式不正確。", 400, request);
     if (body.meetingDate != null && !isNonEmptyString(body.meetingDate, 128)) return errorResponse("集會日期格式不正確。", 400, request);
     if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("集會分類格式不正確。", 400, request);
-    if (body.attendees != null && !isStringArray(body.attendees)) return errorResponse("出席者格式不正確。", 400, request);
+    if (body.attendees != null && !isStringArray(body.attendees, 200, 200)) return errorResponse("出席者格式不正確（最多 200 人）。", 400, request);
     if (body.contentMarkdown != null && (typeof body.contentMarkdown !== "string" || body.contentMarkdown.length > 20000)) return errorResponse("會議紀錄過長（最多 20000 字）。", 400, request);
-    if (body.actionItems != null && (!Array.isArray(body.actionItems) || body.actionItems.some((a) => !isJsonObject(a) || typeof a.text !== "string" || a.text.length > 500))) return errorResponse("待辦事項格式不正確。", 400, request);
+    if (body.actionItems != null && (!Array.isArray(body.actionItems) || body.actionItems.length > 100 || jsonTooLarge(body.actionItems, 50000) || body.actionItems.some((a) => !isJsonObject(a) || typeof a.text !== "string" || a.text.length > 500))) return errorResponse("待辦事項格式不正確（最多 100 項）。", 400, request);
     await env.DB.prepare(
       "UPDATE meetings SET title = COALESCE(?, title), meeting_date = COALESCE(?, meeting_date), category = COALESCE(?, category), attendees = COALESCE(?, attendees), content_markdown = COALESCE(?, content_markdown), action_items = COALESCE(?, action_items) WHERE id = ?"
     ).bind(
@@ -1892,8 +1972,9 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("提案標題格式不正確。", 400, request);
-    if (body.tags != null && !isStringArray(body.tags, 64)) return errorResponse("標籤格式不正確。", 400, request);
+    if (body.tags != null && !isStringArray(body.tags, 64, 20)) return errorResponse("標籤格式不正確（最多 20 個）。", 400, request);
     if (body.blocks != null && !isJsonObject(body.blocks)) return errorResponse("提案內容格式不正確。", 400, request);
+    if (jsonTooLarge(body.blocks, 100000)) return errorResponse("提案內容過大（上限約 100KB）。", 400, request);
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     await env.DB.prepare(
@@ -2039,34 +2120,9 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
-  // ---- Drive 上傳／刪除（multipart；無憑證回 503） ----
-  if (request.method === "POST" && path === "/api/drive/upload") {
-    const { error } = await requireCaller(request, env);
-    if (error) return error;
-    let form;
-    try {
-      form = await request.formData();
-    } catch {
-      return errorResponse("上傳內容格式不正確。", 400, request);
-    }
-    const file = form.get("file");
-    if (!file || typeof file.arrayBuffer !== "function" || file.size === 0) return errorResponse("缺少要上傳的檔案。", 400, request);
-    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-    const fileName = (typeof form.get("fileName") === "string" && form.get("fileName")) || file.name || "file";
-    const mimeType = (typeof form.get("fileType") === "string" && form.get("fileType")) || file.type || "application/octet-stream";
-    if (fileName.length > 500) return errorResponse("檔案名稱過長。", 400, request);
-    try {
-      const uploaded = await uploadToDrive(env, await file.arrayBuffer(), fileName, mimeType);
-      return jsonResponse({ ok: true, ...uploaded }, 200, request);
-    } catch (err) {
-      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-      return errorResponse("上傳到雲端硬碟失敗，請稍後再試。", 500, request);
-    }
-  }
-
   // ---- Drive resumable upload：建立 session（瀏覽器分段直傳 Google Drive） ----
   if (request.method === "POST" && path === "/api/drive/upload-session") {
-    const { error } = await requireCaller(request, env);
+    const { error, caller } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.fileName, 500)) return errorResponse("檔案名稱格式不正確（最多 500 字）。", 400, request);
@@ -2075,6 +2131,9 @@ async function handleFetch(request, env) {
     if (!Number.isInteger(body.fileSize) || body.fileSize <= 0) return errorResponse("檔案大小格式不正確。", 400, request);
     if (body.fileSize > DRIVE_UPLOAD_MAX_BYTES) return errorResponse("檔案太大，單一檔案上限為 20 GB。", 400, request);
     if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    if (!(await checkDriveSessionRate(env, caller.id))) {
+      return errorResponse("上傳次數太頻繁，請稍後再試。", 429, request);
+    }
     // Origin 讓 Google Drive 回 CORS 給瀏覽器直傳；只接受本站網域，其餘用正式網域。
     const requestOrigin = request.headers.get("Origin");
     const origin = requestOrigin && isAllowedOrigin(requestOrigin) ? requestOrigin : ALLOWED_ORIGINS[0];
@@ -2105,6 +2164,8 @@ async function handleFetch(request, env) {
     } catch (err) {
       if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
       if (err && err.status === 404) return errorResponse("找不到這個雲端硬碟檔案。", 404, request);
+      if (err && err.status === 403) return errorResponse("這個檔案不是剛上傳的檔案，無法完成上傳，請重新上傳。", 403, request);
+      if (err && err.status === 409) return errorResponse("這個檔案已被課程或繳交引用，無法重複完成上傳。", 409, request);
       return errorResponse("完成上傳失敗，請稍後再試。", 500, request);
     }
   }
@@ -2172,7 +2233,9 @@ async function handleFetch(request, env) {
     if (body.githubUrl != null && (typeof body.githubUrl !== "string" || body.githubUrl.length > 1000)) return errorResponse("繳交連結格式不正確。", 400, request);
     if (body.githubBranch != null && (typeof body.githubBranch !== "string" || body.githubBranch.length > 200)) return errorResponse("分支名稱格式不正確。", 400, request);
     if (body.githubMeta != null && !isJsonObject(body.githubMeta)) return errorResponse("繳交資料格式不正確。", 400, request);
+    if (jsonTooLarge(body.githubMeta, 20000)) return errorResponse("繳交資料過大（上限約 20KB）。", 400, request);
     if (body.driveImages != null && !isJsonObject(body.driveImages)) return errorResponse("繳交圖片格式不正確。", 400, request);
+    if (jsonTooLarge(body.driveImages, 20000)) return errorResponse("繳交圖片資料過大（上限約 20KB）。", 400, request);
     if (body.textContent != null && (typeof body.textContent !== "string" || body.textContent.length > 20000)) return errorResponse("文字繳交過長（最多 20000 字）。", 400, request);
     if (caller.id !== body.profileId && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
       return errorResponse("只能為自己繳交作業。", 403, request);
@@ -2229,6 +2292,9 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.profileId, 128) || !isNonEmptyString(body.endpoint, 1000) || !isNonEmptyString(body.p256dh, 500) || !isNonEmptyString(body.auth, 500)) {
+      return errorResponse("訂閱資料格式不正確。", 400, request);
+    }
+    if (!isValidPushEndpoint(body.endpoint) || !isValidPushKeys(body.p256dh, body.auth)) {
       return errorResponse("訂閱資料格式不正確。", 400, request);
     }
     if (caller.id !== body.profileId && caller.role !== "admin") return errorResponse("只能為自己建立推播訂閱。", 403, request);
@@ -2293,6 +2359,8 @@ async function handleFetch(request, env) {
     const fileType = (typeof form.get("fileType") === "string" && form.get("fileType").trim()) || "audio/webm";
     const file = form.get("file");
     if (!file || typeof file.arrayBuffer !== "function" || file.size === 0) return errorResponse("缺少音訊檔案。", 400, request);
+    // multipart 會把整包檔案載入 Worker 記憶體，上限 100MB（錄音遠低於此）。
+    if (file.size > 100 * 1024 * 1024) return errorResponse("音訊檔案太大（上限 100MB）。", 413, request);
     if (title.length > 200 || fileName.length > 500) return errorResponse("檔案名稱過長。", 400, request);
     if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
     try {
@@ -2311,11 +2379,12 @@ async function handleFetch(request, env) {
 
   // ---- 整併版設定（只允許 github_repo、admin_code 兩個 key） ----
   if (request.method === "GET" && path === "/api/app-settings") {
-    const rows = await env.DB.prepare("SELECT key, value FROM app_settings").all();
+    // 白名單回傳：只露 github_repo 與 admin_code（遮罩為空字串）；
+    // team_join_key、discord_* 等內部設定一律不外露。
+    const rows = await env.DB.prepare(
+      "SELECT key, value FROM app_settings WHERE key IN ('github_repo', 'admin_code')").all();
     const settings = {};
-    // discord_* 為排程內部狀態（如公告 last seen），不對外露出。
     for (const row of rows.results) {
-      if (row.key.startsWith("discord_") || row.key === TEAM_KEY_SETTING) continue;
       settings[row.key] = row.key === "admin_code" ? "" : row.value;
     }
     return jsonResponse({ ok: true, settings }, 200, request);
@@ -2336,6 +2405,7 @@ async function handleFetch(request, env) {
       const raw = body[key];
       if (typeof raw !== "string" || raw.length === 0 || raw.length > 200) return errorResponse("設定格式不正確。", 400, request);
       if (key === "github_repo" && !/^[^/\s]+\/[^/\s]+$/.test(raw.trim())) return errorResponse("設定格式不正確。", 400, request);
+      if (key === "admin_code" && raw.trim().length < 12) return errorResponse("管理者授權碼至少需要 12 個字。", 400, request);
       await env.DB.prepare(
         "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
       ).bind(key, raw.trim(), new Date().toISOString()).run();
@@ -2530,13 +2600,41 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true, problem: ojPublicProblem(problem), mySubmissions }, 200, request);
   }
 
+  // 參考解解鎖：該使用者對該題失敗送出 >= 5 次（WA/CE/RE/TLE 皆計）
+  // 或已 AC，才回傳 solution；未解鎖回 403 並附目前失敗次數。oj/rb 題皆適用。
+  const ojSolutionMatch = path.match(/^\/api\/oj\/problems\/([^/]+)\/solution$/);
+  if (request.method === "GET" && ojSolutionMatch) {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const problem = ALL_OJ_PROBLEMS.find((p) => p.id === decodeURIComponent(ojSolutionMatch[1]));
+    if (!problem || typeof problem.solution !== "string" || !problem.solution) {
+      return errorResponse("找不到這道題目。", 404, request);
+    }
+    const stats = await env.DB.prepare(
+      "SELECT SUM(CASE WHEN verdict = 'AC' THEN 1 ELSE 0 END) AS ac_count, SUM(CASE WHEN verdict <> 'AC' THEN 1 ELSE 0 END) AS failed_count FROM oj_submissions WHERE profile_id = ? AND problem_id = ?"
+    ).bind(caller.id, problem.id).first();
+    const failedAttempts = (stats && stats.failed_count) || 0;
+    const acCount = (stats && stats.ac_count) || 0;
+    if (acCount === 0 && failedAttempts < 5) {
+      return jsonResponse({
+        ok: false, error: "solution_locked",
+        message: `參考解尚未解鎖：失敗送出滿 5 次或通過本題後即可查看（目前失敗 ${failedAttempts} 次）。`,
+        failedAttempts, requiredFailedAttempts: 5, unlocked: false,
+      }, 403, request);
+    }
+    return jsonResponse({
+      ok: true, problemId: problem.id, solution: problem.solution,
+      failedAttempts, unlocked: true,
+    }, 200, request);
+  }
+
   if (request.method === "GET" && path === "/api/oj/admin-summary") {
     const { error } = await requireAdmin(request, env);
     if (error) return error;
     const rows = await env.DB.prepare(
       "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'lesson-%' THEN problem_id END) AS lesson_ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'rb-%' THEN problem_id END) AS robot_ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
     ).all();
-    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalLessonProblems: LESSON_PROBLEMS.length, totalRobotProblems: ROBOT_PROBLEMS.length }, 200, request);
+    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalRobotProblems: ROBOT_PROBLEMS.length }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/oj/submit") {
@@ -2560,10 +2658,15 @@ async function handleFetch(request, env) {
     if (last && now - Date.parse(last.created_at) < OJ_MIN_INTERVAL_MS) {
       return errorResponse("送出太頻繁，請等 10 秒再試。", 429, request);
     }
-    const taipeiToday = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    // 台北今日 00:00 對應的 UTC 範圍查詢（吃 profile_id+created_at 索引，
+    // 取代 date(created_at, '+8 hours') 的逐列函數計算）。
+    const taipeiNow = new Date(now + 8 * 3600 * 1000);
+    const dayStartMs = Date.UTC(
+      taipeiNow.getUTCFullYear(), taipeiNow.getUTCMonth(), taipeiNow.getUTCDate()
+    ) - 8 * 3600 * 1000;
     const todayCount = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM oj_submissions WHERE profile_id = ? AND date(created_at, '+8 hours') = ?"
-    ).bind(caller.id, taipeiToday).first();
+      "SELECT COUNT(*) AS n FROM oj_submissions WHERE profile_id = ? AND created_at >= ? AND created_at < ?"
+    ).bind(caller.id, new Date(dayStartMs).toISOString(), new Date(dayStartMs + 24 * 3600 * 1000).toISOString()).first();
     if (todayCount && todayCount.n >= OJ_DAILY_LIMIT) {
       return errorResponse(`今天送出次數已達上限（${OJ_DAILY_LIMIT} 次），明天再來練習。`, 429, request);
     }
@@ -2594,6 +2697,23 @@ async function handleFetch(request, env) {
     const compileError = verdict === "CE"
       ? (runs.find((r) => r.compileOutput)?.compileOutput || "").slice(0, 2000)
       : undefined;
+    // 判題回饋（學習系統用）：WA 回第一組失敗測資的 input/expected/actual，
+    // RE 回 stderr 摘要；各截斷 500 字，避免大測資灌爆回應。
+    const trunc500 = (v) => String(v ?? "").slice(0, 500);
+    let failure;
+    let runtimeError;
+    if (verdict === "WA") {
+      const i = results.findIndex((r) => r.verdict === "WA");
+      failure = {
+        index: i + 1,
+        input: trunc500(problem.tests[i].input),
+        expected: trunc500(problem.tests[i].output),
+        actual: trunc500(runs[i].stdout),
+      };
+    } else if (verdict === "RE") {
+      const i = results.findIndex((r) => r.verdict === "RE");
+      runtimeError = trunc500(runs[i].stderr) || "程式執行時發生錯誤（無錯誤訊息輸出）。";
+    }
 
     const submissionId = newId();
     const createdAt = new Date().toISOString();
@@ -2604,6 +2724,8 @@ async function handleFetch(request, env) {
     return jsonResponse({
       ok: true, submissionId, verdict, passed, total: results.length, results,
       ...(compileError ? { compileError } : {}),
+      ...(failure ? { failure } : {}),
+      ...(runtimeError ? { runtimeError } : {}),
     }, 200, request);
   }
 

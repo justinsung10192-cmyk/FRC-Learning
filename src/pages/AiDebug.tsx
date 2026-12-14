@@ -2,6 +2,7 @@
 // 只存瀏覽器 localStorage（key 名沿用 A 的 `frc.ai`），直接從瀏覽器 fetch 使用者自己的端點；
 // Key 絕不送後端、不進資料庫。
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 const LS_AI = "frc.ai";
 
@@ -25,6 +26,7 @@ function loadAiConfig(): AiConfig {
 }
 
 export default function AiDebug() {
+  const [searchParams] = useSearchParams();
   const [endpoint, setEndpoint] = useState("");
   const [keyInput, setKeyInput] = useState("");
   const [model, setModel] = useState("gpt-4o-mini");
@@ -40,6 +42,12 @@ export default function AiDebug() {
     setEndpoint(cfg.endpoint);
     setModel(cfg.model);
     setHasKey(Boolean(cfg.key));
+    // 從判題/課程頁帶題目上下文進來時預填問題與程式。
+    const q = searchParams.get("q");
+    const c = searchParams.get("code");
+    if (q) setQuestion(q);
+    if (c) setCode(c);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const save = () => {

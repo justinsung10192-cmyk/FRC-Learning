@@ -4,7 +4,9 @@
 // /api proxy → http://localhost:8787。正式站若用相對路徑，請求會被 Pages
 // 的 SPA fallback 回傳 index.html，整個 API 會靜默失效（2026-12-11 事故）。
 // 身分識別：Authorization: Bearer <session token>，token 存 localStorage frc.token；
-// 401（token 失效）清掉登入狀態導向 /account；403 upgrade_required 導向舊帳號更新。
+// 401（token 失效）清掉登入狀態導向 /account；403 upgrade_required（舊帳號
+// 尚無密碼）導向 /account 登入頁並以 ?notice=upgrade 顯示說明（Account 會讀取），
+// 不再導向 Account 不認得的 ?mode=upgrade（2026-12-14 修功能死路）。
 
 const RAW_BASE = import.meta.env.VITE_API_BASE as string | undefined;
 export const API_BASE = (RAW_BASE ?? "").trim() || "https://frc-learning-api.justinsung1019-2.workers.dev";
@@ -23,10 +25,13 @@ export function setToken(token: string | null) {
 export class ApiError extends Error {
   status: number;
   code: string | null;
-  constructor(message: string, status: number, code: string | null) {
+  /** 後端錯誤回應的完整 JSON（例如參考解未解鎖時的 failedAttempts）。 */
+  data: unknown;
+  constructor(message: string, status: number, code: string | null, data?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data ?? null;
   }
 }
 
@@ -39,7 +44,7 @@ function handleAuthFailure(path: string, status: number, code: string | null) {
   } else if (status === 403 && (code === "pending_approval" || code === "approval_rejected")) {
     if (window.location.pathname !== "/account") window.location.href = "/account";
   } else if (status === 403 && code === "upgrade_required") {
-    if (window.location.pathname !== "/account") window.location.href = "/account?mode=upgrade";
+    if (window.location.pathname !== "/account") window.location.href = "/account?notice=upgrade";
   }
 }
 
@@ -71,7 +76,7 @@ async function handleResponse<T>(res: Response, path: string): Promise<T> {
   if (!res.ok || body.ok === false) {
     const code = body.error && /^[a-z_]+$/.test(body.error) ? body.error : null;
     handleAuthFailure(path, res.status, code);
-    throw new ApiError(body.message || body.error || `請求失敗（HTTP ${res.status}）`, res.status, code);
+    throw new ApiError(body.message || body.error || `請求失敗（HTTP ${res.status}）`, res.status, code, data);
   }
   return data as T;
 }
@@ -104,15 +109,6 @@ export async function apiDelete<T>(path: string, body?: unknown): Promise<T> {
     method: "DELETE",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-}
-
-// multipart 上傳（Drive 上傳用）：不設 Content-Type，讓瀏覽器自動帶 boundary。
-export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
-  const headers: Record<string, string> = {};
-  const token = getToken();
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(resolveUrl(path), { method: "POST", headers, body: form });
-  return handleResponse<T>(res, path);
 }
 
 // Worker 回傳慣例是 { ok: true, <複數 key>: [...] }；整合階段若 Worker

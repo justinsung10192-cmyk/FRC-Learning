@@ -8,6 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OJ_CATEGORIES } from "./OjIndex";
+import { OJ_HINTS, OJ_LESSON_LINKS, OJ_ORDER } from "@/data/oj-hints";
+import {
+  AiDebugLink,
+  HintBox,
+  JudgeResultPanel,
+  SolutionUnlock,
+  VERDICT_LABEL,
+  type JudgeResultLike,
+} from "@/components/judge-help";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/code-draft";
+import { useProfile } from "@/context/ProfileContext";
 
 interface OjProblem {
   id: string;
@@ -32,31 +43,23 @@ interface MySubmission {
   created_at: string;
 }
 
-interface JudgeResult {
-  verdict: string;
-  passed: number;
-  total: number;
-  results: { index: number; verdict: string; timeMs: number | null }[];
-  compileError?: string;
-}
+type JudgeResult = JudgeResultLike;
 
 const STARTER = `import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        // 在這裡讀取輸入、計算、印出答案
+        // 讀輸入（依題目輸入說明，順序與型別要對）：
+        //   int n = sc.nextInt();       // 讀一個整數
+        //   double x = sc.nextDouble(); // 讀一個小數
+        //   String word = sc.next();    // 讀一個字串
+        // 計算後印出答案：
+        //   System.out.println(n);            // 印整數/字串並換行
+        //   System.out.printf("%.2f\\n", x);  // 印小數到第 2 位（位數照題目）
     }
 }
 `;
-
-const VERDICT_LABEL: Record<string, string> = {
-  AC: "AC 通過",
-  WA: "WA 答案錯誤",
-  CE: "CE 編譯錯誤",
-  RE: "RE 執行錯誤",
-  TLE: "TLE 逾時",
-};
 
 function verdictClass(v: string) {
   return v === "AC"
@@ -66,12 +69,15 @@ function verdictClass(v: string) {
 
 export default function OjProblemPage() {
   const { problemId } = useParams();
+  const { profile } = useProfile();
+  const profileId = profile?.id ?? null;
   const [problem, setProblem] = useState<OjProblem | null>(null);
   const [history, setHistory] = useState<MySubmission[]>([]);
   const [error, setError] = useState("");
   const [code, setCode] = useState(STARTER);
   const [judging, setJudging] = useState(false);
   const [result, setResult] = useState<JudgeResult | null>(null);
+  const [edited, setEdited] = useState(false);
 
   const load = useCallback(() => {
     if (!problemId) return;
@@ -81,11 +87,26 @@ export default function OjProblemPage() {
       .then((data) => {
         setProblem(data.problem);
         setHistory(data.mySubmissions ?? []);
+        setEdited((wasEdited) => {
+          if (!wasEdited) {
+            const draft = loadDraft(`judge:${data.problem.id}`, profileId);
+            const recent = (data.mySubmissions ?? [])[0]?.code;
+            if (draft != null) setCode(draft);
+            else if (recent) setCode(recent);
+          }
+          return wasEdited;
+        });
       })
       .catch((err: Error) => setError(err.message || "讀取題目失敗。"));
-  }, [problemId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [problemId, profileId]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    setEdited(false);
+    setResult(null);
+    setCode(STARTER);
+    load();
+  }, [load]);
 
   async function submit() {
     if (judging || !problem) return;
@@ -107,13 +128,19 @@ export default function OjProblemPage() {
     }
   }
 
+  function updateCode(next: string) {
+    setEdited(true);
+    if (problemId) saveDraft(`judge:${problemId}`, profileId, next);
+    setCode(next);
+  }
+
   function onEditorKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key !== "Tab") return;
     e.preventDefault();
     const el = e.currentTarget;
     const { selectionStart, selectionEnd } = el;
     const next = code.slice(0, selectionStart) + "    " + code.slice(selectionEnd);
-    setCode(next);
+    updateCode(next);
     requestAnimationFrame(() => {
       el.selectionStart = el.selectionEnd = selectionStart + 4;
     });
@@ -143,7 +170,25 @@ export default function OjProblemPage() {
           <Badge variant="secondary">{problem.difficulty}</Badge>
           {problem.tags.map((t) => <Badge key={t} variant="outline">{t}</Badge>)}
           <Badge variant="outline">共 {problem.testCount} 組測資</Badge>
+          {OJ_LESSON_LINKS[problem.id] && (
+            <Badge variant="outline">
+              對應第 {OJ_LESSON_LINKS[problem.id].lessonNumber} 課・建議
+              {OJ_LESSON_LINKS[problem.id].timing}練習
+            </Badge>
+          )}
         </div>
+        {OJ_LESSON_LINKS[problem.id] && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            這題對應實戰主線第 {OJ_LESSON_LINKS[problem.id].lessonNumber} 課，建議
+            {OJ_LESSON_LINKS[problem.id].timing}再來挑戰。
+            <Link
+              to={`/learn/${OJ_LESSON_LINKS[problem.id].lessonId}`}
+              className="ml-2 text-blue-600 underline"
+            >
+              前往第 {OJ_LESSON_LINKS[problem.id].lessonNumber} 課
+            </Link>
+          </p>
+        )}
       </div>
 
       <Card>
@@ -183,7 +228,7 @@ export default function OjProblemPage() {
         <CardContent className="space-y-3">
           <textarea
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => updateCode(e.target.value)}
             onKeyDown={onEditorKeyDown}
             spellCheck={false}
             className="h-80 w-full rounded-md border bg-background p-3 font-mono text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
@@ -194,33 +239,54 @@ export default function OjProblemPage() {
                 ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> 判題中（約 5–15 秒）…</>
                 : <><Play className="mr-2 h-4 w-4" /> 送出判題</>}
             </Button>
-            <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。</span>
+            <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。</span>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (window.confirm("還原範本會清掉目前的程式（草稿也會清除），確定嗎？")) {
+                  if (problemId) clearDraft(`judge:${problemId}`, profileId);
+                  setEdited(true);
+                  setCode(STARTER);
+                }
+              }}
+            >
+              還原範本
+            </Button>
+            <AiDebugLink problemId={problem.id} title={problem.title} code={code} verdict={result?.verdict} />
           </div>
+          <HintBox hint={OJ_HINTS[problem.id]} />
 
-          {result && (
-            <div className="space-y-2 rounded-md border p-3">
-              <p className="flex items-center gap-2 font-bold">
-                <Badge className={verdictClass(result.verdict)} variant="secondary">
-                  {VERDICT_LABEL[result.verdict] ?? result.verdict}
-                </Badge>
-                通過 {result.passed}/{result.total} 組測資
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {result.results.map((r) => (
-                  <Badge key={r.index} className={verdictClass(r.verdict)} variant="secondary">
-                    #{r.index} {r.verdict}{r.timeMs != null ? ` ${r.timeMs}ms` : ""}
-                  </Badge>
-                ))}
-              </div>
-              {result.compileError && (
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">
-                  {result.compileError}
-                </pre>
-              )}
-            </div>
-          )}
+          {result && <JudgeResultPanel result={result} />}
+          <SolutionUnlock
+            problemId={problem.id}
+            failedAttempts={history.filter((h) => h.verdict !== "AC").length}
+            ac={history.some((h) => h.verdict === "AC")}
+          />
         </CardContent>
       </Card>
+
+      {(() => {
+        const idx = OJ_ORDER.indexOf(problem.id);
+        const prevId = idx > 0 ? OJ_ORDER[idx - 1] : null;
+        const nextId = idx >= 0 && idx < OJ_ORDER.length - 1 ? OJ_ORDER[idx + 1] : null;
+        if (!prevId && !nextId) return null;
+        return (
+          <nav className="flex flex-wrap items-center justify-between gap-2">
+            {prevId ? (
+              <Link to={`/oj/${prevId}`} className="rounded-xl border px-4 py-2 text-sm">
+                ← 上一題 {prevId}
+              </Link>
+            ) : (
+              <span />
+            )}
+            {nextId && (
+              <Link to={`/oj/${nextId}`} className="rounded-xl border px-4 py-2 text-sm">
+                下一題 {nextId} →
+              </Link>
+            )}
+          </nav>
+        );
+      })()}
 
       {history.length > 0 && (
         <Card>
@@ -237,7 +303,7 @@ export default function OjProblemPage() {
                 </span>
                 <Button
                   variant="ghost" size="sm" className="h-6 px-2 text-xs"
-                  onClick={() => setCode(h.code)}
+                  onClick={() => updateCode(h.code)}
                 >
                   載入這份程式
                 </Button>

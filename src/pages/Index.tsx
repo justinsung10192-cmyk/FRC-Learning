@@ -14,15 +14,15 @@ import {
 import { useProfile } from "@/context/ProfileContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiGet, asArray } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { Meeting } from "@/lib/types";
 
 const QUICK_LINKS = [
-  { to: "/learn", title: "學習", desc: "FRC 程式課程", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+  { to: "/learn", title: "實戰主線", desc: "FRC 程式課程", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
   { to: "/ai", title: "AI 除錯", desc: "程式除錯助手", icon: Sparkles, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
   { to: "/attendance", title: "簽到", desc: "記錄出勤", icon: CalendarCheck, className: "bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300" },
-  { to: "/courses", title: "課程", desc: "學習教材", icon: BookOpen, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
+  { to: "/courses", title: "教材檔案", desc: "學習教材", icon: BookOpen, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
   { to: "/meetings", title: "集會", desc: "會議紀錄", icon: Users, className: "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300" },
   { to: "/brainstorming", title: "集思廣益", desc: "提案投票", icon: Lightbulb, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
   { to: "/assignments", title: "作業", desc: "繳交回饋", icon: ClipboardList, className: "bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300" },
@@ -38,11 +38,15 @@ export default function Index() {
   });
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // 修掉 B 的 bug：卡片寫「我的」卻查全站總數。簽到／繳交改查本人計數
   // （端點支援 ?profileId=），提案維持全站總數（卡片本就寫「提案總數」）。
   useEffect(() => {
     if (!profile) return;
+    setLoading(true);
+    setLoadError(null);
     void (async () => {
       try {
         const nowIso = new Date().toISOString();
@@ -63,12 +67,14 @@ export default function Index() {
         });
         setMeetings(meetings);
       } catch (err) {
+        // 載入失敗要顯示錯誤與重試，不可把統計假裝成 0。
         console.error(err);
+        setLoadError(err instanceof Error ? err.message : "載入失敗，請稍後再試。");
       } finally {
         setLoading(false);
       }
     })();
-  }, [profile]);
+  }, [profile, reloadKey]);
 
   const firstName = (profile?.name ?? "社員").split(/[\s　]+/)[0];
 
@@ -97,13 +103,26 @@ export default function Index() {
         </div>
       </div>
 
+      {loadError && !loading && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/50 p-4">
+          <p className="text-sm text-destructive">統計資料載入失敗：{loadError}</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="rounded-xl border px-4 py-2 text-sm font-medium"
+          >
+            重新載入
+          </button>
+        </div>
+      )}
+
       {/* 統計卡片 */}
       <div className="grid gap-4 sm:grid-cols-3">
         {loading ? (
           Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-28 rounded-2xl" />
           ))
-        ) : (
+        ) : loadError ? null : (
           <>
             <Card className="rounded-2xl">
               <CardContent className="flex items-center gap-4 p-5">

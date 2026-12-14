@@ -42,6 +42,8 @@ export interface Lesson {
   taskIntro: string;
   /** 階段一判題題目 id（課 6-20 為空陣列，走模擬驗收） */
   judgeProblemIds: string[];
+  /** 階段一判題每題提示（key 為題目 id；課 6-20 為空物件） */
+  judgeHints: Record<string, string>;
 }
 
 export const STAGES: Stage[] = [
@@ -86,7 +88,25 @@ const JUDGE_PROBLEM_IDS: Record<string, string[]> = {
   "git-1": ["rb-git-1-1", "rb-git-1-2"],
 };
 
-type RawLesson = Omit<Lesson, "judgeProblemIds"> & { judgeProblemIds?: string[] };
+// 階段一判題每題提示（前端顯示，折疊展開；只給方向不給答案）。
+const JUDGE_HINTS: Record<string, string> = {
+  "rb-java-1-1": "先用 Scanner 依輸入說明讀值，存進型別正確的變數（球數 int、轉速 double），再照輸出格式印出；小數位數用 System.out.printf 的 %.2f 這類格式。",
+  "rb-java-1-2": "平均要用小數除法：總分先轉成 double 再除（例如 (double) total / count），用整數除法會把小數截掉。輸出小數位數照題目用 printf。",
+  "rb-java-1-3": "把「是否就緒」寫成 boolean 比較運算式（例如 rpm >= 門檻），再依題目要求印出結果；比較用 ==、>=，不要用 =。",
+  "rb-java-2-1": "用 if / else if 依區間由高到低判斷，邊界值（剛好等於門檻）歸哪一級先對照題目說明。",
+  "rb-java-2-2": "用 for 迴圈跑固定次數，迴圈外先宣告累加變數 = 0，每圈把這一顆球的分數加進去，最後印出總和。",
+  "rb-java-2-3": "用 while 迴圈：轉速還沒達標就繼續加速（每圈加上增量、次數 +1），達標就停；想清楚迴圈裡什麼會讓條件變 false，避免無限迴圈。",
+  "rb-java-3-1": "屬性設 private，getter 回傳屬性值、setter 先檢查範圍（clamp）再存；題目給的類別骨架不要改方法簽名。",
+  "rb-java-3-2": "計球器把球數存成屬性：進球方法 +1（注意上限 5）、查詢方法回傳目前球數；狀態要跨方法呼叫保存，所以不能寫成區域變數。",
+  "rb-java-3-3": "射球方法先檢查轉速是否達標：未達標就依題目規定回傳/印出不能射，達標才執行射球並更新狀態。",
+  "rb-java-4-1": "方法回傳 boolean：把判斷寫成 return 比較運算式；呼叫端拿到 true/false 再決定印什麼。",
+  "rb-java-4-2": "多載是同名方法不同參數：兩個版本各自處理自己的參數，Java 依呼叫時傳入的參數自動選版本；簽名要和題目要求一致。",
+  "rb-java-4-3": "static clamp：小於下限回傳下限、大於上限回傳上限、其餘回傳原值；用 if 或 Math.min/Math.max 組合都可以。",
+  "rb-git-1-1": "回想標準循環：先 git status 看狀態、git add 挑要存的檔案、git commit -m 附說明；順序錯了存進去的就不是你要的版本。",
+  "rb-git-1-2": "改完參數要重新 add 再 commit 才會存成新版本；commit 訊息寫清楚改了什麼、為什麼。推上 GitHub 前先 pull 拿隊友更新。",
+};
+
+type RawLesson = Omit<Lesson, "judgeProblemIds" | "judgeHints"> & { judgeProblemIds?: string[] };
 
 const RAW_LESSONS = [
   {
@@ -97,7 +117,7 @@ const RAW_LESSONS = [
     summary: "用 int、double、boolean、String 記錄球數、轉速與狀態，學會宣告、運算與印出結果。",
     content: [
       "我們要組裝的是一台打 2020 Infinite Recharge 的機器人：它要撿 Power Cell、把球送進輸送帶、用飛輪把球射進 Power Port。程式要指揮它，先得能記錄場上的數量——車上有幾顆球、飛輪轉多快、現在能不能射。記錄數量的工具就是變數：一個有名字、有型別的盒子，值可以換，型別不能換。",
-      "整數用 int：球數、得分、編碼器脈衝數（ticks）這種不會有小數點的量。Infinite Recharge 一次最多帶 5 顆球，ballsStored 用 int 記錄剛剛好；計分也是整數，自動階段射進外圈一球 6 分、手動階段 2 分，全部用 int 加總不會有誤差。",
+      "整數用 int：球數、得分、編碼器脈衝數（ticks）這種不會有小數點的量。Infinite Recharge 一次最多帶 5 顆球，ballsStored 用 int 記錄剛剛好；計分也是整數，2020 年自動階段射進外圈一球 4 分、內圈 6 分，手動階段外圈 2 分、內圈 3 分，全部用 int 加總不會有誤差。",
       "小數用 double，而且機器人程式裡絕大多數的量都是 double：馬達輸出 -1.0 到 1.0、搖桿讀值、陀螺儀角度、行走距離（公尺）、飛輪轉速（RPM）。只要牽涉到感測器或控制，幾乎都是 double。把 double 直接存進 int 編譯不會通過；寫 (int) 強制轉型會直接截掉小數（不四捨五入），例如 (int) 2.9 是 2，這在算球數時沒問題，拿來算距離就會出事。",
       "真假值用 boolean，只有 true 和 false。hasBall（進球口有沒有球）、atSpeed（飛輪到速了沒）、targetVisible（Limelight 有沒有看到目標）都是是非題。後面每一課的判斷都建立在 boolean 上，先養成習慣：是非題就用 boolean，不要用 0 和 1 冒充。",
       "文字用 String，開頭大寫，因為它是一個類別。隊伍名稱、SmartDashboard 上顯示的狀態訊息、主控台除錯輸出都是 String，要用雙引號包起來。String 可以用 + 拼接，例如把「球數：」和 ballsStored 接成一句話印出來，這是最基本的除錯手段。",
@@ -105,6 +125,8 @@ const RAW_LESSONS = [
       "命名用小駝峰（camelCase）：第一個字小寫、之後每個字首字母大寫，例如 leftPower、targetRpm、distanceToTarget。名字要能一眼看出裝的是什麼、單位是什麼；寫 distanceMeters 比 distance 好，因為後者沒人知道是公尺還是英尺——單位混淆是機器人程式最常見的災難來源之一。",
       "有一類值寫好就不該再改：輪徑、齒輪比、飛輪目標轉速這類常數，用 final 宣告，例如 final double WHEEL_DIAMETER_M = 0.1524;。常數習慣用全大寫加底線命名。把魔法數字抽成有名字的常數，調參時只改一個地方，也不會有人在程式中段不小心把它改掉。",
       "運算子要分清：= 是把右邊的值存進左邊的變數，== 才是比較兩邊是否相等；+、-、*、/ 是加減乘除，% 是取餘數。特別注意整數除法：5 / 2 的結果是 2 不是 2.5，因為兩個 int 相除還是 int；想要小數結果，至少一邊要寫成 5.0 / 2。這一課的判題題目就是用機器人情境練習這些：算得分、算平均轉速、判斷球數是否已滿。",
+      "判題程式還需要兩個工具：讀輸入與格式化輸出。讀輸入用 Scanner：先寫 Scanner sc = new Scanner(System.in);，之後 sc.nextInt() 讀一個整數、sc.nextDouble() 讀一個小數、sc.next() 讀一個不含空白的字串，讀的順序和型別要和題目輸入說明一致——題目給兩個整數就呼叫兩次 nextInt()。Scanner 在 java.util 套件裡，所以程式開頭要寫 import java.util.*;（判題範本已經幫你寫好）。",
+      "輸出用 System.out.println(值) 印一行；小數要控制位數時用 System.out.printf(格式, 值)：%.2f 表示印到小數點後 2 位（四捨五入）、%.1f 是 1 位、%d 是整數，格式字串裡的 \n 是換行。例如 double avg = 2.5; System.out.printf(\"%.2f\\n\", avg); 會印出 2.50。判題比對輸出很嚴格：題目要求小數 2 位就一定要印 2 位，少印一個 0 都算錯。範例：輸入球數與每球得分、印出總分，完整寫法是 Scanner sc = new Scanner(System.in); int balls = sc.nextInt(); int points = sc.nextInt(); System.out.println(balls * points);——讀、算、印，就是每一道判題題目的基本節奏。",
     ],
     details: [
       {
@@ -120,6 +142,28 @@ const RAW_LESSONS = [
           "整數除法截斷：int avg = 7 / 2; 得到 3；要小數就寫 7.0 / 2。",
           "忘記分號或把 String 用單引號包起來，編譯錯誤訊息會指出行號，先看第一個錯誤就好。",
           "變數沒給初始值就拿來用，Java 會直接報錯提醒你。",
+        ],
+      },
+      {
+        kind: "steps",
+        title: "讀輸入與格式化輸出（判題必備）",
+        items: [
+          "程式開頭寫 import java.util.*;，main 裡建立 Scanner sc = new Scanner(System.in);（範本已預置）。",
+          "依題目輸入說明依序讀：整數 sc.nextInt()、小數 sc.nextDouble()、字串 sc.next()；型別或順序錯了，後面全錯。",
+          "一般輸出用 System.out.println(值)；小數位數有要求時用 System.out.printf(\"%.2f\\n\", 值)，數字改成題目要求的位數。",
+          "送出前先用範例輸入自己跑一次，確認輸出和範例輸出逐字相同（包含小數位數與換行）。",
+        ],
+      },
+      {
+        kind: "table",
+        title: "printf 常用格式對照",
+        headers: ["格式", "意思", "範例輸出"],
+        rows: [
+          ["%d", "整數", "printf(\"%d\", 5) 印出 5"],
+          ["%.1f", "小數 1 位", "printf(\"%.1f\", 2.5) 印出 2.5"],
+          ["%.2f", "小數 2 位（四捨五入）", "printf(\"%.2f\", 2.5) 印出 2.50"],
+          ["%s", "字串", "printf(\"%s\", \"READY\") 印出 READY"],
+          ["\\n", "換行", "放在格式字串結尾"],
         ],
       },
       {
@@ -855,7 +899,7 @@ const RAW_LESSONS = [
     stageId: "intake",
     number: 11,
     title: "進球機構：把地上的球吸進來",
-    summary: "認識 Intake 子系統：滾輪方向、接近球才開吸、吸到就停，讓機器人完成取球的第一步。",
+    summary: "開向地上的球、用 Intake 滾輪吸入 1 顆：滾輪方向、接近時機與吸到就停，本課驗收吸到 1 顆球。",
     content: [
       "階段二你組好了底盤，機器人已經會開、會轉、會用 PID 停在定點。從這一課開始，我們在底盤上加第一個比賽機構：進球機構（Intake）。2020 Infinite Recharge 的動力電池是七吋黃色泡棉球，散落在場地上；射手再強，也要先有人把球撿起來，Intake 就是負責撿球的那隻手。",
       "Intake 的核心通常是一根橫置的滾輪，上面裝有摩擦輪或橡膠管。滾輪往內捲的方向轉動時，會把碰到的球往機器人肚子裡帶；方向轉反了，球只會被推開、彈走。所以寫 Intake 程式第一件事不是調速度，而是確認正負號：給正的輸出時，滾輪到底是往內捲還是往外吐，必須在實機（或模擬）上先驗證一次。",
@@ -916,7 +960,7 @@ const RAW_LESSONS = [
     stageId: "intake",
     number: 12,
     title: "輸送帶與計數：把球排好、數清楚",
-    summary: "把輸送帶包成 Subsystem、用 Command 控制推進，靠感測器邊緣計數，存滿 5 顆自動停 Intake。",
+    summary: "控制 Intake 與輸送帶把陸續進來的球存進倉庫，存滿 5 顆自動停下 Intake 且不溢出（Subsystem/Command 分工與邊緣計數在本課概念中說明）。",
     content: [
       "球吸進來之後不能堆在入口，要送進機器人肚子裡排好，這是輸送帶（Indexer）的工作。Indexer 通常是一條皮帶或一排滾輪，把球一顆顆往射手方向推；它同時也是球的倉庫，Infinite Recharge 最多同時控制 5 顆球，所以 Indexer 的程式要能回答一個問題：現在肚子裡到底有幾顆？",
       "延續課 11 的組裝模式，Indexer 包成自己的 Subsystem，提供 setPower() / stop()；而「把一顆球推進去」這種有開始、有結束的動作，寫成 Command。WPILib 2026 的 Command 有四個生命週期方法：initialize() 開始時跑一次、execute() 每 20 毫秒跑一次、isFinished() 回報是否完成、end(boolean interrupted) 結束或被中斷時收尾停馬達。",
@@ -1160,7 +1204,7 @@ const RAW_LESSONS = [
     stageId: "shooter",
     number: 16,
     title: "Limelight 瞄準：用視覺把目標對到正前方",
-    summary: "讀 Limelight 的 tv / tx / ty，用比例轉向加死區對準目標，對準後才射球。",
+    summary: "用 Limelight 的 tx 比例轉向對準目標（|tx| < 1 度）、飛輪到速後才射球，2 球全進（tv/ty 的概念在本課說明，驗收以 tx 與轉速判定）。",
     content: [
       "射手能射了，但機器人停的位置每次都不一樣，目標很少剛好在正前方。這一課加裝眼睛：Limelight 視覺感測器。它會辨識目標上的反光膠帶，透過 NetworkTables 把結果交給程式，最重要的三個數值是 tv（有沒有看到目標）、tx（水平偏移角）、ty（垂直偏移角）。",
       "瞄準的想法非常直接：tx 就是誤差。目標在右邊 tx 為正、左邊為負，接近 0 代表目標就在正前方。程式每圈讀一次 tx，算出轉向輸出驅動底盤（或砲塔）轉向，直到 tx 進到容許範圍。這和課 9 陀螺儀轉向、課 10 PID 是同一種回授控制，只是誤差來源換成視覺。",
@@ -1226,7 +1270,7 @@ const RAW_LESSONS = [
     stageId: "shooter",
     number: 17,
     title: "距離與角度計算：多遠就用多少轉速",
-    summary: "用 ty 與幾何算出到目標的距離，再用對照關係決定飛輪目標轉速，三個距離都射得進。",
+    summary: "依到目標的距離用對照關係決定飛輪目標轉速並對準射球，三個距離各進 1 球（ty 算距離的幾何在本課概念中說明，驗收直接給距離）。",
     content: [
       "瞄準解決了左右方向，還剩前後距離：站得越遠，球飛到目標需要的初速越大，飛輪就得轉越快。這一課把距離算出來、換成目標轉速，讓機器人不論停在哪個位置都能射進——這是射手從「定點練習」變成「實戰可用」的最後一步。",
       "距離可以從 Limelight 的 ty 推算。已知鏡頭安裝高度、目標高度與鏡頭仰角，ty 是目標相對鏡頭光軸的垂直偏移角，用三角函數就能算出水平距離：距離 =（目標高度 − 鏡頭高度）÷ tan（鏡頭仰角 + ty）。高度與角度量得越準，距離就越準；安裝後實測校正這幾個常數，是視覺系統的基本功。",
@@ -1419,7 +1463,7 @@ const RAW_LESSONS = [
       },
     ],
     taskIntro:
-      "本課驗收任務：在 15 秒自動時間內完成完整流程——開出起始區、射進預裝的 3 顆球、再撿起 2 顆球。calculate 會收到 distance、headingError、waypointIndex、ballsStored、currentRpm，你要輸出 throttle、turn、intakePower、voltage、feed。重點提示：用 waypointIndex 與 ballsStored 判斷現在處於哪個階段；移動時用 distance 與 headingError 做回饋控制並提前讓飛輪預轉；射球時底盤停穩、飛輪到速才 feed；撿球時開啟 intake 並對準球。詳細的參數意義、輸出範圍與驗收條件見任務卡的 apiDoc 與 goal。",
+      "本課驗收任務：在 15 秒自動時間內完成完整流程——開出起始區、射進預裝的 3 顆球、再撿起 2 顆球。calculate 會收到 distance、headingError、waypointIndex、ballsStored、currentRpm，你要輸出 throttle、turn、intakePower、voltage、feed。重點提示：用 waypointIndex 與 ballsStored 判斷現在處於哪個階段；移動時用 distance 與 headingError 做回饋控制並提前讓飛輪預轉；射球時底盤停穩、飛輪到速才 feed；撿球時開啟 intake 並對準球。詳細的參數意義、輸出範圍與驗收條件見下方任務卡的「驗收條件」與參數說明。",
   },
   {
     id: "git-2",
@@ -1551,7 +1595,7 @@ const RAW_LESSONS = [
       },
     ],
     taskIntro:
-      "本課驗收任務：模擬會照腳本依序按下吸球鈕與射球鈕，你的程式要完成吸球、瞄準與射球的完整一鍵序列。calculate 收到 buttonIntake、buttonShoot、hasBall、currentRpm、tx，輸出 intakePower、indexerPower、voltage、feed、turn。重點提示：吸球鈕按住時協調進球與輸送；射球鈕按下後用狀態變數記住序列進行中（放開不中斷），先用 turn 把 tx 修小、讓飛輪到速，兩者到位才 feed；序列完成後所有輸出回到安全狀態。詳細參數與驗收條件見任務卡的 apiDoc 與 goal。",
+      "本課驗收任務：模擬會照腳本依序按下吸球鈕與射球鈕，你的程式要完成吸球、瞄準與射球的完整一鍵序列。calculate 收到 buttonIntake、buttonShoot、hasBall、currentRpm、tx，輸出 intakePower、indexerPower、voltage、feed、turn。重點提示：吸球鈕按住時協調進球與輸送；射球鈕按下後用狀態變數記住序列進行中（放開不中斷），先用 turn 把 tx 修小、讓飛輪到速，兩者到位才 feed；序列完成後所有輸出回到安全狀態。詳細參數與驗收條件見下方任務卡的「驗收條件」與參數說明。",
   },
   {
     id: "ir-4",
@@ -1671,7 +1715,7 @@ const RAW_LESSONS = [
       },
     ],
     taskIntro:
-      "本課驗收任務：完整比賽——自動 15 秒（phase=0）跑完開場流程，接著手動階段（phase=1）照腳本完成吸球、瞄準與射球，總分達標才通過。calculate 收到 phase、distance、headingError、waypointIndex、ballsStored、currentRpm、tx、buttonShoot，輸出 throttle、turn、intakePower、indexerPower、voltage、feed。重點提示：先依 phase 分流，自動階段用第 18 課的流程邏輯、手動階段用第 19 課的一鍵序列邏輯；交接瞬間關閉 feed 等不該延續的輸出，兩階段狀態變數分開管理。通過後即可匯出整合前 19 課邏輯的完整 Java 程式。詳細參數與驗收條件見任務卡的 apiDoc 與 goal。",
+      "本課驗收任務：完整比賽——自動 15 秒（phase=0）跑完開場流程，接著手動階段（phase=1）照腳本完成吸球、瞄準與射球，總分達標才通過。calculate 收到 phase、distance、headingError、waypointIndex、ballsStored、currentRpm、tx、buttonShoot，輸出 throttle、turn、intakePower、indexerPower、voltage、feed。重點提示：先依 phase 分流，自動階段用第 18 課的流程邏輯、手動階段用第 19 課的一鍵序列邏輯；交接瞬間關閉 feed 等不該延續的輸出，兩階段狀態變數分開管理。通過後即可匯出整合前 19 課邏輯的完整 Java 程式。詳細參數與驗收條件見下方任務卡的「驗收條件」與參數說明。",
   }
 ] as unknown as RawLesson[];
 
@@ -1679,6 +1723,9 @@ export const LESSONS: Lesson[] = RAW_LESSONS
   .map((lesson) => ({
     ...lesson,
     judgeProblemIds: JUDGE_PROBLEM_IDS[lesson.id] ?? lesson.judgeProblemIds ?? [],
+    judgeHints: Object.fromEntries(
+      (JUDGE_PROBLEM_IDS[lesson.id] ?? []).map((id) => [id, JUDGE_HINTS[id] ?? ""]),
+    ),
   }))
   .sort((a, b) => a.number - b.number);
 

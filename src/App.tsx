@@ -1,28 +1,43 @@
-import { Toaster } from "@/components/ui/toaster";
+import { lazy, Suspense } from "react";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { AppLayout } from "@/components/layout/AppLayout";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import OfficialSite from "./pages/public/OfficialSite";
-import Index from "./pages/Index";
 import Account from "./pages/Account";
-import Attendance from "./pages/Attendance";
-import Courses from "./pages/Courses";
-import Meetings from "./pages/Meetings";
-import Whiteboards from "./pages/Whiteboards";
-import Brainstorming from "./pages/Brainstorming";
-import Assignments from "./pages/Assignments";
-import AdminAccounts from "./pages/AdminAccounts";
-import NotFound from "./pages/NotFound";
-// 教學頁由另一位代理平行建置（src/pages/learn/*、AiDebug、admin/TeachingAdmin）
-import LearnIndex from "./pages/learn/LearnIndex";
-import LessonPage from "./pages/learn/LessonPage";
-import LearnAssignments from "./pages/learn/LearnAssignments";
-import AiDebug from "./pages/AiDebug";
-import OjIndex from "./pages/oj/OjIndex";
-import OjProblemPage from "./pages/oj/OjProblem";
-import TeachingAdmin from "./pages/admin/TeachingAdmin";
+
+// Bundle 切分（2026-12-14）：公開官網「/」與「/account」留在首包，
+// 登入區頁面（含隊務版面 AppLayout）全部 React.lazy，登入後才下載，
+// 官網訪客不用先下載教學/判題/白板/管理後台的程式碼。
+const AppLayout = lazy(() =>
+  import("@/components/layout/AppLayout").then((m) => ({ default: m.AppLayout })),
+);
+const Index = lazy(() => import("./pages/Index"));
+const Attendance = lazy(() => import("./pages/Attendance"));
+const Courses = lazy(() => import("./pages/Courses"));
+const Meetings = lazy(() => import("./pages/Meetings"));
+const Whiteboards = lazy(() => import("./pages/Whiteboards"));
+const Brainstorming = lazy(() => import("./pages/Brainstorming"));
+const Assignments = lazy(() => import("./pages/Assignments"));
+const AdminAccounts = lazy(() => import("./pages/AdminAccounts"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const LearnIndex = lazy(() => import("./pages/learn/LearnIndex"));
+const LessonPage = lazy(() => import("./pages/learn/LessonPage"));
+const LearnAssignments = lazy(() => import("./pages/learn/LearnAssignments"));
+const AiDebug = lazy(() => import("./pages/AiDebug"));
+const OjIndex = lazy(() => import("./pages/oj/OjIndex"));
+const OjProblemPage = lazy(() => import("./pages/oj/OjProblem"));
+const TeachingAdmin = lazy(() => import("./pages/admin/TeachingAdmin"));
+
+function PageLoading() {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <p className="text-sm text-muted-foreground">頁面載入中…</p>
+    </div>
+  );
+}
 
 // 路由架構（2026-12-14 官網併入）：
 // - "/" 公開官方首頁（未登入可看，單頁錨點：#about #teams #seasons
@@ -32,40 +47,43 @@ import TeachingAdmin from "./pages/admin/TeachingAdmin";
 //   ProtectedRoute：未登入或未核准導向 /account；管理後台（/admin*）
 //   另加 adminOnly，學員／幹部導回 /dashboard。後端 API 同步驗證 token。
 const App = () => (
-  <TooltipProvider>
-    <Toaster />
-    <Sonner />
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<OfficialSite />} />
-        <Route path="/account" element={<Account />} />
-        <Route path="/login" element={<Navigate to="/account" replace />} />
-        <Route path="/register" element={<Navigate to="/account?mode=register" replace />} />
-        <Route element={<ProtectedRoute />}>
-          <Route element={<AppLayout />}>
-            <Route path="/dashboard" element={<Index />} />
-            <Route path="/learn" element={<LearnIndex />} />
-            <Route path="/learn/:lessonId" element={<LessonPage />} />
-            <Route path="/learn/assignments" element={<LearnAssignments />} />
-            <Route path="/ai" element={<AiDebug />} />
-            <Route path="/oj" element={<OjIndex />} />
-            <Route path="/oj/:problemId" element={<OjProblemPage />} />
-            <Route path="/attendance" element={<Attendance />} />
-            <Route path="/courses" element={<Courses />} />
-            <Route path="/meetings" element={<Meetings />} />
-            <Route path="/whiteboards" element={<Whiteboards />} />
-            <Route path="/brainstorming" element={<Brainstorming />} />
-            <Route path="/assignments" element={<Assignments />} />
-            <Route element={<ProtectedRoute adminOnly />}>
-              <Route path="/admin" element={<AdminAccounts />} />
-              <Route path="/admin/teaching" element={<TeachingAdmin />} />
+  <ErrorBoundary>
+    <TooltipProvider>
+      <Sonner />
+      <BrowserRouter>
+        <Suspense fallback={<PageLoading />}>
+          <Routes>
+            <Route path="/" element={<OfficialSite />} />
+            <Route path="/account" element={<Account />} />
+            <Route path="/login" element={<Navigate to="/account" replace />} />
+            <Route path="/register" element={<Navigate to="/account?mode=register" replace />} />
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/dashboard" element={<Index />} />
+                <Route path="/learn" element={<LearnIndex />} />
+                <Route path="/learn/:lessonId" element={<LessonPage />} />
+                <Route path="/learn/assignments" element={<LearnAssignments />} />
+                <Route path="/ai" element={<AiDebug />} />
+                <Route path="/oj" element={<OjIndex />} />
+                <Route path="/oj/:problemId" element={<OjProblemPage />} />
+                <Route path="/attendance" element={<Attendance />} />
+                <Route path="/courses" element={<Courses />} />
+                <Route path="/meetings" element={<Meetings />} />
+                <Route path="/whiteboards" element={<Whiteboards />} />
+                <Route path="/brainstorming" element={<Brainstorming />} />
+                <Route path="/assignments" element={<Assignments />} />
+                <Route element={<ProtectedRoute adminOnly />}>
+                  <Route path="/admin" element={<AdminAccounts />} />
+                  <Route path="/admin/teaching" element={<TeachingAdmin />} />
+                </Route>
+              </Route>
             </Route>
-          </Route>
-        </Route>
-        <Route path="*" element={<NotFound />} />
-      </Routes>
-    </BrowserRouter>
-  </TooltipProvider>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </TooltipProvider>
+  </ErrorBoundary>
 );
 
 export default App;

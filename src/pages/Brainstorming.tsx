@@ -35,7 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { IDEA_STATUS_BADGE_CLASSES, IDEA_STATUS_LABELS } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
 import type {

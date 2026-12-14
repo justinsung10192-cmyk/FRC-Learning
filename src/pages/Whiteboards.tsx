@@ -44,7 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { STICKY_COLORS } from "@/lib/constants";
 import {
   SCENE_DATA_MAX_CHARS,

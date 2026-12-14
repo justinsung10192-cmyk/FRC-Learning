@@ -13,7 +13,8 @@ import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = readFileSync(join(root, "migrations/0001_init.sql"), "utf8")
-  + "\n" + readFileSync(join(root, "migrations/0002_team.sql"), "utf8");
+  + "\n" + readFileSync(join(root, "migrations/0002_team.sql"), "utf8")
+  + "\n" + readFileSync(join(root, "migrations/0007_indexes.sql"), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -133,9 +134,8 @@ console.log("\n== 進度與檢查紀錄：帳號存在檢查 ==");
   const ok = await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 80 });
   check("正常送測驗回 200", ok.status === 200);
   check("測驗分數 150 回 400", (await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 150 })).status === 400);
-  check("檢查 passed 大於 total 回 400", (await call("POST", "/api/attempts", { id: "t1", lessonId: "java-1", passed: 5, total: 3 })).status === 400);
-  check("檢查負數回 400", (await call("POST", "/api/attempts", { id: "t1", lessonId: "java-1", passed: -1, total: 3 })).status === 400);
-  check("正常檢查紀錄回 201", (await call("POST", "/api/attempts", { id: "t1", lessonId: "java-1", profileId: "u2", passed: 2, total: 3 })).status === 201);
+  check("POST /api/attempts 已移除回 404", (await call("POST", "/api/attempts", { id: "t1", lessonId: "java-1", profileId: "u2", passed: 2, total: 3 })).status === 404);
+  check("attempts 移除後無寫入", count("code_attempts") === 0);
 }
 
 console.log("\n== role 與 grade：不存在的 id 回 404（端到端） ==");
@@ -186,18 +186,31 @@ console.log("\n== 整併版：隊員／角色／停用／刪除／授權碼 ==")
   check("停用目標不存在回 404", (await call("POST", "/api/profiles/ghost/disable", { disabled: true }, { "Authorization": "Bearer test-token-u1" })).status === 404);
   check("非管理者停用回 403", (await call("POST", "/api/profiles/u3/disable", { disabled: true }, { "Authorization": "Bearer test-token-u2" })).status === 403);
   check("刪最後一位管理者回 400", (await call("DELETE", "/api/profiles/u1", undefined, { "Authorization": "Bearer test-token-u1" })).status === 400);
-  check("未設授權碼時 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-code" }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("未設授權碼時 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-admin-code" }, { "Authorization": "Bearer test-token-u2" })).status === 400);
   check("app-settings 空請求回 400", (await call("POST", "/api/app-settings", {}, { "Authorization": "Bearer test-token-u1" })).status === 400);
   check("app-settings 未知 key 回 400", (await call("POST", "/api/app-settings", { nope: "x" }, { "Authorization": "Bearer test-token-u1" })).status === 400);
   check("github_repo 格式錯誤回 400", (await call("POST", "/api/app-settings", { github_repo: "not-a-repo" }, { "Authorization": "Bearer test-token-u1" })).status === 400);
   check("非管理者寫 app-settings 回 403", (await call("POST", "/api/app-settings", { github_repo: "a/b" }, { "Authorization": "Bearer test-token-u2" })).status === 403);
-  check("管理者寫入授權碼回 200", (await call("POST", "/api/app-settings", { admin_code: "test-code", github_repo: "justinsung10192-cmyk/7526s-online-home" }, { "Authorization": "Bearer test-token-u1" })).status === 200);
+  check("admin_code 短於 12 字回 400", (await call("POST", "/api/app-settings", { admin_code: "short-code" }, { "Authorization": "Bearer test-token-u1" })).status === 400);
+  check("管理者寫入授權碼回 200", (await call("POST", "/api/app-settings", { admin_code: "test-admin-code", github_repo: "justinsung10192-cmyk/7526s-online-home" }, { "Authorization": "Bearer test-token-u1" })).status === 200);
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('internal_secret', 'should-not-leak', ?)").run(new Date().toISOString());
   const s = await call("GET", "/api/app-settings");
-  check("GET app-settings 回 github_repo、不洩漏 admin_code", s.status === 200 && s.data.settings.github_repo === "justinsung10192-cmyk/7526s-online-home" && s.data.settings.admin_code === "");
+  check("GET app-settings 白名單：回 github_repo、admin_code 遮罩、不露其他 key",
+    s.status === 200 && s.data.settings.github_repo === "justinsung10192-cmyk/7526s-online-home" &&
+    s.data.settings.admin_code === "" && !("internal_secret" in s.data.settings) &&
+    !JSON.stringify(s.data).includes("should-not-leak"));
   check("錯誤授權碼 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "wrong" }, { "Authorization": "Bearer test-token-u2" })).status === 400);
-  check("正確授權碼 redeem 回 200", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-code" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  check("正確授權碼 redeem 回 200", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-admin-code" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   const m5 = await call("GET", "/api/team/members");
   check("redeem 後 u2 變 admin", m5.data.members.find((m) => m.id === "u2").role === "admin");
+  // redeem 限流：u3 連續錯 5 次後，即使正確碼也回 429 且角色不變。
+  let redeemStatuses = [];
+  for (let i = 0; i < 5; i++) {
+    redeemStatuses.push((await call("POST", "/api/admin/redeem", { code: "wrong-" + i }, { "Authorization": "Bearer test-token-u3" })).status);
+  }
+  check("redeem 錯 5 次皆回 400", redeemStatuses.every((x) => x === 400), redeemStatuses.join(","));
+  check("redeem 鎖定後正確碼回 429", (await call("POST", "/api/admin/redeem", { code: "test-admin-code" }, { "Authorization": "Bearer test-token-u3" })).status === 429);
+  check("redeem 鎖定者角色未變", db.prepare("SELECT role FROM profiles WHERE id = 'u3'").get().role === "student");
   seedProfile("u4", "待刪", "del@example.com", "student");
   check("建立 u4", count("profiles") === 4);
   check("刪除 u4 回 200", (await call("DELETE", "/api/profiles/u4", undefined, { "Authorization": "Bearer test-token-u1" })).status === 200);
@@ -358,10 +371,20 @@ console.log("\n== 整併版：推播訂閱 upsert、public-key、send 無金鑰�
 {
   const pk = await call("GET", "/api/push/public-key");
   check("public-key 不需驗證、無金鑰回 null", pk.status === 200 && pk.data.publicKey === null);
-  const ep = "https://example.com/push/abc";
-  check("建立推播訂閱回 200", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-value", auth: "auth-value" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
-  check("重複訂閱 upsert 不新增（仍 1 筆）", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-v2", auth: "auth-v2" }, { "Authorization": "Bearer test-token-u2" })).status === 200 && count("push_subscriptions") === 1);
-  check("訂閱不存在的帳號回 404", (await call("POST", "/api/push/subscriptions", { profileId: "ghost", endpoint: ep, p256dh: "x", auth: "y" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  const ep = "https://fcm.googleapis.com/fcm/send/abc123";
+  const p256dh = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64url");
+  const authKey = Buffer.alloc(16, 2).toString("base64url");
+  const authKey2 = Buffer.alloc(16, 3).toString("base64url");
+  check("建立推播訂閱回 200", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  check("重複訂閱 upsert 不新增（仍 1 筆）", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh, auth: authKey2 }, { "Authorization": "Bearer test-token-u2" })).status === 200 && count("push_subscriptions") === 1);
+  check("Mozilla 推播 endpoint 允許", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: "https://updates.push.services.mozilla.com/wpush/v2/abc", p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  check("刪除 Mozilla 訂閱", (await call("DELETE", "/api/push/subscriptions", { profileId: "u2", endpoint: "https://updates.push.services.mozilla.com/wpush/v2/abc" }, { "Authorization": "Bearer test-token-u2" })).status === 200 && count("push_subscriptions") === 1);
+  check("非白名單 endpoint 回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: "https://example.com/push/abc", p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("http endpoint 回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: "http://fcm.googleapis.com/fcm/send/abc", p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("偽裝子網域 endpoint 回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: "https://fcm.googleapis.com.evil.example/push", p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("p256dh 長度錯誤回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-value", auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("auth 太短回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh, auth: Buffer.alloc(8, 2).toString("base64url") }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("訂閱不存在的帳號回 404", (await call("POST", "/api/push/subscriptions", { profileId: "ghost", endpoint: ep, p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u1" })).status === 404);
   check("無 VAPID 金鑰時 send 回 503", (await call("POST", "/api/push/send", { title: "公告", body: "內容" }, { "Authorization": "Bearer test-token-u1" })).status === 503);
   check("一般學生 send 回 403", (await call("POST", "/api/push/send", { title: "公告" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
   check("刪除推播訂閱回 200", (await call("DELETE", "/api/push/subscriptions", { profileId: "u2", endpoint: ep }, { "Authorization": "Bearer test-token-u2" })).status === 200);
@@ -379,7 +402,7 @@ async function callForm(method, path, form, headers = {}) {
 {
   const form = new FormData();
   form.append("file", new File(["hello"], "test.txt", { type: "text/plain" }));
-  check("無 Drive 憑證時上傳回 503", (await callForm("POST", "/api/drive/upload", form, { "Authorization": "Bearer test-token-u2" })).status === 503);
+  check("舊 multipart /api/drive/upload 已移除回 404", (await callForm("POST", "/api/drive/upload", form, { "Authorization": "Bearer test-token-u2" })).status === 404);
   check("無 Drive 憑證時刪檔回 503", (await call("DELETE", "/api/drive/abc123", undefined, { "Authorization": "Bearer test-token-u1" })).status === 503);
   check("一般學生刪 Drive 檔回 403", (await call("DELETE", "/api/drive/abc123", undefined, { "Authorization": "Bearer test-token-u5" })).status === 403);
   const form2 = new FormData();
@@ -394,6 +417,10 @@ async function callForm(method, path, form, headers = {}) {
   const form4 = new FormData();
   form4.append("title", "錄音");
   check("bot-ingest 有 secret 但缺檔案回 400", (await callForm("POST", "/api/bot-ingest", form4, { "X-Bot-Secret": "test-secret" })).status === 400);
+  const form5 = new FormData();
+  form5.append("title", "超大錄音");
+  form5.append("file", new File([new Uint8Array(100 * 1024 * 1024 + 1)], "big.webm", { type: "audio/webm" }));
+  check("bot-ingest 檔案超過 100MB 回 413", (await callForm("POST", "/api/bot-ingest", form5, { "X-Bot-Secret": "test-secret" })).status === 413);
 }
 
 console.log("\n== 整併版：Drive resumable upload-session／finalize（mock Google Drive） ==");
@@ -445,12 +472,20 @@ console.log("\n== 整併版：Drive resumable upload-session／finalize（mock G
     if (String(url).includes("/permissions")) return Response.json({ id: "perm1" });
     if (String(url).startsWith("https://www.googleapis.com/drive/v3/files/")) {
       if (String(url).includes("missingfile123")) return Response.json({ error: { code: 404 } }, { status: 404 });
+      const fid = String(url).split("/files/")[1].split("?")[0];
+      const base = { id: fid, name: "影片.mp4", mimeType: "video/mp4", size: "3221225472",
+        webViewLink: `https://drive.google.com/file/d/${fid}/view`,
+        createdTime: new Date().toISOString(), parents: ["folder-123"], trashed: false };
+      if (fid === "oldfile1234567") return Response.json({ ...base, createdTime: new Date(Date.now() - 30 * 86400000).toISOString() });
+      if (fid === "wrongparent123") return Response.json({ ...base, parents: ["someone-elses-folder"] });
+      if (fid !== "drivefile123456" && fid !== "referencedfile1") return Response.json(base);
       return Response.json({
         id: "drivefile123456",
         name: "影片.mp4",
         mimeType: "video/mp4",
         size: "3221225472",
         webViewLink: "https://drive.google.com/file/d/drivefile123456/view",
+        createdTime: new Date().toISOString(), parents: ["folder-123"], trashed: false,
       });
     }
     throw new Error("unexpected fetch: " + url);
@@ -493,6 +528,19 @@ console.log("\n== 整併版：Drive resumable upload-session／finalize（mock G
     check("finalize 有設 anyone-reader 權限",
       !!permCall && JSON.parse(permCall.init.body).role === "reader" && JSON.parse(permCall.init.body).type === "anyone");
     check("finalize 不存在的檔案回 404", (await call("POST", "/api/drive/finalize", { fileId: "missingfile123" }, asStudent)).status === 404);
+    // finalize 歸屬／新近驗證：舊檔、非上傳資料夾、已被引用者皆拒絕且不設權限。
+    const permCount = () => googleCalls.filter((c) => c.url.includes("/permissions")).length;
+    const permsBefore = permCount();
+    check("finalize 30 天前舊檔回 403", (await call("POST", "/api/drive/finalize", { fileId: "oldfile1234567" }, asStudent)).status === 403);
+    check("finalize 非上傳資料夾檔案回 403", (await call("POST", "/api/drive/finalize", { fileId: "wrongparent123" }, asStudent)).status === 403);
+    db.prepare("INSERT INTO courses (id, title, drive_file_id, created_at) VALUES ('c-ref', '已引用課程', 'referencedfile1', ?)").run(new Date().toISOString());
+    check("finalize 已被課程引用回 409", (await call("POST", "/api/drive/finalize", { fileId: "referencedfile1" }, asStudent)).status === 409);
+    check("finalize 被拒時未設 anyone-reader", permCount() === permsBefore);
+    // upload-session 每人頻率限制：窗內已達 30 次 → 429。
+    db.prepare("INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES ('u5', 'drive_upload', 30, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET fail_count = 30, locked_until = NULL, last_at = excluded.last_at").run(new Date().toISOString());
+    const rateRes = await call("POST", "/api/drive/upload-session", validSession, asStudent);
+    check("upload-session 超過每人頻率回 429", rateRes.status === 429, JSON.stringify(rateRes.data) + " row=" + JSON.stringify(db.prepare("SELECT * FROM auth_rate WHERE kind = 'drive_upload'").all()));
+    db.prepare("DELETE FROM auth_rate WHERE email = 'u5' AND kind = 'drive_upload'").run();
   } finally {
     globalThis.fetch = realFetch;
     delete env.GOOGLE_CLIENT_ID;
@@ -502,6 +550,51 @@ console.log("\n== 整併版：Drive resumable upload-session／finalize（mock G
   }
   check("移除假憑證後 upload-session 回 503", (await call("POST", "/api/drive/upload-session", validSession, asStudent)).status === 503);
 }
+
+
+console.log("\n== 大欄位大小上限（S6） ==");
+{
+  const asU5 = { "Authorization": "Bearer test-token-u5" };
+  const asU2 = { "Authorization": "Bearer test-token-u2" };
+  check("ideas blocks 超過 100KB 回 400",
+    (await call("POST", "/api/ideas", { title: "超大提案", blocks: { pad: "x".repeat(100001) } }, asU5)).status === 400);
+  check("ideas tags 超過 20 個回 400",
+    (await call("POST", "/api/ideas", { title: "多標籤", tags: Array.from({ length: 21 }, (_, i) => "t" + i) }, asU5)).status === 400);
+  check("meetings attendees 超過 200 人回 400",
+    (await call("POST", "/api/meetings", { title: "大會", meetingDate: "2026-12-20", attendees: Array.from({ length: 201 }, (_, i) => "人" + i) }, asU5)).status === 400);
+  check("meetings actionItems 超過 100 項回 400",
+    (await call("POST", "/api/meetings", { title: "大會", meetingDate: "2026-12-20", actionItems: Array.from({ length: 101 }, (_, i) => ({ text: "事項" + i })) }, asU5)).status === 400);
+  check("team-submissions githubMeta 超過 20KB 回 400",
+    (await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", githubMeta: { pad: "x".repeat(20001) } }, asU2)).status === 400);
+  check("team-submissions driveImages 超過 20KB 回 400",
+    (await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", driveImages: { pad: "x".repeat(20001) } }, asU2)).status === 400);
+}
+
+console.log("\n== Cron 清理過期認證資料 + 0007 索引 ==");
+{
+  const idxNames = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name);
+  for (const name of ["idx_idea_comments_idea_created", "idx_discussion_comments_thread_created",
+    "idx_team_submissions_profile_submitted", "idx_team_submissions_assignment_profile",
+    "idx_profiles_lower_email", "idx_push_subscriptions_endpoint"]) {
+    check(`索引 ${name} 存在`, idxNames.includes(name));
+  }
+  const past = (ms) => new Date(Date.now() - ms).toISOString();
+  db.prepare("INSERT INTO sessions (token_hash, profile_id, expires_at, created_at) VALUES ('expired-hash', 'u2', ?, ?)").run(past(1000), past(86400000));
+  db.prepare("INSERT INTO email_codes (id, email, code_hash, purpose, expires_at, attempts, created_at) VALUES ('ec-old', 'x@example.com', 'h', 'register', ?, 0, ?)").run(past(3 * 86400000), past(3 * 86400000));
+  db.prepare("INSERT INTO email_codes (id, email, code_hash, purpose, expires_at, attempts, created_at) VALUES ('ec-recent', 'x@example.com', 'h', 'register', ?, 0, ?)").run(past(3600000), past(3600000));
+  db.prepare("INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES ('stale@example.com', 'login', 3, NULL, ?)").run(past(31 * 86400000));
+  const sessionsBefore = count("sessions");
+  await worker.scheduled({}, env);
+  check("Cron 清掉過期 session、保留有效 session",
+    count("sessions") === sessionsBefore - 1 &&
+    !db.prepare("SELECT 1 AS x FROM sessions WHERE token_hash = 'expired-hash'").get());
+  check("Cron 清掉過期逾 48h 的 email_code、保留近期者",
+    !db.prepare("SELECT 1 AS x FROM email_codes WHERE id = 'ec-old'").get() &&
+    !!db.prepare("SELECT 1 AS x FROM email_codes WHERE id = 'ec-recent'").get());
+  check("Cron 清掉 30 天未活動 auth_rate",
+    !db.prepare("SELECT 1 AS x FROM auth_rate WHERE email = 'stale@example.com'").get());
+}
+
 
 console.log("\n================ 結果 ================");
 console.log(`通過 ${passed} 項，失敗 ${failed} 項`);

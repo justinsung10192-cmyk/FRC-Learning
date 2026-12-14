@@ -4,7 +4,9 @@
 // 直接 import（stripJavaComments、runChecks 與 escapeHtml 皆為具名匯出）；
 // 前端接線檢查改對 src/pages、src/context、src/lib/api.ts、src/App.tsx
 // 與 index.html（Vite 殼）；後端 SQL 檢查由 scripts/test-worker-local.mjs
-//（本機 node:sqlite 跑真的 Worker，160 項）取代已無對應物的 test-backend.py。
+//（本機 node:sqlite 跑真的 Worker）取代已無對應物的 test-backend.py。
+// 2026-12-14：舊 simulations.ts（前端零引用）已刪，其 B5/B6/B13/B15
+// 模擬實測段一併移除；現行模擬驗收由 robot-sim.ts＋test-robot-course 覆蓋。
 
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -13,14 +15,6 @@ import { dirname, join } from "node:path";
 import { LESSONS, STAGES } from "../src/data/robot-course.ts";
 import { ROBOT_TASKS, ROBOT_TASK_ORDER } from "../src/lib/robot-sim.ts";
 import { transpileStudentJava } from "../src/lib/sim-code.ts";
-import {
-  createSimulation,
-  flywheelSettlesNearTarget,
-  createChassisSim,
-  createFlywheelSim,
-  createAutonomousSim,
-  createShooterSim
-} from "../src/lib/simulations.ts";
 // 測的是上線的程式（src/lib/teaching.ts 的具名匯出），不是複製品。
 import { stripJavaComments, runChecks } from "../src/lib/teaching.ts";
 
@@ -34,7 +28,6 @@ function check(name, ok, detail = "") {
   if (ok) { passed += 1; console.log("  ✓ " + name + (detail ? " — " + detail : "")); }
   else { failed += 1; failures.push(name); console.log("  ✗ " + name + (detail ? " — " + detail : "")); }
 }
-function near(actual, expected, tolerance) { return Math.abs(actual - expected) <= tolerance; }
 
 const teachingSrc = read("src/lib/teaching.ts");
 const lessonPageSrc = read("src/pages/learn/LessonPage.tsx");
@@ -44,7 +37,6 @@ const teachingAdminSrc = read("src/pages/admin/TeachingAdmin.tsx");
 const profileCtxSrc = read("src/context/ProfileContext.tsx");
 const apiSrc = read("src/lib/api.ts");
 const appSrc = read("src/App.tsx");
-const simSrc = read("src/lib/simulations.ts");
 const htmlSrc = read("index.html");
 const workerSrc = read("worker/src/index.js");
 const readmeSrc = read("README.md");
@@ -132,109 +124,6 @@ check("課程總覽 20 堂課、5 個階段與「我的機器人」",
 check("管理員機器人總覽（robot-overview＋robot-student）",
   teachingAdminSrc.includes("/api/admin/robot-overview") && teachingAdminSrc.includes("/api/admin/robot-student/"));
 
-// ---- 假 Canvas / rAF / window，實測模擬 ----
-function fakeCtx() {
-  const calls = { fillText: [] };
-  const ctx = new Proxy({}, {
-    get(_t, prop) {
-      if (prop === "fillText") return (...args) => calls.fillText.push(args);
-      return () => {};
-    },
-    set() { return true; }
-  });
-  return { calls, ctx };
-}
-function fakeCanvas() {
-  const { calls, ctx } = fakeCtx();
-  return { calls, canvas: { width: 640, height: 280, getContext: () => ctx } };
-}
-let rafCb = null;
-globalThis.requestAnimationFrame = (cb) => { rafCb = cb; return 1; };
-globalThis.cancelAnimationFrame = () => { rafCb = null; };
-const listeners = {};
-globalThis.window = {
-  addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
-  removeEventListener: (type, fn) => { listeners[type] = (listeners[type] || []).filter((f) => f !== fn); }
-};
-function statusEl() { return { textContent: "" }; }
-
-console.log("\n== B6 飛輪：3500 收斂約 3488，目標上限 5676 ==");
-const settled3500 = flywheelSettlesNearTarget(3500);
-check("3500 RPM 收斂", near(settled3500, 3488, 5), "實測 " + settled3500.toFixed(1) + " RPM");
-const settled5676 = flywheelSettlesNearTarget(5676);
-check("5676 RPM 可達就緒範圍", Math.abs(settled5676 - 5676) <= 50, "實測 " + settled5676.toFixed(1) + " RPM");
-{
-  const { canvas } = fakeCanvas();
-  const status = statusEl();
-  const sim = createFlywheelSim(canvas, status);
-  sim.setTarget(6000);
-  sim.start();
-  rafCb(16);
-  const m = status.textContent.match(/目標 (\d+) RPM/);
-  check("setTarget(6000) 夾取為 5676", m && Number(m[1]) === 5676, status.textContent);
-  sim.setTarget(3500);
-  let ts = 16;
-  for (let i = 0; i < 400; i++) { ts += 16.7; rafCb(ts); }
-  const rpm = Number(status.textContent.match(/目前 (\d+) RPM/)[1]);
-  check("畫面飛輪 3500 收斂約 3488", near(rpm, 3488, 10), "實測 " + rpm + " RPM");
-  check("收斂後顯示已就緒", status.textContent.includes("已就緒"));
-  sim.stop();
-}
-
-console.log("\n== B5 射手：3 顆球得 9 分 ==");
-{
-  const { canvas } = fakeCanvas();
-  const status = statusEl();
-  const sim = createShooterSim(canvas, status);
-  sim.start();
-  let ts = 0;
-  for (let i = 0; i < 400; i++) { ts += 16.7; rafCb(ts); }
-  check("400 幀內射出 3 球", status.textContent.includes("已射 3 球"), status.textContent);
-  check("3 顆球得分 9 分", status.textContent.includes("得分 9 分"), status.textContent);
-  sim.stop();
-  check("state.ticks 初始為 0（第一幀即可射球）", simSrc.includes("ticks: 0"));
-  check("球用拋物線（vy -5.6、重力 +0.1）", simSrc.includes("vy: -5.6") && simSrc.includes("ball.vy += 0.1"));
-}
-
-console.log("\n== B15 自動模式：整數幀數判斷，不跳拍 ==");
-{
-  const { canvas } = fakeCanvas();
-  const status = statusEl();
-  const sim = createAutonomousSim(canvas, status);
-  sim.start();
-  const transitions = {};
-  for (let i = 1; i <= 300; i++) {
-    rafCb();
-    const m = status.textContent.match(/階段：(.+?)，得分/);
-    if (m && !transitions[m[1]]) transitions[m[1]] = i;
-  }
-  check("285 幀左右完成、得分 23 分", status.textContent.includes("階段：完成") && status.textContent.includes("得分 23 分"), status.textContent);
-  check("階段觸發幀數正確", near(transitions["移動到射擊點"] || 0, 70, 2) && near(transitions["瞄準"] || 0, 160, 2) && near(transitions["射球得分"] || 0, 210, 2) && near(transitions["完成"] || 0, 285, 2), JSON.stringify(transitions));
-  sim.stop();
-  check("無浮點數取餘判斷", !/state\.t\s*%/.test(simSrc) && !/% 1/.test(simSrc));
-}
-
-console.log("\n== B13 底盤：方向鍵與 WASD 都能駕駛 ==");
-{
-  const { calls, canvas } = fakeCanvas();
-  const sim = createChassisSim(canvas);
-  sim.start();
-  listeners.keydown[0]({ key: "ArrowUp", preventDefault() {} });
-  for (let i = 0; i < 30; i++) rafCb();
-  const lastText = calls.fillText[calls.fillText.length - 1][0];
-  const speed = Number(lastText.match(/速度 (-?[\d.]+)/)[1]);
-  check("方向鍵 ArrowUp 前進", speed > 0, "速度 " + speed);
-  sim.stop();
-  check("stop() 移除鍵盤監聽", (listeners.keydown || []).length === 0);
-  const sim2 = createChassisSim(canvas);
-  sim2.start();
-  listeners.keydown[0]({ key: "w", preventDefault() {} });
-  for (let i = 0; i < 30; i++) rafCb();
-  const speed2 = Number(calls.fillText[calls.fillText.length - 1][0].match(/速度 (-?[\d.]+)/)[1]);
-  check("WASD 的 W 仍可前進", speed2 > 0, "速度 " + speed2);
-  sim2.stop();
-}
-
 console.log("\n== 靜態接線檢查（B1/B2/B3/B7/B8/B9/B10/B11/B14/B16） ==");
 function has(src, needle, name) { check(name, src.includes(needle)); }
 has(teachingAdminSrc, 'apiGet("/api/profiles")', "B2：管理後台載入時 GET profiles");
@@ -270,11 +159,6 @@ has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress �
 check("B6：新版課程頁無舊飛輪參數輸入框（改寫程式驗收）", !lessonPageSrc.includes("max={5676}"));
 check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !appSrc.includes("deploy") && !lessonPageSrc.includes("部署指南"));
 check("B7：管理後台逐人計算進度（stats[p.id]）", teachingAdminSrc.includes("stats[p.id]"));
-check("B5/B15：createSimulation 仍可建立 5 種模擬", ["chassis", "flywheel", "autonomous", "shooter", "limelight"].every((t) => {
-  const { canvas } = fakeCanvas();
-  return createSimulation(t, canvas, statusEl()) !== null;
-}));
-
 console.log("\n== 後端端到端：本機 node:sqlite 跑真的 Worker ==");
 try {
   const out = execFileSync("node", [join(root, "scripts/test-worker-local.mjs")], { encoding: "utf8" });
@@ -292,7 +176,7 @@ has(workerSrc, "請至少提供一項設定", "資安：設定空請求回 400")
 has(workerSrc, "找不到這份作業", "邊緣：繳交先查作業存在");
 has(workerSrc, "UNIQUE constraint failed", "邊緣：重複資料回 409、不洩漏細節");
 // 整併版用 React JSX（預設跳脫插值），不再以字串拼接 innerHTML 寫 id；
-// 唯一例外是 shadcn chart 元件注入 <style>（非使用者資料）。
+// （舊 shadcn chart 元件已於 2026-12-14 死碼移除時刪除。）
 has(teachingSrc, "export function escapeHtml", "資安：escapeHtml 仍保留供字串拼接處使用");
 check("資安：頁面程式不以 dangerouslySetInnerHTML 寫使用者資料",
   !lessonPageSrc.includes("dangerouslySetInnerHTML") &&

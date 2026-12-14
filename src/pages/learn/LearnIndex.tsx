@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
 import { ROBOT_TASKS } from "../../lib/robot-sim";
 import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
+import { ROBOT_EXPORT_LESSONS } from "../../lib/robot-export";
 import { useProfile } from "../../context/ProfileContext";
 
 export default function LearnIndex() {
@@ -13,10 +14,15 @@ export default function LearnIndex() {
   const [byLesson, setByLesson] = useState<Record<string, RobotCodeRecord>>({});
   const [currentLessonId, setCurrentLessonId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
+    setLoading(true);
     fetchMyRobotCode()
       .then((summary) => {
         if (cancelled) return;
@@ -25,6 +31,9 @@ export default function LearnIndex() {
       })
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message || "讀取進度失敗。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -34,6 +43,9 @@ export default function LearnIndex() {
   const isPassed = (lessonId: string) => Boolean(byLesson[lessonId]?.passed);
   const doneCount = LESSONS.filter((l) => isPassed(l.id)).length;
   const pct = Math.round((doneCount / LESSONS.length) * 100);
+  const exportReadyCount = ROBOT_EXPORT_LESSONS.filter(
+    (l) => byLesson[l.id]?.passedCode,
+  ).length;
   const continueLesson =
     (currentLessonId && getLesson(currentLessonId)) ||
     LESSONS.find((l) => !isPassed(l.id)) ||
@@ -45,7 +57,7 @@ export default function LearnIndex() {
         <h1 className="text-2xl font-bold">實戰主線：組裝你的機器人</h1>
         <p className="text-sm text-muted-foreground">
           5 個階段、20 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人。階段一判題驗收，課
-          6–20 寫程式控制模擬機器人通過驗收；第 20 課完成後可匯出完整 Java 程式。
+          6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，隨時可在第 20 課匯出 Java 程式（未通過的課以待完成標示）。
         </p>
       </div>
 
@@ -58,6 +70,7 @@ export default function LearnIndex() {
         </div>
       )}
       {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
 
       <section className="space-y-4 rounded-2xl border p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -112,6 +125,23 @@ export default function LearnIndex() {
               </div>
             );
           })}
+        </div>
+        <div className="rounded-xl border p-3 text-sm">
+          <p className="font-medium">
+            可匯出的機器人程式：已累積 {exportReadyCount} / {ROBOT_EXPORT_LESSONS.length} 課
+            （第 6–20 課模擬驗收通過的程式）
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            {exportReadyCount === ROBOT_EXPORT_LESSONS.length
+              ? "全部累積完成，可以匯出完整的 Robot.java。"
+              : "不用等全部完成：現在就能先匯出目前累積的版本，尚未通過的課會以待完成標示，之後通過再重新匯出補上。"}
+          </p>
+          <Link
+            to="/learn/ir-4"
+            className="mt-2 inline-block rounded-xl border px-4 py-2 text-sm font-medium"
+          >
+            前往匯出 Robot.java（第 20 課）→
+          </Link>
         </div>
         {continueLesson ? (
           <Link

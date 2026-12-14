@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
-import { apiDelete, apiGet, apiPost, apiPut, apiUpload, asArray } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -296,6 +296,10 @@ export default function AdminAccounts() {
       toast.error("請輸入授權代碼");
       return;
     }
+    if (adminCode.trim().length < 12) {
+      toast.error("授權代碼至少需要 12 個字");
+      return;
+    }
     setAdminCodeBusy(true);
     try {
       await apiPost("/api/app-settings", { admin_code: adminCode.trim() });
@@ -566,18 +570,18 @@ export default function AdminAccounts() {
         <CardHeader>
           <CardTitle>管理員授權代碼</CardTitle>
           <CardDescription>
-            社員在右上角選單輸入此代碼即可升級為管理員。{adminCodeSaved ? "（已更新）" : ""}
+            社員在右上角選單輸入此代碼即可升級為管理員。代碼至少 12 個字，請用不易猜測的組合。{adminCodeSaved ? "（已更新）" : ""}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={saveAdminCode} className="flex flex-col gap-3 sm:flex-row">
             <Input
-              placeholder="設定新的授權代碼"
+              placeholder="設定新的授權代碼（至少 12 個字）"
               value={adminCode}
               onChange={(e) => setAdminCode(e.target.value)}
               className="flex-1 rounded-xl"
             />
-            <Button type="submit" disabled={adminCodeBusy || !adminCode.trim()} className="rounded-xl">
+            <Button type="submit" disabled={adminCodeBusy || adminCode.trim().length < 12} className="rounded-xl">
               {adminCodeBusy ? "儲存中…" : "儲存授權代碼"}
             </Button>
           </form>

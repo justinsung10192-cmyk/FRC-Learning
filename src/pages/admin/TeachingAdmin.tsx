@@ -66,7 +66,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
 
 export default function TeachingAdmin() {
   const { profile, isAdmin } = useProfile();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("robot");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [progressRows, setProgressRows] = useState<ProgressRow[]>([]);
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
@@ -254,6 +254,7 @@ export default function TeachingAdmin() {
           <p className="text-sm text-muted-foreground">
             帳號 {profiles.length} 人 · 作業 {assignments.length} 份 · 繳交 {submissions.length} 件 · 課程 {LESSONS.length} 堂
           </p>
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
@@ -291,6 +292,7 @@ export default function TeachingAdmin() {
               })}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
@@ -389,6 +391,7 @@ export default function TeachingAdmin() {
           <h2 className="text-lg font-bold">帳號管理</h2>
           <p className="text-sm text-muted-foreground">角色由管理者指派：學員建立帳號時不能自選角色。第一個帳號為初始管理者。</p>
           {roleError && <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-700">{roleError}</p>}
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
@@ -417,6 +420,7 @@ export default function TeachingAdmin() {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
@@ -496,6 +500,10 @@ function RobotCourseAdmin() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [viewingCode, setViewingCode] = useState<RobotStudentLesson | null>(null);
+  const [ojTotalProblems, setOjTotalProblems] = useState<number | null>(null);
+  const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<"completed" | "name" | "lastActivity" | "ojAc">("completed");
+  const [sortAsc, setSortAsc] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -511,6 +519,14 @@ function RobotCourseAdmin() {
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+    apiGet("/api/oj/admin-summary")
+      .then((data) => {
+        const d = data as { totalProblems?: number };
+        if (!cancelled && d.totalProblems) setOjTotalProblems(d.totalProblems);
+      })
+      .catch(() => {
+        // 拿不到 OJ 總題數就不顯示分母，不擋總覽。
       });
     return () => {
       cancelled = true;
@@ -541,6 +557,63 @@ function RobotCourseAdmin() {
     return lesson ? `第 ${lesson.number} 課：${lesson.title}` : lessonId;
   };
 
+  const visibleStudents = students
+    .filter((st) => st.name.toLowerCase().includes(search.trim().toLowerCase()))
+    .slice()
+    .sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "name") cmp = a.name.localeCompare(b.name, "zh-Hant");
+      else if (sortKey === "completed") cmp = a.completedLessons - b.completedLessons;
+      else if (sortKey === "ojAc") cmp = a.ojAc - b.ojAc;
+      else cmp = (a.lastActivity || "").localeCompare(b.lastActivity || "");
+      return sortAsc ? cmp : -cmp;
+    });
+
+  const lessonPassRates = LESSONS.map((lesson) => {
+    const passed = students.filter((st) =>
+      (st.completedLessonIds || []).includes(lesson.id),
+    ).length;
+    return {
+      lesson,
+      passed,
+      total: students.length,
+      pct: students.length ? Math.round((passed / students.length) * 100) : 0,
+    };
+  });
+
+  const exportCsv = () => {
+    const esc = (v: string | number) => {
+      const text = String(v);
+      return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    };
+    const header = [
+      "姓名", "角色", "完成課數", "總課數", "目前課程", "最後活動",
+      "OJ AC", "OJ 總題數",
+      ...LESSONS.map((l) => `第${l.number}課 ${l.title}`),
+    ];
+    const rows = visibleStudents.map((st) => [
+      st.name,
+      st.role === "admin" ? "管理者" : st.teamRole === "officer" ? "幹部" : "學員",
+      st.completedLessons,
+      totalLessons,
+      lessonLabel(st.currentLessonId),
+      st.lastActivity ? formatDateTime(st.lastActivity) : "",
+      st.ojAc,
+      ojTotalProblems ?? "",
+      ...LESSONS.map((l) => ((st.completedLessonIds || []).includes(l.id) ? "已通過" : "")),
+    ]);
+    const csv = "\uFEFF" + [header, ...rows].map((r) => r.map(esc).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "robot-course-progress.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <section className="space-y-4 rounded-2xl border p-4">
       <div>
@@ -548,6 +621,43 @@ function RobotCourseAdmin() {
         <p className="text-sm text-muted-foreground">
           實戰主線 20 課驗收進度。點學員姓名看逐課明細與程式碼。
         </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="搜尋學員姓名"
+          className="rounded-lg border px-3 py-2 text-sm"
+        />
+        <label className="text-sm">
+          排序
+          <select
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value as typeof sortKey)}
+            className="ml-1 rounded-lg border px-2 py-2 text-sm"
+          >
+            <option value="completed">完成課數</option>
+            <option value="name">姓名</option>
+            <option value="lastActivity">最後活動</option>
+            <option value="ojAc">OJ AC</option>
+          </select>
+        </label>
+        <button
+          onClick={() => setSortAsc((v) => !v)}
+          className="rounded-xl border px-3 py-2 text-sm"
+        >
+          {sortAsc ? "升冪 ↑" : "降冪 ↓"}
+        </button>
+        <button
+          onClick={exportCsv}
+          disabled={visibleStudents.length === 0}
+          className="rounded-xl border px-3 py-2 text-sm disabled:opacity-50"
+        >
+          匯出 CSV（全班進度）
+        </button>
+        <span className="text-xs text-muted-foreground">
+          顯示 {visibleStudents.length} / {students.length} 人
+        </span>
       </div>
       {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -564,14 +674,14 @@ function RobotCourseAdmin() {
               </tr>
             </thead>
             <tbody>
-              {students.length === 0 && (
+              {visibleStudents.length === 0 && (
                 <tr>
                   <td colSpan={5} className="border px-2 py-1">
-                    尚無學員資料。
+                    {students.length === 0 ? "尚無學員資料。" : "沒有符合搜尋的學員。"}
                   </td>
                 </tr>
               )}
-              {students.map((s) => (
+              {visibleStudents.map((s) => (
                 <tr key={s.profileId} className={selected?.profileId === s.profileId ? "bg-blue-50" : ""}>
                   <td className="border px-2 py-1">
                     <button
@@ -596,11 +706,35 @@ function RobotCourseAdmin() {
                   </td>
                   <td className="border px-2 py-1">{lessonLabel(s.currentLessonId)}</td>
                   <td className="border px-2 py-1">{formatDateTime(s.lastActivity)}</td>
-                  <td className="border px-2 py-1">{s.ojAc}</td>
+                  <td className="border px-2 py-1">
+                    {s.ojAc}
+                    {ojTotalProblems != null ? ` / ${ojTotalProblems}` : ""}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {!loading && !error && students.length > 0 && (
+        <div className="space-y-2 rounded-2xl border p-4">
+          <h3 className="font-bold">逐課全班通過率（共 {students.length} 人）</h3>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {lessonPassRates.map(({ lesson, passed, total, pct }) => (
+              <div key={lesson.id} className="rounded-xl border p-2 text-sm">
+                <p className="font-medium">
+                  第 {lesson.number} 課：{lesson.title}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {passed} / {total} 人通過（{pct}%）
+                </p>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                  <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

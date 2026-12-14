@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
 import { apiGet } from "@/lib/api";
+import { OJ_LESSON_LINKS } from "@/data/oj-hints";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -107,6 +108,11 @@ export default function OjIndex() {
                 <span className="font-semibold">{p.title}</span>
               </Link>
               <Badge variant="secondary">{OJ_CATEGORIES[p.category] ?? p.category}</Badge>
+              {OJ_LESSON_LINKS[p.id] && (
+                <Badge variant="outline">
+                  第 {OJ_LESSON_LINKS[p.id].lessonNumber} 課・{OJ_LESSON_LINKS[p.id].timing}
+                </Badge>
+              )}
               <Badge className={DIFFICULTY_CLASS[p.difficulty] ?? ""} variant="secondary">{p.difficulty}</Badge>
               <span className="text-xs text-muted-foreground">
                 {p.acRate == null ? "尚無送出" : `通過率 ${p.acRate}%（${p.acSubmissions}/${p.submissions}）`}

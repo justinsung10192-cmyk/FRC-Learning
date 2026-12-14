@@ -99,7 +99,7 @@ function stepDrive(
   return { speed, omega };
 }
 
-// ---------- 共用繪圖（風格參考 simulations.ts：深色場地、藍隊機器人、橘色目標） ----------
+// ---------- 共用繪圖（深色場地、藍隊機器人、橘色目標） ----------
 
 function drawField(ctx: any, w: number, h: number): void {
   ctx.fillStyle = "#16261a";
@@ -1884,14 +1884,14 @@ const L18_MAX_SCORE = 21;
 
 const lesson18: RobotTask = {
   lessonId: "wpilib-1",
-  goal: "15 秒自動模式：開出起始區（+5 分）→ 射進 3 球（每球 +4 分）→ 開到球堆撿 2 球（每球 +2 分），總分達標 19 / 21 分。waypointIndex 告訴你現在進行到哪一段。",
+  goal: "15 秒自動模式：開出起始區（+5 分）→ 射進 3 球（每球 +4 分，自動外圈）→ 開到球堆撿 2 球（每球 +2 分，練習計分——正式比賽撿球本身不計分，本課用來獎勵完成撿球），總分達標 19 / 21 分。waypointIndex 告訴你現在進行到哪一段。",
   apiDoc: [
     "calculate(distance, headingError, waypointIndex, ballsStored, currentRpm)：每 20ms 呼叫一次，起始 ballsStored = 3",
     "waypoint 流程（模擬自動推進）：0 = 開向路徑點離開起始區（distance / headingError 是到路徑點的距離與夾角，正值路徑點在右邊；進入 0.35m 內得 5 分進下一段）",
     "1 = 原地射球（distance = 0）：飛輪控制到 3500 RPM、到速才 feed，3 球射完進下一段，每進 1 球 +4 分",
-    "2 = 開向球堆撿球（distance / headingError 是到球堆的距離與夾角）：接近球堆（0.65m 內）且 intakePower > 0.3，每 0.5 秒撿 1 球（+2 分），撿滿 2 球完成；3 = 流程完成",
+    "2 = 開向球堆撿球（distance / headingError 是到球堆的距離與夾角）：接近球堆（0.65m 內）且 intakePower > 0.3，每 0.5 秒撿 1 球（+2 分練習計分，正式比賽撿球不計分），撿滿 2 球完成；3 = 流程完成",
     "把輸出寫進欄位 throttle（-1～1 前進）、turn（-1～1，正值向右轉；底盤混控 left = throttle + turn、right = throttle - turn）、intakePower、voltage（0～12 V，飛輪 3500 RPM，穩態約 voltage × 473 - 90）、feed（0/1，到速誤差 ≤ 100 才命中，每射一球掉速約 450 RPM）",
-    "計分：離開起始區 5 + 射進每球 4 + 撿到每球 2，滿分 21，達標 19；15 秒到流程未完成或未達標都失敗"
+    "計分：離開起始區 5 + 射進每球 4 + 撿到每球 2（練習計分），滿分 21，達標 19；15 秒到流程未完成或未達標都失敗"
   ],
   sensorNames: ["distance", "headingError", "waypointIndex", "ballsStored", "currentRpm"],
   outputFields: ["throttle", "turn", "intakePower", "voltage", "feed"],
@@ -2006,7 +2006,11 @@ double calculate(double distance, double headingError, double waypointIndex,
           };
         }
         if (ticks >= timeoutTicks) {
-          return { done: true, passed: false, message: "15 秒自動時間到，停在階段 " + stageNames[Math.min(waypointIndex, 3)] + "，得分 " + score + " / " + L18_MAX_SCORE + "——檢查每段邏輯（開車、射球、撿球開 intake）。", metrics };
+          const unmet: string[] = [];
+          if (waypointIndex === 0) unmet.push("未開出起始區（距路徑點還 " + nav().distance.toFixed(2) + " m，要進 0.35 m 內）");
+          if (waypointIndex <= 1) unmet.push("射球未完成（射進 " + hits + " / 3 球" + (waypointIndex === 1 ? "，車上還剩 " + ballsStored + " 球未射" : "") + "）");
+          if (waypointIndex <= 2) unmet.push("撿球未完成（撿到 " + collected + " / 2 球" + (waypointIndex === 2 ? "，距球堆 " + nav().distance.toFixed(2) + " m，要進 0.65 m 內且 intakePower > 0.3" : "") + "）");
+          return { done: true, passed: false, message: "15 秒自動時間到，停在階段 " + stageNames[Math.min(waypointIndex, 3)] + "，得分 " + score + " / " + L18_MAX_SCORE + "。未達成：" + unmet.join("；") + "。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
       },
@@ -2236,7 +2240,7 @@ const L20_MAX_SCORE = 25;
 
 const lesson20: RobotTask = {
   lessonId: "ir-4",
-  goal: "完整比賽：自動 15 秒（開出起始區 +5、射 3 球每球 +4、撿 2 球）接手動（按射球鈕一鍵瞄準射 2 球、再撿 2 球再射 2 球，手動每球 +2），總分達標 21 / 25 分（總限時 45 秒）。通過後即可匯出你的完整機器人程式。",
+  goal: "完整比賽：自動 15 秒（開出起始區 +5、射 3 球每球 +4、撿 2 球不計分）接手動（按射球鈕一鍵瞄準射 2 球、再撿 2 球不計分、再射 2 球，手動每球 +2），總分達標 21 / 25 分（總限時 45 秒）。撿球本身不計分（與正式比賽相同），分數來自離開起始區與射進的球。通過後即可匯出你的完整機器人程式。",
   apiDoc: [
     "calculate(phase, distance, headingError, waypointIndex, ballsStored, currentRpm, tx, buttonShoot)：每 20ms 呼叫一次；phase 0 = 自動（前 15 秒）、1 = 手動，起始 ballsStored = 3",
     "waypoint 流程（模擬推進）：0 開向路徑點離開起始區（進入 0.35m 內 +5 分）→ 1 自動射 3 球（tx 起始 +7 度，要 turn 瞄準到 |tx| < 1 且飛輪 3500 RPM 到速才 feed，每進 +4 分）→ 2 開向球堆撿 2 球（0.65m 內且 intakePower、indexerPower 都 > 0.3，每 0.5 秒撿 1 球）",
@@ -2424,7 +2428,15 @@ double calculate(double phase, double distance, double headingError,
           };
         }
         if (ticks >= timeoutTicks) {
-          return { done: true, passed: false, message: "45 秒到，比賽未打完（階段 " + stageNames[Math.min(waypointIndex, 6)] + "，得分 " + score + " / " + L20_MAX_SCORE + "）——檢查自動流程、手動按鈕 latch 與撿球邏輯。", metrics };
+          const unmet: string[] = [];
+          if (waypointIndex === 0) unmet.push("未開出起始區（距路徑點還 " + nav().distance.toFixed(2) + " m）");
+          if (waypointIndex <= 1) unmet.push("自動射球未完成（自動射進 " + autoHits + " / 3 球）");
+          if (waypointIndex === 2 || waypointIndex === 4) unmet.push("撿球未完成（本段撿到 " + collectedThisStage + " / 2 球，距球堆 " + nav().distance.toFixed(2) + " m，要進 0.65 m 內且 intake、indexer 都 > 0.3）");
+          else if (waypointIndex < 2) unmet.push("尚未撿到自動段的 2 球");
+          if (waypointIndex === 3 || waypointIndex === 5) unmet.push("手動射球未完成（手動射進 " + teleopHits + " 球，車上還剩 " + ballsStored + " 球；檢查按鈕 latch、|tx| < 1 度與飛輪到速才 feed）");
+          else if (waypointIndex < 3) unmet.push("尚未進入手動射球");
+          if (waypointIndex === 4) unmet.push("尚未完成最後手動射球");
+          return { done: true, passed: false, message: "45 秒到，比賽未打完（階段 " + stageNames[Math.min(waypointIndex, 6)] + "，得分 " + score + " / " + L20_MAX_SCORE + "，達標 " + L20_PASS_SCORE + "）。未達成：" + unmet.join("；") + "。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
       },

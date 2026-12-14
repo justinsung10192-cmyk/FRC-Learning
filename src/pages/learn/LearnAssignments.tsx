@@ -35,6 +35,7 @@ export default function LearnAssignments() {
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
   const [contents, setContents] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [title, setTitle] = useState("");
   const [lessonId, setLessonId] = useState(LESSONS[0]?.id || "");
@@ -42,12 +43,15 @@ export default function LearnAssignments() {
   const [dueDate, setDueDate] = useState("");
 
   const load = async () => {
+    setLoading(true);
     try {
       const [a, s] = await Promise.all([apiGet("/api/assignments"), apiGet("/api/submissions")]);
       setAssignments((a as { assignments?: AssignmentRow[] }).assignments || (Array.isArray(a) ? (a as AssignmentRow[]) : []));
       setSubmissions((s as { submissions?: SubmissionRow[] }).submissions || (Array.isArray(s) ? (s as SubmissionRow[]) : []));
     } catch (err) {
       setError(err instanceof Error ? err.message : "讀取作業失敗。");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -126,6 +130,7 @@ export default function LearnAssignments() {
         </div>
       )}
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {loading && <p className="text-sm text-muted-foreground">作業載入中…</p>}
       {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 
       {isAdmin && (
@@ -159,7 +164,7 @@ export default function LearnAssignments() {
         </section>
       )}
 
-      {assignments.length === 0 ? (
+      {loading ? null : assignments.length === 0 ? (
         <p className="text-sm text-muted-foreground">目前還沒有作業。管理者可以在管理後台出作業。</p>
       ) : (
         <div className="space-y-4">

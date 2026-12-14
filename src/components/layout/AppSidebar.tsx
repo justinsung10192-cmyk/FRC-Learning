@@ -24,17 +24,19 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { APP_NAME } from "@/lib/constants";
 import { useProfile } from "@/context/ProfileContext";
 
 const NAV_ITEMS = [
   { title: "隊員首頁", to: "/dashboard", icon: LayoutDashboard, exact: true },
-  { title: "學習", to: "/learn", icon: GraduationCap },
+  { title: "實戰主線", to: "/learn", icon: GraduationCap },
+  { title: "課程作業", to: "/learn/assignments", icon: ClipboardList },
   { title: "AI 除錯", to: "/ai", icon: Sparkles },
   { title: "線上判題", to: "/oj", icon: TerminalSquare },
   { title: "簽到", to: "/attendance", icon: CalendarCheck },
-  { title: "課程", to: "/courses", icon: BookOpen },
+  { title: "教材檔案", to: "/courses", icon: BookOpen },
   { title: "集會", to: "/meetings", icon: Users },
   { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
   { title: "作業", to: "/assignments", icon: ClipboardList },
@@ -45,8 +47,17 @@ const NAV_ITEMS = [
 export function AppSidebar() {
   const { pathname } = useLocation();
   const { profile } = useProfile();
-  const isActive = (to: string, exact?: boolean) =>
-    exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+  const { isMobile, setOpenMobile } = useSidebar();
+  // 手機版點選選單後自動關閉側欄，不要遮住剛開啟的頁面。
+  const closeOnMobile = () => {
+    if (isMobile) setOpenMobile(false);
+  };
+  const isActive = (to: string, exact?: boolean) => {
+    if (exact) return pathname === to;
+    // /learn/assignments 同時落在 /learn 前綴下，只亮「課程作業」。
+    if (to === "/learn" && pathname.startsWith("/learn/assignments")) return false;
+    return pathname === to || pathname.startsWith(`${to}/`);
+  };
 
   return (
     <Sidebar collapsible="icon">
@@ -54,7 +65,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link to="/dashboard" className="gap-3">
+              <Link to="/dashboard" className="gap-3" onClick={closeOnMobile}>
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <Bot className="h-5 w-5" />
                 </div>
@@ -80,7 +91,7 @@ export function AppSidebar() {
                   isActive={isActive(item.to, item.exact)}
                   tooltip={item.title}
                 >
-                  <Link to={item.to}>
+                  <Link to={item.to} onClick={closeOnMobile}>
                     <item.icon />
                     <span>{item.title}</span>
                   </Link>
@@ -99,7 +110,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin")}
                   tooltip="帳號管理"
                 >
-                  <Link to="/admin">
+                  <Link to="/admin" onClick={closeOnMobile}>
                     <ShieldCheck />
                     <span>帳號管理</span>
                   </Link>
@@ -111,7 +122,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/teaching")}
                   tooltip="教學管理"
                 >
-                  <Link to="/admin/teaching">
+                  <Link to="/admin/teaching" onClick={closeOnMobile}>
                     <GraduationCap />
                     <span>教學管理</span>
                   </Link>

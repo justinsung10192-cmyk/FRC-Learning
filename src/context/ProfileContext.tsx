@@ -1,6 +1,10 @@
-// 登入狀態：Email 驗證碼註冊 + 密碼登入，session token 存 localStorage frc.token，
-// profile 快取存 frc.profile（僅顯示用，身分以 token 為準，後端逐請求驗證）。
-// 舊版只有 frc.profile 沒有 token 的瀏覽器會被清掉，重新登入時走舊帳號更新流程。
+// 登入狀態：Email + 密碼登入/註冊（註冊需加入金鑰，第一位註冊者自動成為
+// 管理者），session token 存 localStorage frc.token，profile 快取存
+// frc.profile（僅顯示用，身分以 token 為準，後端逐請求驗證）。
+// Email 驗證碼功能自 2026-12-14 起暫停用（無寄信網域）：下方 upgrade /
+// resetPassword / requestCode / bootstrapCode 四方法保留休眠、目前無任何
+// UI 呼叫；恢復條件＝後端設好寄信網域並開啟 EMAIL_CODE_ENABLED，且
+// Account 頁重新接上對應表單後才可啟用，勿在未恢復前從 UI 呼叫。
 
 import {
   createContext,
@@ -38,6 +42,7 @@ interface ProfileContextValue {
   disabledReason: string | null;
   login: (email: string, password: string) => Promise<Profile>;
   register: (email: string, name: string, password: string, teamKey?: string) => Promise<Profile>;
+  // 以下四個驗證碼方法暫停用（休眠保留，恢復條件見檔頭註解）。
   upgrade: (email: string, code: string, password: string, name?: string) => Promise<Profile>;
   resetPassword: (email: string, code: string, password: string) => Promise<Profile>;
   requestCode: (email: string, purpose: CodePurpose) => Promise<{ emailConfigured: boolean; sent?: boolean }>;
