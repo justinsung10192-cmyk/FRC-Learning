@@ -11,7 +11,7 @@ import {
   ArrowRight, Award, Bot, Cable, CalendarClock, ChevronDown, Code2,
   DraftingCompass, ExternalLink, Facebook, Globe, GraduationCap, HandHeart,
   HeartHandshake, Instagram, Lightbulb, LogIn, Megaphone, Menu, Package,
-  Rocket, Route, ShieldCheck, Sparkles, Sprout, Trophy, Users,
+  Rocket, Route, ShieldCheck, Sparkles, Sprout, Trophy, UserPlus, Users,
   Wrench, X,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
@@ -228,6 +228,7 @@ function content(lang: Lang) {
       { href: "#season-calendar", label: L(lang, "賽季倒數", "Countdown") },
       { href: "#sponsors", label: L(lang, "贊助我們", "Sponsor") },
       { href: "#join", label: L(lang, "加入我們", "Join Us") },
+      { href: "#media", label: L(lang, "媒體紀錄", "Media") },
       { href: "#faq", label: "FAQ" },
     ],
     heroBadge: L(lang, "高雄中學 × 高雄女中 聯隊", "Kaohsiung Senior High × Kaohsiung Girls' Senior High"),
@@ -464,6 +465,29 @@ function content(lang: Lang) {
         a: L(lang, "隊員平台整合程式、繪圖、加工三主線教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
           "The member platform hosts our programming courses, online judge, and team management for members only; new accounts require a team join key. All public information is on this site.") },
     ],
+    visitorTitle: L(lang, "你想從哪裡開始？", "Where Would You Like to Start?"),
+    visitorDesc: L(lang, "第一次認識 7526？依你的身分，快速找到需要的資訊。", "New to 7526? Jump straight to what matters for you."),
+    visitorCards: [
+      { icon: UserPlus, href: "#join", title: L(lang, "想加入的學生", "Students Who Want to Join"),
+        desc: L(lang, "招生管道、說明會與培訓節奏，先看加入流程與 FAQ。", "Recruitment channels, info sessions, and training rhythm — start with how to join and the FAQ.") },
+      { icon: HeartHandshake, href: "#sponsors", title: L(lang, "贊助夥伴", "Sponsors & Partners"),
+        desc: L(lang, "支持方式、回饋內容與經費用途，一次看懂如何幫助學生隊伍。", "Ways to support, partner benefits, and how funds are used — all in one place.") },
+      { icon: Users, href: "#faq", title: L(lang, "家長", "Parents"),
+        desc: L(lang, "時間投入、考試週安排與費用說明，常見疑問都在 FAQ。", "Time commitment, exam-week arrangements, and fees — answered in the FAQ.") },
+      { icon: Bot, href: "#seasons", title: L(lang, "他隊與 FRC 社群", "Other Teams & the FRC Community"),
+        desc: L(lang, "賽季歷程與官方查證連結，認識我們的機器人與成績。", "Season history with official verification links — see our robots and results.") },
+    ],
+    mediaTitle: L(lang, "媒體與公開紀錄", "Media & Public Records"),
+    mediaDesc: L(lang, "隊伍日常、賽事紀錄與官方資料，都可以在這些公開管道查證與追蹤。", "Follow team life and verify our record through these public channels."),
+    mediaCards: [
+      { icon: Instagram, href: IG_URL, title: "Instagram", desc: L(lang, "隊伍日常、訓練與賽事即時紀錄。", "Team life, training, and live event coverage.") },
+      { icon: Facebook, href: FB_URL, title: "Facebook", desc: L(lang, "招生、活動與重要公告。", "Recruitment, events, and announcements.") },
+      { icon: Trophy, href: TBA_URL, title: "The Blue Alliance", desc: L(lang, "賽季、賽事與聯盟紀錄查證。", "Season, event, and alliance records.") },
+      { icon: Award, href: FIRST_URL, title: "FIRST Official", desc: L(lang, "FIRST 官方隊伍與賽事資料。", "Official FIRST team and event data.") },
+    ],
+    sponsorWallTitle: L(lang, "贊助夥伴牆", "Partner Wall"),
+    sponsorWallNote: L(lang, "贊助夥伴 Logo 將於取得公開許可後在此呈現；目前先以支持方式與回饋說明為主，歡迎私訊洽詢企劃書。", "Partner logos will appear here once we have permission to publish them. For now, see the support options and benefits above, or message us for the proposal."),
+    skipToContent: L(lang, "跳到主要內容", "Skip to content"),
     platformEyebrow: "Member Platform",
     platformTitle: L(lang, "隊員教學與隊務平台", "Member Learning & Team Platform"),
     platformDesc: L(lang, "程式（Java）、繪圖（Fusion）、加工三條同等主線課程，連同線上判題與隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需輸入加入金鑰，才能進入教學與隊務功能。",
@@ -771,6 +795,7 @@ export default function OfficialSite() {
         )}
       </header>
 
+      <a href="#about" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:text-white">{t.skipToContent}</a>
       <main id="top">
         {/* Hero */}
         <section className="relative overflow-hidden bg-slate-950 text-white">
@@ -829,6 +854,27 @@ export default function OfficialSite() {
                     <span key={i}>WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦</span>
                   ))}
                 </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Visitor routing (borrowed pattern: identity-based entry cards) */}
+        <section aria-label={t.visitorTitle} className="relative overflow-hidden py-14 sm:py-16">
+          <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
+            <SectionHeading eyebrow="Start Here" title={t.visitorTitle} desc={t.visitorDesc} />
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {t.visitorCards.map((card, i) => (
+                <Reveal key={card.title} delay={i * 100} dir="up">
+                  <a href={card.href} className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
+                    <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
+                    <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
+                    <span className="mt-3 inline-flex items-center text-sm font-bold text-blue-800 dark:text-sky-200">
+                      {L(lang, "前往", "Go")}<ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-1" />
+                    </span>
+                  </a>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -1158,6 +1204,11 @@ export default function OfficialSite() {
               </Reveal>
             </div>
 
+            <Reveal className="mt-10 rounded-3xl border border-dashed bg-card/60 p-8 text-center" dir="up">
+              <h3 className="text-xl font-black tracking-tight">{t.sponsorWallTitle}</h3>
+              <p className="mx-auto mt-2 max-w-2xl leading-relaxed text-muted-foreground">{t.sponsorWallNote}</p>
+            </Reveal>
+
             <Reveal className="relative mt-10 overflow-hidden rounded-3xl bg-slate-950 p-8 text-center text-white sm:p-10" dir="zoom">
               <div aria-hidden className="official-orb absolute -left-16 -top-16 h-56 w-56 rounded-full bg-violet-500/30 blur-3xl" />
               <div aria-hidden className="official-orb-slow absolute -bottom-16 -right-16 h-56 w-56 rounded-full bg-sky-500/30 blur-3xl" />
@@ -1242,6 +1293,25 @@ export default function OfficialSite() {
                       </div>
                     </div>
                   </div>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Media & public records */}
+        <section id="media" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
+          <Watermark text="MEDIA" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
+            <SectionHeading eyebrow="Media" title={t.mediaTitle} desc={t.mediaDesc} />
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {t.mediaCards.map((card, i) => (
+                <Reveal key={card.title} delay={i * 100} dir="up">
+                  <a href={card.href} target="_blank" rel="noreferrer" className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
+                    <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
+                    <h3 className="mt-3 inline-flex items-center gap-1.5 font-black tracking-tight">{card.title}<ExternalLink className="h-4 w-4 opacity-60" /></h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
+                  </a>
                 </Reveal>
               ))}
             </div>
