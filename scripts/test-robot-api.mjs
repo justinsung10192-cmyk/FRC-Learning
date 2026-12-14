@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 import { OJ_PROBLEMS } from "../worker/src/oj-problems.js";
 import { ROBOT_PROBLEMS } from "../worker/src/robot-problems.js";
 
@@ -21,6 +22,7 @@ const migration = ["0001_init.sql", "0002_team.sql", "0003_oj.sql", "0004_robot_
   .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
 const db = new DatabaseSync(":memory:");
 db.exec(migration);
+applyAuthMigration(db, root);
 const env = {
   DB: {
     prepare(sql) {
@@ -43,6 +45,10 @@ insProfile.run("u1", "學員一", "u1@test.local", "student", now);
 insProfile.run("u2", "學員二", "u2@test.local", "student", now);
 insProfile.run("o1", "幹部", "o1@test.local", "student", now);
 insProfile.run("a1", "管理者", "a1@test.local", "admin", now);
+seedSession(db, "u1");
+seedSession(db, "u2");
+seedSession(db, "o1");
+seedSession(db, "a1");
 db.prepare("INSERT INTO team_members (profile_id, student_id, avatar_url, team_role, updated_at) VALUES ('o1', NULL, NULL, 'officer', ?)")
   .run(now);
 
@@ -71,10 +77,10 @@ async function call(method, path, body, headers = {}) {
   try { data = await res.json(); } catch { /* noop */ }
   return { status: res.status, data };
 }
-const asU1 = { "X-Profile-Id": "u1" };
-const asU2 = { "X-Profile-Id": "u2" };
-const asOfficer = { "X-Profile-Id": "o1" };
-const asAdmin = { "X-Profile-Id": "a1" };
+const asU1 = { "Authorization": "Bearer test-token-u1" };
+const asU2 = { "Authorization": "Bearer test-token-u2" };
+const asOfficer = { "Authorization": "Bearer test-token-o1" };
+const asAdmin = { "Authorization": "Bearer test-token-a1" };
 const LESSON_IDS = [
   "java-1", "java-2", "java-3", "java-4", "git-1", "wpilib-2", "wpilib-3", "sensors-1",
   "sensors-3", "sensors-2", "ir-3", "command-1", "command-2", "ir-1", "command-3",
@@ -101,7 +107,7 @@ console.log("\n== 階段一題庫形狀 ==");
 console.log("\n== robot-code 讀寫與驗證 ==");
 {
   const noAuth = await call("GET", "/api/robot-code");
-  check("未登入讀 robot-code 403", noAuth.status === 403);
+  check("未登入讀 robot-code 401", noAuth.status === 401);
   const empty = await call("GET", "/api/robot-code", undefined, asU1);
   check("初始紀錄為空、目前課程 java-1",
     empty.status === 200 && empty.data.records.length === 0 &&

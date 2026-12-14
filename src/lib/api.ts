@@ -3,20 +3,43 @@
 // 只有本機開發（import.meta.env.DEV）才用相對路徑走 vite.config.ts 的
 // /api proxy → http://localhost:8787。正式站若用相對路徑，請求會被 Pages
 // 的 SPA fallback 回傳 index.html，整個 API 會靜默失效（2026-12-11 事故）。
-// 身分識別：X-Profile-Id 表頭，取自 localStorage 的 frc.profile（A 的 key）。
-// 注意：X-Profile-Id 可被偽造，僅供小班內部使用，無真正鑑權。
+// 身分識別：Authorization: Bearer <session token>，token 存 localStorage frc.token；
+// 401（token 失效）清掉登入狀態導向 /account；403 upgrade_required 導向舊帳號更新。
 
 const RAW_BASE = import.meta.env.VITE_API_BASE as string | undefined;
 export const API_BASE = (RAW_BASE ?? "").trim() || "https://frc-learning-api.justinsung1019-2.workers.dev";
 
-function profileId(): string | null {
+export const TOKEN_KEY = "frc.token";
+export function getToken(): string | null {
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+export function setToken(token: string | null) {
   try {
-    const raw = localStorage.getItem("frc.profile");
-    if (!raw) return null;
-    const p = JSON.parse(raw) as { id?: string };
-    return p?.id ?? null;
-  } catch {
-    return null;
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* ignore */ }
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string | null;
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function handleAuthFailure(path: string, status: number, code: string | null) {
+  if (path.startsWith("/api/auth/")) return;
+  if (status === 401) {
+    setToken(null);
+    try { localStorage.removeItem("frc.profile"); } catch { /* ignore */ }
+    if (window.location.pathname !== "/account") window.location.href = "/account";
+  } else if (status === 403 && (code === "pending_approval" || code === "approval_rejected")) {
+    if (window.location.pathname !== "/account") window.location.href = "/account";
+  } else if (status === 403 && code === "upgrade_required") {
+    if (window.location.pathname !== "/account") window.location.href = "/account?mode=upgrade";
   }
 }
 
@@ -28,7 +51,7 @@ function resolveUrl(path: string): string {
   return `${API_BASE.replace(/\/+$/, "")}${path}`;
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+async function handleResponse<T>(res: Response, path: string): Promise<T> {
   // Worker 所有端點都回 JSON；唯一非 JSON 是 OPTIONS 預檢的 204 空 body
   // （瀏覽器自行處理，前端 fetch 不會拿到），保留相容：成功且空 body 視為空物件。
   // 非 JSON 內容（例如誤打到 SPA fallback 拿回 index.html）必須丟出明確錯誤，
@@ -44,9 +67,11 @@ async function handleResponse<T>(res: Response): Promise<T> {
   } catch {
     throw new Error(`伺服器回應格式不正確（HTTP ${res.status}），請稍後再試`);
   }
-  const body = (data ?? {}) as { ok?: boolean; error?: string };
+  const body = (data ?? {}) as { ok?: boolean; error?: string; message?: string };
   if (!res.ok || body.ok === false) {
-    throw new Error(body.error || `請求失敗（HTTP ${res.status}）`);
+    const code = body.error && /^[a-z_]+$/.test(body.error) ? body.error : null;
+    handleAuthFailure(path, res.status, code);
+    throw new ApiError(body.message || body.error || `請求失敗（HTTP ${res.status}）`, res.status, code);
   }
   return data as T;
 }
@@ -56,10 +81,10 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     "Content-Type": "application/json",
     ...(init.headers as Record<string, string> | undefined),
   };
-  const id = profileId();
-  if (id) headers["X-Profile-Id"] = id;
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(resolveUrl(path), { ...init, headers });
-  return handleResponse<T>(res);
+  return handleResponse<T>(res, path);
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
@@ -84,10 +109,10 @@ export async function apiDelete<T>(path: string, body?: unknown): Promise<T> {
 // multipart 上傳（Drive 上傳用）：不設 Content-Type，讓瀏覽器自動帶 boundary。
 export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   const headers: Record<string, string> = {};
-  const id = profileId();
-  if (id) headers["X-Profile-Id"] = id;
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(resolveUrl(path), { method: "POST", headers, body: form });
-  return handleResponse<T>(res);
+  return handleResponse<T>(res, path);
 }
 
 // Worker 回傳慣例是 { ok: true, <複數 key>: [...] }；整合階段若 Worker

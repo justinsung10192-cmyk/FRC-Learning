@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0;
@@ -102,6 +103,7 @@ console.log("\n== Worker /api/push/send round-trip ==");
     + "\n" + readFileSync(join(root, "migrations/0002_team.sql"), "utf8");
   const db = new DatabaseSync(":memory:");
   db.exec(migration);
+applyAuthMigration(db, root);
 
   // 測試用 VAPID 金鑰（僅本機測試產生，不外流）。
   const vapid = await crypto.subtle.generateKey(
@@ -135,6 +137,7 @@ console.log("\n== Worker /api/push/send round-trip ==");
   // 管理者帳號 + 一筆瀏覽器訂閱（ECDH 金鑰對 + auth secret）。
   db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES (?, ?, ?, 'admin', ?)")
     .run("admin1", "測試管理者", "admin@test.local", new Date().toISOString());
+seedSession(db, "admin1");
   const uaKeys = await crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]
   );
@@ -154,7 +157,7 @@ console.log("\n== Worker /api/push/send round-trip ==");
   try {
     const req = new Request("https://test.local/api/push/send", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Profile-Id": "admin1" },
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer test-token-admin1" },
       body: JSON.stringify({ title: "集會通知", body: "今晚七點線上集會", url: "/meetings" })
     });
     res = await worker.fetch(req, env);
@@ -193,7 +196,7 @@ console.log("\n== Worker /api/push/send round-trip ==");
   try {
     const req = new Request("https://test.local/api/push/send", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Profile-Id": "admin1" },
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer test-token-admin1" },
       body: JSON.stringify({ title: "再測試" })
     });
     const res2 = await worker.fetch(req, env);

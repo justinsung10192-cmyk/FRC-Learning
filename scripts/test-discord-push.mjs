@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0;
@@ -23,6 +24,7 @@ const migration = readFileSync(join(root, "migrations/0001_init.sql"), "utf8")
   + "\n" + readFileSync(join(root, "migrations/0002_team.sql"), "utf8");
 const db = new DatabaseSync(":memory:");
 db.exec(migration);
+applyAuthMigration(db, root);
 
 const vapid = await crypto.subtle.generateKey(
   { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
@@ -55,6 +57,7 @@ const env = {
 // 一筆有效訂閱，讓 sendPushToAll 真的送出（fetch 被 mock 攔截計數）。
 db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES (?, ?, ?, 'admin', ?)")
   .run("admin1", "測試管理者", "admin@test.local", new Date().toISOString());
+seedSession(db, "admin1");
 const uaKeys = await crypto.subtle.generateKey(
   { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]
 );
@@ -182,7 +185,7 @@ console.log("\n== 空頻道 ==");
 
 console.log("\n== app-settings API 不外露 discord 內部狀態 ==");
 {
-  const res = await worker.fetch(new Request("https://test.local/api/app-settings"), env);
+  const res = await worker.fetch(new Request("https://test.local/api/app-settings", { headers: { Authorization: "Bearer test-token-admin1" } }), env);
   const data = await res.json();
   check("GET /api/app-settings 不含 discord_last_message_id",
     res.status === 200 && !("discord_last_message_id" in data.settings));
@@ -208,7 +211,7 @@ const resetSendMocks = () => {
 {
   resetSendMocks();
   const { res, data } = await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "集會通知", body: "明天晚上七點集會", url: "/courses" }
   );
   const call = discordPostCalls[0];
@@ -230,7 +233,7 @@ const resetSendMocks = () => {
 {
   resetSendMocks();
   const { data } = await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "只有標題", body: "", url: "/" }
   );
   const sentBody = JSON.parse(discordPostCalls[0].init.body);
@@ -241,7 +244,7 @@ const resetSendMocks = () => {
 {
   resetSendMocks();
   await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "外部連結", body: "請看說明", url: "https://example.com/info" }
   );
   const sentBody = JSON.parse(discordPostCalls[0].init.body);
@@ -253,7 +256,7 @@ const resetSendMocks = () => {
 {
   resetSendMocks();
   const { data } = await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "長公告", body: "字".repeat(2000), url: "/courses" }
   );
   const sentBody = JSON.parse(discordPostCalls[0].init.body);
@@ -279,7 +282,7 @@ console.log("\n== bot 呼叫、未設定、Discord 失敗：不同步或不影�
   delete unsetEnv.DISCORD_TOKEN;
   delete unsetEnv.ANNOUNCEMENT_CHANNEL_ID;
   const { res, data } = await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "未設定 Discord", body: "只推播", url: "/" },
     unsetEnv
   );
@@ -291,7 +294,7 @@ console.log("\n== bot 呼叫、未設定、Discord 失敗：不同步或不影�
   resetSendMocks();
   discordPostResponse = { status: 403, body: { message: "Missing Access" } };
   const { res, data } = await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "Discord 失敗", body: "推播仍要成功", url: "/" }
   );
   check("Discord 回 403 時 push 仍成功且 discord:false",
@@ -303,7 +306,7 @@ console.log("\n== bot 呼叫、未設定、Discord 失敗：不同步或不影�
   resetSendMocks();
   discordPostShouldThrow = true;
   const { res, data } = await callPushSend(
-    { "X-Profile-Id": "admin1" },
+    { "Authorization": "Bearer test-token-admin1" },
     { title: "Discord 網路錯誤", body: "推播仍要成功", url: "/" }
   );
   check("Discord 網路錯誤時 push 仍成功且 discord:false",

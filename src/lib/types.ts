@@ -22,6 +22,8 @@ export interface Profile {
   avatar_url?: string | null;
   /** 來自 account_status.disabled */
   disabled?: boolean;
+  email_verified?: boolean | number;
+  approval_status?: "pending" | "approved" | "rejected";
   created_at?: string;
 }
 

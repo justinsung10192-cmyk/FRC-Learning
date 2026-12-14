@@ -13,7 +13,7 @@ export default function ProtectedRoute() {
     );
   }
 
-  if (!profile) {
+  if (!profile || profile.approval_status === "pending" || profile.approval_status === "rejected") {
     return <Navigate to="/account" state={{ from: location }} replace />;
   }
 

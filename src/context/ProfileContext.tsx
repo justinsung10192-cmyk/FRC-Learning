@@ -1,7 +1,6 @@
-// 取代 B 的 AuthContext：A 的免密碼帳號（姓名＋Email）。
-// localStorage key 沿用 A：frc.profile。
-// login 一律以 POST /api/profiles 回傳的帳號為準（第一筆自動 admin；
-// 已存在 Email 時 Worker 回傳既有帳號，等同登入）。
+// 登入狀態：Email 驗證碼註冊 + 密碼登入，session token 存 localStorage frc.token，
+// profile 快取存 frc.profile（僅顯示用，身分以 token 為準，後端逐請求驗證）。
+// 舊版只有 frc.profile 沒有 token 的瀏覽器會被清掉，重新登入時走舊帳號更新流程。
 
 import {
   createContext,
@@ -11,13 +10,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet, apiPost, getToken, setToken } from "@/lib/api";
 import type { Profile } from "@/lib/types";
 
 const LS_KEY = "frc.profile";
 
 function loadStored(): Profile | null {
   try {
+    if (!getToken()) return null;
     const raw = localStorage.getItem(LS_KEY);
     return raw ? (JSON.parse(raw) as Profile) : null;
   } catch {
@@ -25,13 +25,24 @@ function loadStored(): Profile | null {
   }
 }
 
+export type CodePurpose = "register" | "reset" | "upgrade";
+
+interface AuthResult {
+  token: string;
+  profile: Profile;
+}
+
 interface ProfileContextValue {
   profile: Profile | null;
   loading: boolean;
-  /** 停用原因（停用帳號時 profile 為 null） */
   disabledReason: string | null;
-  login: (name: string, email: string) => Promise<Profile>;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<Profile>;
+  register: (email: string, code: string, name: string, password: string) => Promise<Profile>;
+  upgrade: (email: string, code: string, password: string, name?: string) => Promise<Profile>;
+  resetPassword: (email: string, code: string, password: string) => Promise<Profile>;
+  requestCode: (email: string, purpose: CodePurpose) => Promise<{ emailConfigured: boolean; sent?: boolean }>;
+  bootstrapCode: (email: string, adminCode: string) => Promise<string>;
+  logout: () => Promise<void>;
   refresh: () => Promise<void>;
   isAdmin: boolean;
   canModerate: boolean;
@@ -39,103 +50,119 @@ interface ProfileContextValue {
 
 const ProfileContext = createContext<ProfileContextValue | undefined>(undefined);
 
-function newId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `p-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(() => loadStored());
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(() => !!getToken());
   const [disabledReason, setDisabledReason] = useState<string | null>(null);
 
-  // 以 GET /api/profiles 找自己、GET /api/team/members 找 teamRole 與 disabled，
-  // 補齊登入時只有基本欄位的 profile。
+  const applyAuth = useCallback((res: AuthResult) => {
+    setToken(res.token);
+    localStorage.setItem(LS_KEY, JSON.stringify(res.profile));
+    setProfile(res.profile);
+    setDisabledReason(null);
+    return res.profile;
+  }, []);
+
+  const clearAuth = useCallback(() => {
+    setToken(null);
+    localStorage.removeItem(LS_KEY);
+    setProfile(null);
+  }, []);
+
   const refresh = useCallback(async () => {
-    const stored = loadStored();
-    if (!stored) {
+    if (!getToken()) {
       setProfile(null);
+      setLoading(false);
       return;
     }
-    setLoading(true);
     try {
-      const [profilesRes, membersRes] = await Promise.all([
-        apiGet<{ profiles?: Profile[] } | Profile[]>("/api/profiles").catch(() => null),
-        apiGet<{ members?: Profile[] } | Profile[]>("/api/team/members").catch(() => null),
-      ]);
-      const profiles = Array.isArray(profilesRes)
-        ? profilesRes
-        : (profilesRes?.profiles ?? []);
-      const members = Array.isArray(membersRes)
-        ? membersRes
-        : (membersRes?.members ?? []);
-      const me = profiles.find((p) => p.id === stored.id);
-      const member = members.find((m) => m.id === stored.id);
-      const merged: Profile = {
-        ...stored,
-        ...(me ?? {}),
-        teamRole: member?.teamRole ?? (member as unknown as { team_role?: "officer" | null })?.team_role ?? stored.teamRole ?? null,
-        student_id: member?.student_id ?? stored.student_id ?? null,
-        avatar_url: member?.avatar_url ?? stored.avatar_url ?? null,
-        disabled: member?.disabled ?? stored.disabled ?? false,
-      };
-      if (merged.disabled) {
-        localStorage.removeItem(LS_KEY);
-        setProfile(null);
-        setDisabledReason("這個帳號已被管理者停用，請聯絡管理者。");
-        return;
-      }
+      const res = await apiGet<{ profile: Profile }>("/api/auth/me");
+      setProfile(res.profile);
+      localStorage.setItem(LS_KEY, JSON.stringify(res.profile));
       setDisabledReason(null);
-      setProfile(merged);
-      localStorage.setItem(LS_KEY, JSON.stringify(merged));
-    } catch {
-      // 後端連不上時沿用本機已存帳號（A 的離線備援精神），不把人登出。
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status === 401 || status === 403) {
+        if (status === 403) setDisabledReason(err instanceof Error ? err.message : "這個帳號已被停用。");
+        clearAuth();
+      }
+      // 其他錯誤（離線等）沿用本機快取，不把人登出。
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearAuth]);
 
   useEffect(() => {
-    if (loadStored()) void refresh();
+    if (!getToken()) localStorage.removeItem(LS_KEY);
+    void refresh();
   }, [refresh]);
 
-  const login = useCallback(
-    async (name: string, email: string): Promise<Profile> => {
-      const res = await apiPost<{ profile: Profile }>("/api/profiles", {
-        id: newId(),
-        name: name.trim(),
-        email: email.trim(),
-      });
-      const created = res.profile;
-      if (!created) throw new Error("建立帳號失敗，請稍後再試");
-      localStorage.setItem(LS_KEY, JSON.stringify(created));
-      setProfile(created);
-      setDisabledReason(null);
-      await refresh();
-      const current = loadStored();
-      if (!current) {
-        // refresh 過程中發現停用
-        throw new Error("這個帳號已被管理者停用，請聯絡管理者。");
-      }
-      return current;
-    },
-    [refresh],
-  );
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await apiPost<AuthResult>("/api/auth/login", { email: email.trim(), password });
+    const p = applyAuth(res);
+    await refresh();
+    return loadStored() ?? p;
+  }, [applyAuth, refresh]);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(LS_KEY);
-    setProfile(null);
-    setDisabledReason(null);
+  const register = useCallback(async (email: string, code: string, name: string, password: string) => {
+    const res = await apiPost<AuthResult>("/api/auth/register", {
+      email: email.trim(), code: code.trim(), name: name.trim(), password,
+    });
+    const p = applyAuth(res);
+    await refresh();
+    return loadStored() ?? p;
+  }, [applyAuth, refresh]);
+
+  const upgrade = useCallback(async (email: string, code: string, password: string, name?: string) => {
+    const res = await apiPost<AuthResult>("/api/auth/upgrade", {
+      email: email.trim(), code: code.trim(), password, ...(name?.trim() ? { name: name.trim() } : {}),
+    });
+    const p = applyAuth(res);
+    await refresh();
+    return loadStored() ?? p;
+  }, [applyAuth, refresh]);
+
+  const resetPassword = useCallback(async (email: string, code: string, password: string) => {
+    const res = await apiPost<AuthResult>("/api/auth/reset-password", {
+      email: email.trim(), code: code.trim(), password,
+    });
+    const p = applyAuth(res);
+    await refresh();
+    return loadStored() ?? p;
+  }, [applyAuth, refresh]);
+
+  const requestCode = useCallback(async (email: string, purpose: CodePurpose) => {
+    return apiPost<{ emailConfigured: boolean; sent?: boolean }>("/api/auth/request-code", {
+      email: email.trim(), purpose,
+    });
   }, []);
+
+  const bootstrapCode = useCallback(async (email: string, adminCode: string) => {
+    const res = await apiPost<{ code: string }>("/api/auth/bootstrap-code", {
+      email: email.trim(), adminCode,
+    });
+    return res.code;
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await apiPost("/api/auth/logout", {});
+    } catch {
+      // 後端連不上也照樣清本機狀態。
+    }
+    clearAuth();
+    setDisabledReason(null);
+  }, [clearAuth]);
 
   const isAdmin = profile?.role === "admin";
   const canModerate = isAdmin || profile?.teamRole === "officer";
 
   return (
     <ProfileContext.Provider
-      value={{ profile, loading, disabledReason, login, logout, refresh, isAdmin, canModerate }}
+      value={{
+        profile, loading, disabledReason, login, register, upgrade, resetPassword,
+        requestCode, bootstrapCode, logout, refresh, isAdmin, canModerate,
+      }}
     >
       {children}
     </ProfileContext.Provider>

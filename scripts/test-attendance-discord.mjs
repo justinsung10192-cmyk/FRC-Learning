@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0;
@@ -22,6 +23,7 @@ const migration = readFileSync(join(root, "migrations/0001_init.sql"), "utf8")
   + "\n" + readFileSync(join(root, "migrations/0002_team.sql"), "utf8");
 const db = new DatabaseSync(":memory:");
 db.exec(migration);
+applyAuthMigration(db, root);
 
 const ATTENDANCE_CHANNEL_ID = "987654321098765432";
 const ANNOUNCEMENT_CHANNEL_ID = "123456789012345678";
@@ -52,6 +54,8 @@ db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES (?, 
   .run("student1", "王小明", "student@test.local", "student", nowIso);
 db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)")
   .run("admin1", "測試管理者", "admin@test.local", "admin", nowIso);
+seedSession(db, "student1");
+seedSession(db, "admin1");
 
 // mock fetch：記錄所有 Discord POST，狀態碼／是否 throw 由變數控制。
 let discordStatus = 201;
@@ -88,7 +92,7 @@ const taipeiTimeIsRecent = (text) => {
 const callApi = async (path, { callerId = "student1", body = {}, callEnv = env } = {}) => {
   const res = await worker.fetch(new Request(`https://test.local${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Profile-Id": callerId },
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer test-token-${callerId}` },
     body: JSON.stringify(body)
   }), callEnv);
   return { res, data: await res.json() };

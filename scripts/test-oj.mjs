@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 import { OJ_PROBLEMS } from "../worker/src/oj-problems.js";
 import { LESSON_PROBLEMS } from "../worker/src/lesson-problems.js";
 
@@ -21,6 +22,7 @@ const migration = ["0001_init.sql", "0002_team.sql", "0003_oj.sql"]
   .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
 const db = new DatabaseSync(":memory:");
 db.exec(migration);
+applyAuthMigration(db, root);
 const env = {
   DB: {
     prepare(sql) {
@@ -41,6 +43,8 @@ db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES ('u1
   .run(new Date().toISOString());
 db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES ('a1','管理者','a1@test.local','admin',?)")
   .run(new Date().toISOString());
+seedSession(db, "u1");
+seedSession(db, "a1");
 
 // mock Judge0：依 judgeMode 回不同狀態；AC 模式回該題對應測資的預期輸出。
 const problem = OJ_PROBLEMS[0];
@@ -74,7 +78,7 @@ async function call(method, path, body, headers = {}) {
   try { data = await res.json(); } catch { /* noop */ }
   return { status: res.status, data };
 }
-const asUser = { "X-Profile-Id": "u1" };
+const asUser = { "Authorization": "Bearer test-token-u1" };
 const code = "public class Main { public static void main(String[] a) {} }";
 // 清掉送出紀錄，避免 10 秒間隔干擾各案例
 const clearSubs = () => db.exec("DELETE FROM oj_submissions");
@@ -114,7 +118,7 @@ console.log("\n== 保護與錯誤處理 ==");
 {
   clearSubs(); judgeMode = "ac";
   const noAuth = await call("POST", "/api/oj/submit", { problemId: problem.id, code });
-  check("未登入 403", noAuth.status === 403);
+  check("未登入 401", noAuth.status === 401);
   const nf = await call("POST", "/api/oj/submit", { problemId: "nope", code }, asUser);
   check("題目不存在 404", nf.status === 404);
   const tooLong = await call("POST", "/api/oj/submit", { problemId: problem.id, code: "x".repeat(20001) }, asUser);
@@ -149,7 +153,7 @@ console.log("\n== 統計與管理員摘要 ==");
   const list = await call("GET", "/api/oj/problems", undefined, asUser);
   const p0 = list.data.problems.find((p) => p.id === problem.id);
   check("列表我的狀態 AC、通過率 100", p0.myStatus === "ac" && p0.acRate === 100);
-  const summary = await call("GET", "/api/oj/admin-summary", undefined, { "X-Profile-Id": "a1" });
+  const summary = await call("GET", "/api/oj/admin-summary", undefined, { "Authorization": "Bearer test-token-a1" });
   check("管理員摘要含 AC 題數", summary.status === 200 &&
     summary.data.summary.some((r) => r.profile_id === "u1" && r.ac_problems === 1));
   const forbidden = await call("GET", "/api/oj/admin-summary", undefined, asUser);
@@ -177,7 +181,7 @@ console.log("\n== 課程練習判題（lesson-*） ==");
   clearSubs(); judgeMode = "wa";
   const wa = await call("POST", "/api/oj/submit", { problemId: lp.id, code }, asUser);
   check("課程題 WA", wa.status === 200 && wa.data.verdict === "WA");
-  const summary = await call("GET", "/api/oj/admin-summary", undefined, { "X-Profile-Id": "a1" });
+  const summary = await call("GET", "/api/oj/admin-summary", undefined, { "Authorization": "Bearer test-token-a1" });
   check("管理員摘要課程 AC 分開計",
     summary.status === 200 && summary.data.totalLessonProblems === 56 &&
     summary.data.summary.some((r) => r.profile_id === "u1" && r.lesson_ac_problems === 0 && r.ac_problems === 0));

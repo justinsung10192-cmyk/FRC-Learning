@@ -122,6 +122,55 @@ export default function AdminAccounts() {
     if (profile?.role === "admin") void load();
   }, [load, profile?.role]);
 
+  // 待驗證帳號驗證碼（寄信未設定時管理者查看後轉交；查看會記錄存取）
+  interface PendingCode { email: string; purpose: string; code: string | null; attempts: number; expires_at: string; created_at: string }
+  const [pendingCodes, setPendingCodes] = useState<PendingCode[] | null>(null);
+  const [pendingEmailConfigured, setPendingEmailConfigured] = useState<boolean | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const loadPendingCodes = useCallback(async () => {
+    setPendingBusy(true);
+    try {
+      const res = await apiGet<{ emailConfigured: boolean; codes: PendingCode[] }>("/api/auth/pending-codes");
+      setPendingCodes(res.codes);
+      setPendingEmailConfigured(res.emailConfigured);
+    } catch {
+      toast.error("讀取待驗證碼失敗");
+    } finally {
+      setPendingBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (profile?.role === "admin") void loadPendingCodes();
+  }, [loadPendingCodes, profile?.role]);
+
+  // 待核准註冊申請
+  interface PendingApproval { id: string; name: string; email: string; created_at: string }
+  const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([]);
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
+  const loadPendingApprovals = useCallback(async () => {
+    try {
+      const res = await apiGet<{ pending: PendingApproval[] }>("/api/admin/pending-approvals");
+      setPendingApprovals(res.pending);
+    } catch {
+      // 非管理者或讀取失敗時保持空清單
+    }
+  }, []);
+  useEffect(() => {
+    if (profile?.role === "admin") void loadPendingApprovals();
+  }, [loadPendingApprovals, profile?.role]);
+  async function decideApproval(id: string, action: "approve" | "reject") {
+    setApprovalBusyId(id);
+    try {
+      await apiPost(`/api/admin/approvals/${encodeURIComponent(id)}`, { action });
+      toast.success(action === "approve" ? "已核准" : "已拒絕申請");
+      await Promise.all([loadPendingApprovals(), load()]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "操作失敗");
+    } finally {
+      setApprovalBusyId(null);
+    }
+  }
+
   const bannedCount = users.filter((u) => u.banned_until).length;
   const adminCount = users.filter((u) => u.role === "admin").length;
 
@@ -444,6 +493,95 @@ export default function AdminAccounts() {
                 })}
               </TableBody>
             </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl">
+        <CardHeader>
+          <CardTitle>待核准註冊申請{pendingApprovals.length > 0 ? `（${pendingApprovals.length}）` : ""}</CardTitle>
+          <CardDescription>新註冊帳號需核准後才能使用教學與隊務功能；核准/拒絕會以推播通知申請人（若已訂閱）。</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {pendingApprovals.length === 0 ? (
+            <p className="text-sm text-muted-foreground">目前沒有待核准的申請。</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>姓名</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>申請時間</TableHead>
+                    <TableHead className="text-right">操作</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pendingApprovals.map((a) => (
+                    <TableRow key={a.id}>
+                      <TableCell className="font-medium">{a.name}</TableCell>
+                      <TableCell>{a.email}</TableCell>
+                      <TableCell>{new Date(a.created_at).toLocaleString("zh-TW")}</TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" className="rounded-lg" disabled={approvalBusyId === a.id} onClick={() => void decideApproval(a.id, "approve")}>
+                            <CheckCircle2 className="mr-1 h-4 w-4" />核准
+                          </Button>
+                          <Button size="sm" variant="outline" className="rounded-lg text-destructive" disabled={approvalBusyId === a.id} onClick={() => void decideApproval(a.id, "reject")}>
+                            <Ban className="mr-1 h-4 w-4" />拒絕
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl">
+        <CardHeader>
+          <CardTitle>待驗證帳號驗證碼</CardTitle>
+          <CardDescription>
+            {pendingEmailConfigured
+              ? "寄信服務已設定，驗證碼會自動寄到使用者 Email；此處為備援查看（查看會記錄存取）。"
+              : "寄信服務尚未設定：使用者取得驗證碼後，請在此查看並轉交給對方（10 分鐘內有效，查看會記錄存取）。之後買網域並在 Resend 設定後，將 Worker 的 RESEND_API_KEY 與 EMAIL_FROM 兩個 secret 設定完成即自動寄信。"}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Button variant="outline" className="rounded-xl" disabled={pendingBusy} onClick={() => void loadPendingCodes()}>
+            <RefreshCcw className="mr-2 h-4 w-4" />
+            {pendingBusy ? "讀取中…" : "重新整理"}
+          </Button>
+          {pendingCodes === null ? (
+            <p className="text-sm text-muted-foreground">讀取中…</p>
+          ) : pendingCodes.length === 0 ? (
+            <p className="text-sm text-muted-foreground">目前沒有待驗證的驗證碼。</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Email</TableHead>
+                    <TableHead>用途</TableHead>
+                    <TableHead>驗證碼</TableHead>
+                    <TableHead>到期時間</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pendingCodes.map((c, i) => (
+                    <TableRow key={`${c.email}-${c.created_at}-${i}`}>
+                      <TableCell>{c.email}</TableCell>
+                      <TableCell>{c.purpose === "register" ? "註冊" : c.purpose === "reset" ? "重設密碼" : "舊帳號更新"}</TableCell>
+                      <TableCell className="font-mono text-base font-bold tracking-[0.2em]">{c.code ?? "（無法解密）"}</TableCell>
+                      <TableCell>{new Date(c.expires_at).toLocaleTimeString("zh-TW")}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>

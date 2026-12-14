@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = readFileSync(join(root, "migrations/0001_init.sql"), "utf8")
@@ -25,6 +26,7 @@ function check(name, ok, detail = "") {
 // ---- 模擬 D1：prepare().bind().run()/all()/first() ----
 const db = new DatabaseSync(":memory:");
 db.exec(migration);
+applyAuthMigration(db, root);
 const env = {
   DB: {
     // D1 的 prepare 同時支援直接 .run()/.all()/.first()（無參數語句）
@@ -46,8 +48,21 @@ const env = {
   }
 };
 
+// 種入已驗證帳號（u1 admin、u2 student）與 session；call 預設帶 u1 token，
+// headers.Authorization 明確給 null 時不帶（測未登入）。
+function seedProfile(id, name, email, role) {
+  db.prepare("INSERT INTO profiles (id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(id, name, email, role, new Date().toISOString());
+  seedSession(db, id);
+}
+seedProfile("u1", "第一人", "a@example.com", "admin");
+seedProfile("u2", "學生甲", "s@example.com", "student");
+
 async function call(method, path, body, headers = {}) {
-  const init = { method, headers: { "Content-Type": "application/json", ...headers } };
+  const merged = { "Content-Type": "application/json", ...headers };
+  if (!("Authorization" in headers)) merged.Authorization = "Bearer test-token-u1";
+  if (merged.Authorization === null) delete merged.Authorization;
+  const init = { method, headers: merged };
   if (body !== undefined) init.body = typeof body === "string" ? body : JSON.stringify(body);
   const req = new Request("https://test.local" + path, init);
   const res = await worker.fetch(req, env);
@@ -90,19 +105,12 @@ console.log("\n== 設定 POST：空請求不再洗掉全部設定 ==");
   check("無效 JSON 回 400", (await call("POST", "/api/settings", "{oops")).status === 400);
 }
 
-console.log("\n== 帳號 POST：型別、長度、Email 格式 ==");
+console.log("\n== 帳號：舊免密碼建立已移除（註冊流程見 test-auth）==");
 {
-  const r = await call("POST", "/api/profiles", { id: "u1", name: "第一人", email: "a@example.com" });
-  check("第一個帳號為 admin", r.status === 201 && r.data.profile.role === "admin");
-  check("重複 id 不同 email 回 409", (await call("POST", "/api/profiles", { id: "u1", name: "冒充", email: "b@example.com" })).status === 409);
-  const dup = await call("POST", "/api/profiles", { id: "u2", name: "重複", email: "a@example.com" });
-  check("重複 email 回 201 既有帳號、不新增", dup.status === 201 && dup.data.profile.id === "u1" && count("profiles") === 1);
-  check("Email 無 @ 回 400", (await call("POST", "/api/profiles", { id: "u3", name: "X", email: "not-an-email" })).status === 400);
-  check("姓名 101 字回 400", (await call("POST", "/api/profiles", { id: "u3", name: "名".repeat(101), email: "c@example.com" })).status === 400);
-  check("姓名為數字回 400", (await call("POST", "/api/profiles", { id: "u3", name: 123, email: "c@example.com" })).status === 400);
-  check("缺 email 回 400", (await call("POST", "/api/profiles", { id: "u3", name: "X" })).status === 400);
-  const r2 = await call("POST", "/api/profiles", { id: "u2", name: "學生甲", email: "s@example.com" });
-  check("第二個帳號為 student", r2.status === 201 && r2.data.profile.role === "student");
+  check("未登入 POST /api/profiles 回 401", (await call("POST", "/api/profiles", { id: "u9", name: "X", email: "x@example.com" }, { Authorization: null })).status === 401);
+  check("已登入 POST /api/profiles 回 404（端點已移除）", (await call("POST", "/api/profiles", { id: "u9", name: "X", email: "x@example.com" })).status === 404);
+  const list = await call("GET", "/api/profiles");
+  check("帳號列表含 u1 admin、u2 student", list.status === 200 && list.data.profiles.length === 2 && list.data.profiles[0].role === "admin" && list.data.profiles[1].role === "student");
 }
 
 console.log("\n== 作業與繳交：存在檢查與長度上限 ==");
@@ -132,11 +140,11 @@ console.log("\n== 進度與檢查紀錄：帳號存在檢查 ==");
 
 console.log("\n== role 與 grade：不存在的 id 回 404（端到端） ==");
 {
-  check("role 無 header 回 403", (await call("POST", "/api/profiles/u2/role", { role: "admin" })).status === 403);
-  check("role 假 caller 回 403", (await call("POST", "/api/profiles/u2/role", { role: "admin" }, { "X-Profile-Id": "ghost" })).status === 403);
-  check("role 目標不存在回 404", (await call("POST", "/api/profiles/ghost/role", { role: "admin" }, { "X-Profile-Id": "u1" })).status === 404);
-  check("role 錯誤訊息不洩漏內部資訊", (await call("POST", "/api/profiles/ghost/role", { role: "admin" }, { "X-Profile-Id": "u1" })).data.error === "找不到這個帳號。");
-  check("最後一位管理者降級回 400", (await call("POST", "/api/profiles/u1/role", { role: "student" }, { "X-Profile-Id": "u1" })).status === 400);
+  check("role 無 token 回 401", (await call("POST", "/api/profiles/u2/role", { role: "admin" }, { Authorization: null })).status === 401);
+  check("role 假 token 回 401", (await call("POST", "/api/profiles/u2/role", { role: "admin" }, { "Authorization": "Bearer test-token-ghost" })).status === 401);
+  check("role 目標不存在回 404", (await call("POST", "/api/profiles/ghost/role", { role: "admin" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("role 錯誤訊息不洩漏內部資訊", (await call("POST", "/api/profiles/ghost/role", { role: "admin" }, { "Authorization": "Bearer test-token-u1" })).data.error === "找不到這個帳號。");
+  check("最後一位管理者降級回 400", (await call("POST", "/api/profiles/u1/role", { role: "student" }, { "Authorization": "Bearer test-token-u1" })).status === 400);
   check("grade 不存在回 404", (await call("POST", "/api/submissions/ghost/grade", { score: 90 })).status === 404);
   check("grade 分數 150 回 400", (await call("POST", "/api/submissions/s1/grade", { score: 150 })).status === 400);
   const g = await call("POST", "/api/submissions/s1/grade", { score: 90, comment: "很好" });
@@ -149,7 +157,7 @@ console.log("\n== 通用邊緣：未知路徑、錯方法、無效 JSON ==");
   check("DELETE 回 404", (await call("DELETE", "/api/profiles")).status === 404);
   check("PUT 回 404", (await call("PUT", "/api/progress", {})).status === 404);
   check("health 正常", (await call("GET", "/api/health")).status === 200);
-  const dup = await call("POST", "/api/profiles", { id: "u1", name: "冒充", email: "z@example.com" });
+  const dup = await call("POST", "/api/assignments", { id: "a1", title: "重複作業", lessonId: "java-1" });
   check("重複 id 錯誤訊息為通用文字、不含資料庫細節", dup.status === 409 && dup.data.error === "資料已存在，請勿重複建立。");
   check("錯誤回應不含堆疊或資料庫關鍵字", !/stack|D1_ERROR|SQLITE|constraint/i.test(JSON.stringify(dup.data)));
 }
@@ -159,130 +167,130 @@ console.log("\n== 整併版：隊員／角色／停用／刪除／授權碼 ==")
   const r = await call("GET", "/api/team/members");
   check("隊員列表含 u1、u2", r.status === 200 && r.data.members.length === 2 && r.data.members[0].role === "admin");
   check("隊員列表含計數", r.data.members[0].stats && typeof r.data.members[0].stats.attendance === "number");
-  const u3 = await call("POST", "/api/profiles", { id: "u3", name: "幹部甲", email: "officer@example.com" });
-  check("建立第三個帳號 u3", u3.status === 201 && u3.data.profile.role === "student");
-  check("非管理者設幹部回 403", (await call("POST", "/api/team/members/u3/role", { teamRole: "officer" }, { "X-Profile-Id": "u2" })).status === 403);
-  check("管理者設 u3 為幹部回 200", (await call("POST", "/api/team/members/u3/role", { teamRole: "officer" }, { "X-Profile-Id": "u1" })).status === 200);
+  seedProfile("u3", "幹部甲", "officer@example.com", "student");
+  check("建立第三個帳號 u3", count("profiles") === 3);
+  check("非管理者設幹部回 403", (await call("POST", "/api/team/members/u3/role", { teamRole: "officer" }, { "Authorization": "Bearer test-token-u2" })).status === 403);
+  check("管理者設 u3 為幹部回 200", (await call("POST", "/api/team/members/u3/role", { teamRole: "officer" }, { "Authorization": "Bearer test-token-u1" })).status === 200);
   const m2 = await call("GET", "/api/team/members");
   check("列表顯示 u3 team_role=officer", m2.data.members.find((m) => m.id === "u3").team_role === "officer");
-  check("設幹部目標不存在回 404", (await call("POST", "/api/team/members/ghost/role", { teamRole: "officer" }, { "X-Profile-Id": "u1" })).status === 404);
-  check("本人設學號回 200", (await call("POST", "/api/team/members/u2/student-id", { studentId: "7526001", avatarUrl: "https://example.com/a.png" }, { "X-Profile-Id": "u2" })).status === 200);
+  check("設幹部目標不存在回 404", (await call("POST", "/api/team/members/ghost/role", { teamRole: "officer" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("本人設學號回 200", (await call("POST", "/api/team/members/u2/student-id", { studentId: "7526001", avatarUrl: "https://example.com/a.png" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   const m3 = await call("GET", "/api/team/members");
   check("列表顯示 u2 學號", m3.data.members.find((m) => m.id === "u2").student_id === "7526001");
-  check("非本人非管理者設學號回 403", (await call("POST", "/api/team/members/u2/student-id", { studentId: "x" }, { "X-Profile-Id": "u3" })).status === 403);
-  check("學號超長回 400", (await call("POST", "/api/team/members/u2/student-id", { studentId: "x".repeat(65) }, { "X-Profile-Id": "u2" })).status === 400);
-  check("停用 u3 回 200", (await call("POST", "/api/profiles/u3/disable", { disabled: true }, { "X-Profile-Id": "u1" })).status === 200);
+  check("非本人非管理者設學號回 403", (await call("POST", "/api/team/members/u2/student-id", { studentId: "x" }, { "Authorization": "Bearer test-token-u3" })).status === 403);
+  check("學號超長回 400", (await call("POST", "/api/team/members/u2/student-id", { studentId: "x".repeat(65) }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("停用 u3 回 200", (await call("POST", "/api/profiles/u3/disable", { disabled: true }, { "Authorization": "Bearer test-token-u1" })).status === 200);
   const m4 = await call("GET", "/api/team/members");
   check("列表顯示 u3 已停用", m4.data.members.find((m) => m.id === "u3").disabled === true);
-  check("恢復 u3 回 200", (await call("POST", "/api/profiles/u3/disable", { disabled: false }, { "X-Profile-Id": "u1" })).status === 200);
-  check("停用目標不存在回 404", (await call("POST", "/api/profiles/ghost/disable", { disabled: true }, { "X-Profile-Id": "u1" })).status === 404);
-  check("非管理者停用回 403", (await call("POST", "/api/profiles/u3/disable", { disabled: true }, { "X-Profile-Id": "u2" })).status === 403);
-  check("刪最後一位管理者回 400", (await call("DELETE", "/api/profiles/u1", undefined, { "X-Profile-Id": "u1" })).status === 400);
-  check("未設授權碼時 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-code" })).status === 400);
-  check("app-settings 空請求回 400", (await call("POST", "/api/app-settings", {}, { "X-Profile-Id": "u1" })).status === 400);
-  check("app-settings 未知 key 回 400", (await call("POST", "/api/app-settings", { nope: "x" }, { "X-Profile-Id": "u1" })).status === 400);
-  check("github_repo 格式錯誤回 400", (await call("POST", "/api/app-settings", { github_repo: "not-a-repo" }, { "X-Profile-Id": "u1" })).status === 400);
-  check("非管理者寫 app-settings 回 403", (await call("POST", "/api/app-settings", { github_repo: "a/b" }, { "X-Profile-Id": "u2" })).status === 403);
-  check("管理者寫入授權碼回 200", (await call("POST", "/api/app-settings", { admin_code: "test-code", github_repo: "justinsung10192-cmyk/7526s-online-home" }, { "X-Profile-Id": "u1" })).status === 200);
+  check("恢復 u3 回 200", (await call("POST", "/api/profiles/u3/disable", { disabled: false }, { "Authorization": "Bearer test-token-u1" })).status === 200);
+  check("停用目標不存在回 404", (await call("POST", "/api/profiles/ghost/disable", { disabled: true }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("非管理者停用回 403", (await call("POST", "/api/profiles/u3/disable", { disabled: true }, { "Authorization": "Bearer test-token-u2" })).status === 403);
+  check("刪最後一位管理者回 400", (await call("DELETE", "/api/profiles/u1", undefined, { "Authorization": "Bearer test-token-u1" })).status === 400);
+  check("未設授權碼時 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-code" }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("app-settings 空請求回 400", (await call("POST", "/api/app-settings", {}, { "Authorization": "Bearer test-token-u1" })).status === 400);
+  check("app-settings 未知 key 回 400", (await call("POST", "/api/app-settings", { nope: "x" }, { "Authorization": "Bearer test-token-u1" })).status === 400);
+  check("github_repo 格式錯誤回 400", (await call("POST", "/api/app-settings", { github_repo: "not-a-repo" }, { "Authorization": "Bearer test-token-u1" })).status === 400);
+  check("非管理者寫 app-settings 回 403", (await call("POST", "/api/app-settings", { github_repo: "a/b" }, { "Authorization": "Bearer test-token-u2" })).status === 403);
+  check("管理者寫入授權碼回 200", (await call("POST", "/api/app-settings", { admin_code: "test-code", github_repo: "justinsung10192-cmyk/7526s-online-home" }, { "Authorization": "Bearer test-token-u1" })).status === 200);
   const s = await call("GET", "/api/app-settings");
   check("GET app-settings 回 github_repo、不洩漏 admin_code", s.status === 200 && s.data.settings.github_repo === "justinsung10192-cmyk/7526s-online-home" && s.data.settings.admin_code === "");
-  check("錯誤授權碼 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "wrong" })).status === 400);
-  check("正確授權碼 redeem 回 200", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-code" })).status === 200);
+  check("錯誤授權碼 redeem 回 400", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "wrong" }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("正確授權碼 redeem 回 200", (await call("POST", "/api/admin/redeem", { profileId: "u2", code: "test-code" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   const m5 = await call("GET", "/api/team/members");
   check("redeem 後 u2 變 admin", m5.data.members.find((m) => m.id === "u2").role === "admin");
-  const u4 = await call("POST", "/api/profiles", { id: "u4", name: "待刪", email: "del@example.com" });
-  check("建立 u4", u4.status === 201);
-  check("刪除 u4 回 200", (await call("DELETE", "/api/profiles/u4", undefined, { "X-Profile-Id": "u1" })).status === 200);
-  check("刪除不存在帳號回 404", (await call("DELETE", "/api/profiles/ghost", undefined, { "X-Profile-Id": "u1" })).status === 404);
-  const u5 = await call("POST", "/api/profiles", { id: "u5", name: "學生乙", email: "s2@example.com" });
-  check("建立一般學生 u5", u5.status === 201 && u5.data.profile.role === "student");
+  seedProfile("u4", "待刪", "del@example.com", "student");
+  check("建立 u4", count("profiles") === 4);
+  check("刪除 u4 回 200", (await call("DELETE", "/api/profiles/u4", undefined, { "Authorization": "Bearer test-token-u1" })).status === 200);
+  check("刪除不存在帳號回 404", (await call("DELETE", "/api/profiles/ghost", undefined, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  seedProfile("u5", "學生乙", "s2@example.com", "student");
+  check("建立一般學生 u5", count("profiles") === 4);
 }
 
 console.log("\n== 整併版：簽到 → 簽退 → duration、重複簽到拒絕 ==");
 let attId;
 {
-  const r = await call("POST", "/api/attendance", { profileId: "u2", note: "到場" }, { "X-Profile-Id": "u2" });
+  const r = await call("POST", "/api/attendance", { profileId: "u2", note: "到場" }, { "Authorization": "Bearer test-token-u2" });
   check("簽到回 201", r.status === 201 && r.data.id, JSON.stringify(r.data));
   attId = r.data.id;
-  check("重複簽到回 400", (await call("POST", "/api/attendance", { profileId: "u2" }, { "X-Profile-Id": "u2" })).status === 400);
-  check("為不存在的帳號簽到回 404", (await call("POST", "/api/attendance", { profileId: "ghost" }, { "X-Profile-Id": "u1" })).status === 404);
-  check("幫別人簽到（非幹部）回 403", (await call("POST", "/api/attendance", { profileId: "u2" }, { "X-Profile-Id": "u5" })).status === 403);
+  check("重複簽到回 400", (await call("POST", "/api/attendance", { profileId: "u2" }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("為不存在的帳號簽到回 404", (await call("POST", "/api/attendance", { profileId: "ghost" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("幫別人簽到（非幹部）回 403", (await call("POST", "/api/attendance", { profileId: "u2" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
   const list = await call("GET", "/api/attendance?profileId=u2");
   check("查詢本人簽到有 1 筆、未簽退", list.status === 200 && list.data.attendance.length === 1 && list.data.attendance[0].check_out_at === null);
-  check("幹部代簽 u5 回 201", (await call("POST", "/api/attendance", { profileId: "u5", note: "幹部代簽" }, { "X-Profile-Id": "u3" })).status === 201);
-  const co = await call("POST", `/api/attendance/${attId}/checkout`, {}, { "X-Profile-Id": "u2" });
+  check("幹部代簽 u5 回 201", (await call("POST", "/api/attendance", { profileId: "u5", note: "幹部代簽" }, { "Authorization": "Bearer test-token-u3" })).status === 201);
+  const co = await call("POST", `/api/attendance/${attId}/checkout`, {}, { "Authorization": "Bearer test-token-u2" });
   check("簽退回 200 且 duration 至少 1 分鐘", co.status === 200 && co.data.duration_minutes >= 1, JSON.stringify(co.data));
   const row = db.prepare("SELECT duration_minutes, check_out_at FROM attendance_logs WHERE id = ?").get(attId);
   check("duration 已寫入資料庫", row.duration_minutes >= 1 && row.check_out_at !== null);
-  check("重複簽退回 400", (await call("POST", `/api/attendance/${attId}/checkout`, {}, { "X-Profile-Id": "u2" })).status === 400);
-  check("簽退不存在紀錄回 404", (await call("POST", "/api/attendance/ghost/checkout", {}, { "X-Profile-Id": "u1" })).status === 404);
-  check("幹部 flag 回 200 且標記為 true", (await call("POST", `/api/attendance/${attId}/flag`, {}, { "X-Profile-Id": "u3" })).data.is_flagged === true);
-  check("一般學生 flag 回 403", (await call("POST", `/api/attendance/${attId}/flag`, {}, { "X-Profile-Id": "u5" })).status === 403);
-  check("flag 不存在紀錄回 404", (await call("POST", "/api/attendance/ghost/flag", {}, { "X-Profile-Id": "u1" })).status === 404);
+  check("重複簽退回 400", (await call("POST", `/api/attendance/${attId}/checkout`, {}, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("簽退不存在紀錄回 404", (await call("POST", "/api/attendance/ghost/checkout", {}, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("幹部 flag 回 200 且標記為 true", (await call("POST", `/api/attendance/${attId}/flag`, {}, { "Authorization": "Bearer test-token-u3" })).data.is_flagged === true);
+  check("一般學生 flag 回 403", (await call("POST", `/api/attendance/${attId}/flag`, {}, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("flag 不存在紀錄回 404", (await call("POST", "/api/attendance/ghost/flag", {}, { "Authorization": "Bearer test-token-u1" })).status === 404);
 }
 
 console.log("\n== 整併版：集會 建立 → 讀取 → 更新 → 刪除 ==");
 let meetingId;
 {
-  const r = await call("POST", "/api/meetings", { title: "週會", meetingDate: "2026-12-12", category: "例會", attendees: ["學生甲"], contentMarkdown: "# 紀錄", actionItems: [{ id: "t1", text: "做功課", done: false }] }, { "X-Profile-Id": "u2" });
+  const r = await call("POST", "/api/meetings", { title: "週會", meetingDate: "2026-12-12", category: "例會", attendees: ["學生甲"], contentMarkdown: "# 紀錄", actionItems: [{ id: "t1", text: "做功課", done: false }] }, { "Authorization": "Bearer test-token-u2" });
   check("建立集會回 201", r.status === 201 && r.data.id, JSON.stringify(r.data));
   meetingId = r.data.id;
   const list = await call("GET", "/api/meetings");
   check("讀取集會含新建一筆、attendees 為陣列", list.data.meetings.some((m) => m.id === meetingId && Array.isArray(m.attendees) && m.attendees[0] === "學生甲"));
-  check("他人更新集會回 403", (await call("PUT", `/api/meetings/${meetingId}`, { title: "竄改" }, { "X-Profile-Id": "u5" })).status === 403);
-  check("建立者更新集會回 200", (await call("PUT", `/api/meetings/${meetingId}`, { title: "週會（更新）" }, { "X-Profile-Id": "u2" })).status === 200);
+  check("他人更新集會回 403", (await call("PUT", `/api/meetings/${meetingId}`, { title: "竄改" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("建立者更新集會回 200", (await call("PUT", `/api/meetings/${meetingId}`, { title: "週會（更新）" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   const list2 = await call("GET", "/api/meetings");
   check("更新後標題已改", list2.data.meetings.find((m) => m.id === meetingId).title === "週會（更新）");
-  check("更新不存在集會回 404", (await call("PUT", "/api/meetings/ghost", { title: "x" }, { "X-Profile-Id": "u1" })).status === 404);
-  check("他人刪除集會回 403", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "X-Profile-Id": "u5" })).status === 403);
-  check("建立者刪除集會回 200", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "X-Profile-Id": "u2" })).status === 200);
+  check("更新不存在集會回 404", (await call("PUT", "/api/meetings/ghost", { title: "x" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("他人刪除集會回 403", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("建立者刪除集會回 200", (await call("DELETE", `/api/meetings/${meetingId}`, undefined, { "Authorization": "Bearer test-token-u2" })).status === 200);
   const list3 = await call("GET", "/api/meetings");
   check("刪除後集會消失", !list3.data.meetings.some((m) => m.id === meetingId));
-  check("刪除不存在集會回 404", (await call("DELETE", "/api/meetings/ghost", undefined, { "X-Profile-Id": "u1" })).status === 404);
+  check("刪除不存在集會回 404", (await call("DELETE", "/api/meetings/ghost", undefined, { "Authorization": "Bearer test-token-u1" })).status === 404);
 }
 
 console.log("\n== 整併版：提案 建立 → 投票 toggle → 留言 → 狀態；討論串 ==");
 let ideaId, threadId;
 {
-  const r = await call("POST", "/api/ideas", { title: "新點子", tags: ["程式"] }, { "X-Profile-Id": "u2" });
+  const r = await call("POST", "/api/ideas", { title: "新點子", tags: ["程式"] }, { "Authorization": "Bearer test-token-u2" });
   check("建立提案回 201", r.status === 201 && r.data.id, JSON.stringify(r.data));
   ideaId = r.data.id;
-  const list = await call("GET", "/api/ideas", undefined, { "X-Profile-Id": "u2" });
+  const list = await call("GET", "/api/ideas", undefined, { "Authorization": "Bearer test-token-u2" });
   check("提案初始 0 票、本人未投", list.data.ideas.find((i) => i.id === ideaId).upvotes_count === 0 && list.data.ideas.find((i) => i.id === ideaId).votedByMe === false);
-  const v1 = await call("POST", `/api/ideas/${ideaId}/vote`, {}, { "X-Profile-Id": "u2" });
+  const v1 = await call("POST", `/api/ideas/${ideaId}/vote`, {}, { "Authorization": "Bearer test-token-u2" });
   check("投票後 1 票、voted=true", v1.status === 200 && v1.data.voted === true && v1.data.upvotes === 1);
-  const v2 = await call("POST", `/api/ideas/${ideaId}/vote`, {}, { "X-Profile-Id": "u2" });
+  const v2 = await call("POST", `/api/ideas/${ideaId}/vote`, {}, { "Authorization": "Bearer test-token-u2" });
   check("再投一次取消、0 票、voted=false", v2.status === 200 && v2.data.voted === false && v2.data.upvotes === 0);
-  check("投不存在的提案回 404", (await call("POST", "/api/ideas/ghost/vote", {}, { "X-Profile-Id": "u2" })).status === 404);
-  check("提案留言回 201", (await call("POST", `/api/ideas/${ideaId}/comments`, { content: "好主意" }, { "X-Profile-Id": "u5" })).status === 201);
+  check("投不存在的提案回 404", (await call("POST", "/api/ideas/ghost/vote", {}, { "Authorization": "Bearer test-token-u2" })).status === 404);
+  check("提案留言回 201", (await call("POST", `/api/ideas/${ideaId}/comments`, { content: "好主意" }, { "Authorization": "Bearer test-token-u5" })).status === 201);
   const comments = await call("GET", `/api/ideas/${ideaId}/comments`);
   check("讀取提案留言有 1 則", comments.data.comments.length === 1 && comments.data.comments[0].content === "好主意");
   check("讀取不存在提案的留言回 404", (await call("GET", "/api/ideas/ghost/comments")).status === 404);
-  check("一般學生改狀態回 403", (await call("POST", `/api/ideas/${ideaId}/status`, { status: "discussing" }, { "X-Profile-Id": "u5" })).status === 403);
-  check("狀態值錯誤回 400", (await call("POST", `/api/ideas/${ideaId}/status`, { status: "nope" }, { "X-Profile-Id": "u3" })).status === 400);
-  check("幹部改狀態回 200", (await call("POST", `/api/ideas/${ideaId}/status`, { status: "discussing" }, { "X-Profile-Id": "u3" })).status === 200);
-  const t = await call("POST", "/api/discussions", { title: "討論主題", content: "大家怎麼看？" }, { "X-Profile-Id": "u2" });
+  check("一般學生改狀態回 403", (await call("POST", `/api/ideas/${ideaId}/status`, { status: "discussing" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("狀態值錯誤回 400", (await call("POST", `/api/ideas/${ideaId}/status`, { status: "nope" }, { "Authorization": "Bearer test-token-u3" })).status === 400);
+  check("幹部改狀態回 200", (await call("POST", `/api/ideas/${ideaId}/status`, { status: "discussing" }, { "Authorization": "Bearer test-token-u3" })).status === 200);
+  const t = await call("POST", "/api/discussions", { title: "討論主題", content: "大家怎麼看？" }, { "Authorization": "Bearer test-token-u2" });
   check("建立討論串回 201", t.status === 201 && t.data.id);
   threadId = t.data.id;
-  check("討論串留言回 201", (await call("POST", `/api/discussions/${threadId}/comments`, { content: "我覺得可以" }, { "X-Profile-Id": "u5" })).status === 201);
+  check("討論串留言回 201", (await call("POST", `/api/discussions/${threadId}/comments`, { content: "我覺得可以" }, { "Authorization": "Bearer test-token-u5" })).status === 201);
   const dc = await call("GET", `/api/discussions/${threadId}/comments`);
   check("讀取討論串留言有 1 則", dc.data.comments.length === 1);
-  check("留言到不存在討論串回 404", (await call("POST", "/api/discussions/ghost/comments", { content: "x" }, { "X-Profile-Id": "u2" })).status === 404);
+  check("留言到不存在討論串回 404", (await call("POST", "/api/discussions/ghost/comments", { content: "x" }, { "Authorization": "Bearer test-token-u2" })).status === 404);
 }
 
 console.log("\n== 整併版：白板 建立 → 更新 scene_data → 刪除 ==");
 let boardId;
 {
-  const r = await call("POST", "/api/whiteboards", { title: "我的白板", boardType: "personal", sceneData: { notes: [] } }, { "X-Profile-Id": "u2" });
+  const r = await call("POST", "/api/whiteboards", { title: "我的白板", boardType: "personal", sceneData: { notes: [] } }, { "Authorization": "Bearer test-token-u2" });
   check("建立白板回 201", r.status === 201 && r.data.id, JSON.stringify(r.data));
   boardId = r.data.id;
-  const mine = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
+  const mine = await call("GET", "/api/whiteboards", undefined, { "Authorization": "Bearer test-token-u2" });
   check("本人看得到自己的私人白板", mine.data.whiteboards.some((w) => w.id === boardId));
   const pub = await call("GET", "/api/whiteboards");
-  check("未登入只看得到公開白板（0 筆）", pub.data.whiteboards.length === 0);
-  check("他人更新白板回 403", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 1, y: 2, text: "hi" }] } }, { "X-Profile-Id": "u5" })).status === 403);
-  check("擁有者更新 scene_data 回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }] } }, { "X-Profile-Id": "u2" })).status === 200);
-  const after = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
+  check("非擁有者只看得到公開白板（0 筆）", pub.data.whiteboards.length === 0);
+  check("他人更新白板回 403", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 1, y: 2, text: "hi" }] } }, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("擁有者更新 scene_data 回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }] } }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  const after = await call("GET", "/api/whiteboards", undefined, { "Authorization": "Bearer test-token-u2" });
   check("scene_data 已更新為 1 張便利貼", after.data.whiteboards.find((w) => w.id === boardId).scene_data.notes.length === 1);
   // 畫布筆觸：與便條共存於 scene_data，PUT 後 GET 要完整還原
   const drawing = {
@@ -294,8 +302,8 @@ let boardId;
       { id: "s4", tool: "eraser", color: "#1f2937", size: 12, opacity: 1, points: [[40, 40], [80, 80]] }
     ]
   };
-  check("擁有者存畫布筆觸回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }], drawing } }, { "X-Profile-Id": "u2" })).status === 200);
-  const afterDraw = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
+  check("擁有者存畫布筆觸回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }], drawing } }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  const afterDraw = await call("GET", "/api/whiteboards", undefined, { "Authorization": "Bearer test-token-u2" });
   const savedScene = afterDraw.data.whiteboards.find((w) => w.id === boardId).scene_data;
   check("畫布筆觸完整還原（4 筆、便條保留）",
     savedScene.drawing.strokes.length === 4 &&
@@ -303,47 +311,47 @@ let boardId;
     savedScene.drawing.strokes[1].opacity === 0.35 &&
     savedScene.drawing.strokes[2].points[1][0] === 500 &&
     savedScene.notes.length === 1);
-  check("他人存畫布筆觸回 403", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [], drawing } }, { "X-Profile-Id": "u5" })).status === 403);
+  check("他人存畫布筆觸回 403", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [], drawing } }, { "Authorization": "Bearer test-token-u5" })).status === 403);
   // scene_data 大小上限（1.5MB）：PUT 與 POST 超限都回 400，且不覆寫既有內容
   const oversized = { notes: [], drawing: { version: 1, width: 1600, height: 1000, strokes: [], pad: "x".repeat(1_600_000) } };
-  check("PUT 超大 scene_data 回 400", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: oversized }, { "X-Profile-Id": "u2" })).status === 400);
-  check("POST 超大 scene_data 回 400", (await call("POST", "/api/whiteboards", { title: "超大白板", boardType: "personal", sceneData: oversized }, { "X-Profile-Id": "u2" })).status === 400);
-  const afterOversized = await call("GET", "/api/whiteboards", undefined, { "X-Profile-Id": "u2" });
+  check("PUT 超大 scene_data 回 400", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: oversized }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  check("POST 超大 scene_data 回 400", (await call("POST", "/api/whiteboards", { title: "超大白板", boardType: "personal", sceneData: oversized }, { "Authorization": "Bearer test-token-u2" })).status === 400);
+  const afterOversized = await call("GET", "/api/whiteboards", undefined, { "Authorization": "Bearer test-token-u2" });
   check("超限請求未覆寫既有畫布", afterOversized.data.whiteboards.find((w) => w.id === boardId).scene_data.drawing.strokes.length === 4);
-  check("更新不存在白板回 404", (await call("PUT", "/api/whiteboards/ghost", { title: "x" }, { "X-Profile-Id": "u1" })).status === 404);
-  check("他人刪除白板回 403", (await call("DELETE", `/api/whiteboards/${boardId}`, undefined, { "X-Profile-Id": "u5" })).status === 403);
-  check("擁有者刪除白板回 200", (await call("DELETE", `/api/whiteboards/${boardId}`, undefined, { "X-Profile-Id": "u2" })).status === 200);
+  check("更新不存在白板回 404", (await call("PUT", "/api/whiteboards/ghost", { title: "x" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("他人刪除白板回 403", (await call("DELETE", `/api/whiteboards/${boardId}`, undefined, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("擁有者刪除白板回 200", (await call("DELETE", `/api/whiteboards/${boardId}`, undefined, { "Authorization": "Bearer test-token-u2" })).status === 200);
 }
 
 console.log("\n== 整併版：課程檔案 metadata；隊伍作業 建立 → 繳交 → 幹部回饋 ==");
 let teamAssignmentId, teamSubmissionId;
 {
-  const c = await call("POST", "/api/courses", { title: "錄影課程", description: "說明", category: "程式設計", driveFileId: "drive-123", fileName: "a.mp4", fileType: "video/mp4", fileSize: 12345 }, { "X-Profile-Id": "u2" });
+  const c = await call("POST", "/api/courses", { title: "錄影課程", description: "說明", category: "程式設計", driveFileId: "drive-123", fileName: "a.mp4", fileType: "video/mp4", fileSize: 12345 }, { "Authorization": "Bearer test-token-u2" });
   check("建立課程 metadata 回 201", c.status === 201 && c.data.id);
   const cl = await call("GET", "/api/courses");
   check("課程列表含新建課程", cl.data.courses.some((x) => x.id === c.data.id && x.drive_file_id === "drive-123"));
-  check("一般學生刪課程回 403", (await call("DELETE", `/api/courses/${c.data.id}`, undefined, { "X-Profile-Id": "u5" })).status === 403);
-  check("管理者刪課程回 200", (await call("DELETE", `/api/courses/${c.data.id}`, undefined, { "X-Profile-Id": "u1" })).status === 200);
-  check("刪不存在課程回 404", (await call("DELETE", "/api/courses/ghost", undefined, { "X-Profile-Id": "u1" })).status === 404);
-  check("一般學生出隊伍作業回 403", (await call("POST", "/api/team/assignments", { title: "作業" }, { "X-Profile-Id": "u5" })).status === 403);
-  const a = await call("POST", "/api/team/assignments", { title: "隊伍作業一", description: "請繳交", dueDate: "2026-12-20", allowGithub: true, allowImage: true, allowText: true }, { "X-Profile-Id": "u3" });
+  check("一般學生刪課程回 403", (await call("DELETE", `/api/courses/${c.data.id}`, undefined, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("管理者刪課程回 200", (await call("DELETE", `/api/courses/${c.data.id}`, undefined, { "Authorization": "Bearer test-token-u1" })).status === 200);
+  check("刪不存在課程回 404", (await call("DELETE", "/api/courses/ghost", undefined, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("一般學生出隊伍作業回 403", (await call("POST", "/api/team/assignments", { title: "作業" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  const a = await call("POST", "/api/team/assignments", { title: "隊伍作業一", description: "請繳交", dueDate: "2026-12-20", allowGithub: true, allowImage: true, allowText: true }, { "Authorization": "Bearer test-token-u3" });
   check("幹部出隊伍作業回 201", a.status === 201 && a.data.id, JSON.stringify(a.data));
   teamAssignmentId = a.data.id;
   const al = await call("GET", "/api/team/assignments");
   check("隊伍作業列表含新建作業", al.data.assignments.some((x) => x.id === teamAssignmentId));
-  check("繳交到不存在的隊伍作業回 404", (await call("POST", "/api/team/submissions", { assignmentId: "ghost", profileId: "u2", textContent: "x" }, { "X-Profile-Id": "u2" })).status === 404);
-  const s1 = await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", textContent: "我的繳交", githubUrl: "https://github.com/x/y", githubBranch: "main" }, { "X-Profile-Id": "u2" });
+  check("繳交到不存在的隊伍作業回 404", (await call("POST", "/api/team/submissions", { assignmentId: "ghost", profileId: "u2", textContent: "x" }, { "Authorization": "Bearer test-token-u2" })).status === 404);
+  const s1 = await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", textContent: "我的繳交", githubUrl: "https://github.com/x/y", githubBranch: "main" }, { "Authorization": "Bearer test-token-u2" });
   check("繳交隊伍作業回 201", s1.status === 201 && s1.data.id, JSON.stringify(s1.data));
   teamSubmissionId = s1.data.id;
-  const s2 = await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", textContent: "更新版繳交" }, { "X-Profile-Id": "u2" });
+  const s2 = await call("POST", "/api/team/submissions", { assignmentId: teamAssignmentId, profileId: "u2", textContent: "更新版繳交" }, { "Authorization": "Bearer test-token-u2" });
   check("同一人重繳更新同一筆（200、同 id）", s2.status === 200 && s2.data.id === teamSubmissionId);
   const sl = await call("GET", `/api/team/submissions?assignmentId=${teamAssignmentId}`);
   check("依作業查詢繳交只有 1 筆且內容已更新", sl.data.submissions.length === 1 && sl.data.submissions[0].text_content === "更新版繳交");
-  check("一般學生寫回饋回 403", (await call("POST", `/api/team/submissions/${teamSubmissionId}/feedback`, { feedback: "好" }, { "X-Profile-Id": "u5" })).status === 403);
-  check("幹部寫回饋回 200", (await call("POST", `/api/team/submissions/${teamSubmissionId}/feedback`, { feedback: "寫得很好" }, { "X-Profile-Id": "u3" })).status === 200);
+  check("一般學生寫回饋回 403", (await call("POST", `/api/team/submissions/${teamSubmissionId}/feedback`, { feedback: "好" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("幹部寫回饋回 200", (await call("POST", `/api/team/submissions/${teamSubmissionId}/feedback`, { feedback: "寫得很好" }, { "Authorization": "Bearer test-token-u3" })).status === 200);
   const sl2 = await call("GET", `/api/team/submissions?assignmentId=${teamAssignmentId}`);
   check("回饋已寫入", sl2.data.submissions[0].officer_feedback === "寫得很好");
-  check("回饋到不存在的繳交回 404", (await call("POST", "/api/team/submissions/ghost/feedback", { feedback: "x" }, { "X-Profile-Id": "u1" })).status === 404);
+  check("回饋到不存在的繳交回 404", (await call("POST", "/api/team/submissions/ghost/feedback", { feedback: "x" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
 }
 
 console.log("\n== 整併版：推播訂閱 upsert、public-key、send 無金鑰回 503 ==");
@@ -351,12 +359,12 @@ console.log("\n== 整併版：推播訂閱 upsert、public-key、send 無金鑰�
   const pk = await call("GET", "/api/push/public-key");
   check("public-key 不需驗證、無金鑰回 null", pk.status === 200 && pk.data.publicKey === null);
   const ep = "https://example.com/push/abc";
-  check("建立推播訂閱回 200", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-value", auth: "auth-value" }, { "X-Profile-Id": "u2" })).status === 200);
-  check("重複訂閱 upsert 不新增（仍 1 筆）", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-v2", auth: "auth-v2" }, { "X-Profile-Id": "u2" })).status === 200 && count("push_subscriptions") === 1);
-  check("訂閱不存在的帳號回 404", (await call("POST", "/api/push/subscriptions", { profileId: "ghost", endpoint: ep, p256dh: "x", auth: "y" }, { "X-Profile-Id": "u1" })).status === 404);
-  check("無 VAPID 金鑰時 send 回 503", (await call("POST", "/api/push/send", { title: "公告", body: "內容" }, { "X-Profile-Id": "u1" })).status === 503);
-  check("一般學生 send 回 403", (await call("POST", "/api/push/send", { title: "公告" }, { "X-Profile-Id": "u5" })).status === 403);
-  check("刪除推播訂閱回 200", (await call("DELETE", "/api/push/subscriptions", { profileId: "u2", endpoint: ep }, { "X-Profile-Id": "u2" })).status === 200);
+  check("建立推播訂閱回 200", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-value", auth: "auth-value" }, { "Authorization": "Bearer test-token-u2" })).status === 200);
+  check("重複訂閱 upsert 不新增（仍 1 筆）", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-v2", auth: "auth-v2" }, { "Authorization": "Bearer test-token-u2" })).status === 200 && count("push_subscriptions") === 1);
+  check("訂閱不存在的帳號回 404", (await call("POST", "/api/push/subscriptions", { profileId: "ghost", endpoint: ep, p256dh: "x", auth: "y" }, { "Authorization": "Bearer test-token-u1" })).status === 404);
+  check("無 VAPID 金鑰時 send 回 503", (await call("POST", "/api/push/send", { title: "公告", body: "內容" }, { "Authorization": "Bearer test-token-u1" })).status === 503);
+  check("一般學生 send 回 403", (await call("POST", "/api/push/send", { title: "公告" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
+  check("刪除推播訂閱回 200", (await call("DELETE", "/api/push/subscriptions", { profileId: "u2", endpoint: ep }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   check("刪除後訂閱歸零", count("push_subscriptions") === 0);
 }
 
@@ -371,9 +379,9 @@ async function callForm(method, path, form, headers = {}) {
 {
   const form = new FormData();
   form.append("file", new File(["hello"], "test.txt", { type: "text/plain" }));
-  check("無 Drive 憑證時上傳回 503", (await callForm("POST", "/api/drive/upload", form, { "X-Profile-Id": "u2" })).status === 503);
-  check("無 Drive 憑證時刪檔回 503", (await call("DELETE", "/api/drive/abc123", undefined, { "X-Profile-Id": "u1" })).status === 503);
-  check("一般學生刪 Drive 檔回 403", (await call("DELETE", "/api/drive/abc123", undefined, { "X-Profile-Id": "u5" })).status === 403);
+  check("無 Drive 憑證時上傳回 503", (await callForm("POST", "/api/drive/upload", form, { "Authorization": "Bearer test-token-u2" })).status === 503);
+  check("無 Drive 憑證時刪檔回 503", (await call("DELETE", "/api/drive/abc123", undefined, { "Authorization": "Bearer test-token-u1" })).status === 503);
+  check("一般學生刪 Drive 檔回 403", (await call("DELETE", "/api/drive/abc123", undefined, { "Authorization": "Bearer test-token-u5" })).status === 403);
   const form2 = new FormData();
   form2.append("title", "錄音");
   form2.append("file", new File(["audio"], "rec.webm", { type: "audio/webm" }));
@@ -392,11 +400,11 @@ console.log("\n== 整併版：Drive resumable upload-session／finalize（mock G
 {
   const validSession = { fileName: "影片.mp4", fileType: "video/mp4", fileSize: 3 * 1024 * 1024 * 1024 };
   // 權限：未登入／不存在帳號
-  check("upload-session 無身份回 403", (await call("POST", "/api/drive/upload-session", validSession)).status === 403);
-  check("upload-session 不存在帳號回 404", (await call("POST", "/api/drive/upload-session", validSession, { "X-Profile-Id": "ghost" })).status === 404);
-  check("finalize 無身份回 403", (await call("POST", "/api/drive/finalize", { fileId: "drivefile123456" })).status === 403);
+  check("upload-session 無身份回 401", (await call("POST", "/api/drive/upload-session", validSession, { Authorization: null })).status === 401);
+  check("upload-session 假 token 回 401", (await call("POST", "/api/drive/upload-session", validSession, { "Authorization": "Bearer test-token-ghost" })).status === 401);
+  check("finalize 無身份回 401", (await call("POST", "/api/drive/finalize", { fileId: "drivefile123456" }, { Authorization: null })).status === 401);
   // 驗證失敗（一般學生 u5 也可呼叫 requireCaller，驗證應先擋下）
-  const asStudent = { "X-Profile-Id": "u5" };
+  const asStudent = { "Authorization": "Bearer test-token-u5" };
   check("upload-session 缺檔名回 400", (await call("POST", "/api/drive/upload-session", { fileSize: 10 }, asStudent)).status === 400);
   check("upload-session 檔名 501 字回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileName: "名".repeat(501) }, asStudent)).status === 400);
   check("upload-session fileSize 0 回 400", (await call("POST", "/api/drive/upload-session", { ...validSession, fileSize: 0 }, asStudent)).status === 400);

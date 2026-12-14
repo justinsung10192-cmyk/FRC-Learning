@@ -1,28 +1,155 @@
-// A 風格的免密碼帳號頁：姓名＋Email，建立／登入／登出。
-// 沒有密碼，也就沒有忘記密碼。第一個建立的帳號自動成為初始管理者。
+// 帳號頁：Email + 密碼登入、驗證碼註冊、忘記密碼、舊帳號強制更新。
+// 寄信未設定時驗證碼由管理者在管理頁查看後轉交（頁面會提示）。
 
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { LogIn, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { KeyRound, LogIn, LogOut, MailCheck, ShieldCheck, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import { useProfile } from "@/context/ProfileContext";
-import { apiPost } from "@/lib/api";
+import { useProfile, type CodePurpose } from "@/context/ProfileContext";
+import { apiGet, apiPost, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { displayRoleOf, RoleBadge } from "@/components/role-badge";
 
+type Mode = "login" | "register" | "forgot" | "upgrade";
+
+const MODE_TITLES: Record<Mode, { title: string; desc: string }> = {
+  login: { title: "登入", desc: "使用 Email 與密碼登入。舊帳號（免密碼時期建立）登入後會被導向更新流程。" },
+  register: { title: "註冊新帳號", desc: "輸入 Email 取得 6 位數驗證碼，驗證後設定姓名與密碼。" },
+  forgot: { title: "忘記密碼", desc: "輸入 Email 取得驗證碼，驗證後設定新密碼。" },
+  upgrade: { title: "舊帳號更新", desc: "舊帳號需驗證 Email 並設定密碼，資料與角色都會保留。" },
+};
+
 export default function Account() {
-  const { profile, login, logout, refresh, disabledReason } = useProfile();
+  const { profile, login, register, upgrade, resetPassword, requestCode, bootstrapCode, logout, refresh, disabledReason } = useProfile();
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState<Mode>(() => {
+    const m = searchParams.get("mode");
+    return m === "register" || m === "forgot" || m === "upgrade" ? m : "login";
+  });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [adminCode, setAdminCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [studentId, setStudentId] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [savingMember, setSavingMember] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiGet<{ emailConfigured: boolean }>("/api/auth/status")
+      .then((r) => setEmailConfigured(r.emailConfigured))
+      .catch(() => setEmailConfigured(null));
+  }, []);
+
+  function switchMode(next: Mode) {
+    setMode(next);
+    setError(null);
+    setNotice(null);
+    setCode("");
+    setCodeSent(false);
+    setPassword("");
+    setPassword2("");
+  }
+
+  const purpose: CodePurpose = mode === "register" ? "register" : mode === "forgot" ? "reset" : "upgrade";
+
+  async function handleRequestCode() {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Email 格式不正確");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await requestCode(email, purpose);
+      setEmailConfigured(res.emailConfigured);
+      setCodeSent(true);
+      setNotice(
+        res.emailConfigured
+          ? "驗證碼已寄到你的 Email，10 分鐘內有效。"
+          : "驗證碼已產生。寄信服務尚未設定，請向管理者索取驗證碼（管理者可在管理頁查看），10 分鐘內有效。",
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "upgrade_required") {
+        switchMode("upgrade");
+        setNotice("這是舊帳號，請走舊帳號更新流程：取得驗證碼後設定密碼。");
+        return;
+      }
+      if (err instanceof ApiError && err.code === "email_exists") {
+        switchMode("login");
+        setNotice("此 Email 已有帳號，請直接登入。");
+        return;
+      }
+      setError(err instanceof Error ? err.message : "取得驗證碼失敗，請稍後再試");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleBootstrap() {
+    if (!adminCode.trim()) {
+      setError("請輸入管理員授權碼");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const fetched = await bootstrapCode(email, adminCode.trim());
+      setCode(fetched);
+      setNotice("已用管理員授權碼取回驗證碼並自動填入，請設定密碼完成更新。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "取回驗證碼失敗");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === "login") {
+        await login(email, password);
+        toast.success("已登入");
+      } else {
+        if (password.length < 8) throw new Error("密碼至少需要 8 個字");
+        if (password !== password2) throw new Error("兩次輸入的密碼不一致");
+        if (mode === "register") {
+          if (!name.trim()) throw new Error("請輸入姓名");
+          await register(email, code, name, password);
+          toast.success("註冊完成，已登入");
+        } else if (mode === "forgot") {
+          await resetPassword(email, code, password);
+          toast.success("密碼已重設，已登入");
+        } else {
+          await upgrade(email, code, password, name);
+          toast.success("帳號更新完成，已登入");
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "upgrade_required") {
+        switchMode("upgrade");
+        setNotice("這是舊帳號，需先完成更新：取得驗證碼並設定密碼，資料與角色都會保留。");
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "操作失敗，請稍後再試";
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleMemberSubmit(e: FormEvent) {
     e.preventDefault();
@@ -45,40 +172,12 @@ export default function Account() {
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
-    if (!trimmedName || !trimmedEmail) {
-      setError("請輸入姓名與 Email");
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError("Email 格式不正確");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await login(trimmedName, trimmedEmail);
-      toast.success("已登入");
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "登入失敗，請稍後再試";
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
           <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與程式教學</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            隊務管理與 FRC 程式教學平台
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">隊務管理與 FRC 程式教學平台</p>
         </div>
 
         {disabledReason && (
@@ -87,116 +186,242 @@ export default function Account() {
           </Card>
         )}
 
-        {profile ? (
-          <>
+        {profile && profile.approval_status && profile.approval_status !== "approved" ? (
           <Card className="rounded-2xl">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <UserRound className="h-5 w-5 text-primary" />
-                已登入
+                <ShieldCheck className="h-5 w-5 text-primary" />
+                {profile.approval_status === "pending" ? "申請待核准" : "申請未通過"}
               </CardTitle>
-              <CardDescription>目前使用的帳號</CardDescription>
+              <CardDescription>
+                {profile.approval_status === "pending"
+                  ? "你的註冊申請已送出，待管理者或幹部核准後即可使用教學與隊務功能。"
+                  : "你的註冊申請未通過核准，請聯絡管理者。"}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-1">
                 <p className="font-bold">{profile.name}</p>
                 <p className="text-sm text-muted-foreground">{profile.email}</p>
-                <div className="pt-1">
-                  <RoleBadge role={displayRoleOf(profile)} />
-                </div>
               </div>
               <div className="flex gap-2">
-                <Button asChild className="flex-1 rounded-xl">
-                  <Link to="/">進入首頁</Link>
+                <Button className="flex-1 rounded-xl" onClick={() => void refresh().then(() => toast.success("已重新檢查申請狀態"))}>
+                  重新檢查狀態
                 </Button>
-                <Button variant="outline" className="rounded-xl" onClick={() => logout()}>
+                <Button variant="outline" className="rounded-xl" onClick={() => void logout()}>
                   <LogOut className="mr-2 h-4 w-4" />
                   登出
                 </Button>
               </div>
             </CardContent>
           </Card>
-          <Card className="rounded-2xl">
-            <CardHeader>
-              <CardTitle>學號與頭像</CardTitle>
-              <CardDescription>
-                隊務用的學號與頭像網址，管理者可在帳號管理看到；留空表示清除。
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleMemberSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="account-student-id">學號</Label>
-                  <Input
-                    id="account-student-id"
-                    placeholder={profile.student_id ?? "例如：110123"}
-                    value={studentId}
-                    onChange={(e) => setStudentId(e.target.value)}
-                    className="rounded-xl"
-                  />
+        ) : profile ? (
+          <>
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <UserRound className="h-5 w-5 text-primary" />
+                  已登入
+                </CardTitle>
+                <CardDescription>目前使用的帳號</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-1">
+                  <p className="font-bold">{profile.name}</p>
+                  <p className="text-sm text-muted-foreground">{profile.email}</p>
+                  <div className="pt-1">
+                    <RoleBadge role={displayRoleOf(profile)} />
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="account-avatar-url">頭像網址</Label>
-                  <Input
-                    id="account-avatar-url"
-                    type="url"
-                    placeholder={profile.avatar_url ?? "https://…"}
-                    value={avatarUrl}
-                    onChange={(e) => setAvatarUrl(e.target.value)}
-                    className="rounded-xl"
-                  />
+                <div className="flex gap-2">
+                  <Button asChild className="flex-1 rounded-xl">
+                    <Link to="/">進入首頁</Link>
+                  </Button>
+                  <Button variant="outline" className="rounded-xl" onClick={() => void logout()}>
+                    <LogOut className="mr-2 h-4 w-4" />
+                    登出
+                  </Button>
                 </div>
-                {memberError && <p className="text-sm text-destructive">{memberError}</p>}
-                <Button type="submit" className="w-full rounded-xl" disabled={savingMember}>
-                  {savingMember ? "儲存中…" : "儲存學號與頭像"}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle>學號與頭像</CardTitle>
+                <CardDescription>
+                  隊務用的學號與頭像網址，管理者可在帳號管理看到；留空表示清除。
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleMemberSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="account-student-id">學號</Label>
+                    <Input
+                      id="account-student-id"
+                      placeholder={profile.student_id ?? "例如：110123"}
+                      value={studentId}
+                      onChange={(e) => setStudentId(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="account-avatar-url">頭像網址</Label>
+                    <Input
+                      id="account-avatar-url"
+                      type="url"
+                      placeholder={profile.avatar_url ?? "https://…"}
+                      value={avatarUrl}
+                      onChange={(e) => setAvatarUrl(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                  {memberError && <p className="text-sm text-destructive">{memberError}</p>}
+                  <Button type="submit" className="w-full rounded-xl" disabled={savingMember}>
+                    {savingMember ? "儲存中…" : "儲存學號與頭像"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
           </>
         ) : (
           <Card className="rounded-2xl">
             <CardHeader>
-              <CardTitle>建立／登入帳號</CardTitle>
-              <CardDescription>
-                免密碼，只需姓名與 Email。輸入已建立過的 Email 即可登入該帳號。
-              </CardDescription>
+              <CardTitle className="flex items-center gap-2">
+                {mode === "login" ? <LogIn className="h-5 w-5 text-primary" /> : <MailCheck className="h-5 w-5 text-primary" />}
+                {MODE_TITLES[mode].title}
+              </CardTitle>
+              <CardDescription>{MODE_TITLES[mode].desc}</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="account-name">姓名</Label>
-                  <Input
-                    id="account-name"
-                    autoFocus
-                    required
-                    placeholder="例如：王小明"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="rounded-xl"
-                  />
-                </div>
+                {(mode === "register" || mode === "upgrade") && (
+                  <div className="space-y-2">
+                    <Label htmlFor="account-name">姓名{mode === "upgrade" ? "（可留空保留原姓名）" : ""}</Label>
+                    <Input
+                      id="account-name"
+                      placeholder="例如：王小明"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="account-email">Email</Label>
                   <Input
                     id="account-email"
                     type="email"
                     required
+                    autoFocus={mode === "login"}
                     placeholder="例如：name@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="rounded-xl"
                   />
                 </div>
+
+                {mode !== "login" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="account-code">6 位數驗證碼</Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="account-code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="例如：123456"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        className="rounded-xl tracking-[0.3em]"
+                      />
+                      <Button type="button" variant="outline" className="shrink-0 rounded-xl" disabled={busy} onClick={() => void handleRequestCode()}>
+                        {codeSent ? "重新取得" : "取得驗證碼"}
+                      </Button>
+                    </div>
+                    {emailConfigured === false && (
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        寄信服務尚未設定：驗證碼由管理者在管理頁查看後轉交，請向管理者索取。
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <Label htmlFor="account-password">{mode === "login" ? "密碼" : "設定密碼（至少 8 個字）"}</Label>
+                  <Input
+                    id="account-password"
+                    type="password"
+                    required
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="rounded-xl"
+                  />
+                </div>
+                {mode !== "login" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="account-password2">再次輸入密碼</Label>
+                    <Input
+                      id="account-password2"
+                      type="password"
+                      required
+                      autoComplete="new-password"
+                      value={password2}
+                      onChange={(e) => setPassword2(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                )}
+
+                {mode === "upgrade" && (
+                  <div className="space-y-2 rounded-xl bg-muted p-3">
+                    <Label htmlFor="account-admin-code" className="flex items-center gap-1.5 text-xs">
+                      <KeyRound className="h-3.5 w-3.5" />
+                      首位管理者專用：用管理員授權碼取回驗證碼
+                    </Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="account-admin-code"
+                        type="password"
+                        placeholder="管理員授權碼"
+                        value={adminCode}
+                        onChange={(e) => setAdminCode(e.target.value)}
+                        className="rounded-xl bg-background"
+                      />
+                      <Button type="button" variant="outline" className="shrink-0 rounded-xl" disabled={busy} onClick={() => void handleBootstrap()}>
+                        取回驗證碼
+                      </Button>
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      僅在尚無管理者完成更新時可用；先按「取得驗證碼」，再用授權碼取回。其他人請向管理者索取驗證碼。
+                    </p>
+                  </div>
+                )}
+
+                {notice && <p className="rounded-xl bg-muted p-3 text-sm leading-relaxed">{notice}</p>}
                 {error && <p className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="w-full rounded-xl" disabled={busy}>
                   <LogIn className="mr-2 h-4 w-4" />
-                  {busy ? "處理中…" : "建立／登入"}
+                  {busy ? "處理中…" : mode === "login" ? "登入" : mode === "register" ? "完成註冊" : mode === "forgot" ? "重設密碼" : "完成更新"}
                 </Button>
               </form>
+
+              <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+                {mode !== "login" && (
+                  <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => switchMode("login")}>回到登入</button>
+                )}
+                {mode !== "register" && (
+                  <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => switchMode("register")}>註冊新帳號</button>
+                )}
+                {mode !== "forgot" && (
+                  <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => switchMode("forgot")}>忘記密碼</button>
+                )}
+                {mode !== "upgrade" && (
+                  <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => switchMode("upgrade")}>舊帳號更新</button>
+                )}
+              </div>
+
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                全站第一個建立的帳號會自動成為初始管理者，之後建立的帳號為一般社員；
+                全站第一個註冊的帳號會自動成為初始管理者，之後註冊的帳號為一般社員；
                 管理者可在「帳號管理」調整角色或停用帳號。
               </p>
             </CardContent>

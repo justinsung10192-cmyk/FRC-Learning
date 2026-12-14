@@ -1,8 +1,8 @@
 // FRC 程式教學網站後端：Cloudflare Workers + D1
 // API：profiles、assignments、submissions、progress、settings、attempts
-// 帳號：本站帳號（姓名＋Email、免密碼），第一個建立的帳號固定為初始管理者。
-// 提醒：本站帳號免密碼，後端不做真正身份驗證，僅供教學／小班內使用，請勿放敏感資料。
-// 角色指派只有簡易防護：呼叫者須帶 X-Profile-Id 且為現有管理者（可被偽造，不是真正鑑權）。
+// 帳號：Email 驗證碼註冊 + 密碼登入（PBKDF2），opaque session token（Bearer）鑑權；
+// 第一個建立的帳號固定為初始管理者。舊免密碼帳號登入時強制走驗證碼更新流程。
+// 寄信可插拔：設定 RESEND_API_KEY + EMAIL_FROM 後自動寄碼；未設定時管理者在管理頁看碼轉交。
 // CORS 只允許正式前端網域（https://frc-learning.pages.dev 及其 Pages 預覽子網域）呼叫，
 // 其他來源的瀏覽器請求會被擋下；不帶 Origin 的請求（例如 curl）不受影響。
 // 所有寫入端點都會驗證欄位型別、長度與數值範圍；不存在的帳號／作業／繳交一律回 404，
@@ -30,7 +30,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Profile-Id, X-Bot-Secret",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret",
     "Vary": "Origin",
     "Content-Type": "application/json"
   };
@@ -104,39 +104,279 @@ async function isOfficer(env, profileId) {
   return !!row && row.team_role === "officer";
 }
 
-// 呼叫者須為管理者；否則回傳錯誤 Response（呼叫端直接 return）。
-async function requireAdmin(request, env) {
-  const callerId = request.headers.get("X-Profile-Id");
-  if (!callerId) return { error: errorResponse("缺少管理者身份（X-Profile-Id）。", 403, request) };
-  const caller = await getProfile(env, callerId);
-  if (!caller || caller.role !== "admin") return { error: errorResponse("只有管理者可以執行這個操作。", 403, request) };
-  return { caller };
-}
-
-// 呼叫者須為管理者或幹部；否則回傳錯誤 Response。
-async function requireModerator(request, env) {
-  const callerId = request.headers.get("X-Profile-Id");
-  if (!callerId) return { error: errorResponse("缺少身份（X-Profile-Id）。", 403, request) };
-  const caller = await getProfile(env, callerId);
-  if (!caller) return { error: errorResponse("找不到這個帳號。", 404, request) };
-  if (caller.role === "admin" || (await isOfficer(env, callerId))) return { caller };
-  return { error: errorResponse("只有管理者或幹部可以執行這個操作。", 403, request) };
-}
-
-// 呼叫者須為已建立的帳號（本人操作用）；否則回傳錯誤 Response。
-async function requireCaller(request, env) {
-  const callerId = request.headers.get("X-Profile-Id");
-  if (!callerId) return { error: errorResponse("缺少身份（X-Profile-Id）。", 403, request) };
-  const caller = await getProfile(env, callerId);
-  if (!caller) return { error: errorResponse("找不到這個帳號。", 404, request) };
-  return { caller };
-}
-
 function isBot(request, env) {
   const secret = env.BOT_SECRET;
   if (!secret) return false;
   return request.headers.get("X-Bot-Secret") === secret;
 }
+
+// ---- 登入系統（Email 驗證碼 + 密碼 + opaque session token）----
+// 密碼：PBKDF2-HMAC-SHA256，210,000 iterations（>=100k），16 bytes 隨機鹽，
+// password_hash 存 "pbkdf2$<iterations>$<base64 衍生金鑰>"，password_salt 存 base64 鹽。
+// 驗證碼：6 位數，DB 存 SHA-256(email:purpose:code) 供比對；另存 AES-GCM 加密碼
+// （key 由 CODE_ENCRYPTION_KEY 或既有 secret 衍生）供管理者在寄信未設定時查看轉交；
+// 完全無 secret 時存 "plain:" 明文（僅 admin API 可讀、記錄存取、10 分鐘過期）。
+// 風險取捨：DB 外洩且 secret 同時外洩時，未過期碼可被解密（效期僅 10 分鐘）；
+// 寄信設定完成後管理頁仍可看碼作為備援，存取一律寫 admin_code_views。
+// Session：32 bytes 隨機 token，DB 只存 SHA-256 hash，效期 30 天，登出即撤銷。
+const PBKDF2_ITERATIONS = 210000;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_MAX_ATTEMPTS = 5;
+const CODE_RESEND_INTERVAL_MS = 60 * 1000;
+const CODE_DAILY_LIMIT = 10;
+
+function normalizeEmail(email) {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+function b64encode(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function b64decode(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64urlEncode(bytes) {
+  return b64encode(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS }, key, 256);
+  return {
+    passwordHash: `pbkdf2$${PBKDF2_ITERATIONS}$${b64encode(new Uint8Array(bits))}`,
+    passwordSalt: b64encode(salt),
+  };
+}
+async function verifyPassword(password, storedHash, storedSalt) {
+  if (!storedHash || !storedSalt) return false;
+  const parts = String(storedHash).split("$");
+  if (parts.length !== 3 || parts[0] !== "pbkdf2") return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 1000) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: b64decode(storedSalt), iterations }, key, 256);
+  return timingSafeEqual(b64encode(new Uint8Array(bits)), parts[2]);
+}
+function isStrongEnoughPassword(pw) {
+  return typeof pw === "string" && pw.length >= 8 && pw.length <= 200;
+}
+async function getProfileByEmail(env, email) {
+  return await env.DB.prepare(
+    "SELECT id, name, email, role, created_at, email_verified, password_hash, password_salt, approval_status FROM profiles WHERE lower(email) = ?"
+  ).bind(email).first();
+}
+function publicProfile(row) {
+  return row ? { id: row.id, name: row.name, email: row.email, role: row.role, created_at: row.created_at, approval_status: row.approval_status || "approved" } : null;
+}
+async function issueSession(env, profileId) {
+  const token = b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
+  const now = new Date();
+  await env.DB.prepare("INSERT INTO sessions (token_hash, profile_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256Hex(token), profileId, new Date(now.getTime() + SESSION_TTL_MS).toISOString(), now.toISOString()).run();
+  return token;
+}
+function bearerToken(request) {
+  const auth = request.headers.get("Authorization") || "";
+  const m = auth.match(/^Bearer\s+(.+)$/i);
+  return m ? m[1].trim() : null;
+}
+// 以 Bearer token 解析呼叫者；同一 request 內快取。X-Profile-Id 不再接受。
+const callerCache = new WeakMap();
+async function resolveCaller(request, env) {
+  if (callerCache.has(request)) return callerCache.get(request);
+  let caller = null;
+  const token = bearerToken(request);
+  if (token) {
+    const row = await env.DB.prepare(
+      "SELECT p.id, p.name, p.email, p.role, p.created_at, p.email_verified, p.password_hash, p.approval_status, s.expires_at AS session_expires_at, COALESCE(a.disabled, 0) AS disabled FROM sessions s JOIN profiles p ON p.id = s.profile_id LEFT JOIN account_status a ON a.profile_id = p.id WHERE s.token_hash = ?"
+    ).bind(await sha256Hex(token)).first();
+    if (row && new Date(row.session_expires_at).getTime() > Date.now()) caller = row;
+  }
+  callerCache.set(request, caller);
+  return caller;
+}
+function unauthorized(request) {
+  return jsonResponse({ ok: false, error: "unauthorized", message: "請先登入。" }, 401, request);
+}
+function upgradeRequired(request) {
+  return jsonResponse({ ok: false, error: "upgrade_required", message: "舊帳號需先完成 Email 驗證並設定密碼。" }, 403, request);
+}
+// 呼叫者須為已完成驗證的登入帳號；否則回傳錯誤 Response。
+async function requireCaller(request, env) {
+  const caller = await resolveCaller(request, env);
+  if (!caller) return { error: unauthorized(request) };
+  if (!caller.email_verified || !caller.password_hash) return { error: upgradeRequired(request) };
+  if (caller.disabled) return { error: errorResponse("這個帳號已被管理者停用，請聯絡管理者。", 403, request) };
+  if (caller.approval_status === "pending") {
+    return { error: jsonResponse({ ok: false, error: "pending_approval", message: "註冊申請待管理者核准，核准後即可使用。" }, 403, request) };
+  }
+  if (caller.approval_status === "rejected") {
+    return { error: jsonResponse({ ok: false, error: "approval_rejected", message: "註冊申請未通過核准，請聯絡管理者。" }, 403, request) };
+  }
+  return { caller };
+}
+async function requireAdmin(request, env) {
+  const { caller, error } = await requireCaller(request, env);
+  if (error) return { error };
+  if (caller.role !== "admin") return { error: errorResponse("只有管理者可以執行這個操作。", 403, request) };
+  return { caller };
+}
+async function requireModerator(request, env) {
+  const { caller, error } = await requireCaller(request, env);
+  if (error) return { error };
+  if (caller.role === "admin" || (await isOfficer(env, caller.id))) return { caller };
+  return { error: errorResponse("只有管理者或幹部可以執行這個操作。", 403, request) };
+}
+// 驗證碼加密（管理者查看用）：key 由 secret 衍生；無 secret 時明文前綴標記。
+function codeEncryptionSecret(env) {
+  return env.CODE_ENCRYPTION_KEY || env.BOT_SECRET || env.DISCORD_TOKEN || null;
+}
+async function codeAesKey(env) {
+  const secret = codeEncryptionSecret(env);
+  if (!secret) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("frc-email-code-enc:" + secret));
+  return await crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function encryptCode(env, code) {
+  const key = await codeAesKey(env);
+  if (!key) return "plain:" + code;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
+  return "aesgcm:" + b64encode(iv) + ":" + b64encode(new Uint8Array(ct));
+}
+async function decryptCode(env, stored) {
+  if (!stored) return null;
+  if (stored.startsWith("plain:")) return stored.slice(6);
+  if (!stored.startsWith("aesgcm:")) return null;
+  const key = await codeAesKey(env);
+  if (!key) return null;
+  try {
+    const [, ivB64, ctB64] = stored.split(":");
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(ivB64) }, key, b64decode(ctB64));
+    return new TextDecoder().decode(pt);
+  } catch {
+    return null;
+  }
+}
+function emailConfigured(env) {
+  return !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+}
+// 寄信可插拔：設定 RESEND_API_KEY + EMAIL_FROM 後自動以 Resend 寄碼；
+// 未設定時碼照常產生，管理者在管理頁查看後轉交。
+async function sendCodeEmail(env, email, code, purpose) {
+  if (!emailConfigured(env)) return { sent: false, configured: false };
+  const label = purpose === "register" ? "註冊驗證" : purpose === "reset" ? "重設密碼" : "舊帳號更新驗證";
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [email],
+        subject: `FRC 7526 ${label}驗證碼：${code}`,
+        text: `你的 FRC 7526 ${label}驗證碼是 ${code}，10 分鐘內有效。若不是你本人操作，請忽略這封信。`,
+      }),
+    });
+    return { sent: res.ok, configured: true };
+  } catch {
+    return { sent: false, configured: true };
+  }
+}
+// 產生並儲存驗證碼（含寄碼速率限制）；回傳 { error } 或 { code, sent, configured }。
+async function createEmailCode(request, env, email, purpose) {
+  const now = new Date();
+  const recent = await env.DB.prepare(
+    "SELECT created_at FROM email_codes WHERE email = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1"
+  ).bind(email, purpose).first();
+  if (recent && now.getTime() - new Date(recent.created_at).getTime() < CODE_RESEND_INTERVAL_MS) {
+    return { error: errorResponse("驗證碼寄送太頻繁，請 60 秒後再試。", 429, request) };
+  }
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const daily = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM email_codes WHERE email = ? AND created_at >= ?"
+  ).bind(email, dayAgo).first();
+  if (daily.n >= CODE_DAILY_LIMIT) {
+    return { error: errorResponse("今日驗證碼次數已達上限，請明天再試或聯絡管理者。", 429, request) };
+  }
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+  // 新碼使同 email+purpose 的舊未用碼失效。
+  await env.DB.prepare("UPDATE email_codes SET used_at = ? WHERE email = ? AND purpose = ? AND used_at IS NULL")
+    .bind(now.toISOString(), email, purpose).run();
+  await env.DB.prepare(
+    "INSERT INTO email_codes (id, email, code_hash, code_enc, purpose, expires_at, attempts, used_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?)"
+  ).bind(newId(), email, await sha256Hex(`${email}:${purpose}:${code}`), await encryptCode(env, code),
+    purpose, new Date(now.getTime() + CODE_TTL_MS).toISOString(), now.toISOString()).run();
+  const mail = await sendCodeEmail(env, email, code, purpose);
+  return { code, sent: mail.sent, configured: mail.configured };
+}
+// 驗證碼比對：錯碼累計 attempts，達 5 次失效；成功即標記 used（單次使用）。
+async function consumeEmailCode(request, env, email, purpose, code) {
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) {
+    return { error: errorResponse("驗證碼格式不正確。", 400, request) };
+  }
+  const row = await env.DB.prepare(
+    "SELECT id, code_hash, expires_at, attempts FROM email_codes WHERE email = ? AND purpose = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1"
+  ).bind(email, purpose).first();
+  if (!row) return { error: errorResponse("驗證碼不正確或已失效，請重新取得。", 400, request) };
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    await env.DB.prepare("UPDATE email_codes SET used_at = ? WHERE id = ?").bind(new Date().toISOString(), row.id).run();
+    return { error: errorResponse("驗證碼已過期，請重新取得。", 400, request) };
+  }
+  const expected = await sha256Hex(`${email}:${purpose}:${code}`);
+  if (!timingSafeEqual(expected, row.code_hash)) {
+    const attempts = row.attempts + 1;
+    if (attempts >= CODE_MAX_ATTEMPTS) {
+      await env.DB.prepare("UPDATE email_codes SET attempts = ?, used_at = ? WHERE id = ?")
+        .bind(attempts, new Date().toISOString(), row.id).run();
+      return { error: errorResponse("驗證碼錯誤次數過多，已失效，請重新取得。", 400, request) };
+    }
+    await env.DB.prepare("UPDATE email_codes SET attempts = ? WHERE id = ?").bind(attempts, row.id).run();
+    return { error: errorResponse("驗證碼不正確。", 400, request) };
+  }
+  await env.DB.prepare("UPDATE email_codes SET used_at = ? WHERE id = ?").bind(new Date().toISOString(), row.id).run();
+  return { ok: true };
+}
+// 登入失敗鎖定：5 次失敗起鎖定，鎖定時間隨失敗次數倍增（上限 60 分鐘）。
+async function authRateRow(env, email, kind) {
+  return await env.DB.prepare("SELECT fail_count, locked_until FROM auth_rate WHERE email = ? AND kind = ?")
+    .bind(email, kind).first();
+}
+async function recordAuthFailure(env, email, kind) {
+  const row = await authRateRow(env, email, kind);
+  const fails = (row ? row.fail_count : 0) + 1;
+  let lockedUntil = null;
+  if (fails >= 5) {
+    const minutes = Math.min(2 ** (fails - 5), 60);
+    lockedUntil = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+  }
+  await env.DB.prepare(
+    "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email, kind) DO UPDATE SET fail_count = excluded.fail_count, locked_until = excluded.locked_until, last_at = excluded.last_at"
+  ).bind(email, kind, fails, lockedUntil, new Date().toISOString()).run();
+}
+async function clearAuthFailures(env, email, kind) {
+  await env.DB.prepare("DELETE FROM auth_rate WHERE email = ? AND kind = ?").bind(email, kind).run();
+}
+function isLocked(row) {
+  return !!(row && row.locked_until && new Date(row.locked_until).getTime() > Date.now());
+}
+
 
 // ---- Drive 上傳共用 helper（drive/upload 與 bot-ingest 共用） ----
 // 用 env 的 GOOGLE_CLIENT_ID／GOOGLE_CLIENT_SECRET／GOOGLE_REFRESH_TOKEN 換 access token，
@@ -434,8 +674,25 @@ async function encryptPushPayload(sub, plaintext) {
 
 // 對所有推播訂閱者發送一則 Web Push（/api/push/send 與 Discord 公告排程共用）。
 // 呼叫端須先確認 VAPID 金鑰已設定；失效訂閱（404/410）自動清除。
-async function sendPushToAll(env, { title, body, url }) {
+async function sendPushToAll(env, notification) {
   const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions").all();
+  return sendPushToSubs(env, subs.results, notification);
+}
+
+// 推播給指定帳號（核准通知等）；無訂閱或未設定 VAPID 時回 sent=0，不丟錯。
+async function sendPushToProfiles(env, profileIds, notification) {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || profileIds.length === 0) {
+    return { sent: 0, failed: 0, total: 0 };
+  }
+  const marks = profileIds.map(() => "?").join(",");
+  const subs = await env.DB.prepare(
+    `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE profile_id IN (${marks})`
+  ).bind(...profileIds).all();
+  return sendPushToSubs(env, subs.results, notification);
+}
+
+async function sendPushToSubs(env, subsList, { title, body, url }) {
+  const subs = { results: subsList };
   const payload = new TextEncoder().encode(JSON.stringify({ title, body: body || "", url: url || "/" }));
   const jwtByOrigin = new Map();
   let sent = 0;
@@ -784,35 +1041,290 @@ async function handleFetch(request, env) {
   if (!env.DB) {
     return errorResponse("資料庫尚未設定，請先建立 D1 資料庫並綁定。", 500, request);
   }
+  // ---- 登入系統 ----
+  if (request.method === "GET" && path === "/api/auth/status") {
+    return jsonResponse({ ok: true, emailConfigured: emailConfigured(env) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/auth/request-code") {
+    const body = await readJson(request);
+    const email = normalizeEmail(body && body.email);
+    const purpose = body && body.purpose;
+    if (!isValidEmail(email) || !["register", "reset", "upgrade"].includes(purpose)) {
+      return errorResponse("Email 或用途格式不正確。", 400, request);
+    }
+    const existing = await getProfileByEmail(env, email);
+    if (purpose === "register" && existing) {
+      // 已有帳號：已驗證者請登入；舊帳號（未設密碼）走強制更新流程。
+      if (existing.password_hash) {
+        return jsonResponse({ ok: false, error: "email_exists", message: "此 Email 已有帳號，請直接登入。" }, 409, request);
+      }
+      return jsonResponse({ ok: false, error: "upgrade_required", message: "此 Email 是舊帳號，請走舊帳號更新流程設定密碼。" }, 409, request);
+    }
+    // reset 需已驗證帳號、upgrade 需舊帳號；不符合時回通用成功不洩漏帳號存在與否。
+    const eligible =
+      purpose === "register" ? !existing :
+      purpose === "reset" ? !!(existing && existing.password_hash) :
+      !!(existing && !existing.password_hash);
+    if (!eligible) {
+      return jsonResponse({ ok: true, emailConfigured: emailConfigured(env), expiresInSec: 600 }, 200, request);
+    }
+    const created = await createEmailCode(request, env, email, purpose);
+    if (created.error) return created.error;
+    return jsonResponse({ ok: true, emailConfigured: created.configured, sent: created.sent, expiresInSec: 600 }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/auth/register") {
+    const body = await readJson(request);
+    const email = normalizeEmail(body && body.email);
+    if (!isValidEmail(email) || !isNonEmptyString(body && body.name, 100)) {
+      return errorResponse("姓名或 Email 格式不正確。", 400, request);
+    }
+    if (!isStrongEnoughPassword(body.password)) return errorResponse("密碼至少需要 8 個字。", 400, request);
+    if (await getProfileByEmail(env, email)) {
+      return jsonResponse({ ok: false, error: "email_exists", message: "此 Email 已有帳號，請直接登入。" }, 409, request);
+    }
+    const consumed = await consumeEmailCode(request, env, email, "register", body.code);
+    if (consumed.error) return consumed.error;
+    const { passwordHash, passwordSalt } = await hashPassword(body.password);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles").first();
+    const role = count.n === 0 ? "admin" : "student";
+    const id = newId();
+    const now = new Date().toISOString();
+    const approvalStatus = role === "admin" ? "approved" : "pending";
+    await env.DB.prepare(
+      "INSERT INTO profiles (id, name, email, role, created_at, email_verified, password_hash, password_salt, approval_status) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)"
+    ).bind(id, body.name.trim(), email, role, now, passwordHash, passwordSalt, approvalStatus).run();
+    if (approvalStatus === "pending") {
+      // 通知管理者/幹部有新申請（Web Push + Discord 公告頻道，不含 Email）；失敗只 log。
+      try {
+        const mods = await env.DB.prepare(
+          "SELECT p.id FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id WHERE p.role = 'admin' OR tm.team_role = 'officer'"
+        ).all();
+        await sendPushToProfiles(env, mods.results.map((r) => r.id),
+          { title: "📝 新註冊申請待核准", body: `${body.name.trim()} 已完成註冊驗證，請到帳號管理核准。`, url: "/admin" });
+        await postDiscordAnnouncement(env,
+          { title: "📝 新註冊申請待核准", body: "有新的註冊申請，請管理者到網站帳號管理核准。", url: "/admin" });
+      } catch (err) {
+        console.log("approval notify failed", err && err.message);
+      }
+    }
+    const token = await issueSession(env, id);
+    const row = await getProfileByEmail(env, email);
+    return jsonResponse({ ok: true, token, profile: publicProfile(row) }, 201, request);
+  }
+
+  // 舊帳號強制更新：驗證碼 + 設密碼，資料與角色全保留。
+  if (request.method === "POST" && path === "/api/auth/upgrade") {
+    const body = await readJson(request);
+    const email = normalizeEmail(body && body.email);
+    if (!isValidEmail(email)) return errorResponse("Email 格式不正確。", 400, request);
+    if (!isStrongEnoughPassword(body.password)) return errorResponse("密碼至少需要 8 個字。", 400, request);
+    const existing = await getProfileByEmail(env, email);
+    if (!existing || existing.password_hash) {
+      return errorResponse("此 Email 不需要更新，或帳號不存在，請直接登入。", 400, request);
+    }
+    const consumed = await consumeEmailCode(request, env, email, "upgrade", body.code);
+    if (consumed.error) return consumed.error;
+    const { passwordHash, passwordSalt } = await hashPassword(body.password);
+    const name = isNonEmptyString(body.name, 100) ? body.name.trim() : existing.name;
+    await env.DB.prepare("UPDATE profiles SET name = ?, email_verified = 1, password_hash = ?, password_salt = ? WHERE id = ?")
+      .bind(name, passwordHash, passwordSalt, existing.id).run();
+    await clearAuthFailures(env, email, "login");
+    const token = await issueSession(env, existing.id);
+    return jsonResponse({ ok: true, token, profile: publicProfile({ ...existing, name }) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/auth/reset-password") {
+    const body = await readJson(request);
+    const email = normalizeEmail(body && body.email);
+    if (!isValidEmail(email)) return errorResponse("Email 格式不正確。", 400, request);
+    if (!isStrongEnoughPassword(body.password)) return errorResponse("密碼至少需要 8 個字。", 400, request);
+    const existing = await getProfileByEmail(env, email);
+    if (!existing || !existing.password_hash) {
+      return errorResponse("驗證碼不正確或已失效，請重新取得。", 400, request);
+    }
+    const consumed = await consumeEmailCode(request, env, email, "reset", body.code);
+    if (consumed.error) return consumed.error;
+    const { passwordHash, passwordSalt } = await hashPassword(body.password);
+    await env.DB.prepare("UPDATE profiles SET email_verified = 1, password_hash = ?, password_salt = ? WHERE id = ?")
+      .bind(passwordHash, passwordSalt, existing.id).run();
+    // 重設密碼撤銷所有既有 session，再發新 token。
+    await env.DB.prepare("DELETE FROM sessions WHERE profile_id = ?").bind(existing.id).run();
+    await clearAuthFailures(env, email, "login");
+    const token = await issueSession(env, existing.id);
+    return jsonResponse({ ok: true, token, profile: publicProfile(existing) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/auth/login") {
+    const body = await readJson(request);
+    const email = normalizeEmail(body && body.email);
+    if (!isValidEmail(email) || typeof (body && body.password) !== "string" || !body.password) {
+      return errorResponse("Email 或密碼不正確。", 401, request);
+    }
+    if (isLocked(await authRateRow(env, email, "login"))) {
+      return errorResponse("登入失敗次數過多，請稍後再試。", 429, request);
+    }
+    const existing = await getProfileByEmail(env, email);
+    if (existing && !existing.password_hash) {
+      // 舊帳號強制更新（規格流程）：導向驗證碼 + 設密碼。
+      return upgradeRequired(request);
+    }
+    const ok = existing
+      ? await verifyPassword(body.password, existing.password_hash, existing.password_salt)
+      : await verifyPassword(body.password, `pbkdf2$${PBKDF2_ITERATIONS}$${b64encode(new Uint8Array(32))}`, b64encode(new Uint8Array(16)));
+    if (!existing || !ok) {
+      await recordAuthFailure(env, email, "login");
+      return errorResponse("Email 或密碼不正確。", 401, request);
+    }
+    const status = await env.DB.prepare("SELECT disabled FROM account_status WHERE profile_id = ?").bind(existing.id).first();
+    if (status && status.disabled) return errorResponse("這個帳號已被管理者停用，請聯絡管理者。", 403, request);
+    await clearAuthFailures(env, email, "login");
+    const token = await issueSession(env, existing.id);
+    return jsonResponse({ ok: true, token, profile: publicProfile(existing) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/auth/logout") {
+    const token = bearerToken(request);
+    if (token) {
+      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256Hex(token)).run();
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  if (request.method === "GET" && path === "/api/auth/me") {
+    // pending/rejected 也可查申請狀態；僅擋未登入/未驗證/停用。
+    const caller = await resolveCaller(request, env);
+    if (!caller) return unauthorized(request);
+    if (!caller.email_verified || !caller.password_hash) return upgradeRequired(request);
+    if (caller.disabled) return errorResponse("這個帳號已被管理者停用，請聯絡管理者。", 403, request);
+    const member = await env.DB.prepare("SELECT student_id, avatar_url, team_role FROM team_members WHERE profile_id = ?")
+      .bind(caller.id).first();
+    return jsonResponse({
+      ok: true,
+      profile: {
+        ...publicProfile(caller),
+        teamRole: member ? member.team_role : null,
+        student_id: member ? member.student_id : null,
+        avatar_url: member ? member.avatar_url : null,
+        disabled: false,
+      },
+    }, 200, request);
+  }
+
+  // 管理者查看待驗證碼（寄信未設定時轉交學員）；存取記錄於 admin_code_views。
+  if (request.method === "GET" && path === "/api/auth/pending-codes") {
+    const { caller, error } = await requireAdmin(request, env);
+    if (error) return error;
+    await env.DB.prepare("INSERT INTO admin_code_views (id, admin_id, viewed_at) VALUES (?, ?, ?)")
+      .bind(newId(), caller.id, new Date().toISOString()).run();
+    const rows = await env.DB.prepare(
+      "SELECT email, purpose, code_enc, attempts, expires_at, created_at FROM email_codes WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 100"
+    ).bind(new Date().toISOString()).all();
+    const codes = [];
+    for (const r of rows.results) {
+      codes.push({
+        email: r.email, purpose: r.purpose, code: await decryptCode(env, r.code_enc),
+        attempts: r.attempts, expires_at: r.expires_at, created_at: r.created_at,
+      });
+    }
+    return jsonResponse({ ok: true, emailConfigured: emailConfigured(env), codes }, 200, request);
+  }
+
+  // 首位管理者 bootstrap：尚無任何已驗證管理者時，舊 admin 帳號可用既有
+  // 管理員授權碼（app_settings.admin_code）取回自己的更新驗證碼；
+  // 一旦有管理者完成驗證，此端點永久停用。嘗試次數受鎖定限制。
+  if (request.method === "POST" && path === "/api/auth/bootstrap-code") {
+    const body = await readJson(request);
+    const email = normalizeEmail(body && body.email);
+    if (!isValidEmail(email) || typeof (body && body.adminCode) !== "string" || !body.adminCode) {
+      return errorResponse("格式不正確。", 400, request);
+    }
+    if (isLocked(await authRateRow(env, email, "bootstrap"))) {
+      return errorResponse("嘗試次數過多，請稍後再試。", 429, request);
+    }
+    const verifiedAdmins = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM profiles WHERE role = 'admin' AND email_verified = 1 AND password_hash IS NOT NULL"
+    ).first();
+    if (verifiedAdmins.n > 0) return errorResponse("已有管理者完成驗證，請由管理者在管理頁查看驗證碼。", 403, request);
+    const target = await getProfileByEmail(env, email);
+    const setting = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'admin_code'").first();
+    if (!target || target.role !== "admin" || target.password_hash || !setting || !setting.value ||
+        !timingSafeEqual(body.adminCode, setting.value)) {
+      await recordAuthFailure(env, email, "bootstrap");
+      return errorResponse("授權碼不正確，或此帳號不符合首位管理者更新條件。", 403, request);
+    }
+    const row = await env.DB.prepare(
+      "SELECT code_enc, expires_at FROM email_codes WHERE email = ? AND purpose = 'upgrade' AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(email, new Date().toISOString()).first();
+    if (!row) return errorResponse("尚無有效驗證碼，請先取得驗證碼。", 400, request);
+    await clearAuthFailures(env, email, "bootstrap");
+    return jsonResponse({ ok: true, code: await decryptCode(env, row.code_enc), expires_at: row.expires_at }, 200, request);
+  }
+
+
+  // 註冊核准：待核准名單與核准/拒絕（管理者或幹部）。
+  if (request.method === "GET" && path === "/api/admin/pending-approvals") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT id, name, email, role, created_at, approval_status FROM profiles WHERE approval_status = 'pending' ORDER BY created_at ASC"
+    ).all();
+    return jsonResponse({ ok: true, pending: rows.results }, 200, request);
+  }
+  const approvalMatch = path.match(/^\/api\/admin\/approvals\/([^/]+)$/);
+  if (request.method === "POST" && approvalMatch) {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || (body.action !== "approve" && body.action !== "reject")) {
+      return errorResponse("動作必須是 approve 或 reject。", 400, request);
+    }
+    const targetId = decodeURIComponent(approvalMatch[1]);
+    if (targetId === caller.id) return errorResponse("不能核准或拒絕自己。", 400, request);
+    const target = await env.DB.prepare("SELECT id, name, approval_status FROM profiles WHERE id = ?").bind(targetId).first();
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    if (body.action === "approve" && target.approval_status === "approved") {
+      return errorResponse("此帳號已核准。", 400, request);
+    }
+    if (body.action === "reject" && target.approval_status !== "pending") {
+      return errorResponse("只能拒絕待核准的申請；已核准帳號請用停用功能。", 400, request);
+    }
+    const next = body.action === "approve" ? "approved" : "rejected";
+    await env.DB.prepare("UPDATE profiles SET approval_status = ?, approved_by = ?, approved_at = ? WHERE id = ?")
+      .bind(next, caller.id, new Date().toISOString(), targetId).run();
+    // 通知申請人（Web Push；pending 帳號多半尚無訂閱，接不上只 log）。
+    try {
+      const result = await sendPushToProfiles(env, [targetId], next === "approved"
+        ? { title: "✅ 註冊申請已核准", body: "你已可使用 FRC 7526 隊務與程式教學平台。", url: "/" }
+        : { title: "註冊申請未通過", body: "你的註冊申請未通過核准，請聯絡管理者。", url: "/account" });
+      console.log(`approval ${next} notify ${targetId}: sent=${result.sent}`);
+    } catch (err) {
+      console.log("approval decision notify failed", err && err.message);
+    }
+    return jsonResponse({ ok: true, approval_status: next }, 200, request);
+  }
+
+  // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
+  // 有效 session token；舊帳號（未驗證/未設密碼）回 403 upgrade_required。
+  const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key"];
+  if (!publicPaths.includes(path)) {
+    const { error } = await requireCaller(request, env);
+    if (error) return error;
+  }
 
   // ---- 帳號 ----
   if (request.method === "GET" && path === "/api/profiles") {
-    const rows = await env.DB.prepare("SELECT id, name, email, role, created_at FROM profiles ORDER BY created_at ASC").all();
+    const rows = await env.DB.prepare("SELECT id, name, email, role, created_at, email_verified FROM profiles ORDER BY created_at ASC").all();
     return jsonResponse({ ok: true, profiles: rows.results }, 200, request);
-  }
-
-  if (request.method === "POST" && path === "/api/profiles") {
-    const body = await readJson(request);
-    if (!requireFields(body, ["id", "name", "email"])) return errorResponse("缺少姓名或 Email。", 400, request);
-    if (!isNonEmptyString(body.id, 128) || !isNonEmptyString(body.name, 100) || !isValidEmail(body.email)) return errorResponse("姓名或 Email 格式不正確。", 400, request);
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles").first();
-    const role = count.n === 0 ? "admin" : "student";
-    await env.DB.prepare(
-      "INSERT INTO profiles (id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING"
-    ).bind(body.id, body.name, body.email, role, body.createdAt || new Date().toISOString()).run();
-    const row = await env.DB.prepare("SELECT id, name, email, role, created_at FROM profiles WHERE email = ?").bind(body.email).first();
-    return jsonResponse({ ok: true, profile: row }, 201, request);
   }
 
   const roleMatch = path.match(/^\/api\/profiles\/([^/]+)\/role$/);
   if (request.method === "POST" && roleMatch) {
     const body = await readJson(request);
     if (!body || (body.role !== "admin" && body.role !== "student")) return errorResponse("角色必須是 admin 或 student。", 400, request);
-    // 簡易防護（非真正鑑權，可被偽造）：呼叫者須帶 X-Profile-Id，且該帳號是現有管理者。
-    const callerId = request.headers.get("X-Profile-Id");
-    if (!callerId) return errorResponse("缺少管理者身份（X-Profile-Id）。", 403, request);
-    const caller = await env.DB.prepare("SELECT id, role FROM profiles WHERE id = ?").bind(callerId).first();
-    if (!caller || caller.role !== "admin") return errorResponse("只有管理者可以指派角色。", 403, request);
+    const { error: authError } = await requireAdmin(request, env);
+    if (authError) return authError;
     const target = await env.DB.prepare("SELECT id, role FROM profiles WHERE id = ?").bind(roleMatch[1]).first();
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
     // 最後一位管理者防護：不能把全站唯一的管理者降級。
@@ -831,6 +1343,8 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/assignments") {
+    const { error: authError, caller } = await requireModerator(request, env);
+    if (authError) return authError;
     const body = await readJson(request);
     if (!requireFields(body, ["id", "title", "lessonId"])) return errorResponse("缺少作業標題或對應課程。", 400, request);
     if (!isNonEmptyString(body.id, 128) || !isNonEmptyString(body.title, 200) || !isNonEmptyString(body.lessonId, 64)) return errorResponse("作業標題或對應課程格式不正確。", 400, request);
@@ -839,18 +1353,26 @@ async function handleFetch(request, env) {
     if (body.createdBy != null && (typeof body.createdBy !== "string" || body.createdBy.length > 128)) return errorResponse("建立者格式不正確。", 400, request);
     await env.DB.prepare(
       "INSERT INTO assignments (id, title, lesson_id, description, due_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    ).bind(body.id, body.title, body.lessonId, body.description || "", body.dueDate || null, body.createdBy || null, body.createdAt || new Date().toISOString()).run();
+    ).bind(body.id, body.title, body.lessonId, body.description || "", body.dueDate || null, caller.id, body.createdAt || new Date().toISOString()).run();
     return jsonResponse({ ok: true }, 201, request);
   }
 
   // ---- 繳交與批改 ----
   if (request.method === "GET" && path === "/api/submissions") {
-    const rows = await env.DB.prepare("SELECT * FROM submissions ORDER BY created_at DESC").all();
+    const { caller } = await requireCaller(request, env);
+    const canSeeAll = caller.role === "admin" || (await isOfficer(env, caller.id));
+    const rows = canSeeAll
+      ? await env.DB.prepare("SELECT * FROM submissions ORDER BY created_at DESC").all()
+      : await env.DB.prepare("SELECT * FROM submissions WHERE profile_id = ? ORDER BY created_at DESC").bind(caller.id).all();
     return jsonResponse({ ok: true, submissions: rows.results }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/submissions") {
+    const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
+    if (body && body.profileId && body.profileId !== caller.id && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+      return errorResponse("只能為自己繳交作業。", 403, request);
+    }
     if (!requireFields(body, ["id", "assignmentId", "profileId", "content"])) return errorResponse("缺少繳交內容。", 400, request);
     if (!isNonEmptyString(body.id, 128) || !isNonEmptyString(body.assignmentId, 128) || !isNonEmptyString(body.profileId, 128)) return errorResponse("繳交資料格式不正確。", 400, request);
     if (typeof body.content !== "string" || body.content.length === 0 || body.content.length > 20000) return errorResponse("繳交內容過長（最多 20000 字）。", 400, request);
@@ -866,6 +1388,8 @@ async function handleFetch(request, env) {
 
   const gradeMatch = path.match(/^\/api\/submissions\/([^/]+)\/grade$/);
   if (request.method === "POST" && gradeMatch) {
+    const { error: authError } = await requireModerator(request, env);
+    if (authError) return authError;
     const body = await readJson(request);
     const score = Number(body && body.score);
     if (Number.isNaN(score) || score < 0 || score > 100) return errorResponse("分數必須在 0 到 100 之間。", 400, request);
@@ -879,7 +1403,11 @@ async function handleFetch(request, env) {
 
   // ---- 進度與程式檢查紀錄 ----
   if (request.method === "POST" && path === "/api/progress") {
+    const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
+    if (body && body.profileId && body.profileId !== caller.id && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+      return errorResponse("只能更新自己的進度。", 403, request);
+    }
     if (!requireFields(body, ["lessonId", "profileId"])) return errorResponse("缺少課程或帳號。", 400, request);
     if (!isNonEmptyString(body.lessonId, 64) || !isNonEmptyString(body.profileId, 128)) return errorResponse("課程或帳號格式不正確。", 400, request);
     const owner = await env.DB.prepare("SELECT id FROM profiles WHERE id = ?").bind(body.profileId).first();
@@ -900,7 +1428,9 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "GET" && path === "/api/progress") {
-    const profileId = url.searchParams.get("profileId");
+    const { caller } = await requireCaller(request, env);
+    const canSeeAll = caller.role === "admin" || (await isOfficer(env, caller.id));
+    const profileId = canSeeAll ? url.searchParams.get("profileId") : caller.id;
     const query = profileId
       ? env.DB.prepare("SELECT * FROM lesson_progress WHERE profile_id = ?").bind(profileId)
       : env.DB.prepare("SELECT * FROM lesson_progress ORDER BY updated_at DESC");
@@ -909,6 +1439,7 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/attempts") {
+    const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
     if (!requireFields(body, ["id", "lessonId"])) return errorResponse("缺少課程。", 400, request);
     if (!isNonEmptyString(body.id, 128) || !isNonEmptyString(body.lessonId, 64)) return errorResponse("課程資料格式不正確。", 400, request);
@@ -917,7 +1448,7 @@ async function handleFetch(request, env) {
     if (Number.isNaN(passedRaw) || Number.isNaN(totalRaw) || !Number.isInteger(passedRaw) || !Number.isInteger(totalRaw) || passedRaw < 0 || totalRaw < 0 || passedRaw > totalRaw) return errorResponse("檢查結果格式不正確。", 400, request);
     await env.DB.prepare(
       "INSERT INTO code_attempts (id, lesson_id, profile_id, passed, total, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(body.id, body.lessonId, body.profileId || null, passedRaw, totalRaw, body.createdAt || new Date().toISOString()).run();
+    ).bind(body.id, body.lessonId, caller.id, passedRaw, totalRaw, body.createdAt || new Date().toISOString()).run();
     return jsonResponse({ ok: true }, 201, request);
   }
 
@@ -930,6 +1461,8 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/settings") {
+    const { error: authError } = await requireAdmin(request, env);
+    if (authError) return authError;
     const body = await readJson(request);
     if (!body || typeof body !== "object") return errorResponse("缺少設定內容。", 400, request);
     // 只更新請求裡有提供的欄位，沒提供的保留原值；空請求一律拒絕，避免把全部設定洗成空白。
@@ -962,14 +1495,14 @@ async function handleFetch(request, env) {
   }
 
   // ================= 整併版新增端點（隊務） =================
-  // 沿用 A 的慣例：X-Profile-Id 識別呼叫者（可被偽造，僅供小班內部使用）；
+  // 身分以 Bearer session token 為準（全域閘門已驗證）；
   // 管理者操作檢查 profiles.role='admin'；幹部操作檢查 admin 或 team_members.team_role='officer'；
   // 寫入端點驗證型別／長度；不存在的 id 回 404；錯誤為通用中文訊息。
 
   // ---- 帳號延伸：隊員列表／幹部指派／學號／停用／刪除／授權碼 ----
   if (request.method === "GET" && path === "/api/team/members") {
     const rows = await env.DB.prepare(
-      "SELECT p.id, p.name, p.email, p.role, p.created_at, tm.student_id, tm.avatar_url, tm.team_role, COALESCE(s.disabled, 0) AS disabled FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id LEFT JOIN account_status s ON s.profile_id = p.id ORDER BY p.created_at ASC"
+      "SELECT p.id, p.name, p.email, p.role, p.created_at, p.email_verified, p.approval_status, tm.student_id, tm.avatar_url, tm.team_role, COALESCE(s.disabled, 0) AS disabled FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id LEFT JOIN account_status s ON s.profile_id = p.id ORDER BY p.created_at ASC"
     ).all();
     const members = [];
     for (const r of rows.results) {
@@ -977,7 +1510,7 @@ async function handleFetch(request, env) {
       const sub = await env.DB.prepare("SELECT COUNT(*) AS n FROM team_submissions WHERE profile_id = ?").bind(r.id).first();
       const idea = await env.DB.prepare("SELECT COUNT(*) AS n FROM ideas WHERE author_id = ?").bind(r.id).first();
       members.push({
-        id: r.id, name: r.name, email: r.email, role: r.role, created_at: r.created_at,
+        id: r.id, name: r.name, email: r.email, role: r.role, created_at: r.created_at, email_verified: r.email_verified === 1, approval_status: r.approval_status,
         student_id: r.student_id || null, avatar_url: r.avatar_url || null,
         team_role: r.team_role || null, disabled: r.disabled === 1,
         stats: { attendance: att.n, submissions: sub.n, ideas: idea.n }
@@ -1055,18 +1588,19 @@ async function handleFetch(request, env) {
       const adminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles WHERE role = 'admin'").first();
       if (adminCount.n <= 1) return errorResponse("不能刪除全站最後一位管理者，請先指派另一位管理者。", 400, request);
     }
+    await env.DB.prepare("DELETE FROM sessions WHERE profile_id = ?").bind(deleteProfileMatch[1]).run();
     await env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(deleteProfileMatch[1]).run();
     return jsonResponse({ ok: true }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/admin/redeem") {
+    const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
-    if (!body || !isNonEmptyString(body.profileId, 128) || typeof body.code !== "string") return errorResponse("授權碼格式不正確。", 400, request);
-    const target = await getProfile(env, body.profileId);
-    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    if (!body || typeof body.code !== "string") return errorResponse("授權碼格式不正確。", 400, request);
+    if (body.profileId && body.profileId !== caller.id) return errorResponse("只能為自己兌換管理者授權碼。", 403, request);
     const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'admin_code'").first();
-    if (!row || !row.value || body.code !== row.value) return errorResponse("授權碼不正確。", 400, request);
-    await env.DB.prepare("UPDATE profiles SET role = 'admin' WHERE id = ?").bind(body.profileId).run();
+    if (!row || !row.value || !timingSafeEqual(body.code, row.value)) return errorResponse("授權碼不正確。", 400, request);
+    await env.DB.prepare("UPDATE profiles SET role = 'admin' WHERE id = ?").bind(caller.id).run();
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -1213,7 +1747,8 @@ async function handleFetch(request, env) {
 
   // ---- 白板 ----
   if (request.method === "GET" && path === "/api/whiteboards") {
-    const callerId = request.headers.get("X-Profile-Id");
+    const { caller } = await requireCaller(request, env);
+    const callerId = caller.id;
     const rows = callerId
       ? await env.DB.prepare("SELECT * FROM whiteboards WHERE owner_id = ? OR is_public_view = 1 ORDER BY updated_at DESC").bind(callerId).all()
       : await env.DB.prepare("SELECT * FROM whiteboards WHERE is_public_view = 1 ORDER BY updated_at DESC").all();
@@ -1272,7 +1807,8 @@ async function handleFetch(request, env) {
 
   // ---- 集思廣益：提案 ----
   if (request.method === "GET" && path === "/api/ideas") {
-    const callerId = request.headers.get("X-Profile-Id");
+    const { caller } = await requireCaller(request, env);
+    const callerId = caller.id;
     const rows = await env.DB.prepare("SELECT * FROM ideas ORDER BY created_at DESC").all();
     const ideas = [];
     for (const idea of rows.results) {
@@ -1548,11 +2084,15 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "GET" && path === "/api/team/submissions") {
+    const { caller } = await requireCaller(request, env);
+    const canSeeAll = caller.role === "admin" || (await isOfficer(env, caller.id));
     const assignmentId = url.searchParams.get("assignmentId");
-    const profileId = url.searchParams.get("profileId");
+    const profileId = canSeeAll ? url.searchParams.get("profileId") : caller.id;
     let rows;
-    if (assignmentId) {
+    if (assignmentId && canSeeAll) {
       rows = await env.DB.prepare("SELECT * FROM team_submissions WHERE assignment_id = ? ORDER BY submitted_at DESC").bind(assignmentId).all();
+    } else if (assignmentId) {
+      rows = await env.DB.prepare("SELECT * FROM team_submissions WHERE assignment_id = ? AND profile_id = ? ORDER BY submitted_at DESC").bind(assignmentId, caller.id).all();
     } else if (profileId) {
       rows = await env.DB.prepare("SELECT * FROM team_submissions WHERE profile_id = ? ORDER BY submitted_at DESC").bind(profileId).all();
     } else {
@@ -1642,11 +2182,9 @@ async function handleFetch(request, env) {
     const profileId = (body && body.profileId) || url.searchParams.get("profileId");
     const endpoint = (body && body.endpoint) || url.searchParams.get("endpoint");
     if (!isNonEmptyString(profileId, 128) || !isNonEmptyString(endpoint, 1000)) return errorResponse("缺少訂閱資料。", 400, request);
-    const callerId = request.headers.get("X-Profile-Id");
-    if (!callerId || (callerId !== profileId)) {
-      const caller = callerId ? await getProfile(env, callerId) : null;
-      if (!caller || caller.role !== "admin") return errorResponse("只能刪除自己的推播訂閱。", 403, request);
-    }
+    const { caller, error: authError } = await requireCaller(request, env);
+    if (authError) return authError;
+    if (caller.id !== profileId && caller.role !== "admin") return errorResponse("只能刪除自己的推播訂閱。", 403, request);
     await env.DB.prepare("DELETE FROM push_subscriptions WHERE profile_id = ? AND endpoint = ?").bind(profileId, endpoint).run();
     return jsonResponse({ ok: true }, 200, request);
   }
@@ -1656,7 +2194,7 @@ async function handleFetch(request, env) {
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("缺少通知標題。", 400, request);
     if (body.body != null && (typeof body.body !== "string" || body.body.length > 2000)) return errorResponse("通知內文過長（最多 2000 字）。", 400, request);
     if (body.url != null && (typeof body.url !== "string" || body.url.length > 1000)) return errorResponse("通知連結格式不正確。", 400, request);
-    // 管理者（X-Profile-Id）或機器人（x-bot-secret）可發送。
+    // 管理者（Bearer token）或機器人（x-bot-secret）可發送。
     // 保留呼叫者身分：只有網站管理者發的通知才同步到 Discord，
     // bot-secret 呼叫多半源自 Discord 公告本身，同步回去會重複發。
     let callerType = isBot(request, env) ? "bot" : null;
@@ -1890,7 +2428,8 @@ async function handleFetch(request, env) {
     ).all();
     const statMap = new Map(stats.results.map((r) => [r.problem_id, r]));
     let myMap = new Map();
-    const callerId = request.headers.get("X-Profile-Id");
+    const { caller } = await requireCaller(request, env);
+    const callerId = caller.id;
     if (callerId) {
       const mine = await env.DB.prepare(
         "SELECT problem_id, MAX(CASE WHEN verdict='AC' THEN 1 ELSE 0 END) AS ac, COUNT(*) AS tries FROM oj_submissions WHERE profile_id = ? GROUP BY problem_id"
@@ -1917,7 +2456,8 @@ async function handleFetch(request, env) {
     const problem = ALL_OJ_PROBLEMS.find((p) => p.id === decodeURIComponent(ojProblemMatch[1]));
     if (!problem) return errorResponse("找不到這道題目。", 404, request);
     let mySubmissions = [];
-    const callerId = request.headers.get("X-Profile-Id");
+    const { caller } = await requireCaller(request, env);
+    const callerId = caller.id;
     if (callerId) {
       const rows = await env.DB.prepare(
         "SELECT id, verdict, passed, total, code, created_at FROM oj_submissions WHERE profile_id = ? AND problem_id = ? ORDER BY created_at DESC LIMIT 20"

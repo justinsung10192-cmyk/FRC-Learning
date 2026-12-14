@@ -44,7 +44,7 @@ export function AppHeader() {
     if (!trimmed || !profile) return;
     setCodeBusy(true);
     try {
-      await apiPost("/api/admin/redeem", { profileId: profile.id, code: trimmed });
+      await apiPost("/api/admin/redeem", { code: trimmed });
       toast.success("已取得管理員權限");
       setCodeOpen(false);
       setCode("");
@@ -111,7 +111,7 @@ export function AppHeader() {
                 輸入授權代碼
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onClick={() => logout()}>
+            <DropdownMenuItem onClick={() => void logout()}>
               <LogOut className="mr-2 h-4 w-4" />
               登出
             </DropdownMenuItem>
