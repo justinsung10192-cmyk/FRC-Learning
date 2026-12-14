@@ -5,6 +5,7 @@ import { LESSONS, getLesson } from "../../data/robot-course";
 import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
 import { apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
+import { BadgesAdmin, SeasonCalendarAdmin } from "./AdminExtras";
 
 function uid(): string {
   return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
@@ -53,11 +54,13 @@ interface SettingsMap {
   maxRpm?: string;
 }
 
-type Tab = "overview" | "robot" | "assignments" | "grading" | "accounts" | "settings";
+type Tab = "overview" | "robot" | "badges" | "season" | "assignments" | "grading" | "accounts" | "settings";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "overview", label: "總覽" },
   { id: "robot", label: "機器人課程" },
+  { id: "badges", label: "徽章總覽" },
+  { id: "season", label: "賽季日曆" },
   { id: "assignments", label: "出作業" },
   { id: "grading", label: "批改" },
   { id: "accounts", label: "帳號管理" },
@@ -297,6 +300,8 @@ export default function TeachingAdmin() {
       )}
 
       {tab === "robot" && <RobotCourseAdmin />}
+      {tab === "badges" && <BadgesAdmin />}
+      {tab === "season" && <SeasonCalendarAdmin />}
 
       {tab === "assignments" && (
         <section className="space-y-3 rounded-2xl border p-4">

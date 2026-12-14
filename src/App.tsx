@@ -29,6 +29,8 @@ const AiDebug = lazy(() => import("./pages/AiDebug"));
 const OjIndex = lazy(() => import("./pages/oj/OjIndex"));
 const OjProblemPage = lazy(() => import("./pages/oj/OjProblem"));
 const TeachingAdmin = lazy(() => import("./pages/admin/TeachingAdmin"));
+const Leaderboard = lazy(() => import("./pages/Leaderboard"));
+const AttendanceReport = lazy(() => import("./pages/AttendanceReport"));
 
 function PageLoading() {
   return (
@@ -67,6 +69,8 @@ const App = () => (
                 <Route path="/oj" element={<OjIndex />} />
                 <Route path="/oj/:problemId" element={<OjProblemPage />} />
                 <Route path="/attendance" element={<Attendance />} />
+                <Route path="/leaderboard" element={<Leaderboard />} />
+                <Route path="/attendance-report" element={<AttendanceReport />} />
                 <Route path="/courses" element={<Courses />} />
                 <Route path="/meetings" element={<Meetings />} />
                 <Route path="/whiteboards" element={<Whiteboards />} />

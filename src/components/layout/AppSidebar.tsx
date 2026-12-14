@@ -11,6 +11,8 @@ import {
   ShieldCheck,
   Sparkles,
   TerminalSquare,
+  Trophy,
+  BarChart3,
   StickyNote,
   Users,
 } from "lucide-react";
@@ -36,6 +38,7 @@ const NAV_ITEMS = [
   { title: "AI 除錯", to: "/ai", icon: Sparkles },
   { title: "線上判題", to: "/oj", icon: TerminalSquare },
   { title: "簽到", to: "/attendance", icon: CalendarCheck },
+  { title: "排行榜與徽章", to: "/leaderboard", icon: Trophy },
   { title: "教材檔案", to: "/courses", icon: BookOpen },
   { title: "集會", to: "/meetings", icon: Users },
   { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
@@ -46,7 +49,7 @@ const NAV_ITEMS = [
 
 export function AppSidebar() {
   const { pathname } = useLocation();
-  const { profile } = useProfile();
+  const { profile, canModerate } = useProfile();
   const { isMobile, setOpenMobile } = useSidebar();
   // 手機版點選選單後自動關閉側欄，不要遮住剛開啟的頁面。
   const closeOnMobile = () => {
@@ -100,6 +103,25 @@ export function AppSidebar() {
             ))}
           </SidebarMenu>
         </SidebarGroup>
+        {canModerate && (
+          <SidebarGroup>
+            <SidebarGroupLabel>幹部</SidebarGroupLabel>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/attendance-report")}
+                  tooltip="出席率報表"
+                >
+                  <Link to="/attendance-report" onClick={closeOnMobile}>
+                    <BarChart3 />
+                    <span>出席率報表</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
         {profile?.role === "admin" && (
           <SidebarGroup>
             <SidebarGroupLabel>管理</SidebarGroupLabel>

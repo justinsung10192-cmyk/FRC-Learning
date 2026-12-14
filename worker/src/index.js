@@ -1127,6 +1127,320 @@ async function cleanupExpiredAuthData(env) {
   }
 }
 
+
+// ---- 五項功能（2026-12-14）：排行榜/徽章、賽季日曆、截止提醒、證書、出席率 ----
+// 全部由既有資料即時計算，不寫入學員資料；唯一新表 assignment_reminders（0008）
+// 只記錄提醒已送狀態。賽季隊伍日期存 app_settings.season_calendar（JSON）。
+
+const ROBOT_STAGES = [
+  { id: "foundation", label: "階段一：工具與 Java 基礎", lessonIds: ROBOT_LESSON_IDS.slice(0, 5) },
+  { id: "drivetrain", label: "階段二：底盤", lessonIds: ROBOT_LESSON_IDS.slice(5, 10) },
+  { id: "intake", label: "階段三：進球與輸送", lessonIds: ROBOT_LESSON_IDS.slice(10, 13) },
+  { id: "shooter", label: "階段四：射手與瞄準", lessonIds: ROBOT_LESSON_IDS.slice(13, 17) },
+  { id: "integration", label: "階段五：自動與整合", lessonIds: ROBOT_LESSON_IDS.slice(17, 20) },
+];
+
+// 徽章定義：依現有資料可判定者。icon 為前端顯示用 emoji，description 說明條件。
+const BADGE_DEFS = [
+  ...ROBOT_STAGES.map((st) => ({
+    id: `stage-${st.id}`, label: `${st.label.split("：")[1]}完成`, icon: "🏁",
+    description: `完成${st.label}全部課程`,
+  })),
+  { id: "lessons-5", label: "課程起步", icon: "🌱", description: "完成 5 課" },
+  { id: "lessons-10", label: "課程過半", icon: "🚀", description: "完成 10 課" },
+  { id: "lessons-15", label: "課程衝刺", icon: "🔥", description: "完成 15 課" },
+  { id: "lessons-20", label: "機器人完工", icon: "🏆", description: "完成全部 20 課" },
+  { id: "oj-1", label: "判題首 AC", icon: "✅", description: "線上判題 AC 1 題" },
+  { id: "oj-10", label: "判題十題", icon: "💻", description: "線上判題 AC 10 題" },
+  { id: "oj-20", label: "判題二十題", icon: "🧠", description: "線上判題 AC 20 題" },
+  { id: "oj-30", label: "判題全制霸", icon: "👑", description: "線上判題 AC 全部 30 題" },
+  { id: "attend-5", label: "出席 5 天", icon: "📅", description: "累計簽到出席 5 天" },
+  { id: "attend-10", label: "出席 10 天", icon: "⭐", description: "累計簽到出席 10 天" },
+  { id: "attend-20", label: "出席 20 天", icon: "🌟", description: "累計簽到出席 20 天" },
+  { id: "attend-30", label: "出席 30 天", icon: "💎", description: "累計簽到出席 30 天" },
+  { id: "perfect-attendance", label: "全勤", icon: "🎖️", description: "有簽到活動的日子全數出席（至少 5 個活動日）" },
+];
+
+function computeBadges(stats, totalActivityDays) {
+  const earned = new Set();
+  for (const st of ROBOT_STAGES) {
+    if (st.lessonIds.every((id) => stats.passedLessonIds.has(id))) earned.add(`stage-${st.id}`);
+  }
+  for (const n of [5, 10, 15, 20]) if (stats.completedLessons >= n) earned.add(`lessons-${n}`);
+  for (const n of [1, 10, 20, 30]) if (stats.ojAc >= n) earned.add(`oj-${n}`);
+  for (const n of [5, 10, 20, 30]) if (stats.attendanceDays >= n) earned.add(`attend-${n}`);
+  if (totalActivityDays >= 5 && stats.attendanceDays >= totalActivityDays) earned.add("perfect-attendance");
+  return BADGE_DEFS.filter((b) => earned.has(b.id)).map((b) => b.id);
+}
+
+// 全員統計（排行榜/徽章共用）：只回姓名與統計，不含 email/學號/profileId。
+// 計分：綜合分 = 完成課數×10 + 判題 AC 題數×5 + 出席天數×2（介面註明）。
+// 出席天數 = 台北日期 distinct 簽到天數；ojAc 只計 /oj 30 題（排除 lesson-/rb-）。
+async function computeLeaderboard(env, callerId) {
+  const profiles = await env.DB.prepare(
+    `SELECT p.id, p.name FROM profiles p
+     LEFT JOIN account_status a ON a.profile_id = p.id
+     WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+     ORDER BY p.created_at ASC`
+  ).all();
+  const codeRows = await env.DB.prepare(
+    "SELECT profile_id, lesson_id FROM robot_code WHERE passed = 1"
+  ).all();
+  const ojRows = await env.DB.prepare(
+    `SELECT profile_id, COUNT(DISTINCT problem_id) AS oj_ac FROM oj_submissions
+     WHERE verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%'
+     GROUP BY profile_id`
+  ).all();
+  const attendRows = await env.DB.prepare(
+    `SELECT profile_id, COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days, COUNT(*) AS checkins
+     FROM attendance_logs GROUP BY profile_id`
+  ).all();
+  const activity = await env.DB.prepare(
+    "SELECT COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days FROM attendance_logs"
+  ).first();
+  const totalActivityDays = activity ? activity.days : 0;
+  const passedBy = new Map();
+  for (const r of codeRows.results) {
+    if (!ROBOT_LESSON_IDS.includes(r.lesson_id)) continue;
+    if (!passedBy.has(r.profile_id)) passedBy.set(r.profile_id, new Set());
+    passedBy.get(r.profile_id).add(r.lesson_id);
+  }
+  const ojBy = new Map(ojRows.results.map((r) => [r.profile_id, r.oj_ac]));
+  const attendBy = new Map(attendRows.results.map((r) => [r.profile_id, r]));
+  const entries = profiles.results.map((p) => {
+    const passedLessonIds = passedBy.get(p.id) || new Set();
+    const completedLessons = passedLessonIds.size;
+    const ojAc = ojBy.get(p.id) || 0;
+    const attendanceDays = attendBy.get(p.id)?.days || 0;
+    const checkins = attendBy.get(p.id)?.checkins || 0;
+    const score = completedLessons * 10 + ojAc * 5 + attendanceDays * 2;
+    const badges = computeBadges(
+      { passedLessonIds, completedLessons, ojAc, attendanceDays }, totalActivityDays);
+    return {
+      name: p.name, isMe: p.id === callerId,
+      completedLessons, totalLessons: ROBOT_LESSON_IDS.length,
+      ojAc, attendanceDays, checkins, score, badges, badgeCount: badges.length,
+    };
+  });
+  entries.sort((a, b) => b.score - a.score || b.completedLessons - a.completedLessons ||
+    b.ojAc - a.ojAc || b.attendanceDays - a.attendanceDays || a.name.localeCompare(b.name, "zh-Hant"));
+  entries.forEach((e, i) => { e.rank = i + 1; });
+  return { entries, totalActivityDays };
+}
+
+// ---- 賽季日曆：隊伍專屬日期（區域賽/營隊等）管理員編輯，存 app_settings JSON ----
+const SEASON_CALENDAR_KEY = "season_calendar";
+const SEASON_EVENT_KINDS = ["regional", "camp", "competition", "other"];
+
+function isValidDateOnly(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+// 驗證並正規化管理員送入的隊伍日期清單；不合法回 null。
+function normalizeSeasonEvents(input) {
+  if (!Array.isArray(input) || input.length > 30) return null;
+  const out = [];
+  for (const ev of input) {
+    if (!isJsonObject(ev)) return null;
+    const titleZh = typeof ev.titleZh === "string" ? ev.titleZh.trim() : "";
+    const titleEn = typeof ev.titleEn === "string" ? ev.titleEn.trim() : "";
+    const noteZh = typeof ev.noteZh === "string" ? ev.noteZh.trim() : "";
+    const noteEn = typeof ev.noteEn === "string" ? ev.noteEn.trim() : "";
+    const kind = SEASON_EVENT_KINDS.includes(ev.kind) ? ev.kind : "other";
+    if (!titleZh || titleZh.length > 100 || titleEn.length > 100) return null;
+    if (noteZh.length > 300 || noteEn.length > 300) return null;
+    if (!isValidDateOnly(ev.date)) return null;
+    const endDate = ev.endDate == null || ev.endDate === "" ? null : ev.endDate;
+    if (endDate !== null && (!isValidDateOnly(endDate) || endDate < ev.date)) return null;
+    out.push({
+      id: isNonEmptyString(ev.id, 64) ? ev.id : newId(),
+      kind, titleZh, titleEn, date: ev.date, endDate, noteZh, noteEn,
+    });
+  }
+  out.sort((a, b) => a.date.localeCompare(b.date));
+  return out;
+}
+
+async function readSeasonEvents(env) {
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?")
+    .bind(SEASON_CALENDAR_KEY).first();
+  if (!row || !row.value) return [];
+  const parsed = parseJsonText(row.value, []);
+  return normalizeSeasonEvents(parsed) || [];
+}
+
+// ---- 作業截止提醒（cron 每分鐘）：截止前 24 小時與 1 小時各一次 ----
+// 只提醒未交者（approved、未停用、非 admin）；assignment_reminders 先搶記
+// （INSERT OR IGNORE + changes 判斷）防多實例/重跑重複。Discord 只發彙總
+// （作業名＋未交人數，不列姓名）到公告頻道。
+function parseDueDate(due) {
+  if (typeof due !== "string" || !due.trim()) return null;
+  const v = due.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    // 純日期 = 台北時間當天 23:59:59 截止（前端 date input 慣例）。
+    const t = Date.parse(`${v}T23:59:59+08:00`);
+    return Number.isNaN(t) ? null : t;
+  }
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(v)) {
+    // 無時區的 datetime-local 視為台北時間。
+    const t = Date.parse(`${v.replace(" ", "T")}+08:00`);
+    return Number.isNaN(t) ? null : t;
+  }
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+}
+
+async function handleAssignmentReminders(env, now = new Date()) {
+  if (!env.DB) return { reminded: 0 };
+  const nowMs = now.getTime();
+  let reminded = 0;
+  try {
+    const sources = [
+      { kind: "course", label: "課程作業", url: "/learn/assignments",
+        listSql: "SELECT id, title, due_date FROM assignments WHERE due_date IS NOT NULL AND due_date <> ''",
+        subSql: "SELECT DISTINCT profile_id FROM submissions WHERE assignment_id = ?" },
+      { kind: "team", label: "隊伍作業", url: "/assignments",
+        listSql: "SELECT id, title, due_date FROM team_assignments WHERE due_date IS NOT NULL AND due_date <> ''",
+        subSql: "SELECT DISTINCT profile_id FROM team_submissions WHERE assignment_id = ?" },
+    ];
+    for (const src of sources) {
+      const rows = await env.DB.prepare(src.listSql).all();
+      for (const a of rows.results) {
+        const dueMs = parseDueDate(a.due_date);
+        if (dueMs === null) continue;
+        const remainMs = dueMs - nowMs;
+        if (remainMs <= 0 || remainMs > 24 * 3600 * 1000) continue;
+        const threshold = remainMs <= 3600 * 1000 ? 1 : 24;
+        // 先搶記：已提醒過（changes=0）就跳過，確保各門檻只送一次。
+        const claim = await env.DB.prepare(
+          `INSERT OR IGNORE INTO assignment_reminders
+             (assignment_kind, assignment_id, threshold_hours, recipient_count, sent_at)
+           VALUES (?, ?, ?, 0, ?)`
+        ).bind(src.kind, a.id, threshold, now.toISOString()).run();
+        if (!claim.meta || claim.meta.changes === 0) continue;
+        const submitted = new Set(
+          (await env.DB.prepare(src.subSql).bind(a.id).all()).results.map((r) => r.profile_id));
+        const members = await env.DB.prepare(
+          `SELECT p.id FROM profiles p
+           LEFT JOIN account_status s ON s.profile_id = p.id
+           WHERE p.approval_status = 'approved' AND COALESCE(s.disabled, 0) = 0 AND p.role <> 'admin'`
+        ).all();
+        const recipients = members.results.map((r) => r.id).filter((id) => !submitted.has(id));
+        await env.DB.prepare(
+          `UPDATE assignment_reminders SET recipient_count = ?
+           WHERE assignment_kind = ? AND assignment_id = ? AND threshold_hours = ?`
+        ).bind(recipients.length, src.kind, a.id, threshold).run();
+        if (recipients.length === 0) continue;
+        reminded += 1;
+        const dueText = formatTaipeiDateTime(new Date(dueMs));
+        const whenText = threshold === 1 ? "1 小時內" : "24 小時內";
+        if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+          const placeholders = recipients.map(() => "?").join(",");
+          const subs = await env.DB.prepare(
+            `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE profile_id IN (${placeholders})`
+          ).bind(...recipients).all();
+          if (subs.results.length > 0) {
+            await sendPushToSubs(env, subs.results, {
+              title: `⏰ ${src.label}即將截止`,
+              body: `「${a.title}」將於 ${dueText} 截止（${whenText}），你尚未繳交。`,
+              url: src.url,
+            });
+          }
+        }
+        await postDiscordAnnouncement(env, {
+          title: `${src.label}截止提醒`,
+          body: `「${a.title}」將於 ${dueText} 截止（${whenText}），尚有 ${recipients.length} 人未繳交。`,
+          url: src.url,
+        });
+      }
+    }
+  } catch (err) {
+    console.error(`作業截止提醒失敗：${err && err.message ? err.message : err}`);
+  }
+  return { reminded };
+}
+
+// ---- 出席率報表（admin/officer）：期間內活動日為分母 ----
+// 個人出席率 = 本人有簽到天數 / 期間內全隊有簽到活動天數（台北日期）。
+// 趨勢桶（週=台北週一開始、月=台北年月）：全隊出席率 =
+// Σ個人出席天數 / (桶內活動天數 × 成員數)。
+function taipeiDateStr(ms) {
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function bucketKey(dateStr, granularity) {
+  if (granularity === "month") return dateStr.slice(0, 7);
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // 週一=0
+  d.setUTCDate(d.getUTCDate() - dow);
+  return d.toISOString().slice(0, 10);
+}
+
+async function attendanceReport(env, from, to, granularity) {
+  const profiles = await env.DB.prepare(
+    `SELECT p.id, p.name, p.role, tm.team_role FROM profiles p
+     LEFT JOIN team_members tm ON tm.profile_id = p.id
+     LEFT JOIN account_status a ON a.profile_id = p.id
+     WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+     ORDER BY p.created_at ASC`
+  ).all();
+  // check_in_at 為 ISO UTC；以台北日期範圍過濾（from 00:00+08 ~ to 23:59+08）。
+  const fromMs = Date.parse(`${from}T00:00:00+08:00`);
+  const toMs = Date.parse(`${to}T23:59:59+08:00`);
+  const logs = await env.DB.prepare(
+    `SELECT profile_id, check_in_at, duration_minutes FROM attendance_logs
+     WHERE check_in_at >= ? AND check_in_at <= ? ORDER BY check_in_at ASC`
+  ).bind(new Date(fromMs).toISOString(), new Date(toMs).toISOString()).all();
+  const activityDays = new Set();
+  const perPerson = new Map(profiles.results.map((p) => [p.id, {
+    name: p.name, role: p.role, teamRole: p.team_role || null,
+    days: new Set(), checkins: 0, totalMinutes: 0,
+  }]));
+  const buckets = new Map();
+  for (const log of logs.results) {
+    const day = taipeiDateStr(Date.parse(log.check_in_at));
+    activityDays.add(day);
+    const person = perPerson.get(log.profile_id);
+    if (person) {
+      person.days.add(day);
+      person.checkins += 1;
+      person.totalMinutes += log.duration_minutes || 0;
+    }
+    const key = bucketKey(day, granularity);
+    if (!buckets.has(key)) buckets.set(key, { bucket: key, activityDays: new Set(), personDays: new Set(), checkins: 0 });
+    const b = buckets.get(key);
+    b.activityDays.add(day);
+    b.personDays.add(`${log.profile_id}|${day}`);
+    b.checkins += 1;
+  }
+  const totalActivityDays = activityDays.size;
+  const memberCount = profiles.results.length;
+  const members = [...perPerson.values()].map((p) => ({
+    name: p.name, role: p.role, teamRole: p.teamRole,
+    attendedDays: p.days.size, checkins: p.checkins, totalMinutes: p.totalMinutes,
+    rate: totalActivityDays > 0 ? Math.round((p.days.size / totalActivityDays) * 1000) / 10 : null,
+  })).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || b.attendedDays - a.attendedDays ||
+    a.name.localeCompare(b.name, "zh-Hant"));
+  const trend = [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket)).map((b) => ({
+    bucket: b.bucket,
+    activityDays: b.activityDays.size,
+    personDays: b.personDays.size,
+    checkins: b.checkins,
+    teamRate: b.activityDays.size > 0 && memberCount > 0
+      ? Math.round((b.personDays.size / (b.activityDays.size * memberCount)) * 1000) / 10
+      : null,
+  }));
+  const totalPersonDays = members.reduce((sum, m) => sum + m.attendedDays, 0);
+  return {
+    from, to, granularity, memberCount, totalActivityDays,
+    teamRate: totalActivityDays > 0 && memberCount > 0
+      ? Math.round((totalPersonDays / (totalActivityDays * memberCount)) * 1000) / 10 : null,
+    definition: "個人出席率 = 本人有簽到天數 ÷ 期間內全隊有簽到活動天數（台北日期）；全隊出席率 = 全員出席天數總和 ÷（活動天數 × 成員數）。",
+    members, trend,
+  };
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -1149,6 +1463,8 @@ export default {
   // 並順手清理過期 sessions／email_codes／auth_rate（見 cleanupExpiredAuthData）。
   async scheduled(event, env) {
     await handleDiscordAnnouncementPush(env);
+    await handleAssignmentReminders(env,
+      event && event.scheduledTime ? new Date(event.scheduledTime) : new Date());
     await cleanupExpiredAuthData(env);
   }
 };
@@ -1454,7 +1770,8 @@ async function handleFetch(request, env) {
 
   // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
   // 有效 session token；舊帳號（未驗證/未設密碼）回 403 upgrade_required。
-  const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key"];
+  const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key",
+    ...(request.method === "GET" && path === "/api/season-calendar" ? ["/api/season-calendar"] : [])];
   if (!publicPaths.includes(path)) {
     const { error } = await requireCaller(request, env);
     if (error) return error;
@@ -2727,6 +3044,71 @@ async function handleFetch(request, env) {
       ...(failure ? { failure } : {}),
       ...(runtimeError ? { runtimeError } : {}),
     }, 200, request);
+  }
+
+
+  // ---- 五項功能端點（2026-12-14）----
+  if (request.method === "GET" && path === "/api/leaderboard") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const { entries, totalActivityDays } = await computeLeaderboard(env, caller.id);
+    const me = entries.find((e) => e.isMe) || null;
+    return jsonResponse({
+      ok: true, entries, me, totalActivityDays,
+      badgeDefs: BADGE_DEFS,
+      scoring: "綜合分 = 完成課數×10 + 判題 AC 題數×5 + 出席天數×2",
+    }, 200, request);
+  }
+
+  if (request.method === "GET" && path === "/api/certificate") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT lesson_id, updated_at FROM robot_code WHERE profile_id = ? AND passed = 1"
+    ).bind(caller.id).all();
+    const passed = rows.results.filter((r) => ROBOT_LESSON_IDS.includes(r.lesson_id));
+    const completedLessons = new Set(passed.map((r) => r.lesson_id)).size;
+    const eligible = completedLessons >= ROBOT_LESSON_IDS.length;
+    const completedAt = eligible
+      ? passed.map((r) => r.updated_at).sort().pop() : null;
+    return jsonResponse({
+      ok: true, eligible, name: caller.name,
+      completedLessons, totalLessons: ROBOT_LESSON_IDS.length,
+      remainingLessons: ROBOT_LESSON_IDS.length - completedLessons,
+      completedAt,
+    }, 200, request);
+  }
+
+  // 公開：官網賽季倒數讀隊伍專屬日期（未設定回空陣列，前端顯示「日期公布後更新」）。
+  if (request.method === "GET" && path === "/api/season-calendar") {
+    return jsonResponse({ ok: true, teamEvents: await readSeasonEvents(env) }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/admin/season-calendar") {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    const events = body ? normalizeSeasonEvents(body.events) : null;
+    if (!events) return errorResponse("賽季日期格式不正確（標題必填、日期需為 YYYY-MM-DD、結束日不可早於開始日、最多 30 筆）。", 400, request);
+    await env.DB.prepare(
+      "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).bind(SEASON_CALENDAR_KEY, JSON.stringify(events), new Date().toISOString()).run();
+    return jsonResponse({ ok: true, teamEvents: events }, 200, request);
+  }
+
+  if (request.method === "GET" && path === "/api/admin/attendance-report") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const today = taipeiDateStr(Date.now());
+    const defaultFrom = taipeiDateStr(Date.now() - 89 * 24 * 3600 * 1000);
+    const from = url.searchParams.get("from") || defaultFrom;
+    const to = url.searchParams.get("to") || today;
+    const granularity = url.searchParams.get("granularity") === "month" ? "month" : "week";
+    if (!isValidDateOnly(from) || !isValidDateOnly(to) || from > to) {
+      return errorResponse("期間格式不正確（from/to 需為 YYYY-MM-DD 且 from 不可晚於 to）。", 400, request);
+    }
+    const report = await attendanceReport(env, from, to, granularity);
+    return jsonResponse({ ok: true, report }, 200, request);
   }
 
   return errorResponse("找不到這個 API 路徑。", 404, request);

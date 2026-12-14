@@ -8,6 +8,7 @@ import { ROBOT_TASKS } from "../../lib/robot-sim";
 import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
 import { ROBOT_EXPORT_LESSONS } from "../../lib/robot-export";
 import { useProfile } from "../../context/ProfileContext";
+import { CertificateCard } from "../../components/certificate-card";
 
 export default function LearnIndex() {
   const { profile } = useProfile();
@@ -83,7 +84,9 @@ export default function LearnIndex() {
           <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {STAGES.map((stage) => {
+          <CertificateCard />
+
+      {STAGES.map((stage) => {
             const lessons = getLessonsByStage(stage.id);
             const stageDone = lessons.filter((l) => isPassed(l.id)).length;
             const complete = stageDone === lessons.length;

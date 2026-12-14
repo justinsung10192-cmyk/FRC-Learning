@@ -15,6 +15,10 @@ import {
   Wrench, X,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
+import { fetchSeasonTeamEvents, type SeasonTeamEvent } from "@/lib/features-api";
+import {
+  OFFICIAL_SEASON_EVENTS, FIRST_CALENDAR_URL, countdownParts, nextSeasonEvent,
+} from "@/lib/season";
 import { Button } from "@/components/ui/button";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
@@ -218,6 +222,7 @@ function content(lang: Lang) {
   return {
     nav: [
       { href: "#about", label: L(lang, "關於我們", "About") },
+      { href: "#season-calendar", label: L(lang, "賽季倒數", "Countdown") },
       { href: "#culture", label: L(lang, "理念文化", "Culture") },
       { href: "#teams", label: L(lang, "組別培訓", "Teams") },
       { href: "#seasons", label: L(lang, "賽季歷程", "Seasons") },
@@ -529,6 +534,139 @@ function Watermark({ text, className = "" }: { text: string; className?: string 
   );
 }
 
+
+/** 賽季倒數與日曆（2026-12-14）：FIRST 官方日期寫死於 lib/season.ts
+ *（附官方行事曆來源連結），隊伍專屬日期由管理員編輯、公開 API 讀取；
+ * 未設定時顯示「日期公布後更新」，不假造日期。倒數每秒更新，
+ * reduced-motion 時不做翻牌動畫（僅數字更新）。 */
+function SeasonCountdown({ lang }: { lang: Lang }) {
+  const [teamEvents, setTeamEvents] = useState<SeasonTeamEvent[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let cancelled = false;
+    fetchSeasonTeamEvents().then((evs) => { if (!cancelled) setTeamEvents(evs); });
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, []);
+  const next = nextSeasonEvent(teamEvents, now);
+  const parts = next ? countdownParts(next.startMs, now) : null;
+  const units = parts ? [
+    { value: parts.days, label: L(lang, "天", "Days") },
+    { value: parts.hours, label: L(lang, "小時", "Hours") },
+    { value: parts.minutes, label: L(lang, "分鐘", "Minutes") },
+    { value: parts.seconds, label: L(lang, "秒", "Seconds") },
+  ] : [];
+  const kindLabel = (kind: SeasonTeamEvent["kind"]) => ({
+    regional: L(lang, "區域賽", "Regional"),
+    camp: L(lang, "營隊", "Camp"),
+    competition: L(lang, "競賽", "Competition"),
+    other: L(lang, "隊伍活動", "Team Event"),
+  }[kind]);
+  return (
+    <section id="season-calendar" className="relative scroll-mt-20 overflow-hidden bg-slate-950 py-20 text-white sm:py-24">
+      <div aria-hidden className="official-orb absolute -left-24 top-0 h-80 w-80 rounded-full bg-blue-600/30 blur-3xl" />
+      <div aria-hidden className="official-orb-slow absolute -right-24 bottom-0 h-80 w-80 rounded-full bg-violet-500/25 blur-3xl" />
+      <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
+        <Reveal className="mx-auto max-w-2xl text-center">
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300">
+            <span className="font-mono text-sky-300/70">{"// "}</span>Season Countdown
+          </p>
+          <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
+            {L(lang, "賽季倒數與重要日期", "Season Countdown & Key Dates")}
+          </h2>
+          <p className="mt-3 leading-relaxed text-slate-300">
+            {L(lang, "FIRST 官方日期以官方行事曆為準；隊伍專屬日期（區域賽、營隊）公布後由管理員更新。",
+              "Official FIRST dates follow the FIRST calendar; team dates (regionals, camps) are updated by admins once announced.")}
+          </p>
+        </Reveal>
+
+        {next && parts && (
+          <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl">
+            <div className="official-gradient-border rounded-3xl bg-slate-900/80 p-6 text-center backdrop-blur sm:p-8" style={{ ["--gb-bg" as string]: "rgb(15 23 42)" }}>
+              <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium">
+                <CalendarClock className="h-4 w-4 text-sky-300" />
+                {L(lang, "下一個重要日期", "Next Key Date")}：{lang === "zh" ? next.titleZh : next.titleEn}
+              </p>
+              <div className="mt-6 grid grid-cols-4 gap-3" role="timer"
+                aria-label={L(lang, `距離${next.titleZh}還有 ${parts.days} 天 ${parts.hours} 小時`,
+                  `${parts.days} days and ${parts.hours} hours until ${next.titleEn}`)}>
+                {units.map((u) => (
+                  <div key={u.label} className="rounded-2xl border border-white/15 bg-white/[0.06] px-2 py-4">
+                    <p className="font-mono text-3xl font-black tabular-nums tracking-tight sm:text-5xl">
+                      {String(u.value).padStart(2, "0")}
+                    </p>
+                    <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Reveal>
+        )}
+
+        <div className="mt-10 grid gap-6 lg:grid-cols-2">
+          <Reveal dir="left">
+            <h3 className="text-lg font-bold">{L(lang, "FIRST 官方日期", "Official FIRST Dates")}</h3>
+            <ul className="mt-4 space-y-3">
+              {OFFICIAL_SEASON_EVENTS.map((e) => {
+                const past = Date.parse(e.startIso) <= now;
+                return (
+                  <li key={e.id} className={`official-card rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur ${past ? "opacity-55" : ""}`}>
+                    <p className="font-bold">{lang === "zh" ? e.titleZh : e.titleEn}</p>
+                    <p className="mt-1 font-mono text-sm text-sky-200">
+                      {lang === "zh" ? e.dateLabelZh : e.dateLabelEn}
+                      {past ? ` · ${L(lang, "已結束", "Done")}` : ""}
+                    </p>
+                    <p className="mt-1 text-sm text-slate-300">{lang === "zh" ? e.noteZh : e.noteEn}</p>
+                  </li>
+                );
+              })}
+            </ul>
+            <a href={FIRST_CALENDAR_URL} target="_blank" rel="noreferrer"
+              className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-sky-300 underline-offset-4 hover:underline">
+              {L(lang, "來源：FIRST 官方行事曆", "Source: FIRST Official Calendar")}
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          </Reveal>
+          <Reveal dir="right">
+            <h3 className="text-lg font-bold">{L(lang, "7526 隊伍日期", "Team 7526 Dates")}</h3>
+            {teamEvents.length === 0 ? (
+              <div className="mt-4 rounded-2xl border border-dashed border-white/25 bg-white/[0.04] p-6 text-center">
+                <TentTree className="mx-auto h-8 w-8 text-sky-300" />
+                <p className="mt-3 font-bold">{L(lang, "區域賽／營隊日期公布後更新", "Regional & camp dates will be posted once announced")}</p>
+                <p className="mt-1 text-sm text-slate-300">
+                  {L(lang, "日期確定後會在此公布，敬請關注我們的社群。",
+                    "Confirmed dates will appear here — follow our social channels for updates.")}
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-4 space-y-3">
+                {teamEvents.map((e) => (
+                  <li key={e.id} className="official-card rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur">
+                    <p className="flex flex-wrap items-center gap-2 font-bold">
+                      {lang === "zh" ? e.titleZh : (e.titleEn || e.titleZh)}
+                      <span className="rounded-full bg-sky-400/15 px-2.5 py-0.5 text-xs font-semibold text-sky-200">
+                        {kindLabel(e.kind)}
+                      </span>
+                    </p>
+                    <p className="mt-1 font-mono text-sm text-sky-200">
+                      {e.date}{e.endDate && e.endDate !== e.date ? ` – ${e.endDate}` : ""}
+                    </p>
+                    {(lang === "zh" ? e.noteZh : (e.noteEn || e.noteZh)) && (
+                      <p className="mt-1 text-sm text-slate-300">
+                        {lang === "zh" ? e.noteZh : (e.noteEn || e.noteZh)}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Reveal>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function OfficialSite() {
   const { profile } = useProfile();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -723,6 +861,8 @@ export default function OfficialSite() {
             </div>
           </div>
         </section>
+
+        <SeasonCountdown lang={lang} />
 
         {/* About */}
         <section id="about" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
