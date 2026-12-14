@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState} from "react";
 import { Link, useParams} from "react-router-dom";
 import { getLesson, type Exercise, type Lesson} from "../../data/curriculum";
-import { SIMULATION_META, createSimulation, type SimulationHandle} from "../../lib/simulations";
+import { SIMULATION_META, createSimulation, type SimulationHandle, type SimulationType} from "../../lib/simulations";
+import SimCodePanel from "../../components/sim-code-panel";
 import { runChecks, scoreQuiz, type CheckResult} from "../../lib/teaching";
 import { apiGet, apiPost} from "../../lib/api";
 import { useProfile} from "../../context/ProfileContext";
@@ -266,6 +267,7 @@ const [selectedLine, setSelectedLine] = useState<number | null>(null);
 const [showAllNotes, setShowAllNotes] = useState(false);
 const [targetRpm, setTargetRpm] = useState(3500);
 const [flywheelNote, setFlywheelNote] = useState("");
+const [simMode, setSimMode] = useState<"manual" | "code">("manual");
 
 const canvasRef = useRef<HTMLCanvasElement | null>(null);
 const statusRef = useRef<HTMLSpanElement | null>(null);
@@ -287,6 +289,7 @@ setSelectedLine(null);
 setShowAllNotes(false);
 setTargetRpm(3500);
 setFlywheelNote("");
+setSimMode("manual");
 }, [lesson?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
 // 讀取本課既有進度（完成狀態與測驗分數）。
@@ -595,6 +598,24 @@ className="rounded-xl border px-4 py-2 text-sm"
 <canvas ref={canvasRef} width={640} height={280} className="w-full rounded-lg border bg-slate-900" />
 <div className="flex flex-wrap items-center gap-2">
 <button
+onClick={() => setSimMode("manual")}
+className={"rounded-xl px-4 py-2 text-sm font-medium " + (simMode === "manual" ? "bg-blue-600 text-white" : "border")}
+>
+參數模式
+</button>
+<button
+onClick={() => { simRef.current?.stop(); setSimMode("code"); simRef.current?.codeReset?.(); }}
+className={"rounded-xl px-4 py-2 text-sm font-medium " + (simMode === "code" ? "bg-blue-600 text-white" : "border")}
+>
+寫程式模式
+</button>
+</div>
+{simMode === "code" ? (
+<SimCodePanel simType={lesson.simulation as SimulationType} simRef={simRef} />
+) : (
+<>
+<div className="flex flex-wrap items-center gap-2">
+<button
 onClick={() => {
 simRef.current?.stop();
 simRef.current?.start();
@@ -630,6 +651,8 @@ className="w-32 rounded-lg border px-2 py-1 text-sm"
 </div>
 )}
 {lesson.simulation === "chassis" && <p className="text-sm text-muted-foreground">用方向鍵或 W/A/S/D 駕駛機器人。</p>}
+</>
+)}
 </section>
 )}
 

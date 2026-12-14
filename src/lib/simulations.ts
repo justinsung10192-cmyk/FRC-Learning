@@ -15,10 +15,26 @@ export interface FlywheelState {
   rpm: number;
 }
 
+export interface CodeOutput {
+  value: number;
+  fields: Record<string, number>;
+}
+
+export interface CodeTickResult {
+  sensors: Record<string, number>;
+  done: boolean;
+  success: boolean;
+  detail: string;
+}
+
 export interface SimulationHandle {
   start(): void;
   stop(): void;
   setTarget?: (rpm: number) => void;
+  // 寫程式控制模式：codeReset 重置並回傳初始感測值；
+  // codeStep 以學員程式輸出推進一個 20ms tick 並重繪。
+  codeReset?: () => Record<string, number>;
+  codeStep?: (output: CodeOutput) => CodeTickResult;
 }
 
 export const SIMULATION_TYPES: SimulationType[] = ["chassis", "flywheel", "autonomous", "shooter", "limelight"];
@@ -357,22 +373,37 @@ function normalizeKey(key) {
 }
 
 // 底盤駕駛：方向鍵或 WASD 控制，速度夾取，場地邊界限制。
+// 寫程式模式：學員程式輸出 throttle/turn，開到目標點 (480, 80) 附近。
 export function createChassisSim(canvas: HTMLCanvasElement): SimulationHandle {
   const ctx = canvas.getContext("2d");
   const fit = makeFitter(canvas, ctx);
-  const state = { x: 120, y: 150, angle: 0, speed: 0, keys: {} };
+  const state = { x: 120, y: 150, angle: 0, speed: 0, keys: {}, codeMode: false, codeTicks: 0 };
+  const CODE_TARGET = { x: 480, y: 80 };
   const visual = { wheelAngle: 0, tilt: 0, frame: 0, tracks: [] };
   let running = false;
   let raf = 0;
 
-  function step() {
-    const turn = (state.keys["a"] ? -1 : 0) + (state.keys["d"] ? 1 : 0);
-    const throttle = (state.keys["w"] ? 1 : 0) + (state.keys["s"] ? -1 : 0);
+  function codeSensors() {
+    const dx = CODE_TARGET.x - state.x;
+    const dy = CODE_TARGET.y - state.y;
+    let err = Math.atan2(dy, dx) - state.angle;
+    while (err > Math.PI) err -= Math.PI * 2;
+    while (err < -Math.PI) err += Math.PI * 2;
+    return {
+      distance: Math.hypot(dx, dy),
+      headingError: (err * 180) / Math.PI,
+      speed: state.speed
+    };
+  }
+
+  function drive(throttle, turn) {
     state.angle += turn * 0.06;
     state.speed = clamp(state.speed + throttle * 0.4 - state.speed * 0.06, -3, 3);
     state.x = clamp(state.x + Math.cos(state.angle) * state.speed, 30, VIEW_W - 30);
     state.y = clamp(state.y + Math.sin(state.angle) * state.speed, 30, VIEW_H - 30);
+  }
 
+  function draw(turn) {
     // 純視覺：輪子轉動、車身側傾、輪胎痕
     visual.frame += 1;
     visual.wheelAngle += state.speed * 0.3;
@@ -398,6 +429,20 @@ export function createChassisSim(canvas: HTMLCanvasElement): SimulationHandle {
     drawPowerCell(ctx, 480, 210, 8);
     drawPowerCell(ctx, 505, 228, 8);
     drawPowerCell(ctx, 160, 66, 8);
+    // 寫程式模式的目標點
+    if (state.codeMode) {
+      ctx.save();
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(CODE_TARGET.x, CODE_TARGET.y, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#fdba74";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("目標", CODE_TARGET.x, CODE_TARGET.y - 34);
+      ctx.restore();
+    }
     // 輪胎痕
     for (let i = 0; i < visual.tracks.length; i++) {
       const t = visual.tracks[i];
@@ -425,7 +470,19 @@ export function createChassisSim(canvas: HTMLCanvasElement): SimulationHandle {
       ctx.stroke();
     }
     drawRobot(ctx, state.x, state.y, state.angle, "#2563eb", visual.wheelAngle, visual.tilt);
-    drawHudBar(ctx, "方向鍵 W/A/S/D 駕駛，速度 " + state.speed.toFixed(1));
+    if (state.codeMode) {
+      const s = codeSensors();
+      drawHudBar(ctx, "程式控制中　距離目標 " + s.distance.toFixed(0) + "　夾角 " + s.headingError.toFixed(0) + " 度　速度 " + state.speed.toFixed(1));
+    } else {
+      drawHudBar(ctx, "方向鍵 W/A/S/D 駕駛，速度 " + state.speed.toFixed(1));
+    }
+  }
+
+  function step() {
+    const turn = (state.keys["a"] ? -1 : 0) + (state.keys["d"] ? 1 : 0);
+    const throttle = (state.keys["w"] ? 1 : 0) + (state.keys["s"] ? -1 : 0);
+    drive(throttle, turn);
+    draw(turn);
     if (running) raf = requestAnimationFrame(step);
   }
 
@@ -438,6 +495,7 @@ export function createChassisSim(canvas: HTMLCanvasElement): SimulationHandle {
   return {
     start() {
       running = true;
+      state.codeMode = false;
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("keyup", onKeyUp);
       raf = requestAnimationFrame(step);
@@ -447,6 +505,30 @@ export function createChassisSim(canvas: HTMLCanvasElement): SimulationHandle {
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+    },
+    codeReset() {
+      running = false;
+      cancelAnimationFrame(raf);
+      state.x = 120; state.y = 150; state.angle = 0; state.speed = 0;
+      state.codeMode = true; state.codeTicks = 0;
+      visual.tracks = [];
+      draw(0);
+      return codeSensors();
+    },
+    codeStep(output) {
+      const throttle = clamp(output.fields.throttle || 0, -1, 1);
+      const turn = clamp(output.fields.turn || 0, -1, 1);
+      drive(throttle, turn);
+      state.codeTicks += 1;
+      draw(turn);
+      const sensors = codeSensors();
+      if (sensors.distance < 30) {
+        return { sensors, done: true, success: true, detail: "到達目標點（距離 " + sensors.distance.toFixed(0) + "）" };
+      }
+      if (state.codeTicks >= 1000) {
+        return { sensors, done: true, success: false, detail: "20 秒到，距離目標還有 " + sensors.distance.toFixed(0) };
+      }
+      return { sensors, done: false, success: false, detail: "" };
     }
   };
 }
@@ -600,11 +682,23 @@ function drawRpmChart(ctx, history, target) {
 export function createFlywheelSim(canvas: HTMLCanvasElement, statusEl: HTMLElement | null): SimulationHandle {
   const ctx = canvas.getContext("2d");
   const fit = makeFitter(canvas, ctx);
-  const state = { rpm: 0, target: 3500, voltage: 0, time: 0, history: [] };
+  const state = { rpm: 0, target: 3500, voltage: 0, time: 0, history: [], codeTicks: 0, settleTicks: 0 };
   const visual = { rot: 0 };
   let running = false;
   let raf = 0;
   let last = 0;
+
+  function draw() {
+    const ready = Math.abs(state.rpm - state.target) <= 50;
+    fit();
+    ctx.fillStyle = linearGradient(ctx, 0, 0, 0, VIEW_H, [[0, "#0f172a"], [1, "#111827"]]);
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    drawGauge(ctx, 108, 128, 66, state.rpm, state.target, ready, visual.rot, state.time);
+    drawRpmChart(ctx, state.history, state.target);
+    drawHudBar(ctx, "目標 " + state.target + " RPM　目前 " + state.rpm.toFixed(0) + " RPM　電壓 " + state.voltage.toFixed(1) + " V　" + (ready ? "就緒，可以射球" : "加速中…"));
+    if (statusEl) statusEl.textContent = "目前 " + state.rpm.toFixed(0) + " RPM（目標 " + state.target + " RPM）" + (ready ? "：已就緒" : "：加速中");
+    return ready;
+  }
 
   function step(ts) {
     const dt = last ? clamp((ts - last) / 1000, 0.001, 0.05) : 0.02;
@@ -616,15 +710,7 @@ export function createFlywheelSim(canvas: HTMLCanvasElement, statusEl: HTMLEleme
     state.history.push(state.rpm);
     if (state.history.length > 200) state.history.shift();
     visual.rot += (state.rpm / 6000) * 0.3;
-
-    const ready = Math.abs(state.rpm - state.target) <= 50;
-    fit();
-    ctx.fillStyle = linearGradient(ctx, 0, 0, 0, VIEW_H, [[0, "#0f172a"], [1, "#111827"]]);
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    drawGauge(ctx, 108, 128, 66, state.rpm, state.target, ready, visual.rot, state.time);
-    drawRpmChart(ctx, state.history, state.target);
-    drawHudBar(ctx, "目標 " + state.target + " RPM　目前 " + state.rpm.toFixed(0) + " RPM　電壓 " + state.voltage.toFixed(1) + " V　" + (ready ? "就緒，可以射球" : "加速中…"));
-    if (statusEl) statusEl.textContent = "目前 " + state.rpm.toFixed(0) + " RPM（目標 " + state.target + " RPM）" + (ready ? "：已就緒" : "：加速中");
+    draw();
     if (running) raf = requestAnimationFrame(step);
   }
 
@@ -632,7 +718,35 @@ export function createFlywheelSim(canvas: HTMLCanvasElement, statusEl: HTMLEleme
     // 物理上限：NEO 直驅 12V × 473 RPM/V = 5676 RPM，目標超過上限沒有意義，直接夾取。
     setTarget(rpm) { state.target = clamp(rpm, 0, 5676); },
     start() { running = true; last = 0; raf = requestAnimationFrame(step); },
-    stop() { running = false; cancelAnimationFrame(raf); }
+    stop() { running = false; cancelAnimationFrame(raf); },
+    codeReset() {
+      running = false;
+      cancelAnimationFrame(raf);
+      state.rpm = 0; state.target = 3500; state.voltage = 0; state.time = 0;
+      state.history = []; state.codeTicks = 0; state.settleTicks = 0;
+      draw();
+      return { targetRpm: state.target, currentRpm: state.rpm };
+    },
+    codeStep(output) {
+      const voltage = clamp(output.value || 0, 0, 12);
+      state.voltage = voltage;
+      state.rpm = clamp(state.rpm + (voltage * 473 - state.rpm) * (1 - Math.exp(-0.02 / 0.35)), 0, 6000);
+      state.time += 0.02;
+      state.history.push(state.rpm);
+      if (state.history.length > 200) state.history.shift();
+      visual.rot += (state.rpm / 6000) * 0.3;
+      state.codeTicks += 1;
+      const ready = draw();
+      state.settleTicks = ready ? state.settleTicks + 1 : 0;
+      const sensors = { targetRpm: state.target, currentRpm: state.rpm };
+      if (state.settleTicks >= 50) {
+        return { sensors, done: true, success: true, detail: "穩定在 " + state.rpm.toFixed(0) + " RPM（目標 ±50 內持續 1 秒）" };
+      }
+      if (state.codeTicks >= 750) {
+        return { sensors, done: true, success: false, detail: "15 秒到，目前 " + state.rpm.toFixed(0) + " RPM，未穩定在目標 ±50 內" };
+      }
+      return { sensors, done: false, success: false, detail: "" };
+    }
   };
 }
 
@@ -663,32 +777,28 @@ function drawPhaseBanner(ctx, text, phase, flash) {
 export function createAutonomousSim(canvas: HTMLCanvasElement, statusEl: HTMLElement | null): SimulationHandle {
   const ctx = canvas.getContext("2d");
   const fit = makeFitter(canvas, ctx);
-  const state = { phase: 0, x: 60, y: 150, score: 0, balls: 0, frame: 0, phaseFrames: 0 };
+  const state = { phase: 0, x: 60, y: 150, score: 0, balls: 0, frame: 0, phaseFrames: 0, angle: 0, speed: 0, codeMode: false, codeTicks: 0, waypointIndex: 0 };
   const phases = ["前進取球", "移動到射擊點", "瞄準", "射球得分", "完成"];
+  const WAYPOINTS = [{ x: 200, y: 150 }, { x: 380, y: 60 }];
   const visual = { path: [], wheelAngle: 0, particles: [], floats: [], shots: [], prevPhase: 0, prevScore: 0, prevBalls: 0, flash: 0 };
   let running = false;
   let raf = 0;
 
-  function step() {
-    state.frame += 1;
-    if (state.phase === 0) {
-      state.x = clamp(state.x + 2, 60, 200);
-      if (state.x >= 200) { state.phase = 1; state.balls = 3; state.phaseFrames = 0; state.score += 5; }
-    } else if (state.phase === 1) {
-      state.x = clamp(state.x + 2, 200, 380);
-      state.y = clamp(state.y - 1, 60, 150);
-      if (state.x >= 380) { state.phase = 2; state.phaseFrames = 0; }
-    } else if (state.phase === 2) {
-      // 瞄準 1 秒（50 幀，每幀 0.02 秒），用整數幀數判斷，不用浮點數取餘。
-      state.phaseFrames += 1;
-      if (state.phaseFrames >= 50) { state.phase = 3; state.phaseFrames = 0; }
-    } else if (state.phase === 3) {
-      // 每 0.5 秒（25 幀）射一球，共 3 球；自動模式內側目標每球 6 分。
-      state.phaseFrames += 1;
-      if (state.balls > 0 && state.phaseFrames >= 25) { state.balls -= 1; state.score += 6; state.phaseFrames = 0; }
-      if (state.balls <= 0) state.phase = 4;
-    }
+  function codeSensors() {
+    const wp = WAYPOINTS[Math.min(state.waypointIndex, 1)];
+    const dx = wp.x - state.x;
+    const dy = wp.y - state.y;
+    let err = Math.atan2(dy, dx) - state.angle;
+    while (err > Math.PI) err -= Math.PI * 2;
+    while (err < -Math.PI) err += Math.PI * 2;
+    return {
+      distance: Math.hypot(dx, dy),
+      headingError: (err * 180) / Math.PI,
+      waypointIndex: state.waypointIndex
+    };
+  }
 
+  function drawAuto() {
     // 純視覺：路徑軌跡、階段切換閃光、射球動畫、命中粒子
     if (state.phase !== visual.prevPhase) { visual.flash = 1; visual.prevPhase = state.phase; }
     if (state.phase === 0 || state.phase === 1) visual.wheelAngle += 0.25;
@@ -739,7 +849,7 @@ export function createAutonomousSim(canvas: HTMLCanvasElement, statusEl: HTMLEle
       const by = s.y + (60 - s.y) * p - Math.sin(p * Math.PI) * 24;
       drawPowerCell(ctx, bx, by, 7);
     }
-    drawRobot(ctx, state.x, state.y, 0, "#2563eb", visual.wheelAngle, 0);
+    drawRobot(ctx, state.x, state.y, state.codeMode ? state.angle : 0, "#2563eb", visual.wheelAngle, 0);
     if (state.balls > 0) {
       ctx.fillStyle = "#ffd54f";
       ctx.beginPath();
@@ -751,19 +861,93 @@ export function createAutonomousSim(canvas: HTMLCanvasElement, statusEl: HTMLEle
     drawPhaseBanner(ctx, phases[state.phase], state.phase, visual.flash);
     drawHudBar(ctx, "階段：" + phases[state.phase] + "　球數：" + state.balls + "　得分：" + state.score);
     if (statusEl) statusEl.textContent = "階段：" + phases[state.phase] + "，得分 " + state.score + " 分";
+  }
+
+  function step() {
+    state.frame += 1;
+    if (state.phase === 0) {
+      state.x = clamp(state.x + 2, 60, 200);
+      if (state.x >= 200) { state.phase = 1; state.balls = 3; state.phaseFrames = 0; state.score += 5; }
+    } else if (state.phase === 1) {
+      state.x = clamp(state.x + 2, 200, 380);
+      state.y = clamp(state.y - 1, 60, 150);
+      if (state.x >= 380) { state.phase = 2; state.phaseFrames = 0; }
+    } else if (state.phase === 2) {
+      // 瞄準 1 秒（50 幀，每幀 0.02 秒），用整數幀數判斷，不用浮點數取餘。
+      state.phaseFrames += 1;
+      if (state.phaseFrames >= 50) { state.phase = 3; state.phaseFrames = 0; }
+    } else if (state.phase === 3) {
+      // 每 0.5 秒（25 幀）射一球，共 3 球；自動模式內側目標每球 6 分。
+      state.phaseFrames += 1;
+      if (state.balls > 0 && state.phaseFrames >= 25) { state.balls -= 1; state.score += 6; state.phaseFrames = 0; }
+      if (state.balls <= 0) state.phase = 4;
+    }
+    drawAuto();
     if (running && state.phase < 4) raf = requestAnimationFrame(step);
     else if (state.phase >= 4) running = false;
+  }
+
+  function resetState() {
+    state.phase = 0; state.x = 60; state.y = 150; state.score = 0; state.balls = 0;
+    state.frame = 0; state.phaseFrames = 0; state.angle = 0; state.speed = 0;
+    state.codeTicks = 0; state.waypointIndex = 0;
+    visual.path = []; visual.particles = []; visual.floats = []; visual.shots = [];
+    visual.prevPhase = 0; visual.prevScore = 0; visual.prevBalls = 0; visual.flash = 0;
   }
 
   return {
     start() {
       running = true;
-      state.phase = 0; state.x = 60; state.y = 150; state.score = 0; state.balls = 0; state.frame = 0; state.phaseFrames = 0;
-      visual.path = []; visual.particles = []; visual.floats = []; visual.shots = [];
-      visual.prevPhase = 0; visual.prevScore = 0; visual.prevBalls = 0; visual.flash = 0;
+      state.codeMode = false;
+      resetState();
       raf = requestAnimationFrame(step);
     },
-    stop() { running = false; cancelAnimationFrame(raf); }
+    stop() { running = false; cancelAnimationFrame(raf); },
+    codeReset() {
+      running = false;
+      cancelAnimationFrame(raf);
+      resetState();
+      state.codeMode = true;
+      drawAuto();
+      return codeSensors();
+    },
+    codeStep(output) {
+      state.codeTicks += 1;
+      state.frame += 1;
+      if (state.waypointIndex < 2) {
+        const throttle = clamp(output.fields.throttle || 0, -1, 1);
+        const turn = clamp(output.fields.turn || 0, -1, 1);
+        state.angle += turn * 0.06;
+        state.speed = clamp(state.speed + throttle * 0.4 - state.speed * 0.06, -3, 3);
+        state.x = clamp(state.x + Math.cos(state.angle) * state.speed, 30, VIEW_W - 30);
+        state.y = clamp(state.y + Math.sin(state.angle) * state.speed, 30, VIEW_H - 30);
+        visual.wheelAngle += state.speed * 0.25;
+        const sensorsNow = codeSensors();
+        if (sensorsNow.distance < 35) {
+          if (state.waypointIndex === 0) {
+            state.balls = 3; state.score += 5; state.phase = 1; state.waypointIndex = 1;
+          } else {
+            state.phase = 3; state.waypointIndex = 2; state.phaseFrames = 0; state.speed = 0;
+          }
+        }
+      } else {
+        // 射球階段：每 0.5 秒射一球，共 3 球，每球 +6 分。
+        state.phaseFrames += 1;
+        if (state.balls > 0 && state.phaseFrames >= 25) {
+          state.balls -= 1; state.score += 6; state.phaseFrames = 0;
+        }
+        if (state.balls <= 0) state.phase = 4;
+      }
+      drawAuto();
+      const sensors = codeSensors();
+      if (state.phase >= 4) {
+        return { sensors, done: true, success: true, detail: "自動模式完成，得分 " + state.score + " 分" };
+      }
+      if (state.codeTicks >= 750) {
+        return { sensors, done: true, success: false, detail: "15 秒到，停在「" + phases[state.phase] + "」階段，得分 " + state.score + " 分" };
+      }
+      return { sensors, done: false, success: false, detail: "" };
+    }
   };
 }
 
@@ -893,11 +1077,43 @@ function drawShooterScene(ctx, state, visual, ready) {
 export function createShooterSim(canvas: HTMLCanvasElement, statusEl: HTMLElement | null): SimulationHandle {
   const ctx = canvas.getContext("2d");
   const fit = makeFitter(canvas, ctx);
-  const state = { rpm: 0, target: 3500, score: 0, shots: 0, balls: [0, 0, 0], flying: [], ticks: 0 };
+  const state = { rpm: 0, target: 3500, score: 0, shots: 0, balls: [0, 0, 0], flying: [], ticks: 0, codeTicks: 0, cooldown: 0 };
   const visual = { particles: [], floats: [], rot: 0, prevScore: 0 };
   let running = false;
   let raf = 0;
   let last = 0;
+
+  function updateFlying() {
+    state.flying = state.flying.filter((ball) => {
+      ball.vy += 0.1;
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+      ball.trail.push({ x: ball.x, y: ball.y });
+      if (ball.trail.length > 14) ball.trail.shift();
+      if (ball.x >= VIEW_W - 60 && Math.abs(ball.y - 80) < 30) {
+        state.score += 3;
+        return false;
+      }
+      return ball.x < VIEW_W && ball.y > 0;
+    });
+  }
+
+  function draw() {
+    const ready = Math.abs(state.rpm - state.target) <= 50;
+    visual.rot += (state.rpm / 6000) * 0.35;
+    if (state.score > visual.prevScore) {
+      burst(visual.particles, VIEW_W - 60, 80, "#fde047", 18);
+      burst(visual.particles, VIEW_W - 60, 80, "#f97316", 12);
+      visual.floats.push({ x: VIEW_W - 60, y: 48, text: "+3", life: 1 });
+      visual.prevScore = state.score;
+    }
+    updateParticles(visual.particles);
+    fit();
+    drawShooterScene(ctx, state, visual, ready);
+    drawHudBar(ctx, "飛輪 " + state.rpm.toFixed(0) + " RPM（目標 " + state.target + "）" + (ready ? "　就緒" : "　加速中") + "　已射 " + state.shots + " 球　得分 " + state.score);
+    if (statusEl) statusEl.textContent = "飛輪 " + state.rpm.toFixed(0) + " RPM，已射 " + state.shots + " 球，得分 " + state.score + " 分";
+    return ready;
+  }
 
   function step(ts) {
     const dt = last ? clamp((ts - last) / 1000, 0.001, 0.05) : 0.02;
@@ -912,39 +1128,55 @@ export function createShooterSim(canvas: HTMLCanvasElement, statusEl: HTMLElemen
       state.shots += 1;
     }
     state.ticks += 1;
-    state.flying = state.flying.filter((ball) => {
-      ball.vy += 0.1;
-      ball.x += ball.vx;
-      ball.y += ball.vy;
-      ball.trail.push({ x: ball.x, y: ball.y });
-      if (ball.trail.length > 14) ball.trail.shift();
-      if (ball.x >= VIEW_W - 60 && Math.abs(ball.y - 80) < 30) {
-        state.score += 3;
-        return false;
-      }
-      return ball.x < VIEW_W && ball.y > 0;
-    });
-
-    // 純視覺：命中粒子與 +3 漂浮字、飛輪轉動
-    visual.rot += (state.rpm / 6000) * 0.35;
-    if (state.score > visual.prevScore) {
-      burst(visual.particles, VIEW_W - 60, 80, "#fde047", 18);
-      burst(visual.particles, VIEW_W - 60, 80, "#f97316", 12);
-      visual.floats.push({ x: VIEW_W - 60, y: 48, text: "+3", life: 1 });
-      visual.prevScore = state.score;
-    }
-    updateParticles(visual.particles);
-
-    fit();
-    drawShooterScene(ctx, state, visual, ready);
-    drawHudBar(ctx, "飛輪 " + state.rpm.toFixed(0) + " RPM（目標 " + state.target + "）" + (ready ? "　就緒" : "　加速中") + "　已射 " + state.shots + " 球　得分 " + state.score);
-    if (statusEl) statusEl.textContent = "飛輪 " + state.rpm.toFixed(0) + " RPM，已射 " + state.shots + " 球，得分 " + state.score + " 分";
+    updateFlying();
+    draw();
     if (running) raf = requestAnimationFrame(step);
   }
 
+  function resetState() {
+    state.rpm = 0; state.score = 0; state.shots = 0; state.flying = [];
+    state.ticks = 0; state.codeTicks = 0; state.cooldown = 0;
+    visual.particles = []; visual.floats = []; visual.prevScore = 0;
+  }
+
   return {
-    start() { running = true; last = 0; state.rpm = 0; state.score = 0; state.shots = 0; state.flying = []; state.ticks = 0; visual.particles = []; visual.floats = []; visual.prevScore = 0; raf = requestAnimationFrame(step); },
-    stop() { running = false; cancelAnimationFrame(raf); }
+    start() { running = true; last = 0; resetState(); raf = requestAnimationFrame(step); },
+    stop() { running = false; cancelAnimationFrame(raf); },
+    codeReset() {
+      running = false;
+      cancelAnimationFrame(raf);
+      resetState();
+      draw();
+      return { targetRpm: state.target, currentRpm: state.rpm, ballsRemaining: 3 - state.shots };
+    },
+    codeStep(output) {
+      const voltage = clamp(output.value || 0, 0, 12);
+      state.rpm = clamp(state.rpm + (voltage * 473 - state.rpm) * (1 - Math.exp(-0.02 / 0.35)), 0, 6000);
+      if (state.cooldown > 0) state.cooldown -= 1;
+      // 射球：轉速在目標 ±100 內命中，太慢打低、太快打高；射後轉速掉 500 RPM。
+      if ((output.fields.shoot || 0) >= 1 && state.cooldown === 0 && state.shots < 3) {
+        const err = state.rpm - state.target;
+        const vy = Math.abs(err) <= 100 ? -5.6 : err < 0 ? -4.6 : -6.6;
+        state.flying.push({ x: 80, y: 200, vx: 6, vy, trail: [] });
+        state.shots += 1;
+        state.rpm = Math.max(0, state.rpm - 500);
+        state.cooldown = 50;
+      }
+      state.codeTicks += 1;
+      updateFlying();
+      draw();
+      const sensors = { targetRpm: state.target, currentRpm: state.rpm, ballsRemaining: 3 - state.shots };
+      if (state.score >= 9) {
+        return { sensors, done: true, success: true, detail: "3 球全進內側目標，得分 9 分" };
+      }
+      if (state.shots >= 3 && state.flying.length === 0) {
+        return { sensors, done: true, success: false, detail: "3 球射完，得分 " + state.score + " 分（射出瞬間轉速要在目標 ±100 RPM 內才命中）" };
+      }
+      if (state.codeTicks >= 1000) {
+        return { sensors, done: true, success: false, detail: "20 秒到，得分 " + state.score + " 分，已射 " + state.shots + " 球" };
+      }
+      return { sensors, done: false, success: false, detail: "" };
+    }
   };
 }
 
@@ -1048,29 +1280,55 @@ function drawCameraView(ctx, state, offsetPx, aligned, pulse) {
 export function createLimelightSim(canvas: HTMLCanvasElement, statusEl: HTMLElement | null): SimulationHandle {
   const ctx = canvas.getContext("2d");
   const fit = makeFitter(canvas, ctx);
-  const state = { tx: 18, targetX: VIEW_W / 2 };
+  const state = { tx: 18, targetX: VIEW_W / 2, codeTicks: 0, alignedTicks: 0 };
   const visual = { pulse: 0 };
   let running = false;
   let raf = 0;
 
-  function step() {
-    state.tx += (0 - state.tx) * 0.03;
-    state.tx = clamp(state.tx, -30, 30);
+  function draw() {
     const offsetPx = state.tx * 6;
     const aligned = Math.abs(state.tx) < 1;
     visual.pulse += 0.15;
-
     fit();
     drawCameraView(ctx, state, offsetPx, aligned, visual.pulse);
     drawHudBar(ctx, "tx = " + state.tx.toFixed(1) + " 度　" + (aligned ? "已對準，可以射球" : "轉向瞄準中…"));
     if (statusEl) statusEl.textContent = "tx = " + state.tx.toFixed(1) + " 度" + (aligned ? "：已對準" : "：瞄準中");
+    return aligned;
+  }
+
+  function step() {
+    state.tx += (0 - state.tx) * 0.03;
+    state.tx = clamp(state.tx, -30, 30);
+    const aligned = draw();
     if (running && !aligned) raf = requestAnimationFrame(step);
     else if (aligned) running = false;
   }
 
   return {
     start() { running = true; state.tx = 18; raf = requestAnimationFrame(step); },
-    stop() { running = false; cancelAnimationFrame(raf); }
+    stop() { running = false; cancelAnimationFrame(raf); },
+    codeReset() {
+      running = false;
+      cancelAnimationFrame(raf);
+      state.tx = 18; state.codeTicks = 0; state.alignedTicks = 0;
+      draw();
+      return { tx: state.tx };
+    },
+    codeStep(output) {
+      const turn = clamp(output.value || 0, -1, 1);
+      state.tx = clamp(state.tx - turn * 0.8, -30, 30);
+      state.codeTicks += 1;
+      const aligned = draw();
+      state.alignedTicks = aligned ? state.alignedTicks + 1 : 0;
+      const sensors = { tx: state.tx };
+      if (state.alignedTicks >= 25) {
+        return { sensors, done: true, success: true, detail: "已對準（tx = " + state.tx.toFixed(2) + " 度，穩定 0.5 秒）" };
+      }
+      if (state.codeTicks >= 500) {
+        return { sensors, done: true, success: false, detail: "10 秒到，tx = " + state.tx.toFixed(1) + " 度，未穩定對準" };
+      }
+      return { sensors, done: false, success: false, detail: "" };
+    }
   };
 }
 
