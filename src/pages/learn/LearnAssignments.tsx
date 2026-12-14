@@ -1,7 +1,7 @@
 // 課程作業（對照 A 的 view-assignments / renderAssignments）：列表、繳交、管理者建立作業。
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { LESSONS, getLesson } from "../../data/curriculum";
+import { LESSONS, getLesson } from "../../data/robot-course";
 import { apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 

@@ -1,12 +1,14 @@
-// 完整性驗證：課程 20 堂、模擬 5 種、檢查 regex 可編譯、測驗答案與解說完整、
-// 實作題與逐行說明完整、全站檔案不得出現禁止字樣。執行：node scripts/validate.mjs
+// 完整性驗證（實戰主線改版）：5 階段、20 課（課 1-5 判題 14 題、課 6-20
+// 模擬驗收 ROBOT_TASKS 15 課）、測驗答案與解說完整、教學細節完整、
+// 全站出貨檔案不得出現禁止字樣。執行：node scripts/validate.mjs
+// 需先 npm run build（bundle 檢查）。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-// 教學移植已完成，import 指整併版目標路徑（Node 24 可直接 import 可抹除語法的 .ts）。
-// 檢查邏輯一字未改。
-import { LESSONS, STAGES } from "../src/data/curriculum.ts";
-import { SIMULATION_TYPES, flywheelSettlesNearTarget } from "../src/lib/simulations.ts";
+// Node 24 可直接 import 可抹除語法的 .ts。
+import { LESSONS, STAGES, getLessonsByStage, isSimulationLesson } from "../src/data/robot-course.ts";
+import { ROBOT_TASKS, ROBOT_TASK_ORDER } from "../src/lib/robot-sim.ts";
+import { transpileStudentJava } from "../src/lib/sim-code.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let failures = [];
@@ -17,76 +19,117 @@ function check(ok, message) {
   else { failures.push(message); console.log("失敗：" + message); }
 }
 
+// ---- 課程結構：5 階段、20 課、課號 1-20、id 沿用舊課程對應進度 ----
 check(STAGES.length === 5, "階段共 5 個（實際 " + STAGES.length + "）");
+check(STAGES.map((s) => s.id).join(",") === "foundation,drivetrain,intake,shooter,integration",
+  "階段 id 依序為 foundation/drivetrain/intake/shooter/integration");
+check(STAGES.every((s) => s.title && s.description && s.subsystem), "每階段都有標題、說明與子系統名稱");
 check(LESSONS.length === 20, "課程共 20 堂（實際 " + LESSONS.length + "）");
 check(new Set(LESSONS.map((l) => l.id)).size === 20, "課程 id 不重複");
-const ORIGINAL_IDS = ["java-1", "java-2", "java-3", "wpilib-1", "wpilib-2", "command-1", "command-2", "sensors-1", "sensors-2", "ir-1", "ir-2"];
-check(ORIGINAL_IDS.every((id) => LESSONS.some((l) => l.id === id)), "原本 11 堂課的 id 全部保留（舊學員進度不斷）");
-check(LESSONS.every((l) => l.stageId && l.title && l.summary && l.content.length > 0), "每堂課都有階段、標題、摘要與教學內容");
+check(LESSONS.map((l) => l.number).join(",") === Array.from({ length: 20 }, (_, i) => i + 1).join(","),
+  "課號 1-20 連續且依序");
+const EXPECTED_IDS = ["java-1", "java-2", "java-3", "java-4", "git-1",
+  "wpilib-2", "wpilib-3", "sensors-1", "sensors-3", "sensors-2",
+  "ir-3", "command-1", "command-2",
+  "ir-1", "command-3", "sensors-4", "ir-2",
+  "wpilib-1", "git-2", "ir-4"];
+check(LESSONS.map((l) => l.id).join(",") === EXPECTED_IDS.join(","),
+  "20 課 id 與順序符合規格（舊 id 對應既有進度）");
+const stageCounts = STAGES.map((s) => getLessonsByStage(s.id).length);
+check(stageCounts.join(",") === "5,5,3,4,3", "各階段課數 5/5/3/4/3（實際 " + stageCounts.join("/") + "）");
+check(LESSONS.every((l) => STAGES.some((s) => s.id === l.stageId)), "每堂課的 stageId 都對應到存在的階段");
+check(LESSONS.every((l) => l.title && l.summary && l.taskIntro && l.content.length > 0),
+  "每堂課都有標題、摘要、驗收任務說明與教學內容");
 check(LESSONS.every((l) => l.content.length >= 8), "每堂課教學內容至少 8 段");
-check(LESSONS.every((l) => l.starterCode && (l.starterCode.includes("// 練習：") || l.starterCode.includes("# 練習："))), "每堂課起始程式都有「練習：」提示（Java 用 //、Shell 用 #）");
-check(LESSONS.every((l) => l.checks.length >= 3), "每堂課至少 3 項程式檢查");
+check(LESSONS.every((l) => l.content.every((c) => typeof c === "string" && c.trim().length > 0)),
+  "每堂課教學內容段落皆非空字串");
+
+// ---- 教學細節與測驗 ----
 let detailsOk = true;
-let exerciseOk = true;
-let annotatedOk = true;
 const DETAIL_KINDS = new Set(["concept", "why", "steps", "table", "mistake", "tip"]);
 for (const lesson of LESSONS) {
   if (!lesson.details || lesson.details.length < 3 || lesson.details.length > 5) detailsOk = false;
   if (!lesson.details.every((d) => DETAIL_KINDS.has(d.kind) && d.title)) detailsOk = false;
   if (!lesson.details.some((d) => d.kind === "mistake")) detailsOk = false;
-  if (!lesson.exercises || lesson.exercises.length < 2) exerciseOk = false;
-  for (const ex of lesson.exercises || []) {
-    if (!ex.exampleCode || !ex.exampleNote || !ex.solution) exerciseOk = false;
-    if (!ex.starterCode || !(ex.starterCode.includes("// 練習：") || ex.starterCode.includes("# 練習："))) exerciseOk = false;
-    if (!ex.checks || ex.checks.length < 2) exerciseOk = false;
-    for (const c of ex.checks) {
-      try { new RegExp(c.pattern); } catch { exerciseOk = false; }
-      if (!c.hint) exerciseOk = false;
-    }
-  }
-  const ae = lesson.annotatedExample;
-  if (!ae || !ae.code || !ae.lines || ae.lines.length !== ae.code.split("\n").length) annotatedOk = false;
-  if (!ae || !ae.lines.every((x) => x.note && x.note.trim())) annotatedOk = false;
-  if (!ae || !ae.functions || ae.functions.length === 0 || !ae.functions.every((f) => f.name && f.summary)) annotatedOk = false;
-}
-check(detailsOk, "每堂課有 3–5 個教學細節區塊（含常見錯誤）");
-check(exerciseOk, "每堂課至少 2 道實作題（範例＋空白＋檢查規則＋參考答案）");
-check(annotatedOk, "每堂課範例程式碼每一行都有逐行說明且有函式說明");
-let regexOk = true;
-let regexCount = 0;
-for (const lesson of LESSONS) {
-  for (const c of lesson.checks) {
-    regexCount += 1;
-    try { new RegExp(c.pattern); } catch { regexOk = false; console.log("失敗：regex 無法編譯：" + lesson.id + " / " + c.id + " / " + c.pattern); }
-    if (!c.hint) regexOk = false;
+  for (const d of lesson.details || []) {
+    const hasBody = (d.body && d.body.trim()) || (d.items && d.items.length > 0) ||
+      (d.headers && d.rows && d.rows.length > 0);
+    if (!hasBody) detailsOk = false;
   }
 }
-check(regexOk, "全部 " + regexCount + " 條檢查規則 regex 皆可編譯且有提示");
+check(detailsOk, "每堂課有 3–5 個教學細節區塊（含常見錯誤、內容非空）");
 let quizOk = true;
 let quizCount = 0;
 for (const lesson of LESSONS) {
-  if (lesson.quiz.length < 2) quizOk = false;
+  if (lesson.quiz.length < 3) quizOk = false;
   for (const q of lesson.quiz) {
     quizCount += 1;
+    if (!q.question || !q.question.trim()) quizOk = false;
     if (!Number.isInteger(q.answerIndex) || q.answerIndex < 0 || q.answerIndex >= q.options.length) quizOk = false;
     if (!q.explanation || !q.explanation.trim()) quizOk = false;
     if (q.options.length < 2) quizOk = false;
+    if (new Set(q.options).size !== q.options.length) quizOk = false;
   }
 }
-check(quizOk, "全部 " + quizCount + " 題測驗的 answerIndex 都在選項範圍內且每題有解說");
-const simLessons = LESSONS.filter((l) => l.simulation);
-check(simLessons.length === 6, "含模擬的課程共 6 堂（實際 " + simLessons.length + "）");
-check(new Set(simLessons.map((l) => l.simulation)).size === 5, "5 種模擬齊全：" + [...new Set(simLessons.map((l) => l.simulation))].join("、"));
-check(SIMULATION_TYPES.length === 5, "模擬種類共 5 種");
+check(quizOk, "全部 " + quizCount + " 題測驗（每課至少 3 題）answerIndex 在範圍內、選項不重複且每題有解說");
 
-const settled = flywheelSettlesNearTarget(3500, 400);
-check(settled > 3000 && settled < 4000 && Number.isFinite(settled), "飛輪目標 3500 RPM 收斂到 " + settled.toFixed(0) + " RPM（合理範圍 3000–4000，無天文數字）");
+// ---- 階段一判題：課 1-5 共 14 題 rb-，且 worker 題庫真的有這些題 ----
+const judgeLessons = LESSONS.filter((l) => l.judgeProblemIds.length > 0);
+const allJudgeIds = judgeLessons.flatMap((l) => l.judgeProblemIds);
+check(judgeLessons.map((l) => l.number).join(",") === "1,2,3,4,5",
+  "判題課為課 1-5（實際 " + judgeLessons.map((l) => l.number).join(",") + "）");
+check(allJudgeIds.length === 14, "階段一判題共 14 題（實際 " + allJudgeIds.length + "）");
+check(new Set(allJudgeIds).size === 14, "判題題目 id 不重複");
+check(allJudgeIds.every((id) => /^rb-[a-z0-9-]+$/.test(id)), "判題題目 id 皆為 rb- 前綴");
+const robotProblemsSrc = readFileSync(join(root, "worker/src/robot-problems.js"), "utf8");
+check(allJudgeIds.every((id) => robotProblemsSrc.includes('"' + id + '"')),
+  "14 道判題題目都存在於 worker/src/robot-problems.js 題庫");
+
+// ---- 課 6-20 模擬驗收：ROBOT_TASKS 15 課、starter 簽名正確 ----
+const simLessons = LESSONS.filter((l) => isSimulationLesson(l));
+check(simLessons.length === 15, "模擬驗收課程共 15 堂（課 6-20，實際 " + simLessons.length + "）");
+check(simLessons.map((l) => l.number).join(",") ===
+  Array.from({ length: 15 }, (_, i) => i + 6).join(","), "模擬驗收課號為 6-20");
+check(Object.keys(ROBOT_TASKS).length === 15 && ROBOT_TASK_ORDER.length === 15,
+  "ROBOT_TASKS 共 15 課");
+check(ROBOT_TASK_ORDER.join(",") === simLessons.map((l) => l.id).join(","),
+  "ROBOT_TASK_ORDER 與課 6-20 id 順序一致");
+let tasksOk = true;
+for (const lessonId of ROBOT_TASK_ORDER) {
+  const task = ROBOT_TASKS[lessonId];
+  if (!task || task.lessonId !== lessonId) tasksOk = false;
+  if (!task.goal || !task.hint || !task.apiDoc || task.apiDoc.length === 0) tasksOk = false;
+  if (!task.sensorNames.length || !task.outputFields.length) tasksOk = false;
+  if (!(task.timeoutSec > 0)) tasksOk = false;
+  if (typeof task.create !== "function") tasksOk = false;
+  try {
+    const { params, fields } = transpileStudentJava(task.starter);
+    if (params.join(",") !== task.sensorNames.join(",")) tasksOk = false;
+    if (!task.outputFields.every((f) => fields.includes(f))) tasksOk = false;
+  } catch { tasksOk = false; }
+  const state = task.create();
+  const sensors = state.sensors();
+  if (!task.sensorNames.every((n) => typeof sensors[n] === "number")) tasksOk = false;
+}
+check(tasksOk, "15 課驗收任務介面齊全（goal/apiDoc/hint/timeout、starter 簽名、sensors 完整）");
+check(LESSONS.every((l) => (l.judgeProblemIds.length > 0) !== Boolean(ROBOT_TASKS[l.id])),
+  "每堂課恰有一種驗收方式（判題或模擬，不重疊不遺漏）");
 
 // 禁止字樣檢查：只掃出貨的程式碼與設定（src/、worker/、migrations/、
 // scripts/、index.html、public/），不掃 .source-b/ 參考來源、計畫文件、
 // dist/ 建置產物與 node_modules。
 // 「Google Drive」是課程上傳的合法功能名稱（非 Google 登入），檢查前先剔除；
 // OAuth 仍全禁（整併版不做 Google／OAuth 登入）。
+// TODO：學員 starter 與匯出範本刻意以 TODO 標示待填處（規格要求），
+// 僅下列學生面範本檔豁免 TODO 一字，其餘檔案與其他禁字照常全禁。
+const TODO_ALLOWED = new Set([
+  "src/lib/robot-sim.ts",       // 課 6-20 starter 的 TODO 提示
+  "src/lib/robot-export.ts",    // 匯出 Robot.java 範本的 TODO 註解
+  "src/pages/learn/LessonPage.tsx", // 匯出說明文字提到 TODO 標示
+  "scripts/test-robot-course.mjs",  // 測試名稱「starter（未填 TODO）」
+  "src/data/robot-course.ts",       // 課 20 內容說明匯出檔以 TODO 標示未完成段落
+  "scripts/test-fixes.mjs"          // 斷言 starter 含 TODO 提示
+]);
 const SHIPPED = ["src", "worker", "migrations", "scripts", "index.html", "public"];
 function walk(dir) {
   const out = [];
@@ -105,18 +148,22 @@ for (const rel of SHIPPED) {
   const target = join(root, rel);
   const files = statSync(target).isDirectory() ? walk(target) : [target];
   for (const file of files) {
+    const relPath = file.replace(root + "/", "");
     // 跳過檢查器本身：它為了檢查必然要在程式碼與註解裡寫出被禁字樣
     //（與 banned 清單用字串拼接避開自我命中同一道理）。
-    if (file.endsWith("scripts/validate.mjs")) continue;
+    if (relPath === "scripts/validate.mjs") continue;
     let text = readFileSync(file, "utf8");
     // 允許「Google Drive」功能名稱（與「Google 雲端硬碟」中文寫法）
     text = text.replaceAll("Google Drive", "").replaceAll("Google 雲端硬碟", "");
     for (const word of banned) {
-      if (text.includes(word)) bannedFound.push(file.replace(root + "/", "") + " 含有「" + word + "」");
+      if (word === "TO" + "DO" && TODO_ALLOWED.has(relPath)) continue;
+      if (text.includes(word)) bannedFound.push(relPath + " 含有「" + word + "」");
     }
   }
 }
-check(bannedFound.length === 0, bannedFound.length === 0 ? "出貨程式碼皆無禁止字樣（Google Drive 功能名稱除外）" : bannedFound.join("；"));
+check(bannedFound.length === 0, bannedFound.length === 0
+  ? "出貨程式碼皆無禁止字樣（Google Drive 功能名稱、學生範本 TODO 除外）"
+  : bannedFound.join("；"));
 
 // 迴歸檢查（2026-12-11 事故）：正式建置的 JS bundle 必須含有正式 Worker
 // 網址，否則前端會打相對路徑、被 SPA fallback 回傳 index.html，整個 API

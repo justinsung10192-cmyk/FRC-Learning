@@ -10,6 +10,7 @@
 
 import { OJ_PROBLEMS } from "./oj-problems.js";
 import { LESSON_PROBLEMS } from "./lesson-problems.js";
+import { ROBOT_PROBLEMS } from "./robot-problems.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -516,6 +517,48 @@ async function postDiscordAnnouncement(env, { title, body, url }) {
   }
 }
 
+// ---- Discord 簽到通知（簽到／簽退成功後同步到簽到頻道） ----
+// 需要 env.DISCORD_TOKEN（與公告共用同一隻 bot）與 env.ATTENDANCE_CHANNEL_ID；
+// 任一未設定就靜默略過並回傳 false，簽到 API 照常成功、回應 discord:false。
+// 只讀 ATTENDANCE_CHANNEL_ID，不影響公告 poller（只讀 ANNOUNCEMENT_CHANNEL_ID）。
+function formatTaipeiDateTime(date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(date);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+async function postDiscordAttendance(env, content) {
+  if (!env.DISCORD_TOKEN || !env.ATTENDANCE_CHANNEL_ID) return false;
+
+  try {
+    const res = await fetch(
+      `https://discord.com/api/v10/channels/${encodeURIComponent(env.ATTENDANCE_CHANNEL_ID)}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bot ${env.DISCORD_TOKEN}`,
+          "Content-Type": "application/json",
+          "User-Agent": DISCORD_USER_AGENT
+        },
+        // allowed_mentions 關閉解析，避免姓名含 @everyone 等字樣時誤觸全體提及。
+        body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } })
+      }
+    );
+    if (!res.ok) {
+      console.error(`Discord 簽到通知失敗：HTTP ${res.status}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`Discord 簽到通知失敗：${err && err.message ? err.message : err}`);
+    return false;
+  }
+}
+
 async function handleDiscordAnnouncementPush(env) {
   if (!env.DISCORD_TOKEN || !env.ANNOUNCEMENT_CHANNEL_ID || !env.DB) return;
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
@@ -588,8 +631,9 @@ const OJ_CODE_MAX_CHARS = 20000;
 const OJ_MIN_INTERVAL_MS = 10000;
 const OJ_DAILY_LIMIT = 100;
 
-// 課程練習題（lesson-*）與 OJ 題庫共用判題接口；/api/oj/problems 列表仍只回 OJ 30 題。
-const ALL_OJ_PROBLEMS = [...OJ_PROBLEMS, ...LESSON_PROBLEMS];
+// 課程練習題（lesson-*，舊相容）與實戰主線階段一判題題（rb-*）與 OJ 題庫共用判題接口；
+// /api/oj/problems 列表仍只回 OJ 30 題，lesson- 與 rb- 題不進列表。
+const ALL_OJ_PROBLEMS = [...OJ_PROBLEMS, ...LESSON_PROBLEMS, ...ROBOT_PROBLEMS];
 
 function ojB64Encode(str) {
   const bytes = new TextEncoder().encode(str);
@@ -667,7 +711,39 @@ function ojPublicProblem(p) {
     tags: p.tags, statement: p.statement, inputSpec: p.inputSpec,
     outputSpec: p.outputSpec, constraints: p.constraints, samples: p.samples,
     testCount: p.tests.length,
+    // 實戰主線階段一判題題（rb-*）附所屬課程 id，供課程頁對應；OJ／舊課程題無此欄位。
+    ...(p.lessonId ? { lessonId: p.lessonId } : {}),
   };
+}
+
+// ---- 實戰主線課程（robot_code）：20 課順序固定，lesson id 沿用舊 id 對應進度 ----
+const ROBOT_LESSON_IDS = [
+  "java-1", "java-2", "java-3", "java-4", "git-1",
+  "wpilib-2", "wpilib-3", "sensors-1", "sensors-3", "sensors-2",
+  "ir-3", "command-1", "command-2", "ir-1", "command-3",
+  "sensors-4", "ir-2", "wpilib-1", "git-2", "ir-4",
+];
+const ROBOT_CODE_MAX_CHARS = 20000;
+const ROBOT_METRICS_MAX_CHARS = 4000;
+
+function robotRecord(row) {
+  return {
+    lessonId: row.lesson_id,
+    code: row.code,
+    passedCode: row.passed_code,
+    passed: row.passed === 1,
+    attempts: row.attempts,
+    metrics: row.metrics == null ? null : parseJsonText(row.metrics, null),
+    updatedAt: row.updated_at,
+  };
+}
+
+// 依 20 課順序彙總：已通過課數、已通過課 id、目前課程（第一課未通過者；全通過為 null）。
+function robotProgressSummary(rows) {
+  const byLesson = new Map(rows.map((r) => [r.lesson_id, r]));
+  const completedLessonIds = ROBOT_LESSON_IDS.filter((id) => byLesson.get(id)?.passed === 1);
+  const currentLessonId = ROBOT_LESSON_IDS.find((id) => byLesson.get(id)?.passed !== 1) ?? null;
+  return { byLesson, completedLessonIds, completedLessons: completedLessonIds.length, currentLessonId };
 }
 
 export default {
@@ -1025,7 +1101,14 @@ async function handleFetch(request, env) {
     await env.DB.prepare(
       "INSERT INTO attendance_logs (id, profile_id, check_in_at, check_out_at, duration_minutes, note, is_flagged, created_at) VALUES (?, ?, ?, NULL, NULL, ?, 0, ?)"
     ).bind(id, body.profileId, now, body.note || "", now).run();
-    return jsonResponse({ ok: true, id }, 201, request);
+    // 簽到成功後同步 Discord 簽到頻道（代簽時顯示被簽到者姓名）；
+    // 未設定頻道或 Discord 失敗只回 discord:false，不影響簽到結果。
+    const checkInName = String(target.name || "").replace(/\s+/g, " ").trim() || "隊員";
+    const discord = await postDiscordAttendance(
+      env,
+      `✅ ${checkInName} 已簽到（${formatTaipeiDateTime(new Date(now))}）`
+    );
+    return jsonResponse({ ok: true, id, discord }, 201, request);
   }
 
   const checkoutMatch = path.match(/^\/api\/attendance\/([^/]+)\/checkout$/);
@@ -1042,7 +1125,23 @@ async function handleFetch(request, env) {
     const duration = Math.max(1, Math.round((now.getTime() - new Date(log.check_in_at).getTime()) / 60000));
     await env.DB.prepare("UPDATE attendance_logs SET check_out_at = ?, duration_minutes = ? WHERE id = ?")
       .bind(now.toISOString(), duration, checkoutMatch[1]).run();
-    return jsonResponse({ ok: true, duration_minutes: duration }, 200, request);
+    // 簽退成功後同步 Discord 簽到頻道（代簽退時顯示被簽退者姓名）；
+    // 未設定頻道或 Discord 失敗只回 discord:false，不影響簽退結果。
+    let checkOutName = caller.id === log.profile_id ? caller.name : null;
+    if (!checkOutName) {
+      try {
+        const target = await getProfile(env, log.profile_id);
+        checkOutName = target && target.name;
+      } catch {
+        checkOutName = null;
+      }
+    }
+    checkOutName = String(checkOutName || "").replace(/\s+/g, " ").trim() || "隊員";
+    const discord = await postDiscordAttendance(
+      env,
+      `👋 ${checkOutName} 已簽退（${formatTaipeiDateTime(now)}，在場 ${Math.floor(duration / 60)} 小時 ${duration % 60} 分）`
+    );
+    return jsonResponse({ ok: true, duration_minutes: duration, discord }, 200, request);
   }
 
   const flagMatch = path.match(/^\/api\/attendance\/([^/]+)\/flag$/);
@@ -1643,6 +1742,147 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
+  // ---- 實戰主線課程程式碼（robot_code）----
+  // GET 回自己的全部紀錄（含 code 與 passedCode，供還原編輯與匯出）；學員只能讀自己，
+  // 全班／單一學員檢視走下方 admin 端點（admin 或 officer）。
+  if (request.method === "GET" && path === "/api/robot-code") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ?"
+    ).bind(caller.id).all();
+    const summary = robotProgressSummary(rows.results);
+    const records = ROBOT_LESSON_IDS
+      .filter((id) => summary.byLesson.has(id))
+      .map((id) => robotRecord(summary.byLesson.get(id)));
+    return jsonResponse({
+      ok: true, records,
+      completedLessons: summary.completedLessons,
+      currentLessonId: summary.currentLessonId,
+      totalLessons: ROBOT_LESSON_IDS.length,
+    }, 200, request);
+  }
+
+  // PUT 每次驗收嘗試呼叫一次：attempts+1；passed 一旦 true 不倒退；
+  // code 保存最新嘗試版，passed_code 保存最近通過版（通過時才更新）。
+  if (request.method === "PUT" && path === "/api/robot-code") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.lessonId !== "string" || !ROBOT_LESSON_IDS.includes(body.lessonId)) {
+      return errorResponse("課程不存在。", 400, request);
+    }
+    if (typeof body.code !== "string") return errorResponse("缺少程式碼。", 400, request);
+    if (body.code.length > ROBOT_CODE_MAX_CHARS) {
+      return errorResponse(`程式碼太長（上限 ${ROBOT_CODE_MAX_CHARS} 字）。`, 400, request);
+    }
+    if (body.passed !== undefined && typeof body.passed !== "boolean") {
+      return errorResponse("passed 必須是布林值。", 400, request);
+    }
+    const metricsProvided = body.metrics !== undefined;
+    if (metricsProvided && body.metrics !== null &&
+        (!isJsonObject(body.metrics) || JSON.stringify(body.metrics).length > ROBOT_METRICS_MAX_CHARS)) {
+      return errorResponse("metrics 格式不正確。", 400, request);
+    }
+    const passed = body.passed === true ? 1 : 0;
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO robot_code (profile_id, lesson_id, code, passed_code, passed, attempts, metrics, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+       ON CONFLICT(profile_id, lesson_id) DO UPDATE SET
+         code = excluded.code,
+         passed_code = CASE WHEN excluded.passed = 1 THEN excluded.code ELSE robot_code.passed_code END,
+         passed = MAX(robot_code.passed, excluded.passed),
+         attempts = robot_code.attempts + 1,
+         metrics = CASE WHEN ? = 1 THEN excluded.metrics ELSE robot_code.metrics END,
+         updated_at = excluded.updated_at`
+    ).bind(
+      caller.id, body.lessonId, body.code, passed ? body.code : null, passed,
+      metricsProvided && body.metrics !== null ? JSON.stringify(body.metrics) : null,
+      now, metricsProvided ? 1 : 0
+    ).run();
+    const row = await env.DB.prepare(
+      "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ? AND lesson_id = ?"
+    ).bind(caller.id, body.lessonId).first();
+    return jsonResponse({ ok: true, record: robotRecord(row) }, 200, request);
+  }
+
+  // 全班總覽（admin 或 officer）：每位學員完成課數、目前課程、最後活動與 OJ AC 題數。
+  // ojAc 只計 /oj 30 題（排除 lesson-* 與 rb-*）；lastActivity 取 robot_code 與判題送出的較新者。
+  if (request.method === "GET" && path === "/api/admin/robot-overview") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const profiles = await env.DB.prepare(
+      "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
+    ).all();
+    const codeRows = await env.DB.prepare(
+      "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
+    ).all();
+    const ojRows = await env.DB.prepare(
+      `SELECT profile_id,
+         COUNT(DISTINCT CASE WHEN verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS oj_ac,
+         MAX(created_at) AS last_oj
+       FROM oj_submissions GROUP BY profile_id`
+    ).all();
+    const codeByProfile = new Map();
+    for (const r of codeRows.results) {
+      if (!codeByProfile.has(r.profile_id)) codeByProfile.set(r.profile_id, []);
+      codeByProfile.get(r.profile_id).push(r);
+    }
+    const ojByProfile = new Map(ojRows.results.map((r) => [r.profile_id, r]));
+    const students = profiles.results.map((p) => {
+      const rows = codeByProfile.get(p.id) || [];
+      const summary = robotProgressSummary(rows);
+      const oj = ojByProfile.get(p.id);
+      const lastCode = rows.reduce((max, r) => (r.updated_at > max ? r.updated_at : max), "");
+      const lastActivity = [lastCode, oj?.last_oj || ""].filter(Boolean).sort().pop() || null;
+      return {
+        profileId: p.id, name: p.name, role: p.role, teamRole: p.team_role || null,
+        completedLessons: summary.completedLessons,
+        completedLessonIds: summary.completedLessonIds,
+        currentLessonId: summary.currentLessonId,
+        lastActivity,
+        ojAc: oj ? oj.oj_ac : 0,
+      };
+    });
+    return jsonResponse({ ok: true, students, totalLessons: ROBOT_LESSON_IDS.length }, 200, request);
+  }
+
+  // 單一學員逐課明細（admin 或 officer）：固定回 20 課，未開始的課 attempts=0、code/passedCode=null。
+  const robotStudentMatch = path.match(/^\/api\/admin\/robot-student\/([^/]+)$/);
+  if (request.method === "GET" && robotStudentMatch) {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const profileId = decodeURIComponent(robotStudentMatch[1]);
+    const profile = await env.DB.prepare(
+      "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id WHERE p.id = ?"
+    ).bind(profileId).first();
+    if (!profile) return errorResponse("找不到這個帳號。", 404, request);
+    const rows = await env.DB.prepare(
+      "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ?"
+    ).bind(profileId).all();
+    const summary = robotProgressSummary(rows.results);
+    const lessons = ROBOT_LESSON_IDS.map((lessonId) => {
+      const row = summary.byLesson.get(lessonId);
+      if (!row) {
+        return {
+          lessonId, status: "not-started", passed: false, attempts: 0,
+          metrics: null, updatedAt: null, code: null, passedCode: null,
+        };
+      }
+      const record = robotRecord(row);
+      return { ...record, status: record.passed ? "passed" : "attempted" };
+    });
+    return jsonResponse({
+      ok: true,
+      profile: { profileId: profile.id, name: profile.name, role: profile.role, teamRole: profile.team_role || null },
+      completedLessons: summary.completedLessons,
+      currentLessonId: summary.currentLessonId,
+      totalLessons: ROBOT_LESSON_IDS.length,
+      lessons,
+    }, 200, request);
+  }
+
   // ---- 線上判題（OJ）----
   if (request.method === "GET" && path === "/api/oj/problems") {
     const stats = await env.DB.prepare(
@@ -1691,9 +1931,9 @@ async function handleFetch(request, env) {
     const { error } = await requireAdmin(request, env);
     if (error) return error;
     const rows = await env.DB.prepare(
-      "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id NOT LIKE 'lesson-%' THEN problem_id END) AS ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'lesson-%' THEN problem_id END) AS lesson_ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
+      "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'lesson-%' THEN problem_id END) AS lesson_ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'rb-%' THEN problem_id END) AS robot_ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
     ).all();
-    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalLessonProblems: LESSON_PROBLEMS.length }, 200, request);
+    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalLessonProblems: LESSON_PROBLEMS.length, totalRobotProblems: ROBOT_PROBLEMS.length }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/oj/submit") {

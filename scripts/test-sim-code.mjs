@@ -1,10 +1,10 @@
 // 模擬「寫程式控制」測試：Java 子集轉換器/白名單、Worker 隔離與無限迴圈中斷、
-// 5 個模擬以參考控制程式達成目標、寫錯程式達不成。
+// 課 6-20 模擬驗收任務（ROBOT_TASKS 15 課）starter 簽名與未填不通過。
+// 每課參考解通過／典型錯誤不通過由 scripts/test-robot-course.mjs 覆蓋。
 // 用法：node scripts/test-sim-code.mjs
 import { Worker } from "node:worker_threads";
-import { createSimulation } from "../src/lib/simulations.ts";
+import { ROBOT_TASKS, ROBOT_TASK_ORDER, ROBOT_TICK_SEC } from "../src/lib/robot-sim.ts";
 import {
-  SIM_CODE_TASKS,
   SIM_CODE_WORKER_SOURCE,
   transpileStudentJava
 } from "../src/lib/sim-code.ts";
@@ -16,15 +16,6 @@ function check(name, ok, detail = "") {
   if (ok) { passed += 1; console.log("  ✓ " + name + (detail ? " — " + detail : "")); }
   else { failed += 1; failures.push(name); console.log("  ✗ " + name + (detail ? " — " + detail : "")); }
 }
-
-// ---- 假 Canvas / window（與 test-fixes 相同做法）----
-function fakeCanvas() {
-  const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
-  return { width: 640, height: 280, getContext: () => ctx };
-}
-globalThis.requestAnimationFrame = () => 1;
-globalThis.cancelAnimationFrame = () => {};
-globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
 
 function compile(source) {
   const { js, params, fields } = transpileStudentJava(source);
@@ -74,13 +65,15 @@ for (const [name, src] of [
   check("語法錯誤在編譯時報錯", caught);
 }
 {
-  // starter 範本都要能通過轉換且參數/欄位齊全
-  for (const type of Object.keys(SIM_CODE_TASKS)) {
-    const task = SIM_CODE_TASKS[type];
+  // 課 6-20 共 15 個驗收任務，starter 都要能通過轉換且參數/欄位齊全
+  check("ROBOT_TASKS 共 15 課", Object.keys(ROBOT_TASKS).length === 15 && ROBOT_TASK_ORDER.length === 15);
+  for (const lessonId of ROBOT_TASK_ORDER) {
+    const task = ROBOT_TASKS[lessonId];
     const { params, fields } = transpileStudentJava(task.starter);
-    const okParams = params.length === task.sensorNames.length;
-    const okFields = !task.outputFields || task.outputFields.every((f) => fields.includes(f));
-    check(type + " 範本可轉換且簽名正確", okParams && okFields);
+    const okParams = params.join(",") === task.sensorNames.join(",");
+    const okFields = task.outputFields.every((f) => fields.includes(f));
+    check(lessonId + " starter 可轉換且簽名正確", okParams && okFields,
+      "params=" + params.join(",") + " fields=" + fields.join(","));
   }
 }
 
@@ -131,115 +124,36 @@ async function workerRoundTrip(js, inputs, timeoutMs) {
     "耗時 " + (Date.now() - started) + "ms");
 }
 
-console.log("\n== 5 個模擬：參考程式達成目標、寫錯達不成 ==");
-const REFERENCES = {
-  flywheel: `
-    double integral = 0;
-    double calculate(double targetRpm, double currentRpm) {
-      double error = targetRpm - currentRpm;
-      integral += error * 0.02;
-      double voltage = targetRpm / 473 + 0.002 * error + 0.00005 * integral;
-      if (voltage > 12) voltage = 12;
-      if (voltage < 0) voltage = 0;
-      return voltage;
-    }`,
-  chassis: `
-    double throttle = 0;
-    double turn = 0;
-    double calculate(double distance, double headingError, double speed) {
-      turn = headingError * 0.03;
-      if (turn > 1) turn = 1;
-      if (turn < -1) turn = -1;
-      if (Math.abs(headingError) > 60) {
-        throttle = 0;
-      } else {
-        throttle = distance / 200;
-        if (throttle > 1) throttle = 1;
-        if (throttle < 0) throttle = 0;
-      }
-      return 0;
-    }`,
-  autonomous: `
-    double throttle = 0;
-    double turn = 0;
-    double calculate(double distance, double headingError, double waypointIndex) {
-      turn = headingError * 0.04;
-      if (turn > 1) turn = 1;
-      if (turn < -1) turn = -1;
-      if (Math.abs(headingError) > 70) {
-        throttle = 0;
-      } else {
-        throttle = distance / 120;
-        if (throttle > 1) throttle = 1;
-        if (throttle < 0.25) throttle = 0.25;
-      }
-      return 0;
-    }`,
-  shooter: `
-    double integral = 0;
-    double shoot = 0;
-    double calculate(double targetRpm, double currentRpm, double ballsRemaining) {
-      double error = targetRpm - currentRpm;
-      integral += error * 0.02;
-      double voltage = targetRpm / 473 + 0.002 * error + 0.00005 * integral;
-      if (voltage > 12) voltage = 12;
-      if (voltage < 0) voltage = 0;
-      if (Math.abs(error) < 50) { shoot = 1; } else { shoot = 0; }
-      return voltage;
-    }`,
-  limelight: `
-    double calculate(double tx) {
-      if (Math.abs(tx) < 0.5) return 0;
-      double turn = tx * 0.04;
-      if (turn > 1) turn = 1;
-      if (turn < -1) turn = -1;
-      return turn;
-    }`
-};
-const WRONG = {
-  flywheel: `double calculate(double targetRpm, double currentRpm) {
-    return 0.002 * (currentRpm - targetRpm); }`,
-  chassis: `
-    double throttle = 0; double turn = 0;
-    double calculate(double distance, double headingError, double speed) {
-      throttle = 0; turn = 0; return 0; }`,
-  autonomous: `
-    double throttle = 0; double turn = 0;
-    double calculate(double distance, double headingError, double waypointIndex) {
-      throttle = 0; turn = 0; return 0; }`,
-  shooter: `
-    double shoot = 0;
-    double calculate(double targetRpm, double currentRpm, double ballsRemaining) {
-      shoot = 1; return 12; }`,
-  limelight: `double calculate(double tx) { return -0.04 * tx; }`
-};
-
-function runSim(type, source) {
-  const sim = createSimulation(type, fakeCanvas(), { textContent: "" });
-  const task = SIM_CODE_TASKS[type];
+console.log("\n== 課 6-20 模擬驗收：starter（未填）達不成 ==");
+function runTask(task, source) {
   const { student } = compile(source);
-  let sensors = sim.codeReset();
+  const state = task.create();
+  const maxTicks = Math.ceil(task.timeoutSec / ROBOT_TICK_SEC) + 50;
+  let result = { done: false, passed: false, message: "超過測試 tick 上限" };
   let ticks = 0;
-  while (ticks < 5000) {
+  while (ticks < maxTicks) {
+    const sensors = state.sensors();
     const inputs = task.sensorNames.map((n) => sensors[n] ?? 0);
-    const value = student.calculate(...inputs);
+    student.calculate(...inputs);
     const fields = student.snapshot();
-    const res = sim.codeStep({ value, fields });
-    sensors = res.sensors;
+    const output = {};
+    for (const f of task.outputFields) output[f] = fields[f] ?? 0;
+    result = state.step(output);
     ticks += 1;
-    if (res.done) return { ...res, ticks };
+    if (result.done) break;
   }
-  return { done: false, success: false, detail: "超過測試 tick 上限", ticks };
+  return { ...result, ticks };
 }
-
-for (const type of Object.keys(REFERENCES)) {
-  const ref = runSim(type, REFERENCES[type]);
-  check(type + " 參考程式達成目標", ref.success,
-    ref.detail + "（" + (ref.ticks * 0.02).toFixed(1) + " 秒）");
-  const wrong = runSim(type, WRONG[type]);
-  check(type + " 寫錯程式達不成", wrong.done && !wrong.success, wrong.detail);
-  const starter = runSim(type, SIM_CODE_TASKS[type].starter);
-  check(type + " 範本（未填 待完成）達不成", starter.done && !starter.success, starter.detail);
+for (const lessonId of ROBOT_TASK_ORDER) {
+  const task = ROBOT_TASKS[lessonId];
+  const starter = runTask(task, task.starter);
+  check(lessonId + " starter（未填）達不成", starter.done && !starter.passed, starter.message);
+  // 全零輸出（什麼都不做）也必須不通過，避免空白程式蒙混
+  const zeroFields = task.outputFields.map((f) => "double " + f + " = 0;").join(" ");
+  const zeroSrc = zeroFields + " double calculate(" +
+    task.sensorNames.map((n) => "double " + n).join(", ") + ") { return 0; }";
+  const zero = runTask(task, zeroSrc);
+  check(lessonId + " 全零輸出達不成", zero.done && !zero.passed, zero.message);
 }
 
 console.log("\n================ 結果 ================");

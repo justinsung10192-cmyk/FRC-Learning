@@ -1,34 +1,27 @@
-// 課程總覽：5 階段、20 堂課卡片、個人完成率（對照 A 的 view-lessons / renderLessons）。
+// 課程總覽（實戰主線）：「我的機器人」累積進度（完成課數/20、五子系統狀態、
+// 每課通過標記、繼續學習入口）＋ 5 階段 20 課卡片。
+// 進度以 robot-code 驗收紀錄為準（通過驗收才算完成該課）。
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { STAGES, LESSONS, getLessonsByStage } from "../../data/curriculum";
-import { apiGet } from "../../lib/api";
+import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
+import { ROBOT_TASKS } from "../../lib/robot-sim";
+import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
 import { useProfile } from "../../context/ProfileContext";
-
-interface ProgressRow {
-  profile_id: string;
-  lesson_id: string;
-  completed: number | boolean;
-  quiz_score: number | null;
-}
 
 export default function LearnIndex() {
   const { profile } = useProfile();
-  const [progress, setProgress] = useState<Record<string, ProgressRow>>({});
+  const [byLesson, setByLesson] = useState<Record<string, RobotCodeRecord>>({});
+  const [currentLessonId, setCurrentLessonId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     if (!profile) return;
     let cancelled = false;
-    apiGet(`/api/progress?profileId=${encodeURIComponent(profile.id)}`)
-      .then((data: unknown) => {
+    fetchMyRobotCode()
+      .then((summary) => {
         if (cancelled) return;
-        const rows = (data as { progress?: ProgressRow[] }).progress || (Array.isArray(data) ? (data as ProgressRow[]) : []);
-        const map: Record<string, ProgressRow> = {};
-        rows.forEach((r) => {
-          map[r.lesson_id] = r;
-        });
-        setProgress(map);
+        setByLesson(summary.byLesson);
+        setCurrentLessonId(summary.currentLessonId);
       })
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message || "讀取進度失敗。");
@@ -38,39 +31,104 @@ export default function LearnIndex() {
     };
   }, [profile]);
 
-  const doneCount = LESSONS.filter((l) => {
-    const p = progress[l.id];
-    return p && (p.completed === 1 || p.completed === true);
-  }).length;
+  const isPassed = (lessonId: string) => Boolean(byLesson[lessonId]?.passed);
+  const doneCount = LESSONS.filter((l) => isPassed(l.id)).length;
   const pct = Math.round((doneCount / LESSONS.length) * 100);
+  const continueLesson =
+    (currentLessonId && getLesson(currentLessonId)) ||
+    LESSONS.find((l) => !isPassed(l.id)) ||
+    null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div>
-        <h1 className="text-2xl font-bold">課程總覽</h1>
+        <h1 className="text-2xl font-bold">實戰主線：組裝你的機器人</h1>
         <p className="text-sm text-muted-foreground">
-          5 個階段、20 堂課。點進一堂課可以看教學內容、範例程式碼逐行說明、寫 Java 程式、做實作題、執行程式檢查、做測驗、玩 2D 模擬。
+          5 個階段、20 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人。階段一判題驗收，課
+          6–20 寫程式控制模擬機器人通過驗收；第 20 課完成後可匯出完整 Java 程式。
         </p>
       </div>
 
       {!profile && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
-          請先建立帳號，進度才會記在你的帳號上。<Link to="/account" className="ml-2 font-medium text-blue-600 underline">前往建立帳號</Link>
+          請先建立帳號，驗收進度與程式才會記在你的帳號上。
+          <Link to="/account" className="ml-2 font-medium text-blue-600 underline">
+            前往建立帳號
+          </Link>
         </div>
       )}
       {loadError && <p className="text-sm text-red-600">{loadError}</p>}
 
-      <div className="rounded-2xl border p-4">
-        <div className="flex items-center justify-between text-sm">
-          <span>我的完成率</span>
-          <span>
-            {doneCount} / {LESSONS.length} 堂
+      <section className="space-y-4 rounded-2xl border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">我的機器人</h2>
+          <span className="text-sm text-muted-foreground">
+            已完成 {doneCount} / {LESSONS.length} 課（{pct}%）
           </span>
         </div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+        <div className="h-2 overflow-hidden rounded-full bg-slate-200">
           <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
         </div>
-      </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {STAGES.map((stage) => {
+            const lessons = getLessonsByStage(stage.id);
+            const stageDone = lessons.filter((l) => isPassed(l.id)).length;
+            const complete = stageDone === lessons.length;
+            return (
+              <div
+                key={stage.id}
+                className={`rounded-xl border p-3 ${complete ? "border-green-300 bg-green-50" : ""}`}
+              >
+                <p className="text-sm font-bold">
+                  {complete ? "✓ " : ""}
+                  {stage.subsystem}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {complete
+                    ? "子系統完成"
+                    : stageDone > 0
+                      ? `進行中 ${stageDone} / ${lessons.length} 課`
+                      : `尚未開始（共 ${lessons.length} 課）`}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {lessons.map((l) => (
+                    <Link
+                      key={l.id}
+                      to={`/learn/${l.id}`}
+                      title={`第 ${l.number} 課：${l.title}${isPassed(l.id) ? "（已通過）" : ""}`}
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        isPassed(l.id)
+                          ? "bg-green-600 font-bold text-white"
+                          : byLesson[l.id]
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {l.number}
+                      {isPassed(l.id) ? " ✓" : ""}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {continueLesson ? (
+          <Link
+            to={`/learn/${continueLesson.id}`}
+            className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            繼續學習：第 {continueLesson.number} 課 {continueLesson.title} →
+          </Link>
+        ) : (
+          <p className="text-sm font-medium text-green-700">
+            20 課全部完成！到第 20 課匯出你的 Robot.java。
+            <Link to="/learn/ir-4" className="ml-2 text-blue-600 underline">
+              前往匯出
+            </Link>
+          </p>
+        )}
+      </section>
 
       {STAGES.map((stage) => {
         const lessons = getLessonsByStage(stage.id);
@@ -80,29 +138,47 @@ export default function LearnIndex() {
             <p className="text-sm text-muted-foreground">{stage.description}</p>
             <div className="grid gap-4 md:grid-cols-2">
               {lessons.map((l) => {
-                const p = progress[l.id];
-                const done = Boolean(p && (p.completed === 1 || p.completed === true));
+                const record = byLesson[l.id];
+                const done = isPassed(l.id);
+                const isJudge = l.judgeProblemIds.length > 0;
+                const taskReady = isJudge || Boolean(ROBOT_TASKS[l.id]);
                 return (
                   <div key={l.id} className="rounded-2xl border p-4">
                     <h3 className="font-bold">
-                      第 {l.number} 堂：{l.title}
+                      第 {l.number} 課：{l.title}
                     </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {l.summary}
-                      {p && p.quiz_score != null ? ` · 測驗 ${p.quiz_score}%` : ""}
-                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">{l.summary}</p>
                     <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                      <span className={`rounded-full px-2 py-0.5 ${done ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>
-                        {done ? "已完成" : "未完成"}
+                      <span
+                        className={`rounded-full px-2 py-0.5 ${
+                          done
+                            ? "bg-green-100 font-bold text-green-800"
+                            : record
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {done ? "已通過驗收" : record ? "嘗試中" : "未開始"}
                       </span>
-                      {l.simulation ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">2D 模擬</span> : null}
-                      {l.exercises ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">實作 {l.exercises.length} 題</span> : null}
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                        {isJudge ? `判題 ${l.judgeProblemIds.length} 題` : "模擬驗收"}
+                      </span>
+                      {!taskReady && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">
+                          任務準備中
+                        </span>
+                      )}
+                      {record && record.attempts > 0 && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                          嘗試 {record.attempts} 次
+                        </span>
+                      )}
                     </div>
                     <Link
                       to={`/learn/${l.id}`}
                       className="mt-3 inline-block rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
                     >
-                      進入課程
+                      {done ? "回顧課程" : record ? "繼續挑戰" : "進入課程"}
                     </Link>
                   </div>
                 );

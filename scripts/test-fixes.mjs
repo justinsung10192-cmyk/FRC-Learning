@@ -10,7 +10,9 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { LESSONS } from "../src/data/curriculum.ts";
+import { LESSONS, STAGES } from "../src/data/robot-course.ts";
+import { ROBOT_TASKS, ROBOT_TASK_ORDER } from "../src/lib/robot-sim.ts";
+import { transpileStudentJava } from "../src/lib/sim-code.ts";
 import {
   createSimulation,
   flywheelSettlesNearTarget,
@@ -49,101 +51,86 @@ const readmeSrc = read("README.md");
 const assignmentsSrc = read("src/pages/Assignments.tsx");
 const brainstormingSrc = read("src/pages/Brainstorming.tsx");
 
-console.log("\n== B4 程式檢查：註解不算分，骨架給定的部分除外 ==");
-// 骨架本來就給定的部分（實碼，非註解）會通過，屬於預期內：
-// wpilib-1：4 個覆寫方法簽名都在骨架裡；wpilib-2：getX/getY 在骨架裡；
-// command-1：extends/execute/isFinished 簽名在骨架裡；command-2：extends＋import 的 ParallelCommandGroup；
-// sensors-1：無（起始碼 return 0 不再通過）；sensors-2：無（起始碼只有註解裡的 calculate 呼叫）；
-// ir-1：3500＋isReadyToShoot 方法宣告；ir-2：只剩 extends（ShootCommand 完整名稱不再被 Shooter 型別誤觸）。
-// 新增的 7 堂課（java-4、wpilib-3、command-3、sensors-3、sensors-4、ir-3、ir-4）與 Git 兩堂課（git-1、git-2）起始程式皆為 0 通過，
-// 是刻意設計：骨架只給類別外框，方法內容全部留空讓學員寫。
-const expectedStarter = {
-  "java-1": 0, "java-2": 0, "java-3": 0, "java-4": 0, "wpilib-1": 4, "wpilib-2": 2, "wpilib-3": 0,
-  "command-1": 3, "command-2": 2, "command-3": 0, "sensors-1": 0, "sensors-3": 0, "sensors-2": 0, "sensors-4": 0, "ir-1": 2, "ir-3": 0, "ir-2": 1, "ir-4": 0, "git-1": 0, "git-2": 0
-};
-for (const lesson of LESSONS) {
-  const results = runChecks(lesson.starterCode, lesson).results;
-  const got = results.filter((r) => r.passed).length;
-  check(
-    lesson.id + " 未修改起始程式：" + got + "/" + results.length,
-    got === expectedStarter[lesson.id],
-    "預期 " + expectedStarter[lesson.id] + "/" + results.length
-  );
-}
+console.log("\n== B4 程式檢查：註解不算分（runChecks 迴歸，合成規則） ==");
+// 實戰主線改版後課程不再用 regex checks 驗收（課 1-5 判題、課 6-20 模擬），
+// 但 teaching.ts 的 runChecks/stripJavaComments 仍保留；以合成規則驗證
+// 「註解不算分、正確解答全過、區間/Math.abs 寫法都過」的 B4 修復不退化。
+const syntheticChecks = [
+  { id: "c1", label: "宣告 ballCount", pattern: "int\\s+ballCount\\s*=\\s*3", hint: "int ballCount = 3;" },
+  { id: "c2", label: "宣告 shooterSpeed", pattern: "double\\s+shooterSpeed\\s*=\\s*0\\.8", hint: "double shooterSpeed = 0.8;" },
+  { id: "c3", label: "印出 ballCount", pattern: "System\\.out\\.println\\(\\s*ballCount\\s*\\)", hint: "System.out.println(ballCount);" }
+];
 const cheatLine = `public class X {
   // int ballCount = 3;
   // double shooterSpeed = 0.8;
   // System.out.println(ballCount);
 }`;
-check("行註解作弊不通過", runChecks(cheatLine, LESSONS[0]).results.every((r) => !r.passed));
+check("行註解作弊不通過", runChecks(cheatLine, { checks: syntheticChecks }).results.every((r) => !r.passed));
 const cheatBlock = `public class X {
   /* int ballCount = 3;
      double shooterSpeed = 0.8;
      System.out.println(ballCount); */
 }`;
-check("區塊註解作弊不通過", runChecks(cheatBlock, LESSONS[0]).results.every((r) => !r.passed));
-
-console.log("\n== B4 正確解答要全部通過 ==");
-const java1Solution = LESSONS[0].starterCode.replace(
-  "    }\n}",
-  "        int ballCount = 3;\n        double shooterSpeed = 0.8;\n        System.out.println(ballCount);\n        System.out.println(shooterSpeed);\n    }\n}"
-);
-check("java-1 正確解答 3/3", runChecks(java1Solution, LESSONS[0]).results.every((r) => r.passed));
-const ir1Interval = `public class InfiniteRechargeShooter {
-    private double targetRpm = 3500;
-    private double currentRpm = 0;
-    public boolean isReadyToShoot() {
-        return currentRpm >= targetRpm - 50 && currentRpm <= targetRpm + 50;
-    }
-    public void shoot() {
-        if (isReadyToShoot()) {
-            System.out.println("發射！得分");
-        }
-    }
+check("區塊註解作弊不通過", runChecks(cheatBlock, { checks: syntheticChecks }).results.every((r) => !r.passed));
+check("stripJavaComments 移除行與區塊註解",
+  !stripJavaComments(cheatLine).includes("ballCount") && !stripJavaComments(cheatBlock).includes("ballCount"));
+const syntheticSolution = `public class X {
+  public static void main(String[] args) {
+    int ballCount = 3;
+    double shooterSpeed = 0.8;
+    System.out.println(ballCount);
+  }
 }`;
-const ir1 = LESSONS.find((l) => l.id === "ir-1");
-check("ir-1 區間比較寫法 3/3（B4 偽陰性修復）", runChecks(ir1Interval, ir1).results.every((r) => r.passed));
-const ir1Abs = ir1Interval.replace(
-  "return currentRpm >= targetRpm - 50 && currentRpm <= targetRpm + 50;",
-  "return Math.abs(currentRpm - targetRpm) <= 50;"
-);
-check("ir-1 Math.abs 寫法 3/3", runChecks(ir1Abs, ir1).results.every((r) => r.passed));
-const sensors2Solution = `import edu.wpi.first.math.controller.PIDController;
-public class FlywheelPID {
-    private PIDController pid = new PIDController(0.0005, 0.0, 0.0);
-    private double currentRpm = 0;
-    public double update(double targetRpm, double measuredRpm) {
-        double output = pid.calculate(measuredRpm, targetRpm);
-        return Math.max(0, Math.min(12, output));
-    }
-}`;
-const sensors2 = LESSONS.find((l) => l.id === "sensors-2");
-check("sensors-2 正確解答 3/3", runChecks(sensors2Solution, sensors2).results.every((r) => r.passed));
+check("正確解答 3/3", runChecks(syntheticSolution, { checks: syntheticChecks }).results.every((r) => r.passed));
+const intervalChecks = [
+  { id: "ready", label: "就緒區間", pattern: "(currentRpm\\s*>=\\s*targetRpm\\s*-\\s*50|Math\\.abs\\(\\s*currentRpm\\s*-\\s*targetRpm\\s*\\)\\s*<=\\s*50)", hint: "區間或 Math.abs" }
+];
+check("區間比較寫法通過（B4 偽陰性修復）",
+  runChecks("return currentRpm >= targetRpm - 50 && currentRpm <= targetRpm + 50;", { checks: intervalChecks }).results.every((r) => r.passed));
+check("Math.abs 寫法通過",
+  runChecks("return Math.abs(currentRpm - targetRpm) <= 50;", { checks: intervalChecks }).results.every((r) => r.passed));
 
-console.log("\n== 課程升級：實作題（解答全過、空白全不過）與逐行說明 ==");
-let exTotal = 0;
+console.log("\n== 實戰主線課程結構：20 課、判題 14 題、模擬驗收 15 課 ==");
+check("5 個階段", STAGES.length === 5, STAGES.map((x) => x.id).join(","));
+check("20 堂課", LESSONS.length === 20);
 for (const lesson of LESSONS) {
-  check(lesson.id + " 至少 2 道實作題", lesson.exercises.length >= 2);
   check(lesson.id + " 教學細節 3–5 個且含常見錯誤",
     lesson.details.length >= 3 && lesson.details.length <= 5 && lesson.details.some((d) => d.kind === "mistake"));
-  check(lesson.id + " 逐行說明覆蓋全部程式行",
-    lesson.annotatedExample.lines.length === lesson.annotatedExample.code.split("\n").length &&
-    lesson.annotatedExample.lines.every((x) => x.note && x.note.trim()) &&
-    lesson.annotatedExample.functions.length > 0);
-  for (const ex of lesson.exercises) {
-    exTotal += 1;
-    check(lesson.id + "/" + ex.id + " 解答全過、空白全不過",
-      runChecks(ex.solution, { checks: ex.checks }).results.every((r) => r.passed) &&
-      runChecks(ex.starterCode, { checks: ex.checks }).results.every((r) => !r.passed));
-  }
+  check(lesson.id + " 測驗至少 3 題且答案合法",
+    lesson.quiz.length >= 3 && lesson.quiz.every((q) =>
+      Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex < q.options.length &&
+      q.explanation && q.explanation.trim()));
+  check(lesson.id + " 恰有一種驗收方式",
+    (lesson.judgeProblemIds.length > 0) !== Boolean(ROBOT_TASKS[lesson.id]),
+    lesson.judgeProblemIds.length ? "判題 " + lesson.judgeProblemIds.join(",") : "模擬驗收");
 }
-check("實作題共 56 道", exTotal === 56);
-check("前端有逐行說明互動（selectedLine 點選＋annotatedExample）",
-  lessonPageSrc.includes("selectedLine") && lessonPageSrc.includes("annotatedExample") && lessonPageSrc.includes("cursor-pointer"));
-check("前端有實作題互動（lesson.exercises＋執行檢查）",
-  lessonPageSrc.includes("lesson.exercises") && lessonPageSrc.includes("執行檢查") && lessonPageSrc.includes("runChecks"));
+const judgeIds = LESSONS.flatMap((l) => l.judgeProblemIds);
+check("階段一判題共 14 題且不重複", judgeIds.length === 14 && new Set(judgeIds).size === 14, judgeIds.join(","));
+check("ROBOT_TASKS 共 15 課（課 6-20）",
+  Object.keys(ROBOT_TASKS).length === 15 && ROBOT_TASK_ORDER.length === 15 &&
+  ROBOT_TASK_ORDER.join(",") === LESSONS.filter((l) => l.number >= 6).map((l) => l.id).join(","));
+for (const lessonId of ROBOT_TASK_ORDER) {
+  const task = ROBOT_TASKS[lessonId];
+  let sigOk = false;
+  try {
+    const { params, fields } = transpileStudentJava(task.starter);
+    sigOk = params.join(",") === task.sensorNames.join(",") &&
+      task.outputFields.every((f) => fields.includes(f));
+  } catch { sigOk = false; }
+  check(lessonId + " starter 簽名正確且含 TODO 提示", sigOk && task.starter.includes("TODO"));
+}
+check("前端有判題區（judgeProblemIds＋/api/oj/submit）",
+  lessonPageSrc.includes("lesson.judgeProblemIds") && lessonPageSrc.includes("/api/oj/submit"));
+check("前端有模擬驗收（ROBOT_TASKS＋StudentCodeRunner）",
+  lessonPageSrc.includes("ROBOT_TASKS[lesson.id]") && lessonPageSrc.includes("StudentCodeRunner"));
+check("前端每次嘗試保存 robot-code（putRobotCodeAttempt）",
+  lessonPageSrc.includes("putRobotCodeAttempt(lesson.id"));
 check("前端有教學細節渲染（lesson.details）", lessonPageSrc.includes("lesson.details"));
-check("課程總覽改為 20 堂", learnIndexSrc.includes("20 堂課") && learnIndexSrc.includes("5 個階段"));
+check("前端課 20 匯出 Robot.java", lessonPageSrc.includes("下載 Robot.java"));
+check("課程總覽 20 堂課、5 個階段與「我的機器人」",
+  learnIndexSrc.includes("20 堂課") && learnIndexSrc.includes("5 個階段") && learnIndexSrc.includes("我的機器人"));
+check("管理員機器人總覽（robot-overview＋robot-student）",
+  teachingAdminSrc.includes("/api/admin/robot-overview") && teachingAdminSrc.includes("/api/admin/robot-student/"));
 
 // ---- 假 Canvas / rAF / window，實測模擬 ----
 function fakeCtx() {
@@ -257,21 +244,21 @@ has(teachingAdminSrc, 'apiGet("/api/progress")', "B2：管理後台載入時 GET
 has(teachingAdminSrc, 'apiGet("/api/settings")', "B2：管理後台載入時 GET settings");
 has(learnAssignmentsSrc, 'apiGet("/api/assignments")', "B2：學員作業頁 GET assignments");
 has(learnAssignmentsSrc, 'apiGet("/api/submissions")', "B2：學員作業頁 GET submissions");
-has(learnIndexSrc, "?profileId=", "B2：課程總覽依 profile id 取進度");
+has(learnIndexSrc, "fetchMyRobotCode()", "B2：課程總覽依登入帳號取 robot-code 進度");
 has(profileCtxSrc, "後端連不上時沿用本機已存帳號", "B2：離線備援（後端連不上沿用本機帳號）");
-has(lessonPageSrc, "quizScore: score, completed", "B1：測驗送出時帶 completed");
+has(lessonPageSrc, "quizScore: s", "B1：測驗送出只帶 quizScore、不覆蓋驗收完成狀態");
 has(profileCtxSrc, 'apiPost<{ profile: Profile }>("/api/profiles"', "B3：登入／建立走後端 /api/profiles");
 has(profileCtxSrc, "const created = res.profile", "B3：建立帳號用後端回傳的 profile");
-has(lessonPageSrc, "profileId: profile.id", "B8：進度依 profile id 分開儲存");
-has(lessonPageSrc, "sim?.stop()", "B9：切換課程／卸載時停止模擬");
-has(lessonPageSrc, "simRef.current?.stop()", "B9：重開模擬前先停舊迴圈");
+has(lessonPageSrc, "lessonId: lesson.id, profileId, quizScore: s", "B8：進度依 profile id 分開儲存");
+has(lessonPageSrc, "runnerRef.current?.terminate()", "B9：切換課程／卸載時終止學員程式 Worker");
+has(lessonPageSrc, "stopFlagRef.current = true", "B9：停止旗標中斷驗收迴圈");
 has(teachingAdminSrc, "只有管理者可以進入", "B10：非管理者顯示拒絕訊息、不清空容器");
 check("B10：管理後台不以 innerHTML 清空容器", !teachingAdminSrc.includes('innerHTML = ""'));
 has(apiSrc, 'headers["X-Profile-Id"] = id', "B11：前端請求帶 X-Profile-Id");
 has(teachingAdminSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：管理後台畫面安全提醒");
 has(apiSrc, "僅供小班內部使用，無真正鑑權", "B11：api.ts 安全提醒");
-has(lessonPageSrc, "const isCorrect = quizSubmitted && oi === q.answerIndex", "B14：送出後才公布答案（quizSubmitted 守門）");
-has(lessonPageSrc, "setQuizAnswers((prev) => ({...prev, [qi]: oi}))", "B14：點選只記錄、不標對錯");
+has(lessonPageSrc, "const isCorrect = submitted && oi === q.answerIndex", "B14：送出後才公布答案（submitted 守門）");
+has(lessonPageSrc, "setAnswers((prev) => ({ ...prev, [qi]: oi }))", "B14：點選只記錄、不標對錯");
 has(profileCtxSrc, "後端連不上時沿用本機已存帳號", "B16：後端連線失敗有清楚備援說明");
 has(apiSrc, "請求失敗（HTTP", "B16：api() 失敗顯示清楚提示");
 has(workerSrc, 'errorResponse("找不到這筆繳交。", 404, request)', "B16：grade 不存在回 404");
@@ -279,7 +266,7 @@ has(workerSrc, 'errorResponse("找不到這個帳號。", 404, request)', "B16�
 has(workerSrc, 'request.headers.get("X-Profile-Id")', "B11：後端 role 端點檢查 X-Profile-Id");
 has(workerSrc, "不能把全站最後一位管理者降級", "最後一位管理者防護");
 has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress 先建列、completed 預設 0");
-has(lessonPageSrc, "max={5676}", "B6：飛輪輸入框上限 5676");
+check("B6：新版課程頁無舊飛輪參數輸入框（改寫程式驗收）", !lessonPageSrc.includes("max={5676}"));
 check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !appSrc.includes("deploy") && !lessonPageSrc.includes("部署指南"));
 check("B7：管理後台逐人計算進度（stats[p.id]）", teachingAdminSrc.includes("stats[p.id]"));
 check("B5/B15：createSimulation 仍可建立 5 種模擬", ["chassis", "flywheel", "autonomous", "shooter", "limelight"].every((t) => {

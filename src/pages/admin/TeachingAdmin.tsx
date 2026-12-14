@@ -1,7 +1,8 @@
 // 教學管理（對照 A 的 view-admin / renderAdmin）：總覽、出作業、批改、帳號角色管理、環境設定。
 // 只有 isAdmin 能進，否則顯示拒絕訊息。
 import { useEffect, useState } from "react";
-import { LESSONS, getLesson } from "../../data/curriculum";
+import { LESSONS, getLesson } from "../../data/robot-course";
+import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
 import { apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 
@@ -52,10 +53,11 @@ interface SettingsMap {
   maxRpm?: string;
 }
 
-type Tab = "overview" | "assignments" | "grading" | "accounts" | "settings";
+type Tab = "overview" | "robot" | "assignments" | "grading" | "accounts" | "settings";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "overview", label: "總覽" },
+  { id: "robot", label: "機器人課程" },
   { id: "assignments", label: "出作業" },
   { id: "grading", label: "批改" },
   { id: "accounts", label: "帳號管理" },
@@ -292,6 +294,8 @@ export default function TeachingAdmin() {
         </section>
       )}
 
+      {tab === "robot" && <RobotCourseAdmin />}
+
       {tab === "assignments" && (
         <section className="space-y-3 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">出作業</h2>
@@ -446,5 +450,257 @@ export default function TeachingAdmin() {
         </section>
       )}
     </div>
+  );
+}
+
+// ---- 實戰主線機器人課程：全班總覽 → 學員逐課明細 → 程式碼唯讀檢視 ----
+// 資料來自 GET /api/admin/robot-overview 與 /api/admin/robot-student/:id
+// （admin 或 officer 可讀；本頁本身維持管理者限定）。
+
+interface RobotOverviewStudent {
+  profileId: string;
+  name: string;
+  role: string;
+  teamRole: string | null;
+  completedLessons: number;
+  completedLessonIds: string[];
+  currentLessonId: string | null;
+  lastActivity: string | null;
+  ojAc: number;
+}
+
+interface RobotStudentLesson {
+  lessonId: string;
+  status: "passed" | "attempted" | "not-started";
+  passed: boolean;
+  attempts: number;
+  metrics: Record<string, number> | null;
+  updatedAt: string | null;
+  code: string | null;
+  passedCode: string | null;
+}
+
+const ROBOT_STATUS_LABEL: Record<RobotStudentLesson["status"], string> = {
+  passed: "已通過",
+  attempted: "嘗試中",
+  "not-started": "未開始",
+};
+
+function RobotCourseAdmin() {
+  const [students, setStudents] = useState<RobotOverviewStudent[]>([]);
+  const [totalLessons, setTotalLessons] = useState(20);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<RobotOverviewStudent | null>(null);
+  const [detail, setDetail] = useState<RobotStudentLesson[] | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const [viewingCode, setViewingCode] = useState<RobotStudentLesson | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiGet("/api/admin/robot-overview")
+      .then((data) => {
+        if (cancelled) return;
+        const d = data as { students?: RobotOverviewStudent[]; totalLessons?: number };
+        setStudents(d.students || []);
+        if (d.totalLessons) setTotalLessons(d.totalLessons);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message || "讀取機器人課程總覽失敗。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const openStudent = async (student: RobotOverviewStudent) => {
+    setSelected(student);
+    setDetail(null);
+    setViewingCode(null);
+    setDetailError("");
+    setDetailLoading(true);
+    try {
+      const data = (await apiGet(
+        `/api/admin/robot-student/${encodeURIComponent(student.profileId)}`,
+      )) as { lessons?: RobotStudentLesson[] };
+      setDetail(data.lessons || []);
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : "讀取學員明細失敗。");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const lessonLabel = (lessonId: string | null) => {
+    if (!lessonId) return "全部完成";
+    const lesson = getLesson(lessonId);
+    return lesson ? `第 ${lesson.number} 課：${lesson.title}` : lessonId;
+  };
+
+  return (
+    <section className="space-y-4 rounded-2xl border p-4">
+      <div>
+        <h2 className="text-lg font-bold">機器人課程全班總覽</h2>
+        <p className="text-sm text-muted-foreground">
+          實戰主線 20 課驗收進度。點學員姓名看逐課明細與程式碼。
+        </p>
+      </div>
+      {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {!loading && !error && (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr>
+                <th className="border px-2 py-1 text-left">學員</th>
+                <th className="border px-2 py-1 text-left">完成課數</th>
+                <th className="border px-2 py-1 text-left">目前課程</th>
+                <th className="border px-2 py-1 text-left">最後活動</th>
+                <th className="border px-2 py-1 text-left">OJ AC</th>
+              </tr>
+            </thead>
+            <tbody>
+              {students.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="border px-2 py-1">
+                    尚無學員資料。
+                  </td>
+                </tr>
+              )}
+              {students.map((s) => (
+                <tr key={s.profileId} className={selected?.profileId === s.profileId ? "bg-blue-50" : ""}>
+                  <td className="border px-2 py-1">
+                    <button
+                      onClick={() => openStudent(s)}
+                      className="font-medium text-blue-600 underline"
+                    >
+                      {s.name}
+                    </button>
+                    {s.role === "admin" && (
+                      <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                        管理者
+                      </span>
+                    )}
+                    {s.teamRole === "officer" && (
+                      <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                        幹部
+                      </span>
+                    )}
+                  </td>
+                  <td className="border px-2 py-1">
+                    {s.completedLessons} / {totalLessons}
+                  </td>
+                  <td className="border px-2 py-1">{lessonLabel(s.currentLessonId)}</td>
+                  <td className="border px-2 py-1">{formatDateTime(s.lastActivity)}</td>
+                  <td className="border px-2 py-1">{s.ojAc}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selected && (
+        <div className="space-y-3 rounded-2xl border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold">
+              {selected.name} 的逐課明細（完成 {selected.completedLessons} / {totalLessons} 課）
+            </h3>
+            <button
+              onClick={() => {
+                setSelected(null);
+                setDetail(null);
+                setViewingCode(null);
+              }}
+              className="rounded-xl border px-3 py-1 text-sm"
+            >
+              關閉明細
+            </button>
+          </div>
+          {detailLoading && <p className="text-sm text-muted-foreground">明細載入中…</p>}
+          {detailError && <p className="text-sm text-red-600">{detailError}</p>}
+          {detail && (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr>
+                    <th className="border px-2 py-1 text-left">課程</th>
+                    <th className="border px-2 py-1 text-left">狀態</th>
+                    <th className="border px-2 py-1 text-left">嘗試次數</th>
+                    <th className="border px-2 py-1 text-left">表現</th>
+                    <th className="border px-2 py-1 text-left">最後送出</th>
+                    <th className="border px-2 py-1 text-left">程式碼</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.map((row) => (
+                    <tr key={row.lessonId} className={viewingCode?.lessonId === row.lessonId ? "bg-blue-50" : ""}>
+                      <td className="border px-2 py-1">{lessonLabel(row.lessonId)}</td>
+                      <td className="border px-2 py-1">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs ${
+                            row.status === "passed"
+                              ? "bg-green-100 font-bold text-green-800"
+                              : row.status === "attempted"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {ROBOT_STATUS_LABEL[row.status]}
+                        </span>
+                      </td>
+                      <td className="border px-2 py-1">{row.attempts}</td>
+                      <td className="border px-2 py-1">{formatMetrics(row.metrics)}</td>
+                      <td className="border px-2 py-1">{formatDateTime(row.updatedAt)}</td>
+                      <td className="border px-2 py-1">
+                        {row.code || row.passedCode ? (
+                          <button
+                            onClick={() => setViewingCode(row)}
+                            className="rounded-lg border px-3 py-1 text-sm"
+                          >
+                            檢視程式碼
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {viewingCode && (
+            <div className="space-y-3 rounded-xl border p-3">
+              <h4 className="font-bold">{lessonLabel(viewingCode.lessonId)} 程式碼（唯讀）</h4>
+              {viewingCode.passedCode && (
+                <div>
+                  <p className="text-sm font-medium text-green-700">通過驗收版（passedCode）</p>
+                  <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                    {viewingCode.passedCode}
+                  </pre>
+                </div>
+              )}
+              {viewingCode.code && viewingCode.code !== viewingCode.passedCode && (
+                <div>
+                  <p className="text-sm font-medium">最新嘗試版（code）</p>
+                  <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                    {viewingCode.code}
+                  </pre>
+                </div>
+              )}
+              {!viewingCode.code && !viewingCode.passedCode && (
+                <p className="text-sm text-muted-foreground">這課尚無保存的程式碼。</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
