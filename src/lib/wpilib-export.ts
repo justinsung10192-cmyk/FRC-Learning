@@ -1,0 +1,1070 @@
+// WPILib 2026 完整專案匯出（任務 C，契約見 server/SPEC.md「匯出」）。
+//
+// 輸入：學員各課程式 lessonId -> code（新契約：單一 .java 檔、
+// package frc.robot.subsystems、public class 名稱由 starter 固定），與姓名。
+// 輸出：完整 WPILib 專案檔案清單 [{path, content}]，可直接以
+// downloadWpilibProject() 在瀏覽器下載 zip（內建最小 store-only zip 產生器，
+// 無第三方依賴），或由呼叫端自行寫檔。
+//
+// 同名類別去重/合併策略（明示，不偷偷改學員程式）：
+// - 同一個 public class 出現在多課時（例如 DriveSubsystem 在第 6–10 課逐步
+//   長大），以課程順序「最後一課」的版本作為正式編譯的子系統檔
+//   （src/main/java/frc/robot/subsystems/<Class>.java），理由是後面的課
+//   通常是前面功能的超集合。
+// - 較早的同名版本不丟棄：原文存到 docs/student-history/<lessonId>-<Class>.java.txt
+//   （.txt 不參與編譯，避免 public class 與檔名不一致或重複類別錯誤），
+//   學員可自行把想保留的邏輯搬回正式檔。
+// - 學員程式本體逐字保留，唯一改寫是 package 行正規化為目標套件
+//   （子系統 frc.robot.subsystems；Robot/RobotContainer/Main 為 frc.robot），
+//   並在檔頭加註來源課次。
+// - RobotContainer / Robot / Main 若學員有寫，用學員版（同名取最後一課）；
+//   沒有則產生骨架（建立子系統、預設指令、按鈕綁定範例註解）。
+// - Drive/Intake/Shooter 三個核心子系統若學員沒寫，產生可編譯的 TODO 骨架，
+//   確保無學員程式時專案骨架仍完整。
+// - 沒有 class 宣告的片段（舊 calculate 風格）包進一個以課次命名的
+//   SubsystemBase 子類別並標 TODO，原文保留在類別內，不假裝它已接上硬體。
+//
+// 誠實說明：匯出專案的骨架與代表程式已用真 WPILib 2026.2.2 + REVLib 2026.0.5
+// jar 以 javac 驗證可編譯（見 server/compat/COMPATIBILITY.md），但上實機前
+// 仍必須依 README-實機調整.md 調整 CAN ID、馬達型號、感測器接線、陀螺儀、
+// Limelight 名稱等。zip 內不含 Gradle wrapper（gradlew 二進位），需用
+// WPILib VS Code 開啟或先產生 wrapper，步驟寫在 README。
+
+export interface WpilibProjectFile {
+  path: string;
+  content: string;
+}
+
+/** 課 6–20 的 lessonId 順序（同 server/SPEC.md），決定同名類別取捨先後。 */
+export const WPILIB_LESSON_ORDER: string[] = [
+  "wpilib-2",
+  "wpilib-3",
+  "sensors-1",
+  "sensors-3",
+  "sensors-2",
+  "ir-3",
+  "command-1",
+  "command-2",
+  "ir-1",
+  "command-3",
+  "sensors-4",
+  "ir-2",
+  "wpilib-1",
+  "git-2",
+  "ir-4",
+];
+
+const CORE_SUBSYSTEMS = ["DriveSubsystem", "IntakeSubsystem", "ShooterSubsystem"];
+const ROOT_CLASSES = ["Main", "Robot", "RobotContainer"];
+
+interface StudentUnit {
+  lessonId: string;
+  className: string;
+  code: string;
+  isFragment: boolean;
+}
+
+function sanitizeForComment(text: string): string {
+  return text.replace(/\*\//g, "* /").replace(/[\r\n]+/g, " ").trim();
+}
+
+function lessonRank(lessonId: string): number {
+  const idx = WPILIB_LESSON_ORDER.indexOf(lessonId);
+  return idx === -1 ? WPILIB_LESSON_ORDER.length : idx;
+}
+
+/** 從學員程式抽出類別名稱；無 class 宣告回傳 null（片段）。 */
+function extractClassName(code: string): string | null {
+  const pub = code.match(
+    /public\s+(?:final\s+|abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,
+  );
+  if (pub) return pub[1];
+  const any = code.match(/(?:^|\n)\s*(?:final\s+|abstract\s+)?class\s+([A-Za-z_$][\w$]*)/);
+  return any ? any[1] : null;
+}
+
+function fragmentClassName(lessonId: string): string {
+  const pascal = lessonId
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
+  return (pascal || "Lesson") + "Program";
+}
+
+/** package 行正規化為目標套件，其餘逐字保留；檔頭加來源註解。 */
+function withPackage(code: string, pkg: string, headerLines: string[]): string {
+  const body = code.replace(/^\s*package\s+[\w.]+\s*;\s*\n?/, "");
+  const header = headerLines.map((line) => "// " + line).join("\n");
+  return header + "\npackage " + pkg + ";\n\n" + body.replace(/\s+$/, "") + "\n";
+}
+
+function collectUnits(codes: Record<string, string>): StudentUnit[] {
+  const units: StudentUnit[] = [];
+  const lessonIds = Object.keys(codes || {}).sort((a, b) => {
+    const diff = lessonRank(a) - lessonRank(b);
+    return diff !== 0 ? diff : a.localeCompare(b);
+  });
+  for (const lessonId of lessonIds) {
+    const raw = codes[lessonId];
+    if (typeof raw !== "string" || raw.trim() === "") continue;
+    const className = extractClassName(raw);
+    if (className) {
+      units.push({ lessonId, className, code: raw, isFragment: false });
+    } else {
+      units.push({
+        lessonId,
+        className: fragmentClassName(lessonId),
+        code: raw,
+        isFragment: true,
+      });
+    }
+  }
+  return units;
+}
+
+function fragmentToClass(unit: StudentUnit): string {
+  return [
+    "// 來源課次：" + unit.lessonId + "（此課程式為無 class 宣告的片段，",
+    "// 已包進 " + unit.className + " 以便編譯；原文逐字保留在類別內，",
+    "// 接上硬體時請把 calculate 邏輯搬進 periodic() 或指令中。）",
+    "package frc.robot.subsystems;",
+    "",
+    "import edu.wpi.first.wpilibj2.command.SubsystemBase;",
+    "",
+    "public class " + unit.className + " extends SubsystemBase {",
+    unit.code.replace(/\s+$/, ""),
+    "}",
+    "",
+  ].join("\n");
+}
+
+function mainJava(): string {
+  return [
+    "package frc.robot;",
+    "",
+    "import edu.wpi.first.wpilibj.RobotBase;",
+    "",
+    "/** 程式入口，不要在此加邏輯（WPILib 慣例）。 */",
+    "public final class Main {",
+    "  private Main() {}",
+    "",
+    "  public static void main(String... args) {",
+    "    RobotBase.startRobot(Robot::new);",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+}
+
+function robotJava(): string {
+  return [
+    "package frc.robot;",
+    "",
+    "import edu.wpi.first.wpilibj.TimedRobot;",
+    "import edu.wpi.first.wpilibj2.command.Command;",
+    "import edu.wpi.first.wpilibj2.command.CommandScheduler;",
+    "",
+    "/** 機器人主類別：每 20ms 跑 CommandScheduler，自動/手動切換在此交接。 */",
+    "public class Robot extends TimedRobot {",
+    "  private RobotContainer robotContainer;",
+    "  private Command autonomousCommand;",
+    "",
+    "  @Override",
+    "  public void robotInit() {",
+    "    robotContainer = new RobotContainer();",
+    "  }",
+    "",
+    "  @Override",
+    "  public void robotPeriodic() {",
+    "    CommandScheduler.getInstance().run();",
+    "  }",
+    "",
+    "  @Override",
+    "  public void autonomousInit() {",
+    "    autonomousCommand = robotContainer.getAutonomousCommand();",
+    "    if (autonomousCommand != null) {",
+    "      CommandScheduler.getInstance().schedule(autonomousCommand);",
+    "    }",
+    "  }",
+    "",
+    "  @Override",
+    "  public void teleopInit() {",
+    "    if (autonomousCommand != null) {",
+    "      autonomousCommand.cancel();",
+    "    }",
+    "  }",
+    "",
+    "  @Override",
+    "  public void disabledInit() {",
+    "    // TODO（實機）：停用時確保所有機構輸出歸零。",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+}
+
+function subsystemVarName(className: string, used: Set<string>): string {
+  let base = className.replace(/Subsystem$/, "");
+  base = base.charAt(0).toLowerCase() + base.slice(1);
+  if (!base) base = "subsystem";
+  let name = base;
+  let n = 2;
+  while (used.has(name)) {
+    name = base + n;
+    n += 1;
+  }
+  used.add(name);
+  return name;
+}
+
+function robotContainerJava(subsystemClasses: string[]): string {
+  const used = new Set<string>(["controller"]);
+  const fields = subsystemClasses.map((cls) => ({
+    cls,
+    varName: subsystemVarName(cls, used),
+  }));
+  const drive = fields.find((f) => f.cls === "DriveSubsystem");
+  const lines: string[] = [
+    "package frc.robot;",
+    "",
+    "import edu.wpi.first.wpilibj2.command.Command;",
+    "import edu.wpi.first.wpilibj2.command.Commands;",
+    "import edu.wpi.first.wpilibj2.command.button.CommandXboxController;",
+  ];
+  for (const f of fields) {
+    lines.push("import frc.robot.subsystems." + f.cls + ";");
+  }
+  lines.push(
+    "",
+    "/**",
+    " * 操作介面集中管理：建立子系統、設定預設指令、綁定按鈕。",
+    " * 按鈕綁定範例在 configureBindings() 註解中，確認子系統方法存在後再取消註解。",
+    " */",
+    "public class RobotContainer {",
+  );
+  for (const f of fields) {
+    lines.push("  private final " + f.cls + " " + f.varName + " = new " + f.cls + "();");
+  }
+  lines.push(
+    "  private final CommandXboxController controller = new CommandXboxController(0);",
+    "",
+    "  public RobotContainer() {",
+    "    configureBindings();",
+    "  }",
+    "",
+    "  private void configureBindings() {",
+  );
+  if (drive) {
+    lines.push(
+      "    // 底盤預設指令：讀搖桿軸值（上推 getLeftY 為負，照真機）。",
+      "    // TODO（實機）：把軸值接到你的底盤駕駛方法，例如",
+      "    //   " + drive.varName + ".arcadeDrive(-controller.getLeftY(), -controller.getRightX());",
+      "    " + drive.varName + ".setDefaultCommand(",
+      "        Commands.run(",
+      "            () -> {",
+      "              double forward = -controller.getLeftY();",
+      "              double turn = -controller.getRightX();",
+      "              // TODO: " + drive.varName + ".arcadeDrive(forward, turn);",
+      "              if (Math.abs(forward) + Math.abs(turn) < 0.0) {",
+      "                throw new IllegalStateException(\"unreachable\");",
+      "              }",
+      "            },",
+      "            " + drive.varName + "));",
+    );
+  }
+  lines.push(
+    "    // 按鈕綁定範例（確認對應子系統與方法後取消註解）：",
+    "    // controller.a().whileTrue(Commands.runEnd(intake::intake, intake::stop, intake));",
+    "    // controller.rightBumper().onTrue(Commands.runOnce(shooter::shoot, shooter));",
+    "    // controller.b().onTrue(Commands.runOnce(drive::resetGyro, drive));",
+    "  }",
+    "",
+    "  public Command getAutonomousCommand() {",
+    "    // TODO（實機）：組裝自動指令（Commands.sequence / parallel），",
+    "    // 例如先射預裝球、再開出起始區。目前回傳不做事的指令避免空指標。",
+    "    return Commands.none();",
+    "  }",
+    "}",
+    "",
+  );
+  return lines.join("\n");
+}
+
+function skeletonSubsystem(className: string): string {
+  if (className === "DriveSubsystem") {
+    return [
+      "package frc.robot.subsystems;",
+      "",
+      "import com.revrobotics.spark.SparkLowLevel.MotorType;",
+      "import com.revrobotics.spark.SparkMax;",
+      "import edu.wpi.first.wpilibj.ADIS16470_IMU;",
+      "import edu.wpi.first.wpilibj.Encoder;",
+      "import edu.wpi.first.wpilibj.drive.DifferentialDrive;",
+      "import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;",
+      "import edu.wpi.first.wpilibj2.command.SubsystemBase;",
+      "",
+      "/** TODO：底盤子系統骨架（尚無學員程式），依 README-實機調整.md 接上硬體。 */",
+      "public class DriveSubsystem extends SubsystemBase {",
+      "  // TODO（實機）：確認 CAN ID 與馬達型號（kBrushless=NEO 等無刷、kBrushed=CIM 等有刷）。",
+      "  private final SparkMax leftMotor = new SparkMax(1, MotorType.kBrushless);",
+      "  private final SparkMax rightMotor = new SparkMax(2, MotorType.kBrushless);",
+      "  private final DifferentialDrive drive = new DifferentialDrive(leftMotor, rightMotor);",
+      "  private final Encoder encoder = new Encoder(0, 1); // TODO（實機）：確認 DIO 通道",
+      "  private final ADIS16470_IMU gyro = new ADIS16470_IMU(); // TODO（實機）：確認陀螺儀型號",
+      "",
+      "  public DriveSubsystem() {",
+      "    // DifferentialDrive 不會自動反轉右側；依實際接線確認是否需要反轉。",
+      "    // REVLib 2026 建議改用 SparkMaxConfig.inverted(true) + configure()，",
+      "    // setInverted 仍可編譯但已標記 deprecated。",
+      "    rightMotor.setInverted(true);",
+      "    encoder.setDistancePerPulse(0.001); // TODO（實機）：依輪徑/齒比計算",
+      "  }",
+      "",
+      "  public void arcadeDrive(double xSpeed, double zRotation) {",
+      "    drive.arcadeDrive(xSpeed, zRotation);",
+      "  }",
+      "",
+      "  public void stop() {",
+      "    drive.stopMotor();",
+      "  }",
+      "",
+      "  public double getHeadingDeg() {",
+      "    return gyro.getAngle(); // 逆時針為正（依 IMU 安裝軸向確認）",
+      "  }",
+      "",
+      "  public void resetGyro() {",
+      "    gyro.reset();",
+      "  }",
+      "",
+      "  @Override",
+      "  public void periodic() {",
+      "    SmartDashboard.putNumber(\"HeadingDeg\", getHeadingDeg());",
+      "    SmartDashboard.putNumber(\"DistanceMeters\", encoder.getDistance());",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+  }
+  if (className === "IntakeSubsystem") {
+    return [
+      "package frc.robot.subsystems;",
+      "",
+      "import com.revrobotics.spark.SparkLowLevel.MotorType;",
+      "import com.revrobotics.spark.SparkMax;",
+      "import edu.wpi.first.wpilibj.DigitalInput;",
+      "import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;",
+      "import edu.wpi.first.wpilibj2.command.SubsystemBase;",
+      "",
+      "/** TODO：進球/輸送子系統骨架（尚無學員程式），依 README-實機調整.md 接上硬體。 */",
+      "public class IntakeSubsystem extends SubsystemBase {",
+      "  private final SparkMax intakeMotor = new SparkMax(3, MotorType.kBrushless);",
+      "  private final SparkMax indexerMotor = new SparkMax(4, MotorType.kBrushless);",
+      "  private final DigitalInput ballSensor = new DigitalInput(2); // TODO（實機）：確認 DIO 通道與極性",
+      "",
+      "  public void intake() {",
+      "    intakeMotor.set(0.8);",
+      "    indexerMotor.set(0.5);",
+      "  }",
+      "",
+      "  public void stop() {",
+      "    intakeMotor.stopMotor();",
+      "    indexerMotor.stopMotor();",
+      "  }",
+      "",
+      "  public boolean hasBall() {",
+      "    // 多數光電感測器遮斷時 get() 為 false，極性依感測器型號確認。",
+      "    return !ballSensor.get();",
+      "  }",
+      "",
+      "  @Override",
+      "  public void periodic() {",
+      "    SmartDashboard.putBoolean(\"HasBall\", hasBall());",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+  }
+  // ShooterSubsystem
+  return [
+    "package frc.robot.subsystems;",
+    "",
+    "import com.revrobotics.RelativeEncoder;",
+    "import com.revrobotics.spark.SparkLowLevel.MotorType;",
+    "import com.revrobotics.spark.SparkMax;",
+    "import edu.wpi.first.networktables.NetworkTableEntry;",
+    "import edu.wpi.first.networktables.NetworkTableInstance;",
+    "import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;",
+    "import edu.wpi.first.wpilibj2.command.SubsystemBase;",
+    "",
+    "/** TODO：射手子系統骨架（尚無學員程式），依 README-實機調整.md 接上硬體。 */",
+    "public class ShooterSubsystem extends SubsystemBase {",
+    "  private final SparkMax flywheel = new SparkMax(5, MotorType.kBrushless);",
+    "  private final RelativeEncoder flywheelEncoder = flywheel.getEncoder();",
+    "  // TODO（實機）：Limelight 名稱若改過（例如 limelight-front），此處同步改。",
+    "  private final NetworkTableEntry txEntry =",
+    "      NetworkTableInstance.getDefault().getTable(\"limelight\").getEntry(\"tx\");",
+    "  private final NetworkTableEntry tvEntry =",
+    "      NetworkTableInstance.getDefault().getTable(\"limelight\").getEntry(\"tv\");",
+    "",
+    "  public void setVoltage(double volts) {",
+    "    flywheel.setVoltage(volts);",
+    "  }",
+    "",
+    "  public void stop() {",
+    "    flywheel.stopMotor();",
+    "  }",
+    "",
+    "  public double getRpm() {",
+    "    return flywheelEncoder.getVelocity(); // REVLib 單位：RPM",
+    "  }",
+    "",
+    "  public boolean hasTarget() {",
+    "    return tvEntry.getDouble(0.0) > 0.5;",
+    "  }",
+    "",
+    "  public double getTxDeg() {",
+    "    return txEntry.getDouble(0.0);",
+    "  }",
+    "",
+    "  @Override",
+    "  public void periodic() {",
+    "    SmartDashboard.putNumber(\"ShooterRpm\", getRpm());",
+    "    SmartDashboard.putNumber(\"LimelightTx\", getTxDeg());",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+}
+
+function buildGradle(): string {
+  return [
+    "// WPILib 2026 GradleRIO 專案（FRC 7526 課程匯出）。",
+    "// GradleRIO plugin 版本以 plugins.gradle.org 上 edu.wpi.first.GradleRIO",
+    "// 的最新 2026 版為準（匯出時為 2026.2.1）；WPILib 函式庫版本由 plugin 決定。",
+    "plugins {",
+    "    id 'java'",
+    "    id 'edu.wpi.first.GradleRIO' version '2026.2.1'",
+    "}",
+    "",
+    "java {",
+    "    sourceCompatibility = JavaVersion.VERSION_17",
+    "    targetCompatibility = JavaVersion.VERSION_17",
+    "}",
+    "",
+    "def ROBOT_MAIN_CLASS = 'frc.robot.Main'",
+    "",
+    "// 部署目標：roboRIO。隊號讀自 .wpilib/wpilib_preferences.json（teamNumber）。",
+    "deploy {",
+    "    targets {",
+    "        roborio(getTargetTypeClass('RoboRIO')) {",
+    "            team = project.frc.getTeamNumber()",
+    "            debug = project.frc.getDebugOrDefault(false)",
+    "            artifacts {",
+    "                frcJava(getArtifactTypeClass('FRCJavaArtifact')) {",
+    "                    jvmArgs.add('-XX:+UseConcGC')",
+    "                }",
+    "                frcStaticFileDeploy(getArtifactTypeClass('FileTreeArtifact')) {",
+    "                    files = project.fileTree('src/main/deploy')",
+    "                    directory = '/home/lvuser/deploy'",
+    "                }",
+    "            }",
+    "        }",
+    "    }",
+    "}",
+    "",
+    "def deployArtifact = deploy.targets.roborio.artifacts.frcJava",
+    "",
+    "// 桌面模擬時設 true 可除錯 JNI；一般保持 false。",
+    "wpi.java.debugJni = false",
+    "",
+    "dependencies {",
+    "    implementation wpi.java.deps.wpilib()",
+    "    implementation wpi.java.vendor.java()",
+    "    roborioDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.roborio)",
+    "    roborioRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.roborio)",
+    "    nativeDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.desktop)",
+    "    nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)",
+    "    simulationDebug wpi.java.enableSimulation() ? wpi.sim.enableDebug() : wpi.sim.enableRelease()",
+    "    simulationRelease wpi.sim.enableRelease()",
+    "}",
+    "",
+    "jar {",
+    "    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }",
+    "    manifest edu.wpi.first.gradlerio.GradleRIOPlugin.javaManifest(ROBOT_MAIN_CLASS)",
+    "    duplicatesStrategy = DuplicatesStrategy.INCLUDE",
+    "}",
+    "",
+    "wpi.sim.addGui().defaultEnabled = true",
+    "wpi.sim.addDriverstation()",
+    "",
+  ].join("\n");
+}
+
+function settingsGradle(): string {
+  return [
+    "// GradleRIO 需要 frcmaven 與 plugin portal 兩個來源。",
+    "pluginManagement {",
+    "    repositories {",
+    "        maven { url = 'https://frcmaven.wpi.edu/artifactory/release/' }",
+    "        gradlePluginPortal()",
+    "    }",
+    "}",
+    "",
+    "rootProject.name = 'frc-7526-robot'",
+    "",
+  ].join("\n");
+}
+
+function gitignore(): string {
+  return [
+    "# Gradle / Java",
+    ".gradle/",
+    "build/",
+    "out/",
+    "*.class",
+    "",
+    "# WPILib / 部署產物",
+    ".wpilib/*.log",
+    "src/main/deploy/.DS_Store",
+    "",
+    "# IDE",
+    ".idea/",
+    "*.iml",
+    ".vscode/*",
+    "!.vscode/settings.json",
+    "!.vscode/launch.json",
+    "",
+    "# OS",
+    ".DS_Store",
+    "Thumbs.db",
+    "",
+  ].join("\n");
+}
+
+function wpilibPreferences(): string {
+  return (
+    JSON.stringify(
+      {
+        enableCppIntellisense: false,
+        currentLanguage: "java",
+        projectYear: "2026",
+        teamNumber: 7526,
+      },
+      null,
+      4,
+    ) + "\n"
+  );
+}
+
+// REVLib vendordep（2026.0.5，2026-12-14 自
+// https://software-metadata.revrobotics.com/REVLib-2026.json 取得原文）。
+// 若 REV 發布新版，在 WPILib VS Code 用 Vendor Dependencies 更新即可。
+const REVLIB_VENDORDEP_JSON = `{
+    "fileName": "REVLib.json",
+    "name": "REVLib",
+    "version": "2026.0.5",
+    "frcYear": "2026",
+    "uuid": "3f48eb8c-50fe-43a6-9cb7-44c86353c4cb",
+    "mavenUrls": [
+        "https://maven.revrobotics.com/"
+    ],
+    "jsonUrl": "https://software-metadata.revrobotics.com/REVLib-2026.json",
+    "javaDependencies": [
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "REVLib-java",
+            "version": "2026.0.5"
+        }
+    ],
+    "jniDependencies": [
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "REVLib-driver",
+            "version": "2026.0.5",
+            "skipInvalidPlatforms": true,
+            "isJar": false,
+            "validPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+        },
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "RevLibBackendDriver",
+            "version": "2026.0.5",
+            "skipInvalidPlatforms": true,
+            "isJar": false,
+            "validPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+        },
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "RevLibWpiBackendDriver",
+            "version": "2026.0.5",
+            "skipInvalidPlatforms": true,
+            "isJar": false,
+            "validPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+        }
+    ],
+    "cppDependencies": [
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "REVLib-cpp",
+            "version": "2026.0.5",
+            "libName": "REVLib",
+            "headerClassifier": "headers",
+            "sharedLibrary": false,
+            "skipInvalidPlatforms": true,
+            "binaryPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+        },
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "REVLib-driver",
+            "version": "2026.0.5",
+            "libName": "REVLibDriver",
+            "headerClassifier": "headers",
+            "sharedLibrary": false,
+            "skipInvalidPlatforms": true,
+            "binaryPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+        },
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "RevLibBackendDriver",
+            "version": "2026.0.5",
+            "libName": "BackendDriver",
+            "sharedLibrary": true,
+            "skipInvalidPlatforms": true,
+            "binaryPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+        },
+        {
+            "groupId": "com.revrobotics.frc",
+            "artifactId": "RevLibWpiBackendDriver",
+            "version": "2026.0.5",
+            "libName": "REVLibWpi",
+            "sharedLibrary": true,
+            "skipInvalidPlatforms": true,
+            "binaryPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxathena",
+                "linuxarm32",
+                "osxuniversal"
+            ]
+            }
+    ]
+}
+`;
+
+function readmeRealRobot(
+  studentName: string | null,
+  included: StudentUnit[],
+  history: StudentUnit[],
+  skeletonClasses: string[],
+): string {
+  const lines: string[] = [
+    "# 實機調整說明（上機器人前必讀）",
+    "",
+    "這是由 FRC 7526 課程匯出的 WPILib 2026 專案" +
+      (studentName ? "（學員：" + studentName + "）" : "") +
+      "。骨架與代表程式已用真 WPILib 2026.2.2 + REVLib 2026.0.5 編譯驗證，",
+    "但課程模擬的硬體假設與你的真機器人一定有出入，逐項核對下面清單再上電。",
+    "",
+    "## 匯出內容",
+    "",
+  ];
+  if (included.length > 0) {
+    lines.push("已嵌入的學員程式（同名類別取最後一課版本）：", "");
+    for (const unit of included) {
+      lines.push("- `" + unit.className + "` ← 課次 `" + unit.lessonId + "`");
+    }
+    lines.push("");
+  } else {
+    lines.push("尚無學員程式，全部為 TODO 骨架；完成課程後重新匯出即可嵌入。", "");
+  }
+  if (history.length > 0) {
+    lines.push(
+      "較早的同名版本保存在 `docs/student-history/`（.txt，不參與編譯），",
+      "想保留的邏輯請自行搬回正式子系統檔：",
+      "",
+    );
+    for (const unit of history) {
+      lines.push(
+        "- `docs/student-history/" + unit.lessonId + "-" + unit.className + ".java.txt`",
+      );
+    }
+    lines.push("");
+  }
+  if (skeletonClasses.length > 0) {
+    lines.push(
+      "以下子系統尚無學員程式，使用 TODO 骨架：" +
+        skeletonClasses.map((c) => "`" + c + "`").join("、") +
+        "。",
+      "",
+    );
+  }
+  lines.push(
+    "## 1. CAN ID 與馬達型號",
+    "",
+    "課程假設：左底盤 SparkMax(1)、右底盤 SparkMax(2)、intake SparkMax(3)、",
+    "indexer SparkMax(4)、flywheel SparkMax(5)。實機請用 REV Hardware Client",
+    "逐一確認每顆 SparkMax 的 CAN ID 與韌體版本，並同步改程式中的數字。",
+    "",
+    "- `new SparkMax(id, MotorType.kBrushless)`：NEO/NEO 550 等無刷馬達用",
+    "  `kBrushless`；CIM/Mini CIM 等有刷馬達必須改 `kBrushed`，寫錯會損壞馬達。",
+    "- 若底盤是 TalonFX/Kraken（CTRE），需改用 Phoenix 6 vendordep 與",
+    "  `TalonFX` 類別，SparkMax 程式不能直接套用。",
+    "- 右側底盤反轉：`DifferentialDrive` 不會自動反轉右側。骨架用",
+    "  `rightMotor.setInverted(true)`（REVLib 2026 已標 deprecated，建議改",
+    "  `SparkMaxConfig` 的 `inverted(true)` + `configure(...)`）；依實際齒輪箱",
+    "  方向確認，架高機器人低速測試前進方向是否正確。",
+    "- 設定電流限制（`smartCurrentLimit`）與 idle mode（煞車/滑行），",
+    "  避免跳閘與機構下垂；數值依機構負載調整，不要照抄範例。",
+    "",
+    "## 2. 感測器接線",
+    "",
+    "- `Encoder(0, 1)` 是 roboRIO DIO 0/1 通道的外部編碼器；確認 A/B 相接線、",
+    "  方向（前進時 `getDistance()` 應增加，否則 `setReverseDirection(true)`",
+    "  或交換 A/B），並依輪徑、齒比、每圈脈衝數重算 `setDistancePerPulse`。",
+    "  若改用 NEO 內建編碼器，改讀 `sparkMax.getEncoder()`：`getPosition()`",
+    "  單位是馬達轉數、`getVelocity()` 單位是 RPM，都要乘齒比換算。",
+    "- `DigitalInput(2)` 球感測：確認 DIO 通道與極性。多數光電感測器遮斷時",
+    "  `get()` 回傳 false，骨架 `hasBall()` 已取反；上電後用手遮斷驗證",
+    "  SmartDashboard 的 HasBall 是否正確翻轉。",
+    "- 限位開關、類比感測器等課程未用到的感測器，實機有裝就要補讀取與保護邏輯。",
+    "",
+    "## 3. 陀螺儀",
+    "",
+    "- 課程用 `ADIS16470_IMU`（SPI 介面，`getAngle()` 逆時針為正）。",
+    "  若實機是 navX、Pigeon 2 或 ADIS16448，需換對應 vendordep 與類別，",
+    "  並確認正負方向與安裝軸向（yaw 軸朝上/朝下會翻轉正負）。",
+    "- 開機校準期間機器人必須靜止；`reset()` 的時機放在 autonomousInit 或",
+    "  按鈕綁定，不要每 tick 重置。",
+    "",
+    "## 4. Limelight",
+    "",
+    "- 程式讀 NetworkTables 表 `limelight` 的 `tx`/`ty`/`tv`",
+    "  （`getDouble(0.0)` 預設值必填）。若 Limelight 改名（例如",
+    "  `limelight-front`），程式中的表名要同步改；多顆 Limelight 各用不同表名。",
+    "- 確認 Limelight pipeline、曝光、LED 模式與安裝角度；`ty` 換算距離的",
+    "  公式依實際安裝高度/仰角重新校準，不要照抄課程常數。",
+    "- `tv` 為 0（無目標）時不要用 tx/ty 做控制，先寫好無目標時的行為。",
+    "",
+    "## 5. 控制參數",
+    "",
+    "- PID 增益、飛輪前饋（電壓/RPM）、容差都是模擬值，實機必須重新調校：",
+    "  從低增益開始、架高或限流測試、看 SmartDashboard 曲線逐步加大。",
+    "- `SmartDashboard.getNumber(key, default)` 第二參數是預設值必填；",
+    "  課程情境注入的 TargetRpm/TargetDistance 等，實機改由儀表板或常數提供。",
+    "",
+    "## 6. 建置與部署到 roboRIO（概要）",
+    "",
+    "1. 安裝 WPILib 2026 VS Code（含 JDK 17 與 GradleRIO 工具鏈）。",
+    "2. 本 zip 不含 Gradle wrapper（`gradlew`）：用 WPILib VS Code 開啟此資料夾，",
+    "   或在已安裝 Gradle 的環境執行 `gradle wrapper` 產生 wrapper 後再建置。",
+    "   （或先用 WPILib 範本建立空專案，再把本專案的 `src/`、`vendordeps/`、",
+    "   `build.gradle` 覆蓋過去。）",
+    "3. 確認 `.wpilib/wpilib_preferences.json` 的 `teamNumber` 為 7526",
+    "   （或你的隊號），roboRIO 已刷 2026 映像檔且網路可達",
+    "   （USB 或隊伍 Wi-Fi，`roboRIO-7526-FRC.local`）。",
+    "4. 先桌面編譯：`./gradlew build`（或 WPILib: Build Robot Code），",
+    "   修完編譯錯誤再部署；可用 `./gradlew simulateJava` 先跑模擬 GUI。",
+    "5. 部署：`./gradlew deploy`（或 WPILib: Deploy Robot Code）。",
+    "6. 開 Driver Station，確認 Robot Code 綠燈、無 CAN 錯誤訊息；",
+    "   第一次 Enable 前架高機器人、機構周圍淨空、低速逐一測試每個子系統，",
+    "   方向錯誤立刻 Disable。",
+    "",
+    "## 7. 安全提醒",
+    "",
+    "- 第一次上電逐一子系統測試，不要一次全部接完才 Enable。",
+    "- 飛輪/射手機構測試時前方淨空，戴護目鏡；自動模式先在架高狀態驗證。",
+    "- 程式改完先 commit 到 Git，再部署，方便出問題時回復上一版。",
+    "",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * 組裝完整 WPILib 專案檔案清單。
+ * @param codes lessonId -> 學員程式原文
+ * @param studentName 學員姓名（選填，寫入 README）
+ */
+export function buildWpilibProjectFiles(
+  codes: Record<string, string>,
+  studentName?: string,
+): WpilibProjectFile[] {
+  const safeCodes: Record<string, string> =
+    codes && typeof codes === "object" ? codes : {};
+  const name =
+    typeof studentName === "string" && studentName.trim() !== ""
+      ? sanitizeForComment(studentName)
+      : null;
+  const units = collectUnits(safeCodes);
+
+  // 同名類別：最後一課（課程順序）勝出，其餘進 history。
+  const winnerByClass = new Map<string, StudentUnit>();
+  for (const unit of units) winnerByClass.set(unit.className, unit);
+  const included = units.filter((u) => winnerByClass.get(u.className) === u);
+  const history = units.filter((u) => winnerByClass.get(u.className) !== u);
+
+  const files: WpilibProjectFile[] = [
+    { path: "build.gradle", content: buildGradle() },
+    { path: "settings.gradle", content: settingsGradle() },
+    { path: ".gitignore", content: gitignore() },
+    { path: ".wpilib/wpilib_preferences.json", content: wpilibPreferences() },
+    { path: "vendordeps/REVLib.json", content: REVLIB_VENDORDEP_JSON },
+    { path: "src/main/deploy/.gitkeep", content: "" },
+  ];
+
+  const includedByClass = new Map(included.map((u) => [u.className, u]));
+
+  // Main / Robot / RobotContainer：學員版優先，否則骨架。
+  const mainUnit = includedByClass.get("Main");
+  files.push({
+    path: "src/main/java/frc/robot/Main.java",
+    content: mainUnit
+      ? withPackage(mainUnit.code, "frc.robot", ["來源課次：" + mainUnit.lessonId])
+      : mainJava(),
+  });
+  const robotUnit = includedByClass.get("Robot");
+  files.push({
+    path: "src/main/java/frc/robot/Robot.java",
+    content: robotUnit
+      ? withPackage(robotUnit.code, "frc.robot", ["來源課次：" + robotUnit.lessonId])
+      : robotJava(),
+  });
+
+  // 子系統：學員版 + 核心三子系統骨架補齊。
+  const subsystemClasses: string[] = [];
+  const skeletonClasses: string[] = [];
+  for (const cls of CORE_SUBSYSTEMS) {
+    subsystemClasses.push(cls);
+    if (!includedByClass.has(cls)) skeletonClasses.push(cls);
+  }
+  for (const unit of included) {
+    if (ROOT_CLASSES.includes(unit.className)) continue;
+    if (!subsystemClasses.includes(unit.className)) {
+      subsystemClasses.push(unit.className);
+    }
+  }
+  for (const cls of subsystemClasses) {
+    const unit = includedByClass.get(cls);
+    let content: string;
+    if (!unit) {
+      content = skeletonSubsystem(cls);
+    } else if (unit.isFragment) {
+      content = fragmentToClass(unit);
+    } else {
+      content = withPackage(unit.code, "frc.robot.subsystems", [
+        "來源課次：" + unit.lessonId + "（學員程式原文，僅 package 行正規化）",
+      ]);
+    }
+    files.push({
+      path: "src/main/java/frc/robot/subsystems/" + cls + ".java",
+      content,
+    });
+  }
+
+  const containerUnit = includedByClass.get("RobotContainer");
+  files.push({
+    path: "src/main/java/frc/robot/RobotContainer.java",
+    content: containerUnit
+      ? withPackage(containerUnit.code, "frc.robot", [
+          "來源課次：" + containerUnit.lessonId,
+        ])
+      : robotContainerJava(subsystemClasses),
+  });
+
+  for (const unit of history) {
+    files.push({
+      path:
+        "docs/student-history/" + unit.lessonId + "-" + unit.className + ".java.txt",
+      content:
+        "// 來源課次：" +
+        unit.lessonId +
+        "（同名類別 " +
+        unit.className +
+        " 的較早版本，原文保存，不參與編譯）\n" +
+        unit.code.replace(/\s+$/, "") +
+        "\n",
+    });
+  }
+
+  files.push({
+    path: "README-實機調整.md",
+    content: readmeRealRobot(name, included, history, skeletonClasses),
+  });
+
+  return files;
+}
+
+// ---- 最小 store-only zip 產生器（無壓縮、無第三方依賴）----
+// ZIP 格式：local file header + 原始資料（method 0）、central directory、
+// end of central directory。檔名以 UTF-8 寫入並設定 general purpose bit 11，
+// 中文檔名（README-實機調整.md）在現代解壓工具可正確顯示。
+
+const CRC32_TABLE: Uint32Array = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+export function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function dosDateTime(date: Date): { time: number; day: number } {
+  const year = Math.min(2107, Math.max(1980, date.getFullYear()));
+  const day =
+    ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  const time =
+    (date.getHours() << 11) |
+    (date.getMinutes() << 5) |
+    Math.floor(date.getSeconds() / 2);
+  return { time, day };
+}
+
+/** 把檔案清單打包成 zip bytes（store-only）。路徑用 / 分隔，不可為絕對路徑。 */
+export function buildZipBytes(files: WpilibProjectFile[]): Uint8Array {
+  const encoder = new TextEncoder();
+  const { time, day } = dosDateTime(new Date());
+  const chunks: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBytes = encoder.encode(file.path.replace(/^\/+/, ""));
+    const data = encoder.encode(file.content);
+    const crc = crc32(data);
+
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true); // local file header signature
+    local.setUint16(4, 20, true); // version needed
+    local.setUint16(6, 0x0800, true); // flags: UTF-8 檔名
+    local.setUint16(8, 0, true); // method: store
+    local.setUint16(10, time, true);
+    local.setUint16(12, day, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true); // compressed size
+    local.setUint32(22, data.length, true); // uncompressed size
+    local.setUint16(26, nameBytes.length, true);
+    local.setUint16(28, 0, true); // extra length
+    chunks.push(new Uint8Array(local.buffer), nameBytes, data);
+
+    const dir = new DataView(new ArrayBuffer(46));
+    dir.setUint32(0, 0x02014b50, true); // central directory signature
+    dir.setUint16(4, 20, true); // version made by
+    dir.setUint16(6, 20, true); // version needed
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint16(10, 0, true);
+    dir.setUint16(12, time, true);
+    dir.setUint16(14, day, true);
+    dir.setUint32(16, crc, true);
+    dir.setUint32(20, data.length, true);
+    dir.setUint32(24, data.length, true);
+    dir.setUint16(28, nameBytes.length, true);
+    // 30..41: extra/comment/disk/attrs 皆 0
+    dir.setUint32(42, offset, true); // local header offset
+    central.push(new Uint8Array(dir.buffer), nameBytes);
+
+    offset += 30 + nameBytes.length + data.length;
+  }
+
+  const centralSize = central.reduce((sum, c) => sum + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); // end of central directory
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+
+  const total = offset + centralSize + 22;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const chunk of [...chunks, ...central, new Uint8Array(end.buffer)]) {
+    out.set(chunk, pos);
+    pos += chunk.length;
+  }
+  return out;
+}
+
+/**
+ * 在瀏覽器下載完整 WPILib 專案 zip。
+ * @returns 實際打包的檔案清單（方便 UI 顯示/測試）
+ */
+export function downloadWpilibProject(
+  codes: Record<string, string>,
+  studentName?: string,
+  filename?: string,
+): WpilibProjectFile[] {
+  if (typeof document === "undefined" || typeof URL === "undefined") {
+    throw new Error("downloadWpilibProject 只能在瀏覽器環境呼叫");
+  }
+  const files = buildWpilibProjectFiles(codes, studentName);
+  const bytes = buildZipBytes(files);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], {
+    type: "application/zip",
+  });
+  const url = URL.createObjectURL(blob);
+  const safeName =
+    typeof filename === "string" && filename.trim() !== ""
+      ? filename.trim()
+      : "frc-7526-wpilib-project.zip";
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = safeName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return files;
+}

@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
 import { ROBOT_TASKS } from "../../lib/robot-sim";
 import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
-import { ROBOT_EXPORT_LESSONS } from "../../lib/robot-export";
+import { WPILIB_LESSON_ORDER } from "../../lib/wpilib-export";
 import { useProfile } from "../../context/ProfileContext";
 import { CertificateCard } from "../../components/certificate-card";
 
@@ -44,8 +44,8 @@ export default function LearnIndex() {
   const isPassed = (lessonId: string) => Boolean(byLesson[lessonId]?.passed);
   const doneCount = LESSONS.filter((l) => isPassed(l.id)).length;
   const pct = Math.round((doneCount / LESSONS.length) * 100);
-  const exportReadyCount = ROBOT_EXPORT_LESSONS.filter(
-    (l) => byLesson[l.id]?.passedCode,
+  const exportReadyCount = WPILIB_LESSON_ORDER.filter(
+    (id) => byLesson[id]?.passedCode,
   ).length;
   const continueLesson =
     (currentLessonId && getLesson(currentLessonId)) ||
@@ -58,7 +58,7 @@ export default function LearnIndex() {
         <h1 className="text-2xl font-bold">實戰主線：組裝你的機器人</h1>
         <p className="text-sm text-muted-foreground">
           5 個階段、20 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人。階段一判題驗收，課
-          6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，隨時可在第 20 課匯出 Java 程式（未通過的課以待完成標示）。
+          6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，隨時可在第 20 課匯出完整 WPILib 專案 zip（未通過的課以骨架標示）。
         </p>
       </div>
 
@@ -131,19 +131,19 @@ export default function LearnIndex() {
         </div>
         <div className="rounded-xl border p-3 text-sm">
           <p className="font-medium">
-            可匯出的機器人程式：已累積 {exportReadyCount} / {ROBOT_EXPORT_LESSONS.length} 課
+            可匯出的機器人程式：已累積 {exportReadyCount} / {WPILIB_LESSON_ORDER.length} 課
             （第 6–20 課模擬驗收通過的程式）
           </p>
           <p className="mt-1 text-muted-foreground">
-            {exportReadyCount === ROBOT_EXPORT_LESSONS.length
-              ? "全部累積完成，可以匯出完整的 Robot.java。"
-              : "不用等全部完成：現在就能先匯出目前累積的版本，尚未通過的課會以待完成標示，之後通過再重新匯出補上。"}
+            {exportReadyCount === WPILIB_LESSON_ORDER.length
+              ? "全部累積完成，可以匯出完整的 WPILib 專案。"
+              : "不用等全部完成：現在就能先匯出目前累積的版本，尚未通過的課會以骨架標示，之後通過再重新匯出補上。"}
           </p>
           <Link
             to="/learn/ir-4"
             className="mt-2 inline-block rounded-xl border px-4 py-2 text-sm font-medium"
           >
-            前往匯出 Robot.java（第 20 課）→
+            前往匯出 WPILib 專案（第 20 課）→
           </Link>
         </div>
         {continueLesson ? (
@@ -155,7 +155,7 @@ export default function LearnIndex() {
           </Link>
         ) : (
           <p className="text-sm font-medium text-green-700">
-            20 課全部完成！到第 20 課匯出你的 Robot.java。
+            20 課全部完成！到第 20 課匯出你的完整 WPILib 專案。
             <Link to="/learn/ir-4" className="ml-2 text-blue-600 underline">
               前往匯出
             </Link>

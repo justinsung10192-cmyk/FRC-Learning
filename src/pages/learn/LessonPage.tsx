@@ -1,14 +1,26 @@
 // 單一課程（實戰主線）：概念 content/details、測驗、驗收任務卡。
-// 課 1-5 判題驗收（rb- 題，全部 AC 完成該課）；課 6-20 模擬驗收
-// （學員 Java 子集 calculate 經 Worker 隔離執行，每 20ms tick 驅動 robot-sim 任務）。
+// 課 1-5 判題驗收（rb- 題，全部 AC 完成該課）；課 6-20 行為判題驗收
+// （學員寫 WPILib 風格子系統 Java，starter 來自 harness-starters 單一來源；
+// 送出先打 POST /api/sim/run 伺服器真編譯，mode fallback 時改走瀏覽器
+// 備援 Worker 執行同一情境，模式徽章明示）。
 // 每次驗收嘗試 PUT /api/robot-code，通過再 POST /api/progress completed=true；
-// 進頁載入自己的 robot-code 還原程式與通過徽章。課 20 可匯出 Robot.java。
+// 進頁載入自己的 robot-code 還原程式與通過徽章（舊 calculate 版不還原）。
+// 課 20 可匯出完整 WPILib 專案 zip。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getLesson, getStage, LESSONS, type Lesson } from "../../data/robot-course";
-import { ROBOT_TASKS, type RobotSimState, type RobotTask } from "../../lib/robot-sim";
-import { StudentCodeRunner, transpileStudentJava } from "../../lib/sim-code";
-import { buildRobotExport, ROBOT_EXPORT_LESSONS } from "../../lib/robot-export";
+import { ROBOT_TASKS, type RobotTask } from "../../lib/robot-sim";
+import { HARNESS_STARTERS } from "../../data/harness-starters";
+import {
+  isLegacyCalculateCode,
+  runHarnessFallback,
+  type SimRunResult,
+  type SimTrajectoryFrame,
+} from "../../lib/harness-fallback";
+import {
+  downloadWpilibProject,
+  WPILIB_LESSON_ORDER,
+} from "../../lib/wpilib-export";
 import {
   fetchMyRobotCode,
   formatMetrics,
@@ -25,7 +37,7 @@ import {
   type JudgeResultLike,
 } from "../../components/judge-help";
 import { clearDraft, loadDraft, saveDraft } from "../../lib/code-draft";
-import { apiGet, apiPost } from "../../lib/api";
+import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 
 const DETAIL_KINDS: Record<string, string> = {
@@ -574,12 +586,146 @@ function JudgeSection({
   );
 }
 
-// ---------- 課 6-20 模擬驗收 ----------
+// ---------- 課 6-20 行為判題驗收 ----------
 
-interface SimResult {
-  passed: boolean;
-  message: string;
-  metrics?: Record<string, number>;
+const FALLBACK_REASON_TEXT: Record<string, string> = {
+  not_configured: "伺服器未設定",
+  rate_limited: "伺服器限流（5 秒一次），等幾秒再送出可走伺服器真編譯",
+  unreachable: "伺服器連不上",
+  server_error: "伺服器回應錯誤",
+  bad_response: "伺服器回應格式異常",
+  not_logged_in: "未登入練習",
+};
+
+function modeBadgeText(result: SimRunResult): string {
+  if (result.mode === "server") return "伺服器真編譯";
+  const reason = result.reason
+    ? FALLBACK_REASON_TEXT[result.reason] || result.reason
+    : "";
+  return "瀏覽器備援" + (reason ? "（" + reason + "）" : "");
+}
+
+// 軌跡重播繪圖：沿用 robot-sim 場地風格（深綠場地、藍隊機器人、橘色車頭）。
+// 座標為 harness 慣例（x 東、y 北、headingDeg 逆時針正），畫面 y 向下故翻轉。
+function drawTrajectoryFrame(
+  canvas: HTMLCanvasElement,
+  trajectory: SimTrajectoryFrame[],
+  index: number,
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.fillStyle = "#16261a";
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.10)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 40; x < w; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let y = 40; y < h; y += 40) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(226, 232, 240, 0.45)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+  if (trajectory.length === 0) {
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("尚無軌跡（程式編譯失敗或未執行）", w / 2, h / 2);
+    return;
+  }
+  let minX = -0.5;
+  let maxX = 0.5;
+  let minY = -0.5;
+  let maxY = 0.5;
+  for (const f of trajectory) {
+    minX = Math.min(minX, f.x);
+    maxX = Math.max(maxX, f.x);
+    minY = Math.min(minY, f.y);
+    maxY = Math.max(maxY, f.y);
+  }
+  const pad = 0.4;
+  minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+  const top = 24;
+  const bottom = h - 40;
+  const scale = Math.min(
+    (w - 60) / Math.max(0.1, maxX - minX),
+    (bottom - top) / Math.max(0.1, maxY - minY),
+  );
+  const ox = 30 + ((w - 60) - scale * (maxX - minX)) / 2;
+  const oy = top + ((bottom - top) - scale * (maxY - minY)) / 2;
+  const px = (x: number) => ox + (x - minX) * scale;
+  const py = (y: number) => oy + (maxY - y) * scale;
+  // 全程軌跡（淡）與已播放軌跡（亮）。
+  const drawPath = (upto: number, style: string, width: number) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    trajectory.slice(0, upto + 1).forEach((f, i) => {
+      if (i === 0) ctx.moveTo(px(f.x), py(f.y));
+      else ctx.lineTo(px(f.x), py(f.y));
+    });
+    ctx.stroke();
+  };
+  drawPath(trajectory.length - 1, "rgba(245, 166, 35, 0.25)", 2);
+  drawPath(index, "rgba(245, 166, 35, 0.9)", 3);
+  const frame = trajectory[Math.min(index, trajectory.length - 1)];
+  const cx = px(frame.x);
+  const cy = py(frame.y);
+  const size = 44;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+  ctx.beginPath();
+  ctx.ellipse(3, 5, size * 0.62, size * 0.42, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.rotate((-frame.headingDeg * Math.PI) / 180);
+  ctx.fillStyle = "#2563eb";
+  ctx.fillRect(-size / 2, -size * 0.38, size, size * 0.76);
+  ctx.fillStyle = "#1f2937";
+  ctx.fillRect(-size / 2 + 3, -size * 0.38 + 3, size - 6, size * 0.76 - 6);
+  ctx.fillStyle = "#0a0a0a";
+  const wx = size * 0.3;
+  const wy = size * 0.34;
+  ctx.fillRect(-wx - 5, -wy - 3, 10, 6);
+  ctx.fillRect(wx - 5, -wy - 3, 10, 6);
+  ctx.fillRect(-wx - 5, wy - 3, 10, 6);
+  ctx.fillRect(wx - 5, wy - 3, 10, 6);
+  ctx.fillStyle = "#f5a623";
+  ctx.beginPath();
+  ctx.moveTo(size / 2 - 2, 0);
+  ctx.lineTo(size / 2 - 12, -6);
+  ctx.lineTo(size / 2 - 12, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // 車上球數（黃球）。
+  const balls = Math.max(0, Math.min(5, Math.round(frame.ballsStored)));
+  for (let i = 0; i < balls; i++) {
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#a16207";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx - (balls - 1) * 11 + i * 22, cy + 34, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // HUD。
+  ctx.fillStyle = "rgba(2, 6, 23, 0.80)";
+  ctx.fillRect(0, h - 26, w, 26);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "13px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(
+    "t " + frame.t.toFixed(1) + "s　位置 (" + frame.x.toFixed(2) + ", " +
+      frame.y.toFixed(2) + ")　朝向 " + frame.headingDeg.toFixed(0) +
+      "°　球 " + Math.round(frame.ballsStored) + "　轉速 " +
+      Math.round(frame.rpm) + " RPM　tx " + frame.tx.toFixed(1) +
+      "°　分數 " + Math.round(frame.score) +
+      (frame.phase ? "　手動" : ""),
+    12,
+    h - 8,
+  );
 }
 
 function SimTaskSection({
@@ -595,79 +741,122 @@ function SimTaskSection({
   record: RobotCodeRecord | null;
   onPassed: () => void;
 }) {
-  const [code, setCode] = useState(task.starter);
+  const starter = HARNESS_STARTERS[lesson.id] ?? task.starter;
+  const [code, setCode] = useState(starter);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<SimResult | null>(null);
+  const [result, setResult] = useState<SimRunResult | null>(null);
   const [saveError, setSaveError] = useState("");
   const [attempts, setAttempts] = useState<number | null>(null);
+  const [legacyNotice, setLegacyNotice] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const statusRef = useRef<HTMLSpanElement | null>(null);
-  const runnerRef = useRef<StudentCodeRunner | null>(null);
-  const stopFlagRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const restoredRef = useRef(false);
   const codeDirtyRef = useRef(false);
 
-  const drawState = useCallback((state: RobotSimState) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    state.draw(ctx, canvas.width, canvas.height);
-    if (statusRef.current) statusRef.current.textContent = state.statusText();
-  }, []);
-
-  // 初始畫面（未執行先看場景）與換課重置；有未送出草稿先還原草稿。
+  // 換課重置；有未送出草稿先還原草稿（舊 calculate 版不還原，提示已改版）。
   useEffect(() => {
     restoredRef.current = false;
     codeDirtyRef.current = false;
-    setCode(loadDraft(`lesson:${lesson.id}:sim`, profileId) ?? task.starter);
+    const draft = loadDraft(`lesson:${lesson.id}:sim`, profileId);
+    if (draft != null && isLegacyCalculateCode(draft)) {
+      setLegacyNotice(true);
+      setCode(starter);
+    } else {
+      setLegacyNotice(false);
+      setCode(draft ?? starter);
+    }
     setError("");
     setResult(null);
     setSaveError("");
     setAttempts(null);
-    drawState(task.create());
+    setReplayIndex(0);
+    setPlaying(false);
     return () => {
-      stopFlagRef.current = true;
-      runnerRef.current?.terminate();
-      runnerRef.current = null;
+      abortRef.current?.abort();
+      abortRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task, drawState]);
+  }, [task]);
 
-  // 還原上次保存的程式與嘗試次數（學員已開始編輯就不覆蓋）。
+  // 還原上次保存的程式與嘗試次數（學員已開始編輯就不覆蓋；
+  // 舊 calculate 版保存程式不還原覆蓋新 starter，提示已改版）。
   useEffect(() => {
     if (!record || restoredRef.current) return;
     restoredRef.current = true;
     setAttempts(record.attempts);
-    // 草稿（未送出編輯）優先於後端保存版，不覆蓋學員寫到一半的程式。
     if (
       record.code &&
       !codeDirtyRef.current &&
       loadDraft(`lesson:${lesson.id}:sim`, profileId) == null
     ) {
-      setCode(record.code);
+      if (isLegacyCalculateCode(record.code)) {
+        setLegacyNotice(true);
+      } else {
+        setCode(record.code);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record]);
 
+  // 畫布：有結果畫軌跡重播，否則畫情境初始畫面。
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (result) {
+      drawTrajectoryFrame(canvas, result.trajectory || [], replayIndex);
+    } else {
+      const state = task.create();
+      const ctx = canvas.getContext("2d");
+      if (ctx) state.draw(ctx, canvas.width, canvas.height);
+    }
+  }, [task, result, replayIndex]);
+
+  // 重播播放：約 0.8 倍速推進（每 50ms 前進 2 幀，幀距 20ms）。
+  useEffect(() => {
+    if (!playing || !result) return;
+    const timer = setInterval(() => {
+      setReplayIndex((prev) => {
+        const last = (result.trajectory || []).length - 1;
+        if (prev >= last) {
+          setPlaying(false);
+          return prev;
+        }
+        return Math.min(last, prev + 2);
+      });
+    }, 50);
+    return () => clearInterval(timer);
+  }, [playing, result]);
+
   const stop = useCallback(() => {
-    stopFlagRef.current = true;
-    runnerRef.current?.terminate();
-    runnerRef.current = null;
+    abortRef.current?.abort();
+    abortRef.current = null;
     setRunning(false);
+    setPlaying(false);
   }, []);
 
   const reset = () => {
     stop();
     setError("");
     setResult(null);
-    drawState(task.create());
+    setReplayIndex(0);
   };
 
-  const saveAttempt = async (passed: boolean, metrics?: Record<string, number>) => {
+  const saveAttempt = async (
+    submittedCode: string,
+    passed: boolean,
+    metrics?: Record<string, number>,
+  ) => {
     if (!profileId) return;
     try {
-      const saved = await putRobotCodeAttempt(lesson.id, code, passed, metrics || null);
+      const saved = await putRobotCodeAttempt(
+        lesson.id,
+        submittedCode,
+        passed,
+        metrics || null,
+      );
       if (saved) setAttempts(saved.attempts);
       setSaveError("");
       if (passed) {
@@ -683,83 +872,79 @@ function SimTaskSection({
 
   const run = async () => {
     if (running) return;
+    const submittedCode = code;
     setError("");
     setResult(null);
     setSaveError("");
-
-    let transpiled;
-    try {
-      transpiled = transpileStudentJava(code);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "程式有問題，請檢查。";
-      setError(msg);
-      void saveAttempt(false);
-      return;
-    }
-    if (transpiled.params.length !== task.sensorNames.length) {
-      setError(
-        "calculate 參數不對，本課簽名是 double calculate(" +
-          task.sensorNames.map((n) => "double " + n).join(", ") +
-          ")。",
-      );
-      void saveAttempt(false);
-      return;
-    }
-    const missing = task.outputFields.filter((f) => !transpiled.fields.includes(f));
-    if (missing.length > 0) {
-      setError("缺少輸出欄位宣告：" + missing.map((f) => "double " + f + " = 0;").join(" "));
-      void saveAttempt(false);
-      return;
-    }
-
-    stop();
-    stopFlagRef.current = false;
-    const runner = new StudentCodeRunner(transpiled.js);
-    runnerRef.current = runner;
+    setPlaying(false);
+    setReplayIndex(0);
     setRunning(true);
-    const state = task.create();
-    drawState(state);
-    const maxTicks = Math.ceil((task.timeoutSec + 5) / 0.02);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      await runner.init();
-      for (let tick = 0; tick < maxTicks; tick++) {
-        if (stopFlagRef.current) break;
-        const tickStart = performance.now();
-        const sensors = state.sensors();
-        const inputs = task.sensorNames.map((n) => sensors[n] ?? 0);
-        const output = await runner.tick(inputs);
-        if (stopFlagRef.current) break;
-        const fields: Record<string, number> = {};
-        task.outputFields.forEach((f) => {
-          fields[f] = output.fields[f] ?? 0;
-        });
-        const step = state.step(fields);
-        drawState(state);
-        if (step.done) {
-          setResult({ passed: step.passed, message: step.message, metrics: step.metrics });
-          void saveAttempt(step.passed, step.metrics);
-          break;
+      let simResult: SimRunResult | null = null;
+      if (profileId) {
+        // 先打伺服器真編譯；mode fallback（未設定/限流/連不上）改走備援。
+        // Worker 回 ok:false 時 apiPost 會丟 ApiError，data 帶 mode 形狀。
+        try {
+          const data = (await apiPost("/api/sim/run", {
+            lessonId: lesson.id,
+            code: submittedCode,
+          })) as SimRunResult;
+          if (data.mode === "server") simResult = data;
+          else if (data.mode === "fallback") {
+            simResult = await runHarnessFallback(task, submittedCode, {
+              signal: controller.signal,
+              reason: data.reason,
+            });
+          }
+        } catch (err) {
+          const data =
+            err instanceof ApiError
+              ? (err.data as SimRunResult | null)
+              : null;
+          if (data && data.mode === "server") {
+            simResult = data;
+          } else if (data && data.mode === "fallback") {
+            simResult = await runHarnessFallback(task, submittedCode, {
+              signal: controller.signal,
+              reason: data.reason,
+            });
+          } else {
+            throw err;
+          }
         }
-        const elapsed = performance.now() - tickStart;
-        if (elapsed < 20) await new Promise((r) => setTimeout(r, 20 - elapsed));
+      } else {
+        simResult = await runHarnessFallback(task, submittedCode, {
+          signal: controller.signal,
+          reason: "not_logged_in",
+        });
       }
+      if (!simResult) throw new Error("驗收回應格式異常，請稍後再試。");
+      if (controller.signal.aborted) return;
+      setResult(simResult);
+      setReplayIndex(0);
+      void saveAttempt(submittedCode, Boolean(simResult.passed), simResult.metrics);
     } catch (err) {
-      if (!stopFlagRef.current) {
-        const msg = err instanceof Error ? err.message : "執行失敗。";
-        setError(msg);
-        void saveAttempt(false);
-      }
+      if (err instanceof Error && err.name === "AbortError") return;
+      const msg = err instanceof Error ? err.message : "驗收失敗，請稍後再試。";
+      setError(msg);
+      void saveAttempt(submittedCode, false);
     } finally {
-      runner.terminate();
-      if (runnerRef.current === runner) runnerRef.current = null;
+      if (abortRef.current === controller) abortRef.current = null;
       setRunning(false);
     }
   };
 
+  const trajectory = result?.trajectory || [];
+  const dashboardEntries = result
+    ? Object.entries(result.dashboard || {})
+    : [];
+
   return (
     <section className="space-y-3 rounded-2xl border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-bold">驗收任務：寫程式控制機器人</h3>
+        <h3 className="text-lg font-bold">驗收任務：寫子系統程式控制機器人</h3>
         {record?.passed && (
           <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
             已通過驗收
@@ -770,8 +955,26 @@ function SimTaskSection({
             已嘗試 {attempts} 次
           </span>
         )}
+        {result && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+              result.mode === "server"
+                ? "bg-blue-100 text-blue-800"
+                : "bg-amber-100 text-amber-800"
+            }`}
+          >
+            {modeBadgeText(result)}
+          </span>
+        )}
       </div>
       <p className="text-sm">{lesson.taskIntro}</p>
+      {legacyNotice && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          驗收已改版：現在寫 WPILib 風格子系統程式（periodic()），方向慣例照真機。
+          你之前的 calculate 版程式未還原覆蓋新範本，請照下方 starter 重新完成；
+          舊版通過紀錄保留。
+        </p>
+      )}
       <div className="rounded-lg bg-slate-50 p-3 text-sm">
         <p className="font-medium">驗收條件</p>
         <p className="mt-1">{task.goal}</p>
@@ -781,8 +984,12 @@ function SimTaskSection({
           ))}
         </ul>
         <p className="mt-2 text-xs text-slate-500">
-          這是 Java 子集即時執行：支援欄位、if / for / while、Math 常用函式；不支援陣列、字串、class
-          與 WPILib 物件。calculate 每 20ms 被呼叫一次，欄位會跨 tick 保存。
+          誠實說明：驗收用的是 harness stub（教學用假 WPILib/REV API），不是真
+          WPILib；寫法與方向慣例照真機（gyro 逆時針正、arcadeDrive zRotation
+          正值向左、搖桿上推為負），程式可匯出真 WPILib 專案，上實機仍需調整
+          CAN ID、馬達與感測器接線。送出優先走伺服器真編譯；伺服器不可用時
+          改走瀏覽器備援（只支援 starter 形狀的子集，不支援陣列/泛型等寫法），
+          模式會以徽章明示。
         </p>
       </div>
 
@@ -792,11 +999,40 @@ function SimTaskSection({
         height={360}
         className="w-full rounded-lg border bg-slate-900"
       />
-      <p className="text-sm text-muted-foreground">
-        <span ref={statusRef} />
-      </p>
+      {result && trajectory.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              if (!playing && replayIndex >= trajectory.length - 1) {
+                setReplayIndex(0);
+              }
+              setPlaying(!playing);
+            }}
+            className="rounded-xl border px-3 py-1 text-sm"
+          >
+            {playing ? "暫停重播" : "播放重播"}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={trajectory.length - 1}
+            value={replayIndex}
+            onChange={(e) => {
+              setPlaying(false);
+              setReplayIndex(Number(e.target.value));
+            }}
+            aria-label="軌跡重播進度"
+            className="min-w-40 flex-1"
+          />
+          <span className="text-xs text-muted-foreground">
+            軌跡 {replayIndex + 1} / {trajectory.length} 幀
+          </span>
+        </div>
+      )}
 
-      <label className="block text-sm font-medium">你的控制程式（Java 子集）</label>
+      <label className="block text-sm font-medium">
+        你的子系統程式（WPILib 風格 Java，邏輯寫在 periodic()）
+      </label>
       <CodeEditor
         value={code}
         onChange={(v) => {
@@ -804,8 +1040,8 @@ function SimTaskSection({
           saveDraft(`lesson:${lesson.id}:sim`, profileId, v);
           setCode(v);
         }}
-        rows={18}
-        label="模擬控制程式編輯器"
+        rows={22}
+        label="子系統程式編輯器"
       />
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -813,7 +1049,7 @@ function SimTaskSection({
           disabled={running}
           className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
-          {running ? "執行中…" : "執行驗收"}
+          {running ? "驗收中…" : "送出驗收"}
         </button>
         <button
           onClick={stop}
@@ -823,14 +1059,15 @@ function SimTaskSection({
           停止
         </button>
         <button onClick={reset} className="rounded-xl border px-4 py-2 text-sm">
-          重置模擬
+          重置結果
         </button>
         <button
           onClick={() => {
             if (window.confirm("還原範本會清掉目前編輯的程式（草稿也會清除），確定嗎？")) {
               codeDirtyRef.current = true;
               clearDraft(`lesson:${lesson.id}:sim`, profileId);
-              setCode(task.starter);
+              setLegacyNotice(false);
+              setCode(starter);
             }
           }}
           className="rounded-xl border px-4 py-2 text-sm"
@@ -840,7 +1077,7 @@ function SimTaskSection({
         <span className="text-xs text-muted-foreground">編輯會自動保存草稿，重新整理不會消失。</span>
         {!profileId && (
           <span className="text-xs text-amber-700">
-            未登入可練習，但驗收結果不會保存；請先建立帳號。
+            未登入可練習（瀏覽器備援），但驗收結果不會保存；請先建立帳號。
           </span>
         )}
       </div>
@@ -848,19 +1085,32 @@ function SimTaskSection({
       {saveError && <p className="text-sm text-red-600">{saveError}</p>}
       {result && (
         <div
-          className={`rounded-lg p-3 text-sm font-medium ${
+          className={`space-y-2 rounded-lg p-3 text-sm ${
             result.passed ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800"
           }`}
         >
-          <p>
+          <p className="font-medium">
             {result.passed ? "通過驗收！" : "未通過。"}
             {result.message}
+            <span className="ml-2 rounded-full bg-white/70 px-2 py-0.5 text-xs font-bold">
+              {modeBadgeText(result)}
+            </span>
           </p>
-          {result.metrics && (
-            <p className="mt-1 font-normal">表現：{formatMetrics(result.metrics)}</p>
+          {result.metrics && Object.keys(result.metrics).length > 0 && (
+            <p>表現：{formatMetrics(result.metrics)}</p>
+          )}
+          {result.assertions && result.assertions.length > 0 && (
+            <ul className="space-y-1">
+              {result.assertions.map((a, i) => (
+                <li key={i} className={a.passed ? "" : "font-medium"}>
+                  {a.passed ? "✓" : "✗"} {a.name}
+                  <span className="text-slate-600"> — {a.detail}</span>
+                </li>
+              ))}
+            </ul>
           )}
           {result.passed && lesson.number < 20 && (
-            <p className="mt-1 font-normal">
+            <p>
               <Link
                 to={`/learn/${LESSONS[lesson.number]?.id}`}
                 className="font-medium text-blue-700 underline"
@@ -869,6 +1119,45 @@ function SimTaskSection({
               </Link>
             </p>
           )}
+          <details className="rounded-lg border bg-white/60 p-3 text-slate-700">
+            <summary className="cursor-pointer font-medium">除錯面板</summary>
+            {result.compileError && (
+              <div className="mt-2">
+                <p className="font-medium text-red-700">編譯錯誤</p>
+                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+                  {result.compileError}
+                </pre>
+              </div>
+            )}
+            {dashboardEntries.length > 0 && (
+              <div className="mt-2">
+                <p className="font-medium">Dashboard 數值</p>
+                <ul className="mt-1 grid gap-x-4 sm:grid-cols-2">
+                  {dashboardEntries.map(([k, v]) => (
+                    <li key={k} className="font-mono text-xs">
+                      {k} = {typeof v === "number" ? Number(v.toFixed(4)) : String(v)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {result.log && result.log.length > 0 && (
+              <div className="mt-2">
+                <p className="font-medium">程式輸出（log）</p>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+                  {result.log.join("\n")}
+                </pre>
+              </div>
+            )}
+            {!result.compileError &&
+              dashboardEntries.length === 0 &&
+              (!result.log || result.log.length === 0) && (
+                <p className="mt-2 text-slate-500">
+                  無編譯錯誤、Dashboard 數值與程式輸出。用 SmartDashboard.putNumber
+                  或 System.out.println 可以在這裡看到除錯資訊。
+                </p>
+              )}
+          </details>
         </div>
       )}
       <details className="rounded-lg border p-3 text-sm">
@@ -886,7 +1175,7 @@ function SimTaskSection({
   );
 }
 
-// ---------- 課 20 匯出 ----------
+// ---------- 課 20 匯出完整 WPILib 專案 ----------
 
 function ExportSection({ profileId, studentName }: { profileId: string | null; studentName?: string }) {
   const [busy, setBusy] = useState(false);
@@ -900,7 +1189,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
       .then((summary) => {
         if (cancelled) return;
         setDoneCount(
-          ROBOT_EXPORT_LESSONS.filter((l) => summary.byLesson[l.id]?.passedCode).length,
+          WPILIB_LESSON_ORDER.filter((id) => summary.byLesson[id]?.passedCode).length,
         );
       })
       .catch(() => {
@@ -924,17 +1213,8 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
       summary.records.forEach((r) => {
         if (r.passedCode) codes[r.lessonId] = r.passedCode;
       });
-      setDoneCount(ROBOT_EXPORT_LESSONS.filter((l) => codes[l.id]).length);
-      const java = buildRobotExport(codes, studentName);
-      const blob = new Blob([java], { type: "text/x-java-source;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "Robot.java";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      setDoneCount(WPILIB_LESSON_ORDER.filter((id) => codes[id]).length);
+      downloadWpilibProject(codes, studentName);
     } catch (err) {
       setError("匯出失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
     } finally {
@@ -944,19 +1224,23 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
-      <h3 className="text-lg font-bold">匯出你的機器人程式</h3>
+      <h3 className="text-lg font-bold">匯出你的完整 WPILib 專案</h3>
       <p className="text-sm">
-        把第 6–20 課通過驗收的程式組裝成一份完整 Java 程式（Robot.java，含子系統類別與
-        RobotContainer 骨架，各課邏輯以註解標明課次）。尚未通過的課會以 TODO 標示，完成後重新匯出即可補上。
+        把第 6–20 課通過驗收的子系統程式嵌入完整 WPILib 2026 專案
+        （build.gradle、settings.gradle、vendordeps、Main / Robot /
+        RobotContainer / subsystems/*），下載成 zip。同名類別以最後一課版本為
+        正式檔、較早版本保存在 docs/student-history/；尚未通過的課以骨架標示，
+        完成後重新匯出即可補上。上實機前請依 zip 內的 README-實機調整.md
+        調整 CAN ID、馬達型號、感測器接線、陀螺儀與 Limelight 名稱。
         {doneCount != null &&
-          ` 目前已通過 ${doneCount} / ${ROBOT_EXPORT_LESSONS.length} 課模擬驗收。`}
+          ` 目前已通過 ${doneCount} / ${WPILIB_LESSON_ORDER.length} 課模擬驗收。`}
       </p>
       <button
         onClick={download}
         disabled={busy}
         className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
       >
-        {busy ? "匯出中…" : "下載 Robot.java"}
+        {busy ? "匯出中…" : "下載 WPILib 專案 (.zip)"}
       </button>
       {error && <p className="text-sm text-red-600">{error}</p>}
     </section>

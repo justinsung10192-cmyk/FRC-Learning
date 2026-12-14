@@ -1,0 +1,36 @@
+package frc.robot.subsystems;
+
+// sensors-4 wrong 測試程式（harness 行為判題）
+import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.SparkLowLevel.MotorType;
+import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.wpilibj.drive.DifferentialDrive;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import edu.wpi.first.networktables.NetworkTable;
+import edu.wpi.first.networktables.NetworkTableInstance;
+
+public class RobotProgram extends SubsystemBase {
+  private final SparkMax leftMotor = new SparkMax(1, MotorType.kBrushless);
+  private final SparkMax rightMotor = new SparkMax(2, MotorType.kBrushless);
+  private final DifferentialDrive drive = new DifferentialDrive(leftMotor, rightMotor);
+  private final SparkMax indexerMotor = new SparkMax(4, MotorType.kBrushless);
+  private final SparkMax flywheelMotor = new SparkMax(5, MotorType.kBrushless);
+  private final NetworkTable limelight =
+      NetworkTableInstance.getDefault().getTable("limelight");
+
+  public RobotProgram() {
+    // DifferentialDrive 不會自動反轉右側：右側齒輪箱鏡像安裝，必須反轉右馬達
+    // （setInverted 在 REVLib 2026 已 deprecated 但可編譯；真機建議改用 SparkMaxConfig.inverted(true)）
+    rightMotor.setInverted(true);
+  }
+
+  @Override
+  public void periodic() {
+    drive.arcadeDrive(0, 0, false);
+    double targetRpm = SmartDashboard.getNumber("TargetRpm", 3500);
+    double error = targetRpm - flywheelMotor.getEncoder().getVelocity();
+    flywheelMotor.setVoltage(MathUtil.clamp(targetRpm / 473 + error * 0.004, 0, 12));
+    indexerMotor.set(Math.abs(error) <= 50 ? 0.8 : 0);
+  }
+}

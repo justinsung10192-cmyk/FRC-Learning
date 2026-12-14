@@ -5,22 +5,26 @@
 //   因此本檔可被 Node 直接載入測試（Node >= 22.18 型別剝離，見
 //   scripts/test-robot-course.mjs 檔頭），也可進前端 bundle。
 // - 參考解不在本檔（放 scripts/robot-reference.mjs），避免進 UI bundle。
-// - tick 固定 20ms；學員 calculate 每 tick 被呼叫一次，輸出寫入欄位，
-//   前端/runner 把 outputFields 的欄位值組成 output 傳給 step()。
+// - tick 固定 20ms；學員寫 WPILib 風格子系統 periodic()，伺服器模式真編譯、
+//   瀏覽器備援（src/lib/harness-fallback.ts）把裝置輸出映射成 outputFields
+//   傳給 step()。本檔 starter/sensorNames/outputFields 是內部物理映射與
+//   測試夾具，學員看到的 starter 來自 server/harness/starters（單一來源）。
 // - 物理簡化但行為真實：馬達一階慣性（時間常數）、左右馬達小偏差、
 //   轉向角速度上限、斜坡擾動（課 10）等，皆寫明於各課 apiDoc/goal。
-// - 方向慣例（全課程一致）：turn / joyX 正值 = 向右（順時針）轉；
-//   headingError / tx 正值 = 目標在右邊；gyroDeg 順時針為正、正規化到 -180..180。
+// - 方向慣例：學員介面照真 WPILib（gyro 逆時針正、arcadeDrive zRotation
+//   正值向左、Xbox getLeftY 上推為負、tx 正值目標在右邊、Dashboard
+//   HeadingError 正值目標在左邊）；本檔內部物理仍用舊慣例（turn 順時針正、
+//   headingError 目標在右邊為正、gyroDeg 順時針正），換算在 harness-fallback。
 
 export const ROBOT_TICK_SEC = 0.02;
 
 export interface RobotTask {
   lessonId: string;
   goal: string; // 驗收條件（顯示）
-  apiDoc: string[]; // calculate 參數/輸出說明（繁中，含常數）
-  sensorNames: string[]; // calculate 參數順序
-  outputFields: string[]; // 學員寫入的欄位（starter 需宣告）
-  starter: string; // Java 子集骨架，TODO 標示，不給答案
+  apiDoc: string[]; // 子系統 API 說明（繁中，含常數與方向慣例）
+  sensorNames: string[]; // 內部物理感測名稱（備援映射用）
+  outputFields: string[]; // 內部物理輸出欄位（備援映射用）
+  starter: string; // 內部測試夾具（舊 calculate 骨架）；學員 starter 見 harness-starters
   hint: string;
   timeoutSec: number;
   create(): RobotSimState;
@@ -203,12 +207,11 @@ const lesson6: RobotTask = {
   lessonId: "wpilib-2",
   goal: "讓機器人直行 3 公尺，停在目標線 ±0.15 公尺內並穩定停下（限時 10 秒）。衝出練習區（超過 5m 或倒退超過 1m）直接失敗。",
   apiDoc: [
-    "calculate(distanceToTarget, speed)：每 20ms 呼叫一次",
-    "distanceToTarget：離目標線還剩幾公尺（正值在目標前方、負值已衝過頭），起始 3.0",
-    "speed：目前前進速度（m/s，正值向前）",
-    "把輸出寫進欄位 leftPower、rightPower（-1～1，正值向前；1 約等於穩態 3 m/s）",
-    "馬達有慣性：power 歸零後還會滑行一段才停；左右馬達有約 ±0.5% 小偏差，同輸出會微微偏航（本課驗收只看前進距離）",
-    "驗收：|distanceToTarget| ≤ 0.15 且 |speed| < 0.08 m/s 持續 0.5 秒"
+    "DriveSubsystem.periodic() 每 20ms 被呼叫一次；目標距離由 SmartDashboard.getNumber(\"TargetDistance\", 3) 讀取（3 公尺）",
+    "encoder.getDistance() 已走公尺、encoder.getRate() 速度 m/s（starter 已 setDistancePerPulse 換算）",
+    "輸出：leftMotor.set(power) / rightMotor.set(power)（-1~1，正值向前，1 約穩態 3 m/s）；右馬達須 setInverted(true)（starter 建構子已做），DifferentialDrive 不會自動反轉右側",
+    "馬達有慣性：power 歸零後還會滑行；左右馬達有約 ±0.5% 小偏差，同輸出會微微偏航（本課驗收只看前進距離）",
+    "驗收：停在目標 ±0.15 公尺內且速度 < 0.08 m/s 持續 0.5 秒；衝出 -1..5m 失敗"
   ],
   sensorNames: ["distanceToTarget", "speed"],
   outputFields: ["leftPower", "rightPower"],
@@ -222,7 +225,7 @@ double calculate(double distanceToTarget, double speed) {
   // TODO 3：把 power 夾在 -1～1 之間，寫入 leftPower 與 rightPower
   return 0;
 }`,
-  hint: "比例控制就夠：power 約 distanceToTarget × 0.5（夾在 ±0.8 左右），接近目標自動減速；再減一點 speed × 0.1 當煞車預判，抵銷慣性滑行。一直給固定 power 不停，會衝出練習區失敗。",
+  hint: "比例控制就夠：error = TargetDistance - encoder.getDistance()，power 約 error * 0.55 - encoder.getRate() * 0.12（夾 ±0.85），左右馬達給相同輸出。一直給固定 power 不停，會衝出練習區失敗。",
   timeoutSec: 10,
   create(): RobotSimState {
     const d = makeDrive(0, 0);
@@ -300,14 +303,13 @@ const L7_REACH_M = 0.35;
 
 const lesson7: RobotTask = {
   lessonId: "wpilib-3",
-  goal: "寫 Arcade Drive 混控：模擬駕駛會推搖桿（joyY/joyX）依序前往 3 個路徑點，你把搖桿值換成左右馬達輸出，依序進入每個路徑點 0.35 公尺內（限時 25 秒）。",
+  goal: "寫 Arcade Drive 混控：模擬駕駛會推 Xbox 搖桿依序前往 3 個路徑點，你用 DifferentialDrive.arcadeDrive 把搖桿值換成左右馬達輸出，依序進入每個路徑點 0.35 公尺內（限時 25 秒）。",
   apiDoc: [
-    "calculate(joyY, joyX, distance, headingError)：每 20ms 呼叫一次",
-    "joyY：駕駛前推量（-1～1，正值向前；真實 Xbox 搖桿上推是負值，實機程式要取負號，本課已幫你轉好）",
-    "joyX：駕駛右推量（-1～1，正值想向右轉）；搖桿有約 ±0.04 的小抖動，記得做死區",
-    "distance / headingError：到目前路徑點的距離（m）與夾角（度，正值路徑點在右邊），供你參考",
-    "把輸出寫進欄位 leftPower、rightPower（-1～1）",
-    "向右轉需要左輪比右輪快；混控後若超過 1，要等比例縮小（正規化）保持轉向比例"
+    "DriveSubsystem.periodic() 每 20ms 被呼叫一次；模擬駕駛推 XboxController(0) 依序前往 3 個路徑點，你寫混控",
+    "真 WPILib 慣例：controller.getLeftY() 上推為負值（前進量 = -getLeftY()）、getRightX() 右推為正值；搖桿有約 ±0.04 抖動，記得 MathUtil.applyDeadband 死區",
+    "drive.arcadeDrive(xSpeed, zRotation, squareInputs)：zRotation 正值逆時針（向左轉），想向右轉要給負值；兩參數版本預設 squareInputs=true",
+    "輔助資訊：SmartDashboard 的 Distance（到目前路徑點距離 m）、HeadingError（夾角，正值路徑點在左邊/逆時針）、WaypointIndex",
+    "驗收：依序進入 3 個路徑點 0.35 公尺內（限時 25 秒）"
   ],
   sensorNames: ["joyY", "joyX", "distance", "headingError"],
   outputFields: ["leftPower", "rightPower"],
@@ -321,7 +323,7 @@ double calculate(double joyY, double joyX, double distance, double headingError)
   // TODO 3：正規化——左右任一超過 1 時，兩邊同除以較大者，再寫入欄位
   return 0;
 }`,
-  hint: "Arcade 混控：left = joyY + joyX、right = joyY - joyX（右轉左輪快）。死區門檻約 0.05；混控後 max(|left|,|right|) > 1 就兩邊同除以它。joyX 符號寫反會越轉越偏，永遠到不了路徑點。",
+  hint: "前進量 = -controller.getLeftY()、右轉量 = controller.getRightX()，兩者先 MathUtil.applyDeadband(..., 0.05)，再 drive.arcadeDrive(前進量, -右轉量, false)。zRotation 符號寫反（給 +右轉量）會越轉越偏，永遠到不了路徑點。",
   timeoutSec: 25,
   create(): RobotSimState {
     const d = makeDrive(0, 0);
@@ -407,12 +409,10 @@ const lesson8: RobotTask = {
   lessonId: "sensors-1",
   goal: "只用編碼器 tick 數控制：開 2.5 公尺，停在 ±0.05 公尺內並穩定停下（限時 12 秒）。衝出練習區（超過 4m 或倒退超過 0.5m）直接失敗。",
   apiDoc: [
-    "calculate(encoderTicks, targetMeters)：每 20ms 呼叫一次；targetMeters 固定 2.5",
-    "encoderTicks：馬達軸編碼器累計 tick（向前為正），起始 0",
-    "常數：編碼器 2048 tick/馬達轉、輪徑 0.1524 m（6 吋）、齒輪比 8.45（馬達轉 8.45 圈輪子轉 1 圈）",
-    "換算：輪子一圈走 π × 0.1524 m；每 tick 距離 = π × 0.1524 / (2048 × 8.45) 公尺",
-    "把輸出寫進欄位 power（-1～1，正值向前；1 約等於穩態 3 m/s，馬達有慣性滑行）",
-    "驗收：實際位置離 2.5m ≤ 0.05m 且速度 < 0.05 m/s 持續 0.5 秒"
+    "DriveSubsystem.periodic() 每 20ms 被呼叫一次；目標距離 SmartDashboard.getNumber(\"TargetDistance\", 2.5)",
+    "encoder.get() 累計 tick（向前為正）；常數：2048 tick/馬達轉、輪徑 0.1524 m（6 吋）、齒輪比 8.45，輪子一圈走 Math.PI * 0.1524 公尺",
+    "輸出：leftMotor.set(power) / rightMotor.set(power)（-1~1，正值向前，1 約穩態 3 m/s，有慣性滑行）；右馬達須 setInverted(true)",
+    "驗收：實際位置離 2.5m ≤ 0.05m 且速度 < 0.05 m/s 持續 0.5 秒；衝出 -0.5..4m 失敗"
   ],
   sensorNames: ["encoderTicks", "targetMeters"],
   outputFields: ["power"],
@@ -427,7 +427,7 @@ double calculate(double encoderTicks, double targetMeters) {
   // TODO 3：power 夾在 -1～1 後寫入欄位
   return 0;
 }`,
-  hint: "每 tick 距離 = π×0.1524/(2048×8.45) ≈ 0.0000277 m，2.5m 約 9 萬 tick。power 用誤差 × 0.6 左右（夾 ±0.7），接近自動減速抵銷滑行。忘記除齒輪比會以為走很遠、提早停在約 0.3m 處。",
+  hint: "每 tick 距離 = π×0.1524/(2048×8.45) ≈ 0.0000277 m，2.5m 約 9 萬 tick。power 用誤差 × 0.6 左右（夾 ±0.7）。忘記除齒輪比會以為走很遠、提早停在約 0.3m 處。",
   timeoutSec: 12,
   create(): RobotSimState {
     let x = 0;
@@ -502,13 +502,13 @@ const L9_MAX_TOTAL_ROT_DEG = 60;
 
 const lesson9: RobotTask = {
   lessonId: "sensors-3",
-  goal: "用陀螺儀轉向：起始角度 -170 度，轉到 170 度（±2 度）並穩定 0.5 秒（限時 10 秒）。必須走最短路徑：總轉角超過 60 度直接失敗（繞遠路不算過）。",
+  goal: "用陀螺儀轉向：起始角度 170 度（逆時針為正），轉到 -170 度（±2 度）並穩定 0.5 秒（限時 10 秒）。必須走最短路徑（逆時針 20 度）：總轉角超過 60 度直接失敗（繞遠路不算過）。",
   apiDoc: [
-    "calculate(gyroDeg, targetDeg)：每 20ms 呼叫一次；gyroDeg 起始 -170，targetDeg 固定 170",
-    "gyroDeg：陀螺儀角度，順時針（向右轉）為正，永遠正規化在 -180～180 之間（轉過 180 會跳到 -180）",
-    "把輸出寫進欄位 turn（-1～1，正值向右轉、負值向左轉；1 約等於 120 度/秒，有轉動慣性）",
-    "關鍵：誤差 = targetDeg - gyroDeg 可能算出 340 度，但最短其實是 -20 度——誤差要先正規化到 -180～180",
-    "驗收：|正規化誤差| ≤ 2 度持續 0.5 秒，且總轉角 ≤ 60 度"
+    "DriveSubsystem.periodic() 每 20ms 被呼叫一次；起始角度 170 度，目標 SmartDashboard.getNumber(\"TargetAngle\", -170)",
+    "真 WPILib 慣例：gyro.getAngle()（ADIS16470_IMU）逆時針為正，範圍 -180~180（轉過 180 會跳到 -180）；gyro.getRate() 角速度（逆時針正）",
+    "drive.arcadeDrive(0, zRotation, false)：zRotation 正值逆時針（向左轉），1 約 120 度/秒，有慣性",
+    "關鍵：誤差 = 目標 - 目前角度 可能算出 -340 度，但最短路徑是逆時針 20 度；誤差先正規化到 -180~180（while 加減 360 或 MathUtil.inputModulus）",
+    "驗收：|正規化誤差| ≤ 2 度持續 0.5 秒，且總轉角 ≤ 60 度（繞遠路失敗）"
   ],
   sensorNames: ["gyroDeg", "targetDeg"],
   outputFields: ["turn"],
@@ -521,7 +521,7 @@ double calculate(double gyroDeg, double targetDeg) {
   // TODO 3：turn 依 error 比例計算（error 正值向右轉），夾在 -1～1 寫入欄位
   return 0;
 }`,
-  hint: "正規化：while (error > 180) error -= 360; while (error < -180) error += 360; 之後 turn = error × 0.03 左右（夾 ±0.7）。沒正規化時 error = 340，會向右繞一大圈，總轉角超限失敗。",
+  hint: "正規化：while (error > 180) error -= 360; while (error < -180) error += 360; 之後 z = error × 0.03 左右（夾 ±0.7），arcadeDrive(0, z, false)。沒正規化時 error = -340，會順時針繞一大圈，總轉角超限失敗。",
   timeoutSec: 10,
   create(): RobotSimState {
     let gyroDeg = L9_START_DEG;
@@ -620,12 +620,11 @@ const lesson10: RobotTask = {
   lessonId: "sensors-2",
   goal: "寫位置 PID：開到 4 公尺，停在 ±0.03 公尺內穩定 0.5 秒，過衝不得超過 0.3 公尺（位置不可超過 4.3m），限時 12 秒。地面是斜坡，不加 I 項會停在目標前約 0.1 公尺處。",
   apiDoc: [
-    "calculate(position, target, velocity)：每 20ms 呼叫一次；target 固定 4（公尺）",
-    "position：目前位置（m）；velocity：目前速度（m/s，正值向前）",
-    "把輸出寫進欄位 power（-1～1；1 約等於穩態 3.2 m/s，馬達有慣性）",
-    "斜坡擾動：power = 0 時機器人會以約 0.25 m/s 向後滑，停在目標需要持續給一點正 power——這正是 I 項的工作",
-    "欄位（如 integral）跨 tick 保存；integral 每 tick 累加 error × 0.02，記得夾住避免 windup",
-    "驗收：|target - position| ≤ 0.03 且 |velocity| < 0.08 持續 0.5 秒，且全程 position ≤ 4.3"
+    "DriveSubsystem.periodic() 每 20ms 被呼叫一次；目標距離 SmartDashboard.getNumber(\"TargetDistance\", 4)",
+    "encoder.getDistance() 位置 m、encoder.getRate() 速度 m/s（starter 已換算）；可用 edu.wpi.first.math.controller.PIDController，或手刻 PID（欄位保存 integral）",
+    "輸出：leftMotor.set(power) / rightMotor.set(power) 或 drive.arcadeDrive(power, 0, false)（-1~1，1 約穩態 3.2 m/s）",
+    "斜坡擾動：power = 0 時會以約 0.25 m/s 向後滑，純 P 有約 0.1m 穩態誤差，必須用 I 項消除；D 項（用速度）抑制過衝",
+    "驗收：停在 4m ±0.03m 內穩定 0.5 秒，過衝 ≤ 0.3m（位置不可超過 4.3m）"
   ],
   sensorNames: ["position", "target", "velocity"],
   outputFields: ["power"],
@@ -640,7 +639,7 @@ double calculate(double position, double target, double velocity) {
   // TODO 3：power 夾在 -1～1 後寫入欄位
   return 0;
 }`,
-  hint: "量級參考：Kp 約 0.6、Ki 約 0.15、Kd 約 0.1。Kp 太大或沒 D 項會過衝超過 0.3m；沒 I 項會因斜坡停在目標前約 0.1m；Ki 太大或 integral 不夾會震盪。integral 夾在 ±1.0 左右。",
+  hint: "量級參考：Kp 約 0.6、Ki 約 0.15、Kd 約 0.12（power = Kp*error + Ki*integral - Kd*encoder.getRate()，integral 夾 ±1），或用 PIDController(0.5, 0.12, 0.1) 並 setIntegratorRange。沒 I 項會因斜坡停在目標前約 0.1m；Kp 太大或沒 D 項會過衝超過 0.3m。",
   timeoutSec: 12,
   create(): RobotSimState {
     let x = 0;
@@ -821,14 +820,13 @@ const L11_INTAKE_RANGE_M = 0.65;
 
 const lesson11: RobotTask = {
   lessonId: "ir-3",
-  goal: "開向場上的球並用 intake 吸入 1 顆（hasBall 變 1），限時 15 秒。intake 沒開就撞球，球會被推走；把球推出練習區（超過 5.5m）直接失敗。",
+  goal: "開向場上的球並用 intake 吸入 1 顆（hasBallSensor 變 true），限時 15 秒。intake 沒開就撞球，球會被推走；把球推出練習區（超過 5.5m）直接失敗。",
   apiDoc: [
-    "calculate(ballDistance, hasBall)：每 20ms 呼叫一次",
-    "ballDistance：球在車頭前方幾公尺（正值在前方），起始 2.2；hasBall：是否已吸到球（0/1）",
-    "把輸出寫進欄位 intakePower（-1～1，> 0.3 視為開啟吸入）、drivePower（-1～1，正值向前，1 約等於穩態 3 m/s，有慣性）",
-    "吸入條件：intakePower > 0.3 且球在前方 0.65m 內，滾輪才會把球捲進車內",
-    "intake 沒開（≤ 0.3）時撞上球，球會被車頭推著往前滾，永遠吸不到",
-    "驗收：成功吸入 1 顆球（hasBall = 1）"
+    "RobotProgram.periodic() 每 20ms 被呼叫一次；球距 SmartDashboard.getNumber(\"BallDistance\", 0)（車頭前方幾公尺，起始 2.2）",
+    "hasBallSensor.get()（DigitalInput 通道 1）是否已吸到球；intakeMotor.set(power) > 0.3 視為開啟吸入",
+    "drive.arcadeDrive(xSpeed, 0, false) 前進（1 約穩態 3 m/s，有慣性）；右馬達須 setInverted(true)",
+    "吸入條件：intake 開啟且球在前方 0.65m 內；intake 沒開就撞上球，球會被車頭推著走，推出 5.5m 失敗",
+    "驗收：成功吸入 1 顆球（hasBallSensor 變 true）"
   ],
   sensorNames: ["ballDistance", "hasBall"],
   outputFields: ["intakePower", "drivePower"],
@@ -842,7 +840,7 @@ double calculate(double ballDistance, double hasBall) {
   // TODO 3：兩個輸出都夾在 -1～1 後寫入欄位
   return 0;
 }`,
-  hint: "intake 全程開著（例如 0.8）最保險；drivePower 用 ballDistance × 0.55 左右（夾 ±0.65），接近球自動減速，讓滾輪把球捲進來。只開車不開 intake 會把球一路推到出界。",
+  hint: "intake 全程開著（例如 0.8）最保險；arcadeDrive 的 xSpeed 用 BallDistance × 0.55 左右（夾 -0.4~0.65），接近球自動減速。只開車不開 intake 會把球一路推到出界。",
   timeoutSec: 15,
   create(): RobotSimState {
     let robotX = 0;
@@ -888,7 +886,7 @@ double calculate(double ballDistance, double hasBall) {
           return { done: true, passed: false, message: "球被推出練習區——接近球前要先開啟 intake（> 0.3），不然只會把球推走。", metrics };
         }
         if (ticks >= timeoutTicks) {
-          return { done: true, passed: false, message: "15 秒到還沒吸到球（球距 " + (ballX - robotX).toFixed(2) + " m）——檢查 drivePower 方向與 intake 是否開啟。", metrics };
+          return { done: true, passed: false, message: "15 秒到還沒吸到球（球距 " + (ballX - robotX).toFixed(2) + " m）——檢查 arcadeDrive 前進方向與 intake 是否開啟。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
       },
@@ -939,12 +937,11 @@ const lesson12: RobotTask = {
   lessonId: "command-1",
   goal: "球會陸續到進球口排隊：用 intake 吸入、indexer 把球推進儲存槽，存滿 5 顆後自動停下 intake 並維持 4 秒（限時 30 秒）。存滿還繼續吸入造成溢出直接失敗。",
   apiDoc: [
-    "calculate(sensorA, ballsStored, incoming)：每 20ms 呼叫一次",
-    "sensorA：輸送帶入口光電感測器（1 = 有球在入口等待推進）；ballsStored：已存入球數（0～5）",
-    "incoming：進球口是否有一顆球排隊等待吸入（1 = 有球）",
-    "把輸出寫進欄位 indexerPower、intakePower（> 0.3 視為開啟）",
-    "流程：intake 開啟約 0.4 秒球進入 sensorA 位置；indexer 開啟約 0.6 秒球推進儲存槽、ballsStored +1",
-    "驗收：ballsStored = 5 且 intake 停下維持 4 秒未溢出（存滿後再吸入任何一顆都算溢出）"
+    "IntakeSubsystem.periodic() 每 20ms 被呼叫一次；球陸續到進球口排隊",
+    "sensorA.get()（DigitalInput 0）輸送帶入口有球等待推進；incomingSensor.get()（DigitalInput 2）進球口有球排隊",
+    "SmartDashboard.getNumber(\"BallsStored\", 0) 已存球數（0~5）；intakeMotor/indexerMotor.set(power) > 0.3 視為開啟",
+    "流程：intake 開約 0.4 秒球進 sensorA 位置；indexer 開約 0.6 秒球進儲存槽",
+    "驗收：存滿 5 顆後停下 intake 維持 4 秒未溢出（存滿再吸入直接失敗）"
   ],
   sensorNames: ["sensorA", "ballsStored", "incoming"],
   outputFields: ["indexerPower", "intakePower"],
@@ -958,7 +955,7 @@ double calculate(double sensorA, double ballsStored, double incoming) {
   // TODO 3：存滿 5 顆後 intake 必須停下，否則下一顆進來就溢出
   return 0;
 }`,
-  hint: "兩個獨立判斷就夠：indexerPower 在 sensorA == 1 時給 0.8、否則 0；intakePower 在 ballsStored < 5 時給 0.8、存滿給 0。intake 一直開著不停，存滿後下一顆球進來就溢出失敗。",
+  hint: "兩個獨立判斷就夠：indexer 在 sensorA.get() 為 true 時給 0.8、否則 0；intake 在 BallsStored < 5 時給 0.8、存滿給 0。intake 一直開著不停，存滿後下一顆球進來就溢出失敗。",
   timeoutSec: 30,
   create(): RobotSimState {
     let stored = 0;
@@ -1017,13 +1014,13 @@ double calculate(double sensorA, double ballsStored, double incoming) {
         }
         const metrics = { timeSec: ticks * ROBOT_TICK_SEC, ballsStored: stored, overflow: overflow ? 1 : 0 };
         if (overflow) {
-          return { done: true, passed: false, message: "溢出！已存滿 5 顆還繼續吸入——ballsStored 到 5 就要停下 intake。", metrics };
+          return { done: true, passed: false, message: "溢出！已存滿 5 顆還繼續吸入——BallsStored 到 5 就要停下 intake。", metrics };
         }
         if (stored >= L12_CAPACITY && fullHoldTicks >= L12_FULL_HOLD_TICKS) {
           return { done: true, passed: true, message: "存滿 5 顆並正確停下 intake，輸送計數成功！", metrics };
         }
         if (ticks >= timeoutTicks) {
-          return { done: true, passed: false, message: "30 秒到，只存了 " + stored + " / 5 顆——檢查 intake/indexer 是否依 sensorA 與 ballsStored 控制。", metrics };
+          return { done: true, passed: false, message: "30 秒到，只存了 " + stored + " / 5 顆——檢查 intake/indexer 是否依 sensorA 與 BallsStored 控制。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
       },
@@ -1086,12 +1083,11 @@ const lesson13: RobotTask = {
   lessonId: "command-2",
   goal: "連續進 5 顆球不卡球：intake 把球吸到定位後，及時用 indexer 送進儲存槽（限時 40 秒）。球停在 intake 超過 2 秒且 indexer 沒動，就算卡球失敗。",
   apiDoc: [
-    "calculate(hasBallAtIntake, ballsStored, sensorA)：每 20ms 呼叫一次",
-    "hasBallAtIntake：球是否已吸到 intake 定位等待輸送（0/1）；ballsStored：已存入球數（0～5）",
-    "sensorA：儲存槽入口光電門，球被 indexer 送入時短暫為 1（計數邊緣）",
-    "把輸出寫進欄位 intakePower、indexerPower（> 0.3 視為開啟）",
-    "流程：intake 開啟約 0.4 秒球到定位；indexer 開啟約 0.8 秒球通過 sensorA 進儲存槽",
-    "卡球判定：hasBallAtIntake = 1 持續超過 2 秒且 indexer 未開啟，球卡死失敗；驗收存滿 5 顆"
+    "IntakeSubsystem.periodic() 每 20ms 被呼叫一次；連續進 5 顆球不卡球",
+    "hasBallAtIntakeSensor.get()（DigitalInput 1）球已吸到 intake 定位等待輸送；sensorA.get()（DigitalInput 0）儲存槽入口光電門（球被 indexer 送入時短暫為 true）",
+    "SmartDashboard.getNumber(\"BallsStored\", 0) 已存球數；intakeMotor/indexerMotor.set(power) > 0.3 視為開啟",
+    "流程：intake 開約 0.4 秒球到定位；indexer 開約 0.8 秒球通過 sensorA 進儲存槽",
+    "卡球判定：球在 intake 定位停超過 2 秒且 indexer 未開啟，球卡死失敗；驗收存滿 5 顆"
   ],
   sensorNames: ["hasBallAtIntake", "ballsStored", "sensorA"],
   outputFields: ["intakePower", "indexerPower"],
@@ -1105,7 +1101,7 @@ double calculate(double hasBallAtIntake, double ballsStored, double sensorA) {
   // TODO 3：注意卡球判定——球在 intake 停超過 2 秒且 indexer 沒動就失敗
   return 0;
 }`,
-  hint: "狀態機兩態就夠：hasBallAtIntake == 1 時 intake 停、indexer 開（把球送走）；否則 indexer 停、intake 開（吸下一顆，存滿就停）。等 sensorA 亮才開 indexer 會永遠等不到——球還沒被送過去，sensorA 不會亮，2 秒後卡球。",
+  hint: "狀態機兩態就夠：hasBallAtIntakeSensor 為 true 時 intake 停、indexer 開（把球送走）；否則 indexer 停、intake 開（存滿就停）。等 sensorA 亮才開 indexer 會永遠等不到——球還沒被送過去，sensorA 不會亮，2 秒後卡球。",
   timeoutSec: 40,
   create(): RobotSimState {
     let stored = 0;
@@ -1261,11 +1257,11 @@ const lesson14: RobotTask = {
   lessonId: "ir-1",
   goal: "把飛輪轉速控制到 3500 RPM，停在 ±50 RPM 內並穩定 1 秒（限時 15 秒）。",
   apiDoc: [
-    "calculate(targetRpm, currentRpm)：每 20ms 呼叫一次；targetRpm 固定 3500",
-    "currentRpm：飛輪目前轉速，起始 0；把輸出寫進欄位 voltage（0～12 V）",
-    "飛輪物理：NEO 直驅約 473 RPM/V，穩態轉速約 voltage × 473 - 90（軸承摩擦與負載損失約 90 RPM），加速有慣性（時間常數約 0.35 秒）",
-    "前饋電壓約 targetRpm / 473，但負載會讓純前饋停在目標下方約 90 RPM，必須加回授修正",
-    "驗收：|targetRpm - currentRpm| ≤ 50 持續 1 秒"
+    "ShooterSubsystem.periodic() 每 20ms 被呼叫一次；目標 SmartDashboard.getNumber(\"TargetRpm\", 3500)",
+    "flywheelMotor.getEncoder().getVelocity() 目前 RPM；flywheelMotor.setVoltage(v) 給電壓（0~12）",
+    "飛輪物理：NEO 直驅約 473 RPM/V，穩態轉速約 voltage * 473 - 90（負載損失約 90 RPM），加速有慣性（時間常數約 0.35 秒）",
+    "前饋約 targetRpm / 473，純前饋會停在目標下方約 90 RPM，必須加回授（P/I 或 PIDController）修正",
+    "驗收：|targetRpm - 目前轉速| ≤ 50 持續 1 秒"
   ],
   sensorNames: ["targetRpm", "currentRpm"],
   outputFields: ["voltage"],
@@ -1280,7 +1276,7 @@ double calculate(double targetRpm, double currentRpm) {
   // TODO 3：voltage 夾在 0～12 後寫入欄位
   return 0;
 }`,
-  hint: "voltage = targetRpm / 473 + error × 0.004 左右（夾 0～12）。只給前饋會停在約 3410 RPM（負載損失），過不了 ±50；P 係數太大（如 0.02）會震盪不穩定。再加小 integral 項可把誤差壓到接近 0。",
+  hint: "voltage = targetRpm / 473 + error × 0.004 左右（夾 0~12），error = targetRpm - flywheelMotor.getEncoder().getVelocity()。只給前饋會停在約 3410 RPM（負載損失），過不了 ±50；P 係數太大（如 0.02）會震盪。",
   timeoutSec: 15,
   create(): RobotSimState {
     let rpm = 0;
@@ -1359,11 +1355,10 @@ const lesson15: RobotTask = {
   lessonId: "command-3",
   goal: "射球序列：飛輪到速（3500 RPM 附近）才送球，3 球全進（限時 25 秒）。射出瞬間轉速誤差超過 ±100 RPM 就打偏；每射一球飛輪會掉速約 450 RPM，要等重新到速。",
   apiDoc: [
-    "calculate(targetRpm, currentRpm, ballsRemaining)：每 20ms 呼叫一次；targetRpm 固定 3500，ballsRemaining 起始 3",
-    "把輸出寫進欄位 voltage（0～12 V，飛輪控制同課 14：穩態約 voltage × 473 - 90）與 feed（0/1，1 = 送球進飛輪）",
-    "feed 保持 1 會每 0.5 秒連續送一球；射出瞬間 |targetRpm - currentRpm| ≤ 100 命中，否則打偏（球就浪費了）",
-    "每射一球飛輪掉速約 450 RPM，下一球前要等轉速回到目標附近",
-    "驗收：3 球全部命中（球用完還沒全進就失敗）"
+    "ShooterSubsystem.periodic() 每 20ms 被呼叫一次；目標 SmartDashboard.getNumber(\"TargetRpm\", 3500)，剩球 SmartDashboard.getNumber(\"BallsRemaining\", 0)",
+    "flywheelMotor.setVoltage(v) 控制飛輪（物理同課 14）；indexerMotor.set(power) > 0.3 視為 feed 送球（保持開啟會每 0.5 秒連續送一球）",
+    "射出瞬間轉速誤差超過 ±100 RPM 就打偏；每射一球飛輪掉速約 450 RPM，要等重新到速再 feed",
+    "驗收：3 球全部命中（球用完未全進失敗）"
   ],
   sensorNames: ["targetRpm", "currentRpm", "ballsRemaining"],
   outputFields: ["voltage", "feed"],
@@ -1378,7 +1373,7 @@ double calculate(double targetRpm, double currentRpm, double ballsRemaining) {
   // TODO 3：射完一球轉速會掉約 450 RPM，不要連續 feed
   return 0;
 }`,
-  hint: "voltage 沿用課 14（targetRpm / 473 + error × 0.004）；feed 條件用 Math.abs(error) <= 50，比命中範圍 ±100 更嚴留邊際。feed 一直開著會在飛輪還沒到速時就把球送出去打偏。",
+  hint: "voltage 沿用課 14（targetRpm / 473 + error × 0.004）；indexer 只在 Math.abs(error) <= 50 時開，比命中範圍 ±100 更嚴留邊際。indexer 一直開著會在飛輪還沒到速時就把球送出去打偏。",
   timeoutSec: 25,
   create(): RobotSimState {
     let rpm = 0;
@@ -1591,11 +1586,11 @@ const lesson16: RobotTask = {
   lessonId: "sensors-4",
   goal: "用 Limelight 瞄準射球：把 tx 對準到 |tx| < 1 度、飛輪到速 3500 RPM 後才 feed，2 球全進（限時 25 秒）。沒對準或沒到速就射會打偏，球用完未全進就失敗。",
   apiDoc: [
-    "calculate(tx, ty, currentRpm)：每 20ms 呼叫一次；tx 起始 +14（目標在車頭右邊 14 度），ty 固定 6.2（距離固定，本課不需用 ty）",
-    "tx：Limelight 水平偏移角（度），正值目標在右邊、負值在左邊，0 = 正對目標；turn 正值向右轉會讓 tx 減小",
-    "把輸出寫進欄位 turn（-1～1，正值向右轉，1 約 90 度/秒，有轉動慣性）、voltage（0～12 V，飛輪目標 3500 RPM，穩態約 voltage × 473 - 90）、feed（0/1）",
-    "命中條件：射出瞬間 |tx| < 1 度且 |3500 - currentRpm| ≤ 100，缺一就打偏；每射一球飛輪掉速約 450 RPM，feed 保持 1 會每 0.5 秒連續送一球",
-    "驗收：2 球全部命中"
+    "RobotProgram.periodic() 每 20ms 被呼叫一次；Limelight 經 NetworkTableInstance.getDefault().getTable(\"limelight\") 讀取",
+    "getEntry(\"tx\").getDouble(0) 水平偏移角（正值目標在右邊，起始 +14）；getEntry(\"ty\") 垂直角（本課固定 6.2）、getEntry(\"tv\") 是否看到目標",
+    "真 WPILib 慣例：drive.arcadeDrive(0, zRotation, false) 的 zRotation 正值逆時針（向左），tx 正值要向右轉，所以 zRotation 給負值；1 約 90 度/秒，有慣性",
+    "flywheelMotor.setVoltage(v) 控制到 SmartDashboard TargetRpm（3500）；indexerMotor > 0.3 為 feed，每射一球掉速約 450 RPM",
+    "命中：射出瞬間 |tx| < 1 度且轉速誤差 ≤ 100 RPM；驗收 2 球全進"
   ],
   sensorNames: ["tx", "ty", "currentRpm"],
   outputFields: ["turn", "voltage", "feed"],
@@ -1610,7 +1605,7 @@ double calculate(double tx, double ty, double currentRpm) {
   // TODO 3：feed 只在 |tx| 夠小且轉速誤差夠小時給 1，否則 0
   return 0;
 }`,
-  hint: "turn = tx × 0.04 左右（夾 ±0.6），接近 0 自動減速避免來回震盪；voltage 沿用課 14；feed 條件同時檢查 Math.abs(tx) < 0.7 與 Math.abs(3500 - currentRpm) <= 50，留邊際。turn 符號寫反 tx 會越轉越大，永遠對不準。",
+  hint: "zRotation = -tx × 0.04 左右（夾 ±0.6），tx 正值（目標在右邊）要向右轉、z 給負值；voltage 沿用課 14；indexer 同時檢查 Math.abs(tx) < 0.7 與轉速誤差 ≤ 50。z 符號寫反 tx 會越轉越大，永遠對不準。",
   timeoutSec: 25,
   create(): RobotSimState {
     const aim: AimState = { tx: L16_TX_START, omega: 0 };
@@ -1666,7 +1661,7 @@ double calculate(double tx, double ty, double currentRpm) {
           return { done: true, passed: false, message: "球用完了，只進 " + hits + " / 2 球（最後一球射出時 tx = " + lastShotTx.toFixed(1) + " 度）——要等 |tx| < 1 度且飛輪到速才 feed。", metrics };
         }
         if (ticks >= timeoutTicks) {
-          return { done: true, passed: false, message: "25 秒到，命中 " + hits + " / 2 球，tx = " + aim.tx.toFixed(1) + " 度——檢查 turn 符號（tx 正值要向右轉）與 feed 條件。", metrics };
+          return { done: true, passed: false, message: "25 秒到，命中 " + hits + " / 2 球，tx = " + aim.tx.toFixed(1) + " 度——檢查 zRotation 符號（tx 正值要向右轉，給負值）與 feed 條件。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
       },
@@ -1726,11 +1721,11 @@ const lesson17: RobotTask = {
   lessonId: "ir-2",
   goal: "三個射球距離依序出現（2.0、3.5、5.0 公尺），依距離算出目標轉速、瞄準對齊後各射 1 球，3 球全進（限時 40 秒）。每個距離只有 1 球，打偏直接失敗。",
   apiDoc: [
-    "calculate(distanceM, currentRpm, tx)：每 20ms 呼叫一次；distanceM 依序為 2.0、3.5、5.0（射進一球後模擬換到下一個距離，tx 也會重置到新的偏移）",
-    "目標轉速公式：targetRpm = 2200 + 400 × distanceM（2.0m→3000、3.5m→3600、5.0m→4200 RPM），距離越遠需要的轉速越高",
-    "tx：Limelight 水平偏移角（度，正值目標在右邊）；把輸出寫進欄位 turn（-1～1，正值向右轉）、voltage（0～12 V，穩態約 voltage × 473 - 90）、feed（0/1）",
-    "命中條件：射出瞬間 |tx| < 1 度且 |targetRpm - currentRpm| ≤ 100；每射一球飛輪掉速約 450 RPM",
-    "驗收：三個距離各 1 球全部命中（用固定轉速射所有距離會在某個距離打偏）"
+    "RobotProgram.periodic() 每 20ms 被呼叫一次；目前距離 SmartDashboard.getNumber(\"DistanceM\", 0)，三個距離依序 2.0、3.5、5.0 公尺",
+    "目標轉速公式 targetRpm = 2200 + 400 * distanceM（2.0m→3000、3.5m→3600、5.0m→4200 RPM）；射進一球後距離與 tx 重置到下一段，每 tick 重算",
+    "Limelight tx 正值目標在右邊；arcadeDrive zRotation 正值向左，瞄準符號想清楚（z 約 -tx * 0.04）",
+    "flywheelMotor.setVoltage(v) 前饋 + 回授控制到 targetRpm；indexerMotor > 0.3 為 feed，每射一球掉速約 450 RPM",
+    "命中：射出瞬間 |tx| < 1 度且轉速誤差 ≤ 100 RPM；每距離只有 1 球，打偏直接失敗；驗收 3 球全進"
   ],
   sensorNames: ["distanceM", "currentRpm", "tx"],
   outputFields: ["turn", "voltage", "feed"],
@@ -1745,7 +1740,7 @@ double calculate(double distanceM, double currentRpm, double tx) {
   // TODO 3：feed 只在 |tx| 夠小且轉速接近 targetRpm 時給 1
   return 0;
 }`,
-  hint: "targetRpm = 2200 + 400 × distanceM，每 tick 重算（距離會變）；voltage = targetRpm / 473 + (targetRpm - currentRpm) × 0.004；feed 同時檢查 |tx| < 0.7 與轉速誤差 ≤ 50。固定用 3500 RPM 射全部距離，第一球（目標 3000）就會偏掉。",
+  hint: "targetRpm = 2200 + 400 × DistanceM，每 tick 重算（距離會變）；zRotation = -tx × 0.04；voltage = targetRpm / 473 + (targetRpm - 目前轉速) × 0.004；indexer 同時檢查 |tx| < 0.7 與轉速誤差 ≤ 50。固定用 3500 RPM 射全部距離，第一球（目標 3000）就會偏掉。",
   timeoutSec: 40,
   create(): RobotSimState {
     let stage = 0;
@@ -1886,12 +1881,11 @@ const lesson18: RobotTask = {
   lessonId: "wpilib-1",
   goal: "15 秒自動模式：開出起始區（+5 分）→ 射進 3 球（每球 +4 分，自動外圈）→ 開到球堆撿 2 球（每球 +2 分，練習計分——正式比賽撿球本身不計分，本課用來獎勵完成撿球），總分達標 19 / 21 分。waypointIndex 告訴你現在進行到哪一段。",
   apiDoc: [
-    "calculate(distance, headingError, waypointIndex, ballsStored, currentRpm)：每 20ms 呼叫一次，起始 ballsStored = 3",
-    "waypoint 流程（模擬自動推進）：0 = 開向路徑點離開起始區（distance / headingError 是到路徑點的距離與夾角，正值路徑點在右邊；進入 0.35m 內得 5 分進下一段）",
-    "1 = 原地射球（distance = 0）：飛輪控制到 3500 RPM、到速才 feed，3 球射完進下一段，每進 1 球 +4 分",
-    "2 = 開向球堆撿球（distance / headingError 是到球堆的距離與夾角）：接近球堆（0.65m 內）且 intakePower > 0.3，每 0.5 秒撿 1 球（+2 分練習計分，正式比賽撿球不計分），撿滿 2 球完成；3 = 流程完成",
-    "把輸出寫進欄位 throttle（-1～1 前進）、turn（-1～1，正值向右轉；底盤混控 left = throttle + turn、right = throttle - turn）、intakePower、voltage（0～12 V，飛輪 3500 RPM，穩態約 voltage × 473 - 90）、feed（0/1，到速誤差 ≤ 100 才命中，每射一球掉速約 450 RPM）",
-    "計分：離開起始區 5 + 射進每球 4 + 撿到每球 2（練習計分），滿分 21，達標 19；15 秒到流程未完成或未達標都失敗"
+    "RobotProgram.periodic() 每 20ms 被呼叫一次；15 秒自動，階段由 SmartDashboard.getNumber(\"WaypointIndex\", 0) 指示（模擬自動推進）",
+    "SmartDashboard：Distance 到目標點距離 m、HeadingError 夾角（正值目標在左邊/逆時針，與 arcadeDrive zRotation 同號）、BallsStored 車上球數、TargetRpm 飛輪目標 3500",
+    "階段：0 開向路徑點離開起始區（進 0.35m 內 +5）；1 原地射球（到速才開 indexer feed，> 0.3 送球，每進 +4）；2 開向球堆撿球（0.65m 內且 intake > 0.3，每 0.5 秒撿 1 球 +2 練習計分）；3 完成",
+    "drive.arcadeDrive(throttle, zRotation, false) 開車；flywheelMotor.setVoltage(v) 控制飛輪，可全程預轉省時間",
+    "計分：離開起始區 5 + 射進每球 4 + 撿到每球 2（練習計分），滿分 21，達標 19；15 秒到未完成失敗"
   ],
   sensorNames: ["distance", "headingError", "waypointIndex", "ballsStored", "currentRpm"],
   outputFields: ["throttle", "turn", "intakePower", "voltage", "feed"],
@@ -1910,7 +1904,7 @@ double calculate(double distance, double headingError, double waypointIndex,
   // TODO 3：waypointIndex == 2 時記得開 intake 撿球；飛輪可以提早預轉省時間
   return 0;
 }`,
-  hint: "依 waypointIndex 分段：開車段 throttle = distance × 0.45（夾 0～0.75）、turn = headingError × 0.02（夾 ±0.6），|headingError| > 25 度時 throttle 壓到 0.15 先轉向；射球段 throttle = 0、voltage 沿用課 14、|誤差| ≤ 50 才 feed；撿球段開車同時 intakePower = 0.8。voltage 全程預轉飛輪，進射球段不用等加速。",
+  hint: "依 WaypointIndex 分段：開車段 throttle = Distance × 0.45（夾 0~0.75）、zRotation = HeadingError × 0.02（夾 ±0.6），|HeadingError| > 25 度時 throttle 壓到 0.15 先轉向；射球段停車、voltage 沿用課 14、|誤差| ≤ 50 才開 indexer；撿球段開車同時 intake = 0.8。voltage 全程預轉飛輪，進射球段不用等加速。",
   timeoutSec: 15,
   create(): RobotSimState {
     const d = makeDrive(0, 0);
@@ -2009,7 +2003,7 @@ double calculate(double distance, double headingError, double waypointIndex,
           const unmet: string[] = [];
           if (waypointIndex === 0) unmet.push("未開出起始區（距路徑點還 " + nav().distance.toFixed(2) + " m，要進 0.35 m 內）");
           if (waypointIndex <= 1) unmet.push("射球未完成（射進 " + hits + " / 3 球" + (waypointIndex === 1 ? "，車上還剩 " + ballsStored + " 球未射" : "") + "）");
-          if (waypointIndex <= 2) unmet.push("撿球未完成（撿到 " + collected + " / 2 球" + (waypointIndex === 2 ? "，距球堆 " + nav().distance.toFixed(2) + " m，要進 0.65 m 內且 intakePower > 0.3" : "") + "）");
+          if (waypointIndex <= 2) unmet.push("撿球未完成（撿到 " + collected + " / 2 球" + (waypointIndex === 2 ? "，距球堆 " + nav().distance.toFixed(2) + " m，要進 0.65 m 內且 intake 馬達 > 0.3" : "") + "）");
           return { done: true, passed: false, message: "15 秒自動時間到，停在階段 " + stageNames[Math.min(waypointIndex, 3)] + "，得分 " + score + " / " + L18_MAX_SCORE + "。未達成：" + unmet.join("；") + "。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
@@ -2067,14 +2061,13 @@ const L19_COLLECT_TICKS = 50; // intake + indexer 同時開 1s 吸到球
 
 const lesson19: RobotTask = {
   lessonId: "git-2",
-  goal: "按鈕綁定一鍵序列：駕駛按一下吸球鈕，機器人自動吸球；再按一下射球鈕，自動瞄準（|tx| < 1 度）+ 飛輪到速後射進 1 球（限時 40 秒）。按鈕只按 0.5 秒，序列要自己 latch 住做完。",
+  goal: "按鈕綁定一鍵序列：駕駛按一下 A 鈕（吸球），機器人自動吸球；再按一下 B 鈕（射球），自動瞄準（|tx| < 1 度）+ 飛輪到速後射進 1 球（限時 40 秒）。按鈕只按 0.5 秒，序列要自己 latch 住做完（或用 Trigger 綁定）。",
   apiDoc: [
-    "calculate(buttonIntake, buttonShoot, hasBall, currentRpm, tx)：每 20ms 呼叫一次；tx 起始 +13（目標在右邊）",
-    "按鈕腳本：t = 1 秒駕駛按吸球鈕（buttonIntake = 1 持續 0.5 秒）；吸到球（hasBall = 1）1 秒後按射球鈕（buttonShoot = 1 持續 0.5 秒）",
-    "把輸出寫進欄位 intakePower、indexerPower（> 0.3 視為開啟）、voltage（0～12 V，飛輪 3500 RPM，穩態約 voltage × 473 - 90）、feed（0/1）、turn（-1～1，正值向右轉讓 tx 減小）",
-    "吸球序列：intakePower 與 indexerPower 同時開啟累計 1 秒，球被吸入並輸送定位，hasBall 變 1（只開其中一個吸不到）",
-    "射球序列：turn 瞄準到 |tx| < 1 度且飛輪誤差 ≤ 100 才命中；沒對準就 feed 會打偏且只有 1 球",
-    "關鍵：按鈕是瞬間觸發（0.5 秒），要用欄位記住目前序列狀態（latch），不能只在按鈕 = 1 時才輸出"
+    "RobotProgram.periodic() 每 20ms 被呼叫一次；駕駛按一下 A 鈕（吸球）自動吸球，再按一下 B 鈕（射球）自動瞄準射進 1 球，按鈕只按 0.5 秒，序列要自己 latch",
+    "controller.getAButton() / getBButton()（XboxController），也可改用 CommandXboxController 的 Trigger 綁定（pad.a().onTrue(Commands.runOnce(...))）",
+    "hasBallSensor.get() 是否吸到球；Limelight tx 正值目標在右邊（起始 +13）；arcadeDrive zRotation 正值向左，瞄準 z 給負值",
+    "吸球：intake 與 indexer 同時開啟累計 1 秒吸到球（只開一個吸不到）；indexer 在射球時兼 feed——吸到球後要停下 indexer，等瞄準到速再開，否則立刻射偏",
+    "flywheelMotor.setVoltage(v) 控制到 3500 RPM；命中需 |tx| < 1 度且轉速誤差 ≤ 100 RPM，只有 1 球"
   ],
   sensorNames: ["buttonIntake", "buttonShoot", "hasBall", "currentRpm", "tx"],
   outputFields: ["intakePower", "indexerPower", "voltage", "feed", "turn"],
@@ -2093,7 +2086,7 @@ double calculate(double buttonIntake, double buttonShoot, double hasBall,
   // TODO 3：射球序列 turn 瞄準 tx、voltage 控制飛輪，|tx| 小且到速才 feed
   return 0;
 }`,
-  hint: "state 狀態機：0 待命 →（buttonIntake）1 吸球：intake = indexer = 0.8，hasBall = 1 後進 2 等射球鈕 →（buttonShoot）3 射球：turn = tx × 0.04、voltage 沿用課 14、|tx| < 0.7 且誤差 ≤ 50 才 feed。按鈕邏輯寫反（吸球鈕觸發射球）或沒 latch（只在按住時輸出）都完不成序列。",
+  hint: "state 狀態機：0 待命 →（A 鈕）1 吸球：intake = indexer = 0.8，hasBall 後進 2 等 B 鈕（期間 indexer 停下！）→（B 鈕）3 射球：zRotation = -tx × 0.04、voltage 沿用課 14、|tx| < 0.7 且誤差 ≤ 50 才開 indexer feed。按鈕邏輯寫反或沒 latch（只在按住時輸出）都完不成序列；也可用 CommandXboxController Trigger 綁定取代手刻 latch。",
   timeoutSec: 40,
   create(): RobotSimState {
     const aim: AimState = { tx: L19_TX_START, omega: 0 };
@@ -2165,7 +2158,7 @@ double calculate(double buttonIntake, double buttonShoot, double hasBall,
           return { done: true, passed: false, message: "射偏了（射出時 tx = " + aim.tx.toFixed(1) + " 度、轉速 " + Math.round(rpm + L16_SHOT_DROP_RPM) + " RPM），只有 1 球——射球序列要等對準且到速才 feed。", metrics };
         }
         if (ticks >= timeoutTicks) {
-          return { done: true, passed: false, message: "40 秒到，序列未完成（hasBall = " + hasBall + "）——按鈕只按 0.5 秒，要用欄位 latch 住序列；吸球需 intake 與 indexer 同時開啟。", metrics };
+          return { done: true, passed: false, message: "40 秒到，序列未完成（hasBallSensor = " + hasBall + "）——按鈕只按 0.5 秒，要用欄位 latch 住序列；吸球需 intake 與 indexer 同時開啟。", metrics };
         }
         return { done: false, passed: false, message: "", metrics };
       },
@@ -2240,14 +2233,13 @@ const L20_MAX_SCORE = 25;
 
 const lesson20: RobotTask = {
   lessonId: "ir-4",
-  goal: "完整比賽：自動 15 秒（開出起始區 +5、射 3 球每球 +4、撿 2 球不計分）接手動（按射球鈕一鍵瞄準射 2 球、再撿 2 球不計分、再射 2 球，手動每球 +2），總分達標 21 / 25 分（總限時 45 秒）。撿球本身不計分（與正式比賽相同），分數來自離開起始區與射進的球。通過後即可匯出你的完整機器人程式。",
+  goal: "完整比賽：自動 15 秒（開出起始區 +5、射 3 球每球 +4、撿 2 球不計分）接手動（按 B 鈕一鍵瞄準射 2 球、再撿 2 球不計分、再射 2 球，手動每球 +2），總分達標 21 / 25 分（總限時 45 秒）。撿球本身不計分（與正式比賽相同），分數來自離開起始區與射進的球。通過後即可匯出你的完整 WPILib 專案。",
   apiDoc: [
-    "calculate(phase, distance, headingError, waypointIndex, ballsStored, currentRpm, tx, buttonShoot)：每 20ms 呼叫一次；phase 0 = 自動（前 15 秒）、1 = 手動，起始 ballsStored = 3",
-    "waypoint 流程（模擬推進）：0 開向路徑點離開起始區（進入 0.35m 內 +5 分）→ 1 自動射 3 球（tx 起始 +7 度，要 turn 瞄準到 |tx| < 1 且飛輪 3500 RPM 到速才 feed，每進 +4 分）→ 2 開向球堆撿 2 球（0.65m 內且 intakePower、indexerPower 都 > 0.3，每 0.5 秒撿 1 球）",
-    "3 手動射球（phase = 1 後駕駛按射球鈕 0.5 秒；安全互鎖：按下前 feed 無效）tx 重置 -11 度，一鍵瞄準射完身上球（每進 +2 分）→ 4 開向第二球堆撿 2 球 → 5 手動再射 2 球（射球鈕再次觸發、tx 重置 +10 度，每進 +2 分）→ 6 完成",
-    "distance / headingError：開車段（0、2、4）是到目標點的距離與夾角（正值目標在右邊），射球段為 0；tx 只在射球段（1、3、5）有意義，turn 在開車段轉向行進方向、射球段瞄準目標",
-    "把輸出寫進欄位 throttle、turn（底盤混控 left = throttle + turn、right = throttle - turn）、intakePower、indexerPower、voltage（0～12 V，穩態約 voltage × 473 - 90）、feed（0/1）",
-    "自動段 15 秒一到就切手動：自動沒做完直接跳到階段 3，沒拿到的分數補不回來；計分滿分 25、達標 21"
+    "RobotProgram.periodic() 每 20ms 被呼叫一次；自動 15 秒接手動，總限時 45 秒",
+    "SmartDashboard：Phase（0 自動/1 手動）、WaypointIndex 階段、Distance/HeadingError（正值目標在左邊/逆時針）、BallsStored、TargetRpm；Limelight tx 正值目標在右邊，arcadeDrive zRotation 正值向左",
+    "階段：0 開出起始區（+5）→ 1 自動射 3 球（tx 起始 +7，每球 +4）→ 2 撿 2 球（intake+indexer 都開，不計分）→ 3 手動射球（等 B 鈕觸發，tx -11，每球 +2）→ 4 再撿 2 球 → 5 手動再射（tx +10）→ 6 完成",
+    "controller.getBButton() 手動射球鈕（按 0.5 秒，要 latch，換段重置）；indexer > 0.3 為 feed，|tx| < 1 度且飛輪到速才命中",
+    "自動 15 秒一到未做完直接跳階段 3，沒拿到的分數補不回來；總分達標 21 / 25"
   ],
   sensorNames: ["phase", "distance", "headingError", "waypointIndex", "ballsStored", "currentRpm", "tx", "buttonShoot"],
   outputFields: ["throttle", "turn", "intakePower", "indexerPower", "voltage", "feed"],
@@ -2270,7 +2262,7 @@ double calculate(double phase, double distance, double headingError,
   // TODO 3：手動射球段要等 buttonShoot 觸發後才射（latch，換段時重置）
   return 0;
 }`,
-  hint: "把前面學的組合起來：開車段同課 18（throttle = distance × 0.45、turn = headingError × 0.02，夾角大先減速）；射球段同課 16（turn = tx × 0.04、voltage 前饋+回授、|tx| < 0.7 且誤差 ≤ 50 才 feed）；手動段用 shootLatch 記住 buttonShoot，waypointIndex 改變時重置 latch。voltage 全程預轉飛輪省時間。",
+  hint: "把前面學的組合起來：開車段同課 18（throttle = Distance × 0.45、zRotation = HeadingError × 0.02，夾角大先減速），撿球段 intake 與 indexer 都開；射球段同課 16（zRotation = -tx × 0.04、voltage 前饋+回授、|tx| < 0.7 且誤差 ≤ 50 才開 indexer）；手動段用 shootLatch 記住 B 鈕，WaypointIndex 改變時重置 latch。voltage 全程預轉飛輪省時間。",
   timeoutSec: 45,
   create(): RobotSimState {
     const d = makeDrive(0, 0);

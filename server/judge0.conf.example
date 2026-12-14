@@ -1,0 +1,14 @@
+# Judge0 設定範例：cp judge0.conf.example judge0.conf 後改掉所有 CHANGE_ME。
+# 密碼產生：openssl rand -hex 24
+# judge0.conf 含密鑰，不要 commit 進 git。
+
+REDIS_PASSWORD=CHANGE_ME_REDIS_PASSWORD
+POSTGRES_DB=judge0
+POSTGRES_USER=judge0
+POSTGRES_PASSWORD=CHANGE_ME_POSTGRES_PASSWORD
+
+# 沒有 AUTHN_TOKEN 時，任何連得到 2358 port 的人都能送程式執行，務必設定。
+AUTHN_TOKEN=CHANGE_ME_LONG_RANDOM_TOKEN
+# AUTHZ_TOKEN=CHANGE_ME_ANOTHER_TOKEN
+
+JUDGE0_TELEMETRY_ENABLE=false

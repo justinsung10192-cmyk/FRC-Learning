@@ -1,0 +1,7 @@
+node_modules
+*.log
+.env
+judge0.conf
+test-server.mjs
+README.md
+SPEC.md

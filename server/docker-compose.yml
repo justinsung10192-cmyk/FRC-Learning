@@ -1,0 +1,105 @@
+# FRC 模擬伺服器 + Judge0 自架（選用 profile）
+# 使用方式見 README.md。學員程式在 sim-server 容器內執行，資源上限在此設定，
+# 主機本身請勿放其他重要服務（見 README 安全章節）。
+
+services:
+  sim-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: frc-sim-server:latest
+    restart: unless-stopped
+    environment:
+      # 必填：未設定 compose 直接報錯，不會以無密鑰狀態啟動
+      SIM_SERVER_SECRET: "${SIM_SERVER_SECRET:?請先設定 SIM_SERVER_SECRET（見 README）}"
+      PORT: "8080"
+      SIM_MAX_CONCURRENT: "${SIM_MAX_CONCURRENT:-4}"
+      SIM_TIMEOUT_MS: "${SIM_TIMEOUT_MS:-20000}"
+    ports:
+      # 預設只綁本機，前面放 Caddy 等 HTTPS 反向代理（README 有範例）。
+      # 若要直接對外（不建議，secret 會走明文 HTTP），改成 "8080:8080"。
+      - "127.0.0.1:8080:8080"
+    # --- 隔離與資源上限（學員程式在此執行）---
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    mem_limit: 768m
+    cpus: "1.5"
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===== Judge0 自架（僅判題備援，profile "judge0" 才會啟動）=====
+  # 官方結構：judge0/judge0 + PostgreSQL + Redis。
+  # 啟動前必須：cp judge0.conf.example judge0.conf 並改掉所有密碼/token。
+  # 注意：Judge0 server/workers 需要 privileged，且主機需 cgroup v1
+  # （Ubuntu 22.04+ 預設 v2，需改 GRUB 後重開機，見 README）。
+  # 網站端切換方式見 README「Judge0 備援」章節。
+  judge0-server:
+    image: judge0/judge0:1.13.1
+    profiles: ["judge0"]
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    ports:
+      - "127.0.0.1:2358:2358"
+    privileged: true
+    env_file:
+      - path: ./judge0.conf
+        required: false
+    depends_on:
+      - judge0-db
+      - judge0-redis
+    restart: unless-stopped
+    logging: &judge0-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  judge0-workers:
+    image: judge0/judge0:1.13.1
+    profiles: ["judge0"]
+    command: ["./scripts/workers"]
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    privileged: true
+    env_file:
+      - path: ./judge0.conf
+        required: false
+    depends_on:
+      - judge0-db
+      - judge0-redis
+    restart: unless-stopped
+    logging: *judge0-logging
+
+  judge0-db:
+    image: postgres:16.2
+    profiles: ["judge0"]
+    env_file:
+      - path: ./judge0.conf
+        required: false
+    volumes:
+      - judge0-postgres-data:/var/lib/postgresql/data/
+    restart: unless-stopped
+    logging: *judge0-logging
+
+  judge0-redis:
+    image: redis:7.2.4
+    profiles: ["judge0"]
+    command: ["bash", "-c", 'sleep 5 && redis-server --appendonly no --requirepass "$$REDIS_PASSWORD"']
+    env_file:
+      - path: ./judge0.conf
+        required: false
+    restart: unless-stopped
+    logging: *judge0-logging
+
+volumes:
+  judge0-postgres-data:

@@ -1085,6 +1085,8 @@ const ROBOT_LESSON_IDS = [
 ];
 const ROBOT_CODE_MAX_CHARS = 20000;
 const ROBOT_METRICS_MAX_CHARS = 4000;
+// 行為模擬情境課（課 6-20）；伺服器模式走自有模擬伺服器，未設定/連不上時前端備援執行。
+const SIM_LESSON_IDS = ROBOT_LESSON_IDS.slice(5);
 
 function robotRecord(row) {
   return {
@@ -2793,6 +2795,55 @@ async function handleFetch(request, env) {
       "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ? AND lesson_id = ?"
     ).bind(caller.id, body.lessonId).first();
     return jsonResponse({ ok: true, record: robotRecord(row) }, 200, request);
+  }
+
+  // 行為模擬驗收代理：設定 SIM_SERVER_URL + SIM_SERVER_SECRET 後轉送自有模擬伺服器
+  // 真編譯執行學員 WPILib 風格 Java 並回行為判定；未設定/連不上/逾時回 mode:"fallback"，
+  // 前端改走瀏覽器備援執行同一情境。判定結果保存仍走 PUT /api/robot-code。
+  if (request.method === "POST" && path === "/api/sim/run") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.lessonId !== "string" || !SIM_LESSON_IDS.includes(body.lessonId)) {
+      return errorResponse("課程不存在或本課不使用模擬驗收。", 400, request);
+    }
+    if (typeof body.code !== "string" || body.code.length === 0) {
+      return errorResponse("缺少程式碼。", 400, request);
+    }
+    if (body.code.length > 30000) return errorResponse("程式碼太長（上限 30000 字）。", 400, request);
+    if (!env.SIM_SERVER_URL || !env.SIM_SERVER_SECRET) {
+      return jsonResponse({ ok: false, mode: "fallback", reason: "not_configured" }, 200, request);
+    }
+    // 每人送出間隔限制（借 auth_rate kind='sim_run'，5 秒一次，防伺服器被灌爆）。
+    const nowMs = Date.now();
+    const rateRow = await env.DB.prepare(
+      "SELECT last_at FROM auth_rate WHERE email = ? AND kind = 'sim_run'"
+    ).bind(caller.id).first();
+    if (rateRow && rateRow.last_at && nowMs - Date.parse(rateRow.last_at) < 5000) {
+      return jsonResponse({ ok: false, mode: "fallback", reason: "rate_limited" }, 200, request);
+    }
+    await env.DB.prepare(
+      "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, 'sim_run', 0, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET last_at = excluded.last_at"
+    ).bind(caller.id, new Date(nowMs).toISOString()).run();
+    try {
+      const base = String(env.SIM_SERVER_URL).replace(/\/+$/, "");
+      const res = await fetch(base + "/api/sim/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Sim-Secret": env.SIM_SERVER_SECRET },
+        body: JSON.stringify({ lessonId: body.lessonId, code: body.code }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) {
+        return jsonResponse({ ok: false, mode: "fallback", reason: "server_error", status: res.status }, 200, request);
+      }
+      const data = await res.json().catch(() => null);
+      if (!data || typeof data !== "object") {
+        return jsonResponse({ ok: false, mode: "fallback", reason: "bad_response" }, 200, request);
+      }
+      return jsonResponse({ ...data, mode: "server" }, 200, request);
+    } catch {
+      return jsonResponse({ ok: false, mode: "fallback", reason: "unreachable" }, 200, request);
+    }
   }
 
   // 全班總覽（admin 或 officer）：每位學員完成課數、目前課程、最後活動與 OJ AC 題數。

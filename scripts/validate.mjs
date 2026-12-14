@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { LESSONS, STAGES, getLessonsByStage, isSimulationLesson } from "../src/data/robot-course.ts";
 import { ROBOT_TASKS, ROBOT_TASK_ORDER } from "../src/lib/robot-sim.ts";
 import { transpileStudentJava } from "../src/lib/sim-code.ts";
+import { HARNESS_STARTERS, HARNESS_STARTER_ORDER } from "../src/data/harness-starters.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let failures = [];
@@ -112,6 +113,22 @@ for (const lessonId of ROBOT_TASK_ORDER) {
   if (!task.sensorNames.every((n) => typeof sensors[n] === "number")) tasksOk = false;
 }
 check(tasksOk, "15 課驗收任務介面齊全（goal/apiDoc/hint/timeout、starter 簽名、sensors 完整）");
+
+// harness starter 單一來源同步：src/data/harness-starters.ts 必須與
+// server/harness/starters/<lessonId>.java 逐字一致（由
+// scripts/gen-harness-starters.mjs 產生，勿手改）。
+check(HARNESS_STARTER_ORDER.join(",") === ROBOT_TASK_ORDER.join(","),
+  "HARNESS_STARTER_ORDER 與 ROBOT_TASK_ORDER 一致");
+let startersSync = true;
+for (const lessonId of ROBOT_TASK_ORDER) {
+  try {
+    const source = readFileSync(
+      join(root, "server", "harness", "starters", lessonId + ".java"), "utf8");
+    if (HARNESS_STARTERS[lessonId] !== source) startersSync = false;
+  } catch { startersSync = false; }
+}
+check(startersSync,
+  "harness-starters.ts 與 server/harness/starters/*.java 同步（15 課逐字一致）");
 check(LESSONS.every((l) => (l.judgeProblemIds.length > 0) !== Boolean(ROBOT_TASKS[l.id])),
   "每堂課恰有一種驗收方式（判題或模擬，不重疊不遺漏）");
 
@@ -128,7 +145,10 @@ const TODO_ALLOWED = new Set([
   "src/pages/learn/LessonPage.tsx", // 匯出說明文字提到 TODO 標示
   "scripts/test-robot-course.mjs",  // 測試名稱「starter（未填 TODO）」
   "src/data/robot-course.ts",       // 課 20 內容說明匯出檔以 TODO 標示未完成段落
-  "scripts/test-fixes.mjs"          // 斷言 starter 含 TODO 提示
+  "scripts/test-fixes.mjs",         // 斷言 starter 含 TODO 提示
+  "src/data/harness-starters.ts",   // 產生的 harness starter 含 TODO 提示
+  "src/lib/wpilib-export.ts",       // 匯出專案骨架的 TODO 註解
+  "scripts/test-wpilib-export.mjs"  // 斷言匯出骨架含 TODO 標示
 ]);
 const SHIPPED = ["src", "worker", "migrations", "scripts", "index.html", "public"];
 function walk(dir) {

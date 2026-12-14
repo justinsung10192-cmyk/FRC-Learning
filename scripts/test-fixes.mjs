@@ -113,12 +113,19 @@ for (const lessonId of ROBOT_TASK_ORDER) {
 }
 check("前端有判題區（judgeProblemIds＋/api/oj/submit）",
   lessonPageSrc.includes("lesson.judgeProblemIds") && lessonPageSrc.includes("/api/oj/submit"));
-check("前端有模擬驗收（ROBOT_TASKS＋StudentCodeRunner）",
-  lessonPageSrc.includes("ROBOT_TASKS[lesson.id]") && lessonPageSrc.includes("StudentCodeRunner"));
+check("前端有行為判題驗收（harness starter＋/api/sim/run＋瀏覽器備援）",
+  lessonPageSrc.includes("ROBOT_TASKS[lesson.id]") &&
+  lessonPageSrc.includes("HARNESS_STARTERS") &&
+  lessonPageSrc.includes("/api/sim/run") &&
+  lessonPageSrc.includes("runHarnessFallback") &&
+  lessonPageSrc.includes("伺服器真編譯") &&
+  lessonPageSrc.includes("瀏覽器備援"));
 check("前端每次嘗試保存 robot-code（putRobotCodeAttempt）",
   lessonPageSrc.includes("putRobotCodeAttempt(lesson.id"));
 check("前端有教學細節渲染（lesson.details）", lessonPageSrc.includes("lesson.details"));
-check("前端課 20 匯出 Robot.java", lessonPageSrc.includes("下載 Robot.java"));
+check("前端課 20 匯出完整 WPILib 專案",
+  lessonPageSrc.includes("downloadWpilibProject") &&
+  lessonPageSrc.includes("下載 WPILib 專案"));
 check("課程總覽 20 堂課、5 個階段與「我的機器人」",
   learnIndexSrc.includes("20 堂課") && learnIndexSrc.includes("5 個階段") && learnIndexSrc.includes("我的機器人"));
 check("管理員機器人總覽（robot-overview＋robot-student）",
@@ -139,8 +146,8 @@ has(lessonPageSrc, "quizScore: s", "B1：測驗送出只帶 quizScore、不覆�
 has(profileCtxSrc, 'apiPost<AuthResult>("/api/auth/login"', "B3：登入走後端 /api/auth/login");
 has(profileCtxSrc, 'apiPost<AuthResult>("/api/auth/register"', "B3：註冊走後端 /api/auth/register（驗證碼）");
 has(lessonPageSrc, "lessonId: lesson.id, profileId, quizScore: s", "B8：進度依 profile id 分開儲存");
-has(lessonPageSrc, "runnerRef.current?.terminate()", "B9：切換課程／卸載時終止學員程式 Worker");
-has(lessonPageSrc, "stopFlagRef.current = true", "B9：停止旗標中斷驗收迴圈");
+has(lessonPageSrc, "abortRef.current?.abort()", "B9：切換課程／卸載時中止備援 Worker 驗收");
+has(lessonPageSrc, "controller.signal.aborted", "B9：停止中止驗收且不保存嘗試");
 has(teachingAdminSrc, "只有管理者可以進入", "B10：非管理者顯示拒絕訊息、不清空容器");
 check("B10：管理後台不以 innerHTML 清空容器", !teachingAdminSrc.includes('innerHTML = ""'));
 has(apiSrc, 'headers["Authorization"] = `Bearer ${token}`', "B11：前端請求帶 Bearer token");
