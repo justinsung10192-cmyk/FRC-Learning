@@ -129,23 +129,25 @@ console.log("\n== 註冊全流程（寄信未設定，admin 看碼）==");
   await call("POST", "/api/auth/logout", {}, bearer(login.data.token));
   check("登出後 token 失效", (await call("GET", "/api/auth/me", undefined, bearer(login.data.token))).status === 401);
 
-  // 新註冊
+  // 新註冊（加入金鑰取代手動核准）
+  const keyRes = await call("GET", "/api/admin/team-key", undefined, bearer(adminToken));
+  check("admin 可查看預設加入金鑰", keyRes.status === 200 && typeof keyRes.data.teamKey === "string" && keyRes.data.teamKey.length >= 6);
+  const teamKey = keyRes.data.teamKey;
+  check("學員不能查看加入金鑰", (await call("GET", "/api/admin/team-key", undefined, bearer(stuToken))).status === 403);
+  check("學員不能更換加入金鑰", (await call("POST", "/api/admin/team-key", { action: "regenerate" }, bearer(stuToken))).status === 403);
+  const settingsRes = await call("GET", "/api/app-settings");
+  check("app-settings 不外洩加入金鑰", !JSON.stringify(settingsRes.data).includes(teamKey));
   const rcReg = await call("POST", "/api/auth/request-code", { email: "new@test.local", purpose: "register" });
   check("註冊取碼 ok", rcReg.status === 200);
   const regCode = plainCode(db, "new@test.local", "register");
-  check("短密碼被拒", (await call("POST", "/api/auth/register", { email: "new@test.local", code: regCode, name: "新人", password: "short" })).status === 400);
-  const reg = await call("POST", "/api/auth/register", { email: "new@test.local", code: regCode, name: "新人", password: "new-pass-1234" });
-  check("註冊成功為 student、pending 並發 token", reg.status === 201 && reg.data.profile.role === "student" && reg.data.profile.approval_status === "pending" && !!reg.data.token);
-  check("pending 帳號存取教學 API 回 403 pending_approval",
-    (await call("GET", "/api/profiles", undefined, bearer(reg.data.token))).data.error === "pending_approval");
-  const mePending = await call("GET", "/api/auth/me", undefined, bearer(reg.data.token));
-  check("pending 可查申請狀態 /api/auth/me", mePending.status === 200 && mePending.data.profile.approval_status === "pending");
-  check("學員不能核准他人", (await call("POST", `/api/admin/approvals/${reg.data.profile.id}`, { action: "approve" }, bearer(stuToken))).status === 403);
-  const pendingList = await call("GET", "/api/admin/pending-approvals", undefined, bearer(adminToken));
-  check("admin 待核准名單含新人", pendingList.status === 200 && pendingList.data.pending.some((x) => x.email === "new@test.local"));
-  check("admin 核准成功", (await call("POST", `/api/admin/approvals/${reg.data.profile.id}`, { action: "approve" }, bearer(adminToken))).status === 200);
-  check("核准後可存取 API", (await call("GET", "/api/profiles", undefined, bearer(reg.data.token))).status === 200);
-  check("核准紀錄 approved_by/at", !!db.prepare("SELECT approved_by, approved_at FROM profiles WHERE email='new@test.local'").get().approved_by);
+  check("短密碼被拒", (await call("POST", "/api/auth/register", { email: "new@test.local", code: regCode, name: "新人", password: "short", teamKey })).status === 400);
+  const wrongKey = await call("POST", "/api/auth/register", { email: "new@test.local", code: regCode, name: "新人", password: "new-pass-1234", teamKey: "WRONG-KEY-123" });
+  check("錯誤金鑰被擋且不建帳號", wrongKey.status === 403 && wrongKey.data.error === "invalid_team_key" &&
+    !db.prepare("SELECT id FROM profiles WHERE email='new@test.local'").get());
+  const reg = await call("POST", "/api/auth/register", { email: "new@test.local", code: regCode, name: "新人", password: "new-pass-1234", teamKey });
+  check("正確金鑰註冊成功為 student、直接 approved 並發 token", reg.status === 201 && reg.data.profile.role === "student" && reg.data.profile.approval_status === "approved" && !!reg.data.token);
+  check("金鑰註冊後可直接存取 API", (await call("GET", "/api/profiles", undefined, bearer(reg.data.token))).status === 200);
+  check("手動核准端點已移除", (await call("GET", "/api/admin/pending-approvals", undefined, bearer(adminToken))).status === 404);
   check("已註冊 Email 再取註冊碼回 409 email_exists",
     (await call("POST", "/api/auth/request-code", { email: "new@test.local", purpose: "register" })).status === 409);
 
@@ -168,7 +170,7 @@ console.log("\n== 註冊全流程（寄信未設定，admin 看碼）==");
     db.prepare("SELECT role FROM profiles WHERE email='new@test.local'").get().role === "admin");
 }
 
-console.log("\n== 註冊核准：拒絕與舊帳號不受影響 ==");
+console.log("\n== 既有 pending 帳號以金鑰啟用、舊帳號不受影響 ==");
 {
   const { db, call } = makeEnv();
   db.prepare("INSERT INTO profiles (id,name,email,role,created_at) VALUES ('admin1','管理者','admin@test.local','admin',?)").run(new Date().toISOString());
@@ -178,15 +180,18 @@ console.log("\n== 註冊核准：拒絕與舊帳號不受影響 ==");
   const up = await call("POST", "/api/auth/upgrade", { email: "admin@test.local", code: boot.data.code, password: "admin-pass-123" });
   check("舊帳號更新後 approval=approved 不受影響", up.data.profile.approval_status === "approved" &&
     (await call("GET", "/api/profiles", undefined, bearer(up.data.token))).status === 200);
-  await call("POST", "/api/auth/request-code", { email: "rej@test.local", purpose: "register" });
-  const reg = await call("POST", "/api/auth/register", { email: "rej@test.local", code: plainCode(db, "rej@test.local", "register"), name: "被拒者", password: "rej-pass-1234" });
-  check("拒絕申請成功", (await call("POST", `/api/admin/approvals/${reg.data.profile.id}`, { action: "reject" }, bearer(up.data.token))).status === 200);
-  const blocked = await call("GET", "/api/profiles", undefined, bearer(reg.data.token));
-  check("rejected 被擋回 approval_rejected", blocked.status === 403 && blocked.data.error === "approval_rejected");
-  const meRej = await call("GET", "/api/auth/me", undefined, bearer(reg.data.token));
-  check("rejected 可查狀態並登出", meRej.data.profile.approval_status === "rejected" &&
-    (await call("POST", "/api/auth/logout", {}, bearer(reg.data.token))).status === 200);
-  check("rejected 之後可再被核准", (await call("POST", `/api/admin/approvals/${reg.data.profile.id}`, { action: "approve" }, bearer(up.data.token))).status === 200);
+  const teamKey = (await call("GET", "/api/admin/team-key", undefined, bearer(up.data.token))).data.teamKey;
+  // 既有 pending 帳號（沿用 admin 的密碼 hash 模擬已知密碼）
+  const adminRow = db.prepare("SELECT password_hash, password_salt FROM profiles WHERE id='admin1'").get();
+  db.prepare("INSERT INTO profiles (id,name,email,role,created_at,email_verified,password_hash,password_salt,approval_status) VALUES ('pend1','待啟用','pend@test.local','student',?,1,?,?,'pending')")
+    .run(new Date().toISOString(), adminRow.password_hash, adminRow.password_salt);
+  check("pending 帳號存取 API 被擋", (await call("GET", "/api/profiles", undefined, bearer(
+    (await call("POST", "/api/auth/login", { email: "pend@test.local", password: "admin-pass-123" })).data.token))).status === 403);
+  check("pending 用錯誤金鑰啟用被擋",
+    (await call("POST", "/api/auth/register", { email: "pend@test.local", name: "待啟用", password: "admin-pass-123", teamKey: "WRONG-KEY" })).status === 403);
+  const act = await call("POST", "/api/auth/register", { email: "pend@test.local", name: "待啟用", password: "admin-pass-123", teamKey });
+  check("pending 用正確金鑰+原密碼啟用", act.status === 200 && act.data.profile.approval_status === "approved" &&
+    (await call("GET", "/api/profiles", undefined, bearer(act.data.token))).status === 200);
 }
 
 console.log("\n== 驗證碼錯誤上限 / 過期 / 每日上限 / 登入鎖定 ==");
@@ -270,16 +275,34 @@ console.log("\n== 驗證碼停用模式（2026-12-14 緊急改版）==");
   check("管理者可存取 API", (await call("GET", "/api/profiles", undefined, bearer(r1.data.token))).status === 200);
   check("課程/集會內容仍在", (await call("GET", "/api/courses", undefined, bearer(r1.data.token))).data.courses?.length === 1 &&
     (await call("GET", "/api/meetings", undefined, bearer(r1.data.token))).data.meetings?.length === 1);
-  // 第二個註冊 → pending，被擋
-  const r2 = await call("POST", "/api/auth/register", { email: "stu@test.local", name: "學員", password: "stu-pass-123" });
-  check("第二個註冊待核准", r2.status === 201 && r2.data.profile.approval_status === "pending");
-  check("未核准存取 API 被擋 403", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 403);
+  // 第二個註冊：錯誤金鑰被擋不建帳號，正確金鑰直接啟用
+  const wrongKeyReg = await call("POST", "/api/auth/register", { email: "stu@test.local", name: "學員", password: "stu-pass-123", teamKey: "WRONG-KEY" });
+  check("錯誤金鑰註冊被擋且不建帳號", wrongKeyReg.status === 403 && !db.prepare("SELECT id FROM profiles WHERE email='stu@test.local'").get());
+  const teamKey = (await call("GET", "/api/admin/team-key", undefined, bearer(r1.data.token))).data.teamKey;
+  check("admin 看得到預設金鑰", typeof teamKey === "string" && teamKey.length >= 6);
+  const r2 = await call("POST", "/api/auth/register", { email: "stu@test.local", name: "學員", password: "stu-pass-123", teamKey });
+  check("正確金鑰註冊直接 approved", r2.status === 201 && r2.data.profile.approval_status === "approved");
+  check("金鑰註冊後可存取 API", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 200);
   // 錯誤密碼被擋
   check("錯誤密碼登入 401", (await call("POST", "/api/auth/login", { email: "stu@test.local", password: "wrong-pass" })).status === 401);
-  // 管理者核准後可進
-  const ap = await call("POST", `/api/admin/approvals/${r2.data.profile.id}`, { action: "approve" }, bearer(r1.data.token));
-  check("管理者核准成功", ap.status === 200);
-  check("核准後可存取 API", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 200);
+  // 重新產生金鑰：舊失效、新可用；學員不能看/改
+  check("學員不能查看金鑰", (await call("GET", "/api/admin/team-key", undefined, bearer(r2.data.token))).status === 403);
+  check("學員不能重新產生金鑰", (await call("POST", "/api/admin/team-key", { action: "regenerate" }, bearer(r2.data.token))).status === 403);
+  const regen = await call("POST", "/api/admin/team-key", { action: "regenerate" }, bearer(r1.data.token));
+  check("重新產生金鑰成功且與舊不同", regen.status === 200 && regen.data.teamKey !== teamKey);
+  check("舊金鑰失效", (await call("POST", "/api/auth/register", { email: "s2@test.local", name: "二號", password: "stu-pass-123", teamKey })).status === 403);
+  check("新金鑰可用", (await call("POST", "/api/auth/register", { email: "s2@test.local", name: "二號", password: "stu-pass-123", teamKey: regen.data.teamKey })).status === 201);
+  // 自訂金鑰
+  const custom = await call("POST", "/api/admin/team-key", { teamKey: "my-team-key-7526" }, bearer(r1.data.token));
+  check("自訂金鑰成功", custom.status === 200 && custom.data.teamKey === "my-team-key-7526");
+  check("自訂金鑰可用", (await call("POST", "/api/auth/register", { email: "s3@test.local", name: "三號", password: "stu-pass-123", teamKey: "my-team-key-7526" })).status === 201);
+  check("太短自訂金鑰被拒", (await call("POST", "/api/admin/team-key", { teamKey: "abc" }, bearer(r1.data.token))).status === 400);
+  // 猜金鑰限流：同 Email 錯 5 次後鎖定
+  for (let i = 0; i < 5; i++) {
+    await call("POST", "/api/auth/register", { email: "guess@test.local", name: "猜測者", password: "stu-pass-123", teamKey: "WRONG-" + i });
+  }
+  check("金鑰錯誤 5 次後鎖定回 429",
+    (await call("POST", "/api/auth/register", { email: "guess@test.local", name: "猜測者", password: "stu-pass-123", teamKey: "my-team-key-7526" })).status === 429);
   // 管理者重設密碼 → 舊 session 失效、新密碼可登入
   const rp = await call("POST", `/api/admin/profiles/${r2.data.profile.id}/reset-password`, { password: "new-pass-456" }, bearer(r1.data.token));
   check("管理者重設密碼成功", rp.status === 200);

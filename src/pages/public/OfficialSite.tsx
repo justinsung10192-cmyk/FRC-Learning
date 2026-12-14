@@ -221,13 +221,13 @@ function content(lang: Lang) {
         a: L(lang, "透過 Instagram 私訊 @kskgfrc_7526 聯繫，我們會提供贊助企劃書，說明經費、物資與技術等支持方式與回饋。",
           "Message @kskgfrc_7526 on Instagram. We will share our sponsorship proposal covering financial, material, and technical support options and partner benefits.") },
       { q: L(lang, "隊員平台是什麼？外人可以進去嗎？", "What is the member platform? Can the public access it?"),
-        a: L(lang, "隊員平台整合程式教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需經管理者核准。公開資訊都在本官網頁面。",
-          "The member platform hosts our programming courses, online judge, and team management for members only; new accounts require admin approval. All public information is on this site.") },
+        a: L(lang, "隊員平台整合程式教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
+          "The member platform hosts our programming courses, online judge, and team management for members only; new accounts require a team join key. All public information is on this site.") },
     ],
     platformEyebrow: "Member Platform",
     platformTitle: L(lang, "隊員教學與隊務平台", "Member Learning & Team Platform"),
-    platformDesc: L(lang, "程式教學課程、線上判題與隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需經管理者核准後，才能進入教學與隊務功能。",
-      "Programming courses, the online judge, and team management live in the member platform, for members only. New accounts need admin approval before accessing learning and team features."),
+    platformDesc: L(lang, "程式教學課程、線上判題與隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需輸入加入金鑰，才能進入教學與隊務功能。",
+      "Programming courses, the online judge, and team management live in the member platform, for members only. New accounts need a team join key before accessing learning and team features."),
     platformTags: [L(lang, "程式教學", "Programming Courses"), L(lang, "線上判題", "Online Judge"), L(lang, "簽到與集會", "Attendance & Meetings"), L(lang, "作業與課程", "Assignments & Classes")],
     enterPlatform: L(lang, "進入隊員平台", "Enter Member Platform"),
     viewStatus: L(lang, "查看申請狀態", "View Application Status"),
@@ -239,8 +239,8 @@ function content(lang: Lang) {
     footerNav: L(lang, "網站導覽", "Site Map"),
     footerContact: L(lang, "聯絡我們", "Contact"),
     privacy: L(lang, "隱私權政策", "Privacy Policy"),
-    footerNote: L(lang, "本站為隊伍官方網站；隊員平台功能需登入並經核准後使用。",
-      "Official team website. Member platform features require sign-in and approval."),
+    footerNote: L(lang, "本站為隊伍官方網站；隊員平台功能需登入後使用，新帳號需加入金鑰。",
+      "Official team website. Member platform features require sign-in; new accounts need a join key."),
   };
 }
 

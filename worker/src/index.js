@@ -225,10 +225,10 @@ async function requireCaller(request, env) {
   if (!caller.email_verified || !caller.password_hash) return { error: upgradeRequired(request) };
   if (caller.disabled) return { error: errorResponse("這個帳號已被管理者停用，請聯絡管理者。", 403, request) };
   if (caller.approval_status === "pending") {
-    return { error: jsonResponse({ ok: false, error: "pending_approval", message: "註冊申請待管理者核准，核准後即可使用。" }, 403, request) };
+    return { error: jsonResponse({ ok: false, error: "pending_approval", message: "帳號尚未啟用，請用加入金鑰重新註冊啟用，或聯絡管理者。" }, 403, request) };
   }
   if (caller.approval_status === "rejected") {
-    return { error: jsonResponse({ ok: false, error: "approval_rejected", message: "註冊申請未通過核准，請聯絡管理者。" }, 403, request) };
+    return { error: jsonResponse({ ok: false, error: "approval_rejected", message: "帳號尚未啟用，請用加入金鑰重新註冊啟用，或聯絡管理者。" }, 403, request) };
   }
   return { caller };
 }
@@ -383,6 +383,40 @@ async function clearAuthFailures(env, email, kind) {
 }
 function isLocked(row) {
   return !!(row && row.locked_until && new Date(row.locked_until).getTime() > Date.now());
+}
+
+// ---- 團隊加入金鑰（新會員註冊用，取代管理員手動核准）----
+// 金鑰以 AES-GCM 加密存 app_settings.team_join_key（encryptCode/decryptCode，
+// key 由既有 secret 衍生），管理者可在帳號管理頁查看/重新產生/自訂；
+// 比對走 SHA-256 後常數時間比較，錯誤嘗試以 auth_rate(kind='join_key') 限流。
+// 取捨：加密儲存可回顯原文方便管理者轉交隊員；DB 與 secret 同時外洩時金鑰可被解密，
+// 管理者可隨時重新產生使舊金鑰立即失效。
+const TEAM_KEY_SETTING = "team_join_key";
+function generateTeamKey() {
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去除易混淆字元
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  const body = [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+  return `FRC7526-${body.slice(0, 5)}-${body.slice(5)}`;
+}
+async function storeTeamKey(env, key) {
+  await env.DB.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+  ).bind(TEAM_KEY_SETTING, await encryptCode(env, key), new Date().toISOString()).run();
+}
+// 取得目前金鑰；尚未設定時自動產生一組隨機金鑰（管理者登入後在管理頁看得到）。
+async function currentTeamKey(env) {
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?").bind(TEAM_KEY_SETTING).first();
+  const existing = row ? await decryptCode(env, row.value) : null;
+  if (existing) return existing;
+  const key = generateTeamKey();
+  await storeTeamKey(env, key);
+  return key;
+}
+async function teamKeyMatches(env, supplied) {
+  if (typeof supplied !== "string" || !supplied.trim()) return false;
+  const expected = await currentTeamKey(env);
+  const [a, b] = await Promise.all([sha256Hex(supplied.trim()), sha256Hex(expected)]);
+  return timingSafeEqual(a, b);
 }
 
 
@@ -1091,36 +1125,48 @@ async function handleFetch(request, env) {
       return errorResponse("姓名或 Email 格式不正確。", 400, request);
     }
     if (!isStrongEnoughPassword(body.password)) return errorResponse("密碼至少需要 8 個字。", 400, request);
-    if (await getProfileByEmail(env, email)) {
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles").first();
+    const isFirst = count.n === 0;
+    const existing = await getProfileByEmail(env, email);
+    if (existing && existing.approval_status === "approved") {
       return jsonResponse({ ok: false, error: "email_exists", message: "此 Email 已有帳號，請直接登入。" }, 409, request);
     }
-    if (emailCodeEnabled(env)) {
+    // 加入金鑰：第一個註冊者免金鑰自動成為管理者；其餘需正確金鑰才建帳號並直接核准。
+    if (!isFirst) {
+      if (isLocked(await authRateRow(env, email, "join_key"))) {
+        return errorResponse("金鑰錯誤次數過多，請稍後再試。", 429, request);
+      }
+      if (!(await teamKeyMatches(env, body.teamKey))) {
+        await recordAuthFailure(env, email, "join_key");
+        return jsonResponse({ ok: false, error: "invalid_team_key", message: "加入金鑰不正確，請向管理者取得正確金鑰後再註冊。" }, 403, request);
+      }
+      await clearAuthFailures(env, email, "join_key");
+    }
+    if (emailCodeEnabled(env) && !existing) {
       const consumed = await consumeEmailCode(request, env, email, "register", body.code);
       if (consumed.error) return consumed.error;
     }
+    if (existing) {
+      // 既有 pending/rejected 帳號：金鑰正確且密碼相符即啟用（取代手動核准）。
+      const ok = existing.password_hash
+        ? await verifyPassword(body.password, existing.password_hash, existing.password_salt)
+        : false;
+      if (!ok) {
+        return jsonResponse({ ok: false, error: "email_exists", message: "此 Email 已有待啟用帳號，請用原密碼加加入金鑰重新註冊，或聯絡管理者。" }, 409, request);
+      }
+      await env.DB.prepare("UPDATE profiles SET name = ?, approval_status = 'approved', approved_at = ? WHERE id = ?")
+        .bind(body.name.trim(), new Date().toISOString(), existing.id).run();
+      const token = await issueSession(env, existing.id);
+      const row = await getProfileByEmail(env, email);
+      return jsonResponse({ ok: true, token, profile: publicProfile(row) }, 200, request);
+    }
     const { passwordHash, passwordSalt } = await hashPassword(body.password);
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles").first();
-    const role = count.n === 0 ? "admin" : "student";
+    const role = isFirst ? "admin" : "student";
     const id = newId();
     const now = new Date().toISOString();
-    const approvalStatus = role === "admin" ? "approved" : "pending";
     await env.DB.prepare(
-      "INSERT INTO profiles (id, name, email, role, created_at, email_verified, password_hash, password_salt, approval_status) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)"
-    ).bind(id, body.name.trim(), email, role, now, passwordHash, passwordSalt, approvalStatus).run();
-    if (approvalStatus === "pending") {
-      // 通知管理者/幹部有新申請（Web Push + Discord 公告頻道，不含 Email）；失敗只 log。
-      try {
-        const mods = await env.DB.prepare(
-          "SELECT p.id FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id WHERE p.role = 'admin' OR tm.team_role = 'officer'"
-        ).all();
-        await sendPushToProfiles(env, mods.results.map((r) => r.id),
-          { title: "📝 新註冊申請待核准", body: `${body.name.trim()} 已完成註冊驗證，請到帳號管理核准。`, url: "/admin" });
-        await postDiscordAnnouncement(env,
-          { title: "📝 新註冊申請待核准", body: "有新的註冊申請，請管理者到網站帳號管理核准。", url: "/admin" });
-      } catch (err) {
-        console.log("approval notify failed", err && err.message);
-      }
-    }
+      "INSERT INTO profiles (id, name, email, role, created_at, email_verified, password_hash, password_salt, approval_status, approved_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'approved', ?)"
+    ).bind(id, body.name.trim(), email, role, now, passwordHash, passwordSalt, now).run();
     const token = await issueSession(env, id);
     const row = await getProfileByEmail(env, email);
     return jsonResponse({ ok: true, token, profile: publicProfile(row) }, 201, request);
@@ -1279,46 +1325,29 @@ async function handleFetch(request, env) {
   }
 
 
-  // 註冊核准：待核准名單與核准/拒絕（管理者或幹部）。
-  if (request.method === "GET" && path === "/api/admin/pending-approvals") {
-    const { error } = await requireModerator(request, env);
+  // 團隊加入金鑰管理（僅管理者）：查看目前金鑰、重新產生、自訂。
+  if (request.method === "GET" && path === "/api/admin/team-key") {
+    const { error } = await requireAdmin(request, env);
     if (error) return error;
-    const rows = await env.DB.prepare(
-      "SELECT id, name, email, role, created_at, approval_status FROM profiles WHERE approval_status = 'pending' ORDER BY created_at ASC"
-    ).all();
-    return jsonResponse({ ok: true, pending: rows.results }, 200, request);
+    return jsonResponse({ ok: true, teamKey: await currentTeamKey(env) }, 200, request);
   }
-  const approvalMatch = path.match(/^\/api\/admin\/approvals\/([^/]+)$/);
-  if (request.method === "POST" && approvalMatch) {
-    const { caller, error } = await requireModerator(request, env);
+  if (request.method === "POST" && path === "/api/admin/team-key") {
+    const { error } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
-    if (!body || (body.action !== "approve" && body.action !== "reject")) {
-      return errorResponse("動作必須是 approve 或 reject。", 400, request);
+    let key;
+    if (body && body.action === "regenerate") {
+      key = generateTeamKey();
+    } else if (body && typeof body.teamKey === "string") {
+      key = body.teamKey.trim();
+      if (key.length < 6 || key.length > 64 || /\s/.test(key)) {
+        return errorResponse("金鑰需為 6–64 個字且不能含空白。", 400, request);
+      }
+    } else {
+      return errorResponse("請提供 action=regenerate 或自訂 teamKey。", 400, request);
     }
-    const targetId = decodeURIComponent(approvalMatch[1]);
-    if (targetId === caller.id) return errorResponse("不能核准或拒絕自己。", 400, request);
-    const target = await env.DB.prepare("SELECT id, name, approval_status FROM profiles WHERE id = ?").bind(targetId).first();
-    if (!target) return errorResponse("找不到這個帳號。", 404, request);
-    if (body.action === "approve" && target.approval_status === "approved") {
-      return errorResponse("此帳號已核准。", 400, request);
-    }
-    if (body.action === "reject" && target.approval_status !== "pending") {
-      return errorResponse("只能拒絕待核准的申請；已核准帳號請用停用功能。", 400, request);
-    }
-    const next = body.action === "approve" ? "approved" : "rejected";
-    await env.DB.prepare("UPDATE profiles SET approval_status = ?, approved_by = ?, approved_at = ? WHERE id = ?")
-      .bind(next, caller.id, new Date().toISOString(), targetId).run();
-    // 通知申請人（Web Push；pending 帳號多半尚無訂閱，接不上只 log）。
-    try {
-      const result = await sendPushToProfiles(env, [targetId], next === "approved"
-        ? { title: "✅ 註冊申請已核准", body: "你已可使用 FRC 7526 隊務與程式教學平台。", url: "/dashboard" }
-        : { title: "註冊申請未通過", body: "你的註冊申請未通過核准，請聯絡管理者。", url: "/account" });
-      console.log(`approval ${next} notify ${targetId}: sent=${result.sent}`);
-    } catch (err) {
-      console.log("approval decision notify failed", err && err.message);
-    }
-    return jsonResponse({ ok: true, approval_status: next }, 200, request);
+    await storeTeamKey(env, key);
+    return jsonResponse({ ok: true, teamKey: key }, 200, request);
   }
 
   // 管理者重設學員密碼（驗證碼停用期間的忘記密碼途徑）；重設後撤銷該帳號所有 session。
@@ -2286,7 +2315,7 @@ async function handleFetch(request, env) {
     const settings = {};
     // discord_* 為排程內部狀態（如公告 last seen），不對外露出。
     for (const row of rows.results) {
-      if (row.key.startsWith("discord_")) continue;
+      if (row.key.startsWith("discord_") || row.key === TEAM_KEY_SETTING) continue;
       settings[row.key] = row.key === "admin_code" ? "" : row.value;
     }
     return jsonResponse({ ok: true, settings }, 200, request);

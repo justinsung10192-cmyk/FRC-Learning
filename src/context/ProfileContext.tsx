@@ -37,7 +37,7 @@ interface ProfileContextValue {
   loading: boolean;
   disabledReason: string | null;
   login: (email: string, password: string) => Promise<Profile>;
-  register: (email: string, name: string, password: string) => Promise<Profile>;
+  register: (email: string, name: string, password: string, teamKey?: string) => Promise<Profile>;
   upgrade: (email: string, code: string, password: string, name?: string) => Promise<Profile>;
   resetPassword: (email: string, code: string, password: string) => Promise<Profile>;
   requestCode: (email: string, purpose: CodePurpose) => Promise<{ emailConfigured: boolean; sent?: boolean }>;
@@ -104,9 +104,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     return loadStored() ?? p;
   }, [applyAuth, refresh]);
 
-  const register = useCallback(async (email: string, name: string, password: string) => {
+  const register = useCallback(async (email: string, name: string, password: string, teamKey?: string) => {
     const res = await apiPost<AuthResult>("/api/auth/register", {
-      email: email.trim(), name: name.trim(), password,
+      email: email.trim(), name: name.trim(), password, teamKey: teamKey?.trim() || undefined,
     });
     const p = applyAuth(res);
     await refresh();

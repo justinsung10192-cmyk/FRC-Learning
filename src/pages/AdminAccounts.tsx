@@ -135,31 +135,47 @@ export default function AdminAccounts() {
     }
   }, []);
 
-  // 待核准註冊申請
-  interface PendingApproval { id: string; name: string; email: string; created_at: string }
-  const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([]);
-  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
-  const loadPendingApprovals = useCallback(async () => {
+  // 團隊加入金鑰：新會員註冊時輸入正確金鑰即直接啟用（取代手動核准）
+  const [teamKey, setTeamKey] = useState<string | null>(null);
+  const [customKey, setCustomKey] = useState("");
+  const [teamKeyBusy, setTeamKeyBusy] = useState(false);
+  const loadTeamKey = useCallback(async () => {
     try {
-      const res = await apiGet<{ pending: PendingApproval[] }>("/api/admin/pending-approvals");
-      setPendingApprovals(res.pending);
+      const res = await apiGet<{ teamKey: string }>("/api/admin/team-key");
+      setTeamKey(res.teamKey);
     } catch {
-      // 非管理者或讀取失敗時保持空清單
+      setTeamKey(null);
     }
   }, []);
   useEffect(() => {
-    if (profile?.role === "admin") void loadPendingApprovals();
-  }, [loadPendingApprovals, profile?.role]);
-  async function decideApproval(id: string, action: "approve" | "reject") {
-    setApprovalBusyId(id);
+    if (profile?.role === "admin") void loadTeamKey();
+  }, [loadTeamKey, profile?.role]);
+  async function regenerateTeamKey() {
+    if (!window.confirm("重新產生後舊金鑰立即失效，確定要換新金鑰嗎？")) return;
+    setTeamKeyBusy(true);
     try {
-      await apiPost(`/api/admin/approvals/${encodeURIComponent(id)}`, { action });
-      toast.success(action === "approve" ? "已核准" : "已拒絕申請");
-      await Promise.all([loadPendingApprovals(), load()]);
+      const res = await apiPost<{ teamKey: string }>("/api/admin/team-key", { action: "regenerate" });
+      setTeamKey(res.teamKey);
+      toast.success("已產生新金鑰，舊金鑰已失效");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "操作失敗");
+      toast.error(err instanceof Error ? err.message : "產生金鑰失敗");
     } finally {
-      setApprovalBusyId(null);
+      setTeamKeyBusy(false);
+    }
+  }
+  async function saveCustomTeamKey(e: FormEvent) {
+    e.preventDefault();
+    if (customKey.trim().length < 6) { toast.error("金鑰至少需要 6 個字"); return; }
+    setTeamKeyBusy(true);
+    try {
+      const res = await apiPost<{ teamKey: string }>("/api/admin/team-key", { teamKey: customKey.trim() });
+      setTeamKey(res.teamKey);
+      setCustomKey("");
+      toast.success("已更新加入金鑰，舊金鑰已失效");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "更新金鑰失敗");
+    } finally {
+      setTeamKeyBusy(false);
     }
   }
 
@@ -500,45 +516,49 @@ export default function AdminAccounts() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>待核准註冊申請{pendingApprovals.length > 0 ? `（${pendingApprovals.length}）` : ""}</CardTitle>
-          <CardDescription>新註冊帳號需核准後才能使用教學與隊務功能；核准/拒絕會以推播通知申請人（若已訂閱）。</CardDescription>
+          <CardTitle>團隊加入金鑰</CardTitle>
+          <CardDescription>
+            新會員註冊時輸入此金鑰即可直接啟用帳號，不需手動核准。把金鑰告訴要加入的隊員即可；
+            重新產生或自訂後，舊金鑰立即失效。
+          </CardDescription>
         </CardHeader>
-        <CardContent>
-          {pendingApprovals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">目前沒有待核准的申請。</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>姓名</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>申請時間</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pendingApprovals.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="font-medium">{a.name}</TableCell>
-                      <TableCell>{a.email}</TableCell>
-                      <TableCell>{new Date(a.created_at).toLocaleString("zh-TW")}</TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-2">
-                          <Button size="sm" className="rounded-lg" disabled={approvalBusyId === a.id} onClick={() => void decideApproval(a.id, "approve")}>
-                            <CheckCircle2 className="mr-1 h-4 w-4" />核准
-                          </Button>
-                          <Button size="sm" variant="outline" className="rounded-lg text-destructive" disabled={approvalBusyId === a.id} onClick={() => void decideApproval(a.id, "reject")}>
-                            <Ban className="mr-1 h-4 w-4" />拒絕
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <code className="rounded-xl bg-muted px-4 py-2 font-mono text-lg font-bold tracking-wider">
+              {teamKey ?? "讀取中…"}
+            </code>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-lg"
+              disabled={!teamKey}
+              onClick={() => {
+                if (teamKey) void navigator.clipboard.writeText(teamKey).then(() => toast.success("已複製金鑰"));
+              }}
+            >
+              複製金鑰
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-lg"
+              disabled={teamKeyBusy}
+              onClick={() => void regenerateTeamKey()}
+            >
+              重新產生
+            </Button>
+          </div>
+          <form onSubmit={saveCustomTeamKey} className="flex flex-col gap-3 sm:flex-row">
+            <Input
+              placeholder="自訂金鑰（6–64 個字，不能含空白）"
+              value={customKey}
+              onChange={(e) => setCustomKey(e.target.value)}
+              className="flex-1 rounded-xl"
+            />
+            <Button type="submit" variant="outline" disabled={teamKeyBusy || customKey.trim().length < 6} className="rounded-xl">
+              {teamKeyBusy ? "處理中…" : "改用自訂金鑰"}
+            </Button>
+          </form>
         </CardContent>
       </Card>
 

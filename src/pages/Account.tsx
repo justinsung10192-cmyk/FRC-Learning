@@ -23,6 +23,7 @@ export default function Account() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
+  const [teamKey, setTeamKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState("");
@@ -49,8 +50,8 @@ export default function Account() {
         if (!name.trim()) throw new Error("請輸入姓名");
         if (password.length < 8) throw new Error("密碼至少需要 8 個字");
         if (password !== password2) throw new Error("兩次輸入的密碼不一致");
-        const p = await register(email, name, password);
-        toast.success(p.approval_status === "pending" ? "註冊完成，待管理者核准" : "註冊完成，已登入");
+        await register(email, name, password, teamKey);
+        toast.success("註冊完成，已登入");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "操作失敗，請稍後再試";
@@ -102,12 +103,10 @@ export default function Account() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-primary" />
-                {profile.approval_status === "pending" ? "申請待核准" : "申請未通過"}
+                帳號尚未啟用
               </CardTitle>
               <CardDescription>
-                {profile.approval_status === "pending"
-                  ? "你的註冊申請已送出，待管理者或幹部核准後即可使用教學與隊務功能。"
-                  : "你的註冊申請未通過核准，請聯絡管理者。"}
+"請登出後用原 Email、原密碼與管理者提供的加入金鑰重新註冊，即可啟用帳號。"
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -116,7 +115,7 @@ export default function Account() {
                 <p className="text-sm text-muted-foreground">{profile.email}</p>
               </div>
               <div className="flex gap-2">
-                <Button className="flex-1 rounded-xl" onClick={() => void refresh().then(() => toast.success("已重新檢查申請狀態"))}>
+                <Button className="flex-1 rounded-xl" onClick={() => void refresh().then(() => toast.success("已重新檢查帳號狀態"))}>
                   重新檢查狀態
                 </Button>
                 <Button variant="outline" className="rounded-xl" onClick={() => void logout()}>
@@ -206,7 +205,7 @@ export default function Account() {
               <CardDescription>
                 {mode === "login"
                   ? "使用 Email 與密碼登入。忘記密碼請聯絡管理者在後台重設。"
-                  : "填姓名、Email 與密碼即可註冊；全站第一個註冊的帳號自動成為管理者，之後註冊需管理者核准。"}
+                  : "填姓名、Email、密碼與管理者提供的加入金鑰即可註冊並直接啟用；全站第一個註冊的帳號自動成為管理者且免金鑰。"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -237,6 +236,13 @@ export default function Account() {
                       value={password2} onChange={(e) => setPassword2(e.target.value)} className="rounded-xl" />
                   </div>
                 )}
+                {mode === "register" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="account-team-key">加入金鑰</Label>
+                    <Input id="account-team-key" placeholder="向管理者取得的團隊金鑰（第一個註冊者免填）" value={teamKey}
+                      onChange={(e) => setTeamKey(e.target.value)} className="rounded-xl" autoComplete="off" />
+                  </div>
+                )}
                 {error && <p className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="w-full rounded-xl" disabled={busy}>
                   <LogIn className="mr-2 h-4 w-4" />
@@ -253,8 +259,8 @@ export default function Account() {
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                全站第一個註冊的帳號會自動成為初始管理者並直接啟用，之後註冊的帳號需管理者核准；
-                管理者可在「帳號管理」調整角色、核准申請、重設密碼或停用帳號。
+                全站第一個註冊的帳號會自動成為初始管理者並直接啟用，之後註冊需輸入加入金鑰；
+                管理者可在「帳號管理」查看或更換加入金鑰、調整角色、重設密碼或停用帳號。
               </p>
             </CardContent>
           </Card>
