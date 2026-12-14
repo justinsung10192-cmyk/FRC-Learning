@@ -103,3 +103,28 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* 官方網站視覺效果（僅公開頁使用） */
+@keyframes official-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-18px) } }
+@keyframes official-drift { 0% { transform: translate(0,0) scale(1) } 50% { transform: translate(40px,24px) scale(1.12) } 100% { transform: translate(0,0) scale(1) } }
+@keyframes official-gradient { 0% { background-position: 0% 50% } 50% { background-position: 100% 50% } 100% { background-position: 0% 50% } }
+@keyframes official-gridmove { from { background-position: 0 0 } to { background-position: 44px 44px } }
+.official-orb { animation: official-drift 14s ease-in-out infinite; }
+.official-orb-slow { animation: official-drift 20s ease-in-out infinite reverse; }
+.official-float { animation: official-float 6s ease-in-out infinite; }
+.official-hero-grid { animation: official-gridmove 3.2s linear infinite; }
+.official-gradient-text {
+  background: linear-gradient(90deg,#7dd3fc,#60a5fa,#a78bfa,#7dd3fc);
+  background-size: 220% auto;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: official-gradient 6s ease infinite;
+}
+.official-reveal { opacity: 0; transform: translateY(26px); transition: opacity .7s ease, transform .7s ease; }
+.official-reveal.is-visible { opacity: 1; transform: none; }
+.official-card { transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease; }
+.official-card:hover { transform: translateY(-6px); box-shadow: 0 22px 44px -18px rgb(37 99 235 / .35); }
+@media (prefers-reduced-motion: reduce) {
+  .official-orb,.official-orb-slow,.official-float,.official-hero-grid,.official-gradient-text { animation: none; }
+  .official-reveal { opacity: 1; transform: none; transition: none; }
+  .official-card:hover { transform: none; }
+}
