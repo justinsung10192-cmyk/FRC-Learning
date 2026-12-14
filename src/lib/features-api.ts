@@ -9,8 +9,12 @@ export interface LeaderboardEntry {
   rank: number;
   name: string;
   isMe: boolean;
+  /** 程式主線完成課數（後端既有欄位）。 */
   completedLessons: number;
   totalLessons: number;
+  /** 繪圖/加工主線完成課數（2026-12-14 後端擴充，舊回應可能缺省）。 */
+  fusionPassed?: number;
+  machiningPassed?: number;
   ojAc: number;
   attendanceDays: number;
   checkins: number;

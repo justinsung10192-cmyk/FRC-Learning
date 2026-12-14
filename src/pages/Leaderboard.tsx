@@ -1,16 +1,22 @@
-// 學員排行榜與成就徽章（2026-12-14）：綜合排行（完成課數/判題 AC/出席天數
-// 加權）可切換單項排行；下方我的徽章（已獲得/未獲得）與完成證書入口。
+// 學員排行榜與成就徽章（2026-12-14）：綜合排行涵蓋三主線完成課數
+// （程式/繪圖/加工同權重）/判題 AC/出席天數，可切換單項排行；
+// 下方我的徽章（已獲得/未獲得）與三主線完成證書入口。
 // 後端只回姓名與統計，不含 email/學號。
 import { useEffect, useMemo, useState } from "react";
 import {
   fetchLeaderboard, type LeaderboardData, type LeaderboardEntry,
 } from "@/lib/features-api";
-import { CertificateCard } from "@/components/certificate-card";
+import { CertificateCard, TrackCertificateCard } from "@/components/certificate-card";
+import { getTrackLessons } from "@/lib/track-courses";
 
-type SortKey = "score" | "completedLessons" | "ojAc" | "attendanceDays";
+type SortKey =
+  | "score" | "completedLessons" | "fusionPassed" | "machiningPassed"
+  | "ojAc" | "attendanceDays";
 const SORT_TABS: Array<{ id: SortKey; label: string }> = [
   { id: "score", label: "綜合排行" },
-  { id: "completedLessons", label: "課程完成" },
+  { id: "completedLessons", label: "程式主線" },
+  { id: "fusionPassed", label: "繪圖主線" },
+  { id: "machiningPassed", label: "加工主線" },
   { id: "ojAc", label: "判題 AC" },
   { id: "attendanceDays", label: "出席天數" },
 ];
@@ -32,7 +38,7 @@ export default function Leaderboard() {
   const sorted = useMemo(() => {
     if (!data) return [];
     return [...data.entries].sort((a, b) =>
-      b[sortKey] - a[sortKey] || b.score - a.score ||
+      (b[sortKey] ?? 0) - (a[sortKey] ?? 0) || b.score - a.score ||
       a.name.localeCompare(b.name, "zh-Hant"));
   }, [data, sortKey]);
 
@@ -62,7 +68,7 @@ export default function Leaderboard() {
       <div>
         <h1 className="text-2xl font-bold">🏆 學員排行榜與成就徽章</h1>
         <p className="text-sm text-muted-foreground">
-          {data?.scoring || "綜合分 = 完成課數×10 + 判題 AC 題數×5 + 出席天數×2"}；
+          {data?.scoring || "綜合分 = 三主線完成課數（程式+繪圖+加工）×10 + 判題 AC 題數×5 + 出席天數×2"}；
           出席天數以台北日期計算{data ? `（全隊共 ${data.totalActivityDays} 個簽到活動日）` : ""}。
           排行榜僅顯示姓名與統計。
         </p>
@@ -89,7 +95,9 @@ export default function Leaderboard() {
                   <th className="border px-2 py-1 text-left">名次</th>
                   <th className="border px-2 py-1 text-left">姓名</th>
                   <th className="border px-2 py-1 text-left">綜合分</th>
-                  <th className="border px-2 py-1 text-left">完成課程</th>
+                  <th className="border px-2 py-1 text-left">程式主線</th>
+                  <th className="border px-2 py-1 text-left">繪圖主線</th>
+                  <th className="border px-2 py-1 text-left">加工主線</th>
                   <th className="border px-2 py-1 text-left">判題 AC</th>
                   <th className="border px-2 py-1 text-left">出席天數</th>
                   <th className="border px-2 py-1 text-left">徽章</th>
@@ -97,7 +105,7 @@ export default function Leaderboard() {
               </thead>
               <tbody>
                 {sorted.length === 0 && (
-                  <tr><td colSpan={7} className="border px-2 py-1">尚無學員資料。</td></tr>
+                  <tr><td colSpan={9} className="border px-2 py-1">尚無學員資料。</td></tr>
                 )}
                 {sorted.map((e, i) => (
                   <tr key={`${e.name}-${i}`} className={e.isMe ? "bg-blue-50 font-medium dark:bg-blue-950" : ""}>
@@ -105,6 +113,8 @@ export default function Leaderboard() {
                     <td className="border px-2 py-1">{e.name}{e.isMe ? "（你）" : ""}</td>
                     <td className="border px-2 py-1">{e.score}</td>
                     <td className="border px-2 py-1">{e.completedLessons} / {e.totalLessons}</td>
+                    <td className="border px-2 py-1">{e.fusionPassed ?? 0} / {getTrackLessons("fusion").length}</td>
+                    <td className="border px-2 py-1">{e.machiningPassed ?? 0} / {getTrackLessons("machining").length}</td>
                     <td className="border px-2 py-1">{e.ojAc}</td>
                     <td className="border px-2 py-1">{e.attendanceDays}</td>
                     <td className="border px-2 py-1">{renderBadges(e)}</td>
@@ -133,6 +143,10 @@ export default function Leaderboard() {
           </section>
 
           <CertificateCard />
+          <div className="grid gap-4 md:grid-cols-2">
+            <TrackCertificateCard track="fusion" />
+            <TrackCertificateCard track="machining" />
+          </div>
         </>
       )}
     </div>

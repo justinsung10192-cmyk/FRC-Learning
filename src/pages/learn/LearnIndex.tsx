@@ -1,6 +1,7 @@
-// 課程總覽（實戰主線）：「我的機器人」累積進度（完成課數/20、五子系統狀態、
-// 每課通過標記、繼續學習入口）＋ 5 階段 20 課卡片。
-// 進度以 robot-code 驗收紀錄為準（通過驗收才算完成該課）。
+// 課程總覽（三主線入口，2026-12-14 擴充）：程式（實戰主線 20 課）/ 繪圖
+// （Fusion）/ 加工 三張入口卡與各自進度，下方保留程式主線「我的機器人」
+// 累積進度與 5 階段 20 課卡片。程式進度以 robot-code 驗收紀錄為準，
+// 繪圖/加工進度以 /api/tracks/progress 為準。
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
@@ -9,6 +10,15 @@ import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api
 import { WPILIB_LESSON_ORDER } from "../../lib/wpilib-export";
 import { useProfile } from "../../context/ProfileContext";
 import { CertificateCard } from "../../components/certificate-card";
+import { getTrackLessons } from "../../lib/track-courses";
+import {
+  TRACK_META,
+  fetchMyTracksProgress,
+  passedLessonIds,
+  trackCompletion,
+  type TrackId,
+  type TrackProgressRow,
+} from "../../lib/tracks-api";
 
 export default function LearnIndex() {
   const { profile } = useProfile();
@@ -16,6 +26,7 @@ export default function LearnIndex() {
   const [currentLessonId, setCurrentLessonId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [trackProgress, setTrackProgress] = useState<TrackProgressRow[]>([]);
 
   useEffect(() => {
     if (!profile) {
@@ -24,6 +35,13 @@ export default function LearnIndex() {
     }
     let cancelled = false;
     setLoading(true);
+    fetchMyTracksProgress()
+      .then((data) => {
+        if (!cancelled) setTrackProgress(data.records);
+      })
+      .catch(() => {
+        // 繪圖/加工進度讀不到時入口卡顯示 0，不擋程式主線總覽。
+      });
     fetchMyRobotCode()
       .then((summary) => {
         if (cancelled) return;
@@ -52,13 +70,72 @@ export default function LearnIndex() {
     LESSONS.find((l) => !isPassed(l.id)) ||
     null;
 
+  const trackCard = (track: TrackId) => {
+    const lessons = getTrackLessons(track);
+    const completion = trackCompletion(lessons, passedLessonIds(trackProgress, track));
+    const meta = TRACK_META[track];
+    return (
+      <article key={track} className="space-y-2 rounded-2xl border p-4">
+        <h2 className="text-lg font-bold">
+          {meta.icon} {meta.label}
+        </h2>
+        <p className="text-sm text-muted-foreground">{meta.description}</p>
+        <p className="text-sm">
+          已完成 {completion.passed} / {completion.total} 課（{completion.pct}%）
+          {completion.complete ? " 🎉" : ""}
+        </p>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-full rounded-full bg-green-600" style={{ width: `${completion.pct}%` }} />
+        </div>
+        <Link
+          to={`/learn/${track}`}
+          className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+        >
+          {completion.passed > 0 ? "繼續" : "開始"}{meta.shortLabel}主線 →
+        </Link>
+      </article>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div>
-        <h1 className="text-2xl font-bold">實戰主線：組裝你的機器人</h1>
+        <h1 className="text-2xl font-bold">三主線學習入口</h1>
         <p className="text-sm text-muted-foreground">
-          5 個階段、20 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人。階段一判題驗收，課
-          6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，隨時可在第 20 課匯出完整 WPILib 專案 zip（未通過的課以骨架標示）。
+          程式、繪圖（Fusion）、加工三條主線同站學習，排行榜/徽章/證書涵蓋三主線。
+          繪圖與加工驗收以概念模擬、STL 幾何驗證與幹部簽核為主，加工安全第一課必過。
+        </p>
+      </div>
+
+      <section className="grid gap-4 md:grid-cols-3" aria-label="三主線入口">
+        <article className="space-y-2 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">🤖 程式主線（實戰主線）</h2>
+          <p className="text-sm text-muted-foreground">
+            5 個階段、20 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人程式，
+            最後匯出完整 WPILib 專案。
+          </p>
+          <p className="text-sm">
+            已完成 {doneCount} / {LESSONS.length} 課（{pct}%）{doneCount === LESSONS.length ? " 🎉" : ""}
+          </p>
+          <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+            <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
+          </div>
+          <a
+            href="#programming-track"
+            className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            {doneCount > 0 ? "繼續" : "開始"}程式主線 ↓
+          </a>
+        </article>
+        {trackCard("fusion")}
+        {trackCard("machining")}
+      </section>
+
+      <div id="programming-track">
+        <h2 className="text-xl font-bold">程式主線：組裝你的機器人</h2>
+        <p className="text-sm text-muted-foreground">
+          階段一判題驗收，課 6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，
+          隨時可在第 20 課匯出完整 WPILib 專案 zip（未通過的課以骨架標示）。
         </p>
       </div>
 

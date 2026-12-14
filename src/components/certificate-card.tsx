@@ -1,16 +1,42 @@
 // 課程完成證書（2026-12-14）：20 課全完成才產生，Canvas 繪製 1080×1350
 // （直式分享圖規格），可下載 PNG 或用系統分享；未完成顯示進度與還差幾課。
-// 資格由後端 /api/certificate 判定（robot_code 通過紀錄），前端不自行認定。
+// 程式主線資格由後端 /api/certificate 判定（robot_code 通過紀錄）。
+// 繪圖/加工主線證書（同日擴充）：後端證書端點只涵蓋程式主線，主線證書改依
+// /api/tracks/progress 的後端通過紀錄判定全課完成（前端不自行認定通過，
+// 只彙總後端紀錄），姓名取登入 profile。
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchCertificate, type CertificateData } from "@/lib/features-api";
+import { useProfile } from "@/context/ProfileContext";
+import { getTrackLessons } from "@/lib/track-courses";
+import {
+  TRACK_META,
+  fetchMyTracksProgress,
+  passedLessonIds,
+  trackCompletion,
+  type TrackId,
+} from "@/lib/tracks-api";
 
 export const CERT_WIDTH = 1080;
 export const CERT_HEIGHT = 1350;
 
+export interface CertificateLines {
+  /** 主線完成敘述，例如「完成繪圖主線全部 10 課」。 */
+  headline: string;
+  sublineZh: string;
+  sublineEn: string;
+}
+
+const DEFAULT_CERT_LINES: CertificateLines = {
+  headline: "完成實戰主線全部 20 課",
+  sublineZh: "組裝一台打 2020 Infinite Recharge 的機器人程式",
+  sublineEn: "Completed all 20 lessons of the Robot Build Course",
+};
+
 /** 在 canvas 上繪製證書（花俏但正式：深藍底、漸層框、徽章圓、姓名大字）。 */
 export function drawCertificate(
   canvas: HTMLCanvasElement, name: string, completedDateLabel: string,
+  lines: CertificateLines = DEFAULT_CERT_LINES,
 ): void {
   canvas.width = CERT_WIDTH;
   canvas.height = CERT_HEIGHT;
@@ -98,11 +124,11 @@ export function drawCertificate(
 
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "500 42px 'Noto Sans TC', sans-serif";
-  ctx.fillText("完成實戰主線全部 20 課", W / 2, 1020);
+  ctx.fillText(lines.headline, W / 2, 1020);
   ctx.font = "400 34px 'Noto Sans TC', sans-serif";
   ctx.fillStyle = "#bfdbfe";
-  ctx.fillText("組裝一台打 2020 Infinite Recharge 的機器人程式", W / 2, 1080);
-  ctx.fillText("Completed all 20 lessons of the Robot Build Course", W / 2, 1135);
+  ctx.fillText(lines.sublineZh, W / 2, 1080);
+  ctx.fillText(lines.sublineEn, W / 2, 1135);
 
   ctx.fillStyle = "#7dd3fc";
   ctx.font = "600 36px 'Noto Sans TC', sans-serif";
@@ -215,6 +241,173 @@ export function CertificateCard() {
               下載 PNG
             </button>
             <button onClick={share} className="rounded-xl border px-4 py-2 text-sm font-medium">
+              分享證書
+            </button>
+          </div>
+          {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+const TRACK_CERT_LINES: Record<TrackId, (total: number) => CertificateLines> = {
+  fusion: (total) => ({
+    headline: `完成繪圖主線全部 ${total} 課`,
+    sublineZh: "Fusion 草圖、建模、組裝干涉與工程圖輸出",
+    sublineEn: "Completed the Fusion CAD Track",
+  }),
+  machining: (total) => ({
+    headline: `完成加工主線全部 ${total} 課`,
+    sublineZh: "安全、量測、鑽孔攻牙、車銑加工與品質檢查",
+    sublineEn: "Completed the Machining Track",
+  }),
+};
+
+/** 繪圖/加工主線完成證書：全課通過（後端 track_progress 紀錄）才產生。 */
+export function TrackCertificateCard({ track }: { track: TrackId }) {
+  const { profile } = useProfile();
+  const [state, setState] = useState<{
+    passed: number;
+    total: number;
+    complete: boolean;
+    completedAt: string | null;
+  } | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const meta = TRACK_META[track];
+  const name = profile?.name?.trim() || "隊員";
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyTracksProgress()
+      .then(({ records }) => {
+        if (cancelled) return;
+        const lessons = getTrackLessons(track);
+        const completion = trackCompletion(lessons, passedLessonIds(records, track));
+        const lessonIds = new Set(lessons.map((l) => l.id));
+        const completedAt = completion.complete
+          ? records
+              .filter((r) => r.track === track && r.status === "passed" && lessonIds.has(r.lessonId))
+              .map((r) => r.updatedAt || "")
+              .sort()
+              .pop() || null
+          : null;
+        setState({ ...completion, completedAt });
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message || "讀取證書狀態失敗。");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [track]);
+
+  useEffect(() => {
+    if (state?.complete && canvasRef.current) {
+      drawCertificate(
+        canvasRef.current,
+        name,
+        dateLabel(state.completedAt),
+        TRACK_CERT_LINES[track](state.total),
+      );
+    }
+  }, [state, name, track]);
+
+  const download = async () => {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvasRef.current?.toBlob(resolve, "image/png"),
+    );
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `frc7526-${track}-certificate.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice("證書 PNG 已下載。");
+  };
+
+  const share = async () => {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvasRef.current?.toBlob(resolve, "image/png"),
+    );
+    if (!blob) return;
+    const file = new File([blob], `frc7526-${track}-certificate.png`, { type: "image/png" });
+    const nav = navigator as Navigator & {
+      canShare?: (d: { files: File[] }) => boolean;
+      share?: (d: { files: File[]; title: string; text: string }) => Promise<void>;
+    };
+    if (nav.canShare?.({ files: [file] }) && nav.share) {
+      try {
+        await nav.share({
+          files: [file],
+          title: `FRC 7526 ${meta.label}完成證書`,
+          text: `我完成了 FRC 7526 ${meta.label}全部課程！`,
+        });
+        setNotice("已開啟分享。");
+        return;
+      } catch {
+        return; // 使用者取消分享
+      }
+    }
+    await download();
+    setNotice("此裝置不支援檔案分享，已改為下載 PNG。");
+  };
+
+  return (
+    <section className="space-y-3 rounded-2xl border p-4">
+      <h2 className="text-lg font-bold">
+        {meta.icon} {meta.label}完成證書
+      </h2>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {!state && !error && <p className="text-sm text-muted-foreground">證書狀態載入中…</p>}
+      {state && !state.complete && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            已完成 {state.passed} / {state.total} 課，還差 {state.total - state.passed} 課就能產生證書。
+          </p>
+          <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600"
+              style={{ width: `${state.total ? Math.round((state.passed / state.total) * 100) : 0}%` }}
+            />
+          </div>
+          <Link
+            to={`/learn/${track}`}
+            className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            繼續{meta.shortLabel}主線 →
+          </Link>
+        </>
+      )}
+      {state?.complete && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            恭喜完成{meta.label}全部 {state.total} 課！證書圖 {CERT_WIDTH}×{CERT_HEIGHT}，可下載或分享。
+          </p>
+          <canvas
+            ref={canvasRef}
+            width={CERT_WIDTH}
+            height={CERT_HEIGHT}
+            className="mx-auto w-full max-w-sm rounded-xl border shadow"
+            role="img"
+            aria-label={`${name} 的 FRC 7526 ${meta.label}完成證書`}
+          />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void download()}
+              className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+            >
+              下載 PNG
+            </button>
+            <button
+              type="button"
+              onClick={() => void share()}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium"
+            >
               分享證書
             </button>
           </div>

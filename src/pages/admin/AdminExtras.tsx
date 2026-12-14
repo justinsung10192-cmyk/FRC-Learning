@@ -23,7 +23,7 @@ export function BadgesAdmin() {
     <section className="space-y-3 rounded-2xl border p-4">
       <h2 className="text-lg font-bold">全班徽章總覽</h2>
       <p className="text-sm text-muted-foreground">
-        依完成課程、判題 AC 與出席天數即時判定；{data?.scoring || ""}
+        依三主線完成課數（程式/繪圖/加工）、判題 AC 與出席天數即時判定；{data?.scoring || ""}
       </p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!data && !error && <p className="text-sm text-muted-foreground">載入中…</p>}
@@ -34,7 +34,9 @@ export function BadgesAdmin() {
               <tr>
                 <th className="border px-2 py-1 text-left">姓名</th>
                 <th className="border px-2 py-1 text-left">綜合分</th>
-                <th className="border px-2 py-1 text-left">課程</th>
+                <th className="border px-2 py-1 text-left">程式</th>
+                <th className="border px-2 py-1 text-left">繪圖</th>
+                <th className="border px-2 py-1 text-left">加工</th>
                 <th className="border px-2 py-1 text-left">判題 AC</th>
                 <th className="border px-2 py-1 text-left">出席天數</th>
                 <th className="border px-2 py-1 text-left">徽章（{data.badgeDefs.length} 種）</th>
@@ -49,6 +51,8 @@ export function BadgesAdmin() {
                   <td className="border px-2 py-1">{e.name}</td>
                   <td className="border px-2 py-1">{e.score}</td>
                   <td className="border px-2 py-1">{e.completedLessons} / {e.totalLessons}</td>
+                  <td className="border px-2 py-1">{e.fusionPassed ?? 0}</td>
+                  <td className="border px-2 py-1">{e.machiningPassed ?? 0}</td>
                   <td className="border px-2 py-1">{e.ojAc}</td>
                   <td className="border px-2 py-1">{e.attendanceDays}</td>
                   <td className="border px-2 py-1">

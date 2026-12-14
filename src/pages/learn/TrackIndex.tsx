@@ -1,0 +1,204 @@
+// 繪圖/加工主線課表（2026-12-14）：/learn/fusion、/learn/machining。
+// 進度、鎖定（加工安全課）、我的簽核狀態、主線證書。
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { getTrackLessons } from "@/lib/track-courses";
+import {
+  ACCEPTANCE_LABEL,
+  SIGNOFF_STATUS_LABEL,
+  TRACK_META,
+  fetchMySignoffs,
+  fetchMyTracksProgress,
+  isLessonLocked,
+  latestSignoffFor,
+  lessonSimIds,
+  passedLessonIds,
+  progressByLesson,
+  safetyLesson,
+  trackCompletion,
+  type SignoffSubmission,
+  type TrackId,
+  type TrackProgressRow,
+} from "@/lib/tracks-api";
+import { SIM_LABELS, isSimId } from "@/components/track-sims";
+import { TrackCertificateCard } from "@/components/certificate-card";
+
+export default function TrackIndex({ track }: { track: TrackId }) {
+  const lessons = useMemo(() => getTrackLessons(track), [track]);
+  const meta = TRACK_META[track];
+  const [progress, setProgress] = useState<TrackProgressRow[]>([]);
+  const [signoffs, setSignoffs] = useState<SignoffSubmission[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    Promise.all([
+      fetchMyTracksProgress(),
+      fetchMySignoffs().catch(() => [] as SignoffSubmission[]),
+    ])
+      .then(([progressData, signoffData]) => {
+        if (cancelled) return;
+        setProgress(progressData.records);
+        setSignoffs(signoffData);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message || "讀取進度失敗。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [track]);
+
+  const passedIds = passedLessonIds(progress, track);
+  const byLesson = progressByLesson(progress, track);
+  const completion = trackCompletion(lessons, passedIds);
+  const safety = safetyLesson(lessons);
+  const safetyPassed = !safety || passedIds.has(safety.id);
+  const continueLesson =
+    lessons.find(
+      (lesson) =>
+        !passedIds.has(lesson.id) && !isLessonLocked(track, lesson, lessons, passedIds),
+    ) ?? null;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 p-4">
+      <div className="space-y-2">
+        <Link to="/learn" className="text-sm text-blue-600 underline">
+          ← 三主線入口
+        </Link>
+        <h1 className="text-2xl font-bold">
+          {meta.icon} {meta.label}
+        </h1>
+        <p className="text-sm text-muted-foreground">{meta.description}</p>
+        <p className="text-sm text-muted-foreground">
+          驗收方式誠實標示：概念模擬（瀏覽器互動判定）／幾何驗證（STL 包絡尺寸與體積）／
+          幹部簽核（上傳後人工核准）。真 Fusion 與真機台無法在瀏覽器跑，不假裝。
+        </p>
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
+
+      <section className="space-y-3 rounded-2xl border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">我的進度</h2>
+          <span className="text-sm text-muted-foreground">
+            已完成 {completion.passed} / {completion.total} 課（{completion.pct}%）
+          </span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+          <div
+            className="h-full rounded-full bg-green-600"
+            style={{ width: `${completion.pct}%` }}
+          />
+        </div>
+        {track === "machining" && !safetyPassed && safety && (
+          <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm dark:bg-red-950">
+            🔒 安全第一課尚未通過，後續課程驗收鎖定中。先完成第 {safety.number} 課「{safety.title}」
+            （測驗全對＋危害辨識模擬）。
+          </p>
+        )}
+        {continueLesson ? (
+          <Link
+            to={`/learn/${track}/${continueLesson.id}`}
+            className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            繼續學習：第 {continueLesson.number} 課 {continueLesson.title} →
+          </Link>
+        ) : (
+          completion.complete && (
+            <p className="text-sm font-medium text-green-700">
+              🎉 {meta.label}全部完成！下方可以產生主線完成證書。
+            </p>
+          )
+        )}
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {lessons.map((lesson) => {
+          const done = passedIds.has(lesson.id);
+          const row = byLesson.get(lesson.id);
+          const locked = isLessonLocked(track, lesson, lessons, passedIds);
+          const signoff = latestSignoffFor(signoffs, track, lesson.id);
+          const simLabels = lessonSimIds(lesson)
+            .filter(isSimId)
+            .map((id) => SIM_LABELS[id]);
+          return (
+            <article
+              key={lesson.id}
+              className={`space-y-2 rounded-2xl border p-4 ${done ? "border-green-300 bg-green-50 dark:bg-green-950" : ""} ${locked ? "opacity-75" : ""}`}
+            >
+              <h3 className="font-bold">
+                第 {lesson.number} 課：{lesson.title}
+              </h3>
+              <p className="text-sm text-muted-foreground">{lesson.summary}</p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span
+                  className={`rounded-full px-2 py-0.5 ${
+                    done
+                      ? "bg-green-600 font-bold text-white"
+                      : locked
+                        ? "bg-red-100 font-bold text-red-800"
+                        : row
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {done ? "已通過 ✓" : locked ? "🔒 安全課未過" : row ? "嘗試中" : "未開始"}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  {ACCEPTANCE_LABEL[lesson.acceptance]}
+                  {lesson.acceptance === "quiz" && simLabels.length > 0 ? "＋模擬器" : ""}
+                </span>
+                {simLabels.map((label) => (
+                  <span
+                    key={label}
+                    className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                  >
+                    {label}
+                  </span>
+                ))}
+                {row && row.attempts > 0 && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                    嘗試 {row.attempts} 次
+                  </span>
+                )}
+                {signoff && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-medium ${
+                      signoff.status === "approved"
+                        ? "bg-green-100 text-green-800"
+                        : signoff.status === "rejected"
+                          ? "bg-red-100 text-red-800"
+                          : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    簽核：{SIGNOFF_STATUS_LABEL[signoff.status]}
+                  </span>
+                )}
+              </div>
+              {signoff?.comment && (
+                <p className="text-xs text-muted-foreground">幹部評語：{signoff.comment}</p>
+              )}
+              <Link
+                to={`/learn/${track}/${lesson.id}`}
+                className={`inline-block min-h-11 rounded-xl px-4 py-2 text-sm font-medium ${
+                  locked ? "border" : "bg-blue-600 text-white"
+                }`}
+              >
+                {done ? "回顧課程" : locked ? "預覽內容（驗收鎖定）" : row ? "繼續挑戰" : "進入課程"}
+              </Link>
+            </article>
+          );
+        })}
+      </div>
+
+      <TrackCertificateCard track={track} />
+    </div>
+  );
+}

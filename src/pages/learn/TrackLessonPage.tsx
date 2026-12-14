@@ -1,0 +1,607 @@
+// 繪圖/加工課程頁（2026-12-14）：/learn/:track/:lessonId。
+// 內容、任務、checklist、驗收區依 acceptance 呈現：
+// - quiz：測驗（mustPassAll/安全課全對才通過；帶 simIds 時模擬也要過）
+// - sim：概念模擬器（simIds 全部通過）
+// - geometry：上傳 STL 即時幾何判定（誠實標示範圍）＋幹部簽核備援
+// - signoff：提交表單＋Drive 檔案上傳，幹部核准才通過
+// 加工安全第一課未過時，後續課驗收區鎖定（內容可預覽）。
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { getTrackLesson, getTrackLessons } from "@/lib/track-courses";
+import {
+  ACCEPTANCE_LABEL,
+  TRACK_META,
+  fetchMySignoffs,
+  fetchMyTracksProgress,
+  gradeQuiz,
+  isLessonLocked,
+  isSafetyLesson,
+  isTrackId,
+  latestSignoffFor,
+  lessonSimIds,
+  passedLessonIds,
+  recordTrackProgress,
+  safetyLesson,
+  type QuizResult,
+  type SignoffSubmission,
+  type TrackProgressRow,
+} from "@/lib/tracks-api";
+import { SIM_COMPONENTS, SIM_LABELS, isSimId } from "@/components/track-sims";
+import type { SimPassMetrics } from "@/components/track-sims/sim-logic";
+import {
+  STL_CHECK_LIMITATIONS,
+  checkStlAgainstSpec,
+  type GeometryCheckResult,
+} from "@/lib/stl-check";
+import { SignoffForm, SignoffStatusCard } from "./SignoffForm";
+
+export default function TrackLessonPage() {
+  const params = useParams<{ track: string; lessonId: string }>();
+  const track = isTrackId(params.track) ? params.track : null;
+  const lesson = track && params.lessonId ? getTrackLesson(track, params.lessonId) : null;
+
+  const [progress, setProgress] = useState<TrackProgressRow[]>([]);
+  const [signoffs, setSignoffs] = useState<SignoffSubmission[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [recordNotice, setRecordNotice] = useState("");
+  const [recordError, setRecordError] = useState("");
+
+  const [quizAnswers, setQuizAnswers] = useState<Array<number | null>>([]);
+  const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
+  const [simsPassed, setSimsPassed] = useState<Set<string>>(new Set());
+  const [simMetrics, setSimMetrics] = useState<Record<string, SimPassMetrics>>({});
+  const [geometryResult, setGeometryResult] = useState<GeometryCheckResult | null>(null);
+  const [geometryError, setGeometryError] = useState("");
+  const [geometryFileName, setGeometryFileName] = useState("");
+  const [checkedItems, setCheckedItems] = useState<Set<number>>(new Set());
+  const recordedPassRef = useRef(false);
+
+  const lessons = useMemo(() => (track ? getTrackLessons(track) : []), [track]);
+  const passedIds = useMemo(
+    () => (track ? passedLessonIds(progress, track) : new Set<string>()),
+    [progress, track],
+  );
+  const alreadyPassed = lesson ? passedIds.has(lesson.id) : false;
+  const locked = track && lesson ? isLessonLocked(track, lesson, lessons, passedIds) : false;
+  const mySignoff =
+    track && lesson ? latestSignoffFor(signoffs, track, lesson.id) : null;
+
+  const reload = useCallback(async () => {
+    const [progressData, signoffData] = await Promise.all([
+      fetchMyTracksProgress(),
+      fetchMySignoffs().catch(() => [] as SignoffSubmission[]),
+    ]);
+    setProgress(progressData.records);
+    setSignoffs(signoffData);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    reload()
+      .catch((err: Error) => {
+        if (!cancelled) setLoadError(err.message || "讀取進度失敗。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reload]);
+
+  // 切換課程時重置本課作答狀態。
+  useEffect(() => {
+    setQuizAnswers([]);
+    setQuizResult(null);
+    setSimsPassed(new Set());
+    setSimMetrics({});
+    setGeometryResult(null);
+    setGeometryError("");
+    setGeometryFileName("");
+    setCheckedItems(new Set());
+    setRecordNotice("");
+    setRecordError("");
+    recordedPassRef.current = false;
+  }, [track, lesson?.id]);
+
+  const recordAttempt = useCallback(
+    (metrics: Record<string, unknown>) => {
+      if (!track || !lesson || alreadyPassed || locked) return;
+      recordTrackProgress(track, lesson.id, false, metrics).catch(() => {
+        // attempted 記錄失敗不擋練習；通過記錄失敗才需要提示（見下方）。
+      });
+    },
+    [track, lesson, alreadyPassed, locked],
+  );
+
+  // 驗收達成判定：quiz/sim 主驗收在前端判定後記錄 passed；
+  // geometry 判定通過記錄 passed；signoff 由幹部核准在後端寫入。
+  const simIds = lesson ? lessonSimIds(lesson) : [];
+  const allSimsPassed = simIds.length > 0 && simIds.every((id) => simsPassed.has(id));
+  const requirementsMet = (() => {
+    if (!lesson || locked) return false;
+    switch (lesson.acceptance) {
+      case "quiz":
+        return Boolean(quizResult?.passed) && (simIds.length === 0 || allSimsPassed);
+      case "sim":
+        return allSimsPassed;
+      case "geometry":
+        return Boolean(geometryResult?.passed);
+      case "signoff":
+        return false;
+    }
+  })();
+
+  useEffect(() => {
+    if (!requirementsMet || !track || !lesson || alreadyPassed || recordedPassRef.current) {
+      return;
+    }
+    recordedPassRef.current = true;
+    const metrics: Record<string, unknown> = {
+      acceptance: lesson.acceptance,
+      ...(quizResult
+        ? { quizCorrect: quizResult.correct, quizTotal: quizResult.total, quizScorePct: quizResult.scorePct }
+        : {}),
+      ...(simIds.length > 0 ? { sims: simIds, simMetrics } : {}),
+      ...(geometryResult
+        ? {
+            stlFileName: geometryFileName,
+            bboxMm: geometryResult.parsed.bboxSizeMm.map((n) => Math.round(n * 100) / 100),
+            volumeMm3: Math.round(geometryResult.parsed.volumeMm3),
+            triangleCount: geometryResult.parsed.triangleCount,
+          }
+        : {}),
+    };
+    recordTrackProgress(track, lesson.id, true, metrics)
+      .then(() => {
+        setRecordNotice("✓ 本課驗收通過，進度已記錄。");
+        return reload();
+      })
+      .catch((err: Error) => {
+        recordedPassRef.current = false;
+        setRecordError(
+          `驗收已達成，但進度記錄失敗：${err.message || "請檢查網路後重新整理再試一次。"}`,
+        );
+      });
+    // simMetrics/geometryFileName 在達成當下已定版，不列入相依避免重複記錄。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requirementsMet, track, lesson, alreadyPassed, quizResult, geometryResult, reload]);
+
+  if (!track || !lesson) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4 p-4">
+        <h1 className="text-2xl font-bold">找不到這堂課</h1>
+        <p className="text-sm text-muted-foreground">
+          主線限繪圖（fusion）/ 加工（machining），課程 id 須存在於課表中。
+        </p>
+        <Link to="/learn" className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+          回到三主線入口
+        </Link>
+      </div>
+    );
+  }
+
+  const meta = TRACK_META[track];
+  const safety = safetyLesson(lessons);
+  const isSafety = isSafetyLesson(track, lesson, lessons);
+  const requireAllQuiz = Boolean(lesson.mustPassAll) || isSafety;
+  const lessonIndex = lessons.findIndex((l) => l.id === lesson.id);
+  const prevLesson = lessonIndex > 0 ? lessons[lessonIndex - 1] : null;
+  const nextLesson = lessonIndex < lessons.length - 1 ? lessons[lessonIndex + 1] : null;
+  const attemptRow = progress.find((r) => r.track === track && r.lessonId === lesson.id);
+
+  const submitQuiz = () => {
+    if (!lesson.quiz) return;
+    const result = gradeQuiz(lesson.quiz, quizAnswers, { requireAll: requireAllQuiz });
+    setQuizResult(result);
+    if (lesson.acceptance === "quiz" && !result.passed) {
+      recordAttempt({ acceptance: "quiz", quizScorePct: result.scorePct });
+    }
+  };
+
+  const onSimPass = (simId: string) => (metrics: SimPassMetrics) => {
+    setSimsPassed((prev) => new Set(prev).add(simId));
+    setSimMetrics((prev) => ({ ...prev, [simId]: metrics }));
+  };
+
+  const onStlFile = async (file: File | null) => {
+    setGeometryError("");
+    setGeometryResult(null);
+    if (!file || !lesson.geometrySpec) return;
+    setGeometryFileName(file.name);
+    try {
+      const buffer = await file.arrayBuffer();
+      const result = checkStlAgainstSpec(lesson.geometrySpec, buffer);
+      setGeometryResult(result);
+      if (!result.passed) {
+        recordAttempt({
+          acceptance: "geometry",
+          stlFileName: file.name,
+          bboxMm: result.parsed.bboxSizeMm.map((n) => Math.round(n * 100) / 100),
+          volumeMm3: Math.round(result.parsed.volumeMm3),
+          failedChecks: result.checks.filter((c) => !c.passed).map((c) => c.name),
+        });
+      }
+    } catch (err) {
+      setGeometryError(err instanceof Error ? err.message : "STL 解析失敗，請重新匯出。");
+      recordAttempt({ acceptance: "geometry", stlFileName: file.name, parseError: true });
+    }
+  };
+
+  const renderSims = (gating: boolean) => (
+    <div className="space-y-4">
+      {simIds.map((simId) => {
+        if (!isSimId(simId)) {
+          return (
+            <p key={simId} className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950">
+              模擬器「{simId}」準備中，暫時無法以模擬驗收；請改用下方幹部簽核備援，或稍後再回來。
+            </p>
+          );
+        }
+        const SimComponent = SIM_COMPONENTS[simId];
+        return (
+          <div key={simId} className="space-y-1">
+            {simIds.length > 1 && (
+              <p className="text-sm font-medium">
+                {SIM_LABELS[simId]}
+                {simsPassed.has(simId) ? " ✓ 已通過" : gating ? "（需通過）" : "（配套練習）"}
+              </p>
+            )}
+            <SimComponent
+              onPass={onSimPass(simId)}
+              onAttempt={(metrics) => recordAttempt({ acceptance: lesson.acceptance, ...metrics })}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderQuiz = (gating: boolean) => {
+    if (!lesson.quiz || lesson.quiz.length === 0) {
+      return (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950">
+          本課測驗題目準備中，暫時無法以測驗驗收；請改用幹部簽核備援，或稍後再回來。
+        </p>
+      );
+    }
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          {gating
+            ? requireAllQuiz
+              ? "本課測驗必須全部答對才通過（安全課規定），答錯可看解析後重答。"
+              : "測驗達 80% 通過，答錯可看解析後重答。"
+            : "自我檢測（不計入本課驗收）：答完看解析確認觀念。"}
+        </p>
+        {lesson.quiz.map((question, qi) => (
+          <fieldset key={qi} className="space-y-2 rounded-xl border p-3">
+            <legend className="px-1 text-sm font-medium">
+              {qi + 1}. {question.question}
+              {quizResult && (
+                <span className={quizResult.perQuestion[qi] ? "ml-2 font-bold text-green-700" : "ml-2 font-bold text-red-600"}>
+                  {quizResult.perQuestion[qi] ? "✓" : "✗"}
+                </span>
+              )}
+            </legend>
+            <div className="space-y-1">
+              {question.options.map((option, oi) => (
+                <label
+                  key={oi}
+                  className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
+                    quizAnswers[qi] === oi ? "border-blue-600 bg-blue-50 dark:bg-blue-950" : ""
+                  } ${quizResult && oi === question.answer ? "border-green-500 bg-green-50 dark:bg-green-950" : ""}`}
+                >
+                  <input
+                    type="radio"
+                    name={`quiz-${lesson.id}-${qi}`}
+                    checked={quizAnswers[qi] === oi}
+                    onChange={() =>
+                      setQuizAnswers((prev) => {
+                        const next = [...prev];
+                        next[qi] = oi;
+                        return next;
+                      })
+                    }
+                    className="h-5 w-5 shrink-0"
+                  />
+                  {option}
+                </label>
+              ))}
+            </div>
+            {quizResult && question.explanation && (
+              <p className="text-sm text-muted-foreground">解析：{question.explanation}</p>
+            )}
+          </fieldset>
+        ))}
+        <button
+          type="button"
+          onClick={submitQuiz}
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+        >
+          送出測驗
+        </button>
+        {quizResult && (
+          <p
+            className={`rounded-xl border p-3 text-sm font-medium ${
+              quizResult.passed
+                ? "border-green-300 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200"
+                : "border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            }`}
+          >
+            答對 {quizResult.correct} / {quizResult.total} 題（{quizResult.scorePct}%）
+            {quizResult.passed
+              ? gating && simIds.length > 0 && !allSimsPassed
+                ? "，測驗通過；還需完成下方模擬器才算本課通過。"
+                : "，測驗通過。"
+              : requireAllQuiz
+                ? "，本課必須全對，看解析後再答一次。"
+                : "，未達 80%，看解析後再答一次。"}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const geometryPrefill = geometryResult
+    ? `STL 幾何驗證未通過，申請幹部人工確認。檔案：${geometryFileName}；` +
+      `包絡 ${geometryResult.parsed.bboxSizeMm.map((n) => n.toFixed(2)).join("×")} mm；` +
+      `體積 ${geometryResult.parsed.volumeMm3.toFixed(0)} mm³；` +
+      `未通過項：${geometryResult.checks.filter((c) => !c.passed).map((c) => c.name).join("、") || "無"}。`
+    : "";
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 p-4">
+      <div className="space-y-2">
+        <Link to={`/learn/${track}`} className="text-sm text-blue-600 underline">
+          ← {meta.label}課表
+        </Link>
+        <h1 className="text-2xl font-bold">
+          {meta.icon} 第 {lesson.number} 課：{lesson.title}
+        </h1>
+        <p className="text-sm text-muted-foreground">{lesson.summary}</p>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+            {ACCEPTANCE_LABEL[lesson.acceptance]}
+            {lesson.acceptance === "quiz" && simIds.length > 0 ? "＋模擬器" : ""}
+          </span>
+          {alreadyPassed ? (
+            <span className="rounded-full bg-green-100 px-2 py-0.5 font-bold text-green-800">已通過 ✓</span>
+          ) : locked ? (
+            <span className="rounded-full bg-red-100 px-2 py-0.5 font-bold text-red-800">🔒 安全課未過，驗收鎖定</span>
+          ) : attemptRow ? (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">
+              嘗試中（{attemptRow.attempts} 次）
+            </span>
+          ) : (
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">未開始</span>
+          )}
+          {isSafety && (
+            <span className="rounded-full bg-red-100 px-2 py-0.5 font-bold text-red-800">
+              安全必過課：測驗全對＋危害辨識都過才能進後續課程
+            </span>
+          )}
+        </div>
+        {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
+        {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+        {recordNotice && <p className="text-sm font-medium text-green-700">{recordNotice}</p>}
+        {recordError && <p className="text-sm text-red-600">{recordError}</p>}
+      </div>
+
+      <section className="space-y-3 rounded-2xl border p-4">
+        <h2 className="text-lg font-bold">課程內容</h2>
+        {lesson.content.map((paragraph, i) => (
+          <p key={i} className="whitespace-pre-wrap text-sm leading-6">
+            {paragraph}
+          </p>
+        ))}
+      </section>
+
+      <section className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50 p-4 dark:bg-blue-950">
+        <h2 className="text-lg font-bold">本課任務</h2>
+        <p className="whitespace-pre-wrap text-sm leading-6">{lesson.task}</p>
+      </section>
+
+      {lesson.checklist && lesson.checklist.length > 0 && (
+        <section className="space-y-2 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">完成檢查清單</h2>
+          <p className="text-xs text-muted-foreground">
+            自行勾選確認（勾選狀態只存在這個頁面，不會上傳；驗收仍以{ACCEPTANCE_LABEL[lesson.acceptance]}為準）。
+          </p>
+          {lesson.checklist.map((item, i) => (
+            <label key={i} className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                checked={checkedItems.has(i)}
+                onChange={() =>
+                  setCheckedItems((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(i)) next.delete(i);
+                    else next.add(i);
+                    return next;
+                  })
+                }
+                className="mt-0.5 h-5 w-5 shrink-0"
+              />
+              <span className={checkedItems.has(i) ? "text-muted-foreground line-through" : ""}>{item}</span>
+            </label>
+          ))}
+        </section>
+      )}
+
+      <section className="space-y-4 rounded-2xl border p-4">
+        <h2 className="text-lg font-bold">驗收：{ACCEPTANCE_LABEL[lesson.acceptance]}</h2>
+        {locked ? (
+          <div className="space-y-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
+            <p className="font-bold">🔒 本課驗收已鎖定</p>
+            <p>
+              加工安全第一課必須先通過（測驗全對＋危害辨識模擬），才能進行後續課程驗收。
+              上方內容可以先預覽，但請先完成安全課。
+            </p>
+            {safety && (
+              <Link
+                to={`/learn/${track}/${safety.id}`}
+                className="inline-block min-h-11 rounded-xl bg-red-600 px-4 py-2 font-medium text-white"
+              >
+                前往安全課：第 {safety.number} 課 {safety.title} →
+              </Link>
+            )}
+          </div>
+        ) : (
+          <>
+            {lesson.acceptance === "quiz" && (
+              <>
+                {renderQuiz(true)}
+                {simIds.length > 0 && (
+                  <>
+                    <h3 className="pt-2 text-base font-bold">配套模擬器（也要通過）</h3>
+                    {renderSims(true)}
+                  </>
+                )}
+              </>
+            )}
+
+            {lesson.acceptance === "sim" && renderSims(true)}
+
+            {lesson.acceptance === "geometry" && (
+              <div className="space-y-4">
+                {lesson.geometrySpec ? (
+                  <>
+                    <div className="rounded-xl border bg-slate-50 p-3 text-sm dark:bg-slate-900">
+                      <p className="font-medium">幾何規格：{lesson.geometrySpec.name}</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                        <li>
+                          包絡尺寸 {lesson.geometrySpec.bboxMm.join("×")} mm
+                          （容差 ±{lesson.geometrySpec.bboxTolMm} mm，三邊排序比對）
+                        </li>
+                        {lesson.geometrySpec.volumeMm3 != null && (
+                          <li>
+                            體積約 {lesson.geometrySpec.volumeMm3.toLocaleString()} mm³
+                            （容差 ±{lesson.geometrySpec.volumeTolPct ?? 5}%）
+                          </li>
+                        )}
+                        {lesson.geometrySpec.note && <li>{lesson.geometrySpec.note}</li>}
+                      </ul>
+                      <p className="mt-2 text-xs text-muted-foreground">{STL_CHECK_LIMITATIONS}</p>
+                    </div>
+                    <label className="block text-sm font-medium">
+                      上傳 STL 檔（Fusion 匯出，單位 mm）即時判定
+                      <input
+                        type="file"
+                        accept=".stl,model/stl,application/octet-stream"
+                        onChange={(e) => void onStlFile(e.target.files?.[0] ?? null)}
+                        className="mt-1 block w-full text-sm font-normal"
+                      />
+                    </label>
+                    {geometryFileName && (
+                      <p className="text-xs text-muted-foreground">檔案：{geometryFileName}</p>
+                    )}
+                    {geometryError && <p className="text-sm text-red-600">{geometryError}</p>}
+                    {geometryResult && (
+                      <div
+                        className={`space-y-2 rounded-xl border p-3 text-sm ${
+                          geometryResult.passed
+                            ? "border-green-300 bg-green-50 dark:bg-green-950"
+                            : "border-amber-300 bg-amber-50 dark:bg-amber-950"
+                        }`}
+                      >
+                        <p className="font-bold">
+                          {geometryResult.passed ? "✓ 幾何驗證通過" : "✗ 幾何驗證未通過"}
+                          <span className="ml-2 text-xs font-normal text-muted-foreground">
+                            包絡 {geometryResult.parsed.bboxSizeMm.map((n) => n.toFixed(2)).join("×")} mm，
+                            體積 {geometryResult.parsed.volumeMm3.toFixed(0)} mm³，
+                            {geometryResult.parsed.triangleCount} 面
+                          </span>
+                        </p>
+                        <ul className="space-y-1">
+                          {geometryResult.checks.map((check) => (
+                            <li key={check.name}>
+                              <span className={check.passed ? "font-bold text-green-700" : "font-bold text-red-600"}>
+                                {check.passed ? "✓" : "✗"} {check.name}
+                              </span>
+                              <span className="text-muted-foreground">：{check.detail}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {!geometryResult.passed && (
+                          <p className="text-muted-foreground">
+                            依上方訊息修正後重新匯出上傳；若認為判定有誤（例如特徵正確但體積差異有合理原因），
+                            可用下方幹部簽核備援，附上 STL 或截圖由幹部人工確認。
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950">
+                    本課幾何規格準備中，暫時無法自動判定；請改用下方幹部簽核提交。
+                  </p>
+                )}
+                <div className="space-y-3 border-t pt-4">
+                  <h3 className="text-base font-bold">幹部簽核備援</h3>
+                  {mySignoff && <SignoffStatusCard submission={mySignoff} />}
+                  <SignoffForm
+                    key={geometryPrefill}
+                    track={track}
+                    lesson={lesson}
+                    existing={mySignoff}
+                    prefillContent={geometryPrefill}
+                    onSubmitted={() => void reload()}
+                  />
+                </div>
+              </div>
+            )}
+
+            {lesson.acceptance === "signoff" && (
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  完成任務後提交說明與檔案（照片/截圖/成品），幹部核准後本課才算通過；退回會附評語，修改後可重交。
+                </p>
+                {mySignoff && <SignoffStatusCard submission={mySignoff} />}
+                <SignoffForm
+                  track={track}
+                  lesson={lesson}
+                  existing={mySignoff}
+                  onSubmitted={() => void reload()}
+                />
+              </div>
+            )}
+
+            {lesson.acceptance !== "quiz" && lesson.quiz && lesson.quiz.length > 0 && (
+              <div className="space-y-3 border-t pt-4">
+                <h3 className="text-base font-bold">觀念自我檢測</h3>
+                {renderQuiz(false)}
+              </div>
+            )}
+            {lesson.acceptance !== "sim" && lesson.acceptance !== "quiz" && simIds.length > 0 && (
+              <div className="space-y-3 border-t pt-4">
+                <h3 className="text-base font-bold">配套練習模擬器</h3>
+                {renderSims(false)}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <nav className="flex flex-wrap justify-between gap-2">
+        {prevLesson ? (
+          <Link to={`/learn/${track}/${prevLesson.id}`} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+            ← 第 {prevLesson.number} 課：{prevLesson.title}
+          </Link>
+        ) : (
+          <span />
+        )}
+        {nextLesson && (
+          <Link
+            to={`/learn/${track}/${nextLesson.id}`}
+            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            第 {nextLesson.number} 課：{nextLesson.title} →
+          </Link>
+        )}
+      </nav>
+    </div>
+  );
+}

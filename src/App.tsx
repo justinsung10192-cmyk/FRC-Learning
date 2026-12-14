@@ -25,6 +25,9 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const LearnIndex = lazy(() => import("./pages/learn/LearnIndex"));
 const LessonPage = lazy(() => import("./pages/learn/LessonPage"));
 const LearnAssignments = lazy(() => import("./pages/learn/LearnAssignments"));
+const TrackIndex = lazy(() => import("./pages/learn/TrackIndex"));
+const TrackLessonPage = lazy(() => import("./pages/learn/TrackLessonPage"));
+const TracksAdminPage = lazy(() => import("./pages/admin/TracksAdmin"));
 const AiDebug = lazy(() => import("./pages/AiDebug"));
 const OjIndex = lazy(() => import("./pages/oj/OjIndex"));
 const OjProblemPage = lazy(() => import("./pages/oj/OjProblem"));
@@ -63,6 +66,9 @@ const App = () => (
               <Route element={<AppLayout />}>
                 <Route path="/dashboard" element={<Index />} />
                 <Route path="/learn" element={<LearnIndex />} />
+                <Route path="/learn/fusion" element={<TrackIndex track="fusion" />} />
+                <Route path="/learn/machining" element={<TrackIndex track="machining" />} />
+                <Route path="/learn/:track/:lessonId" element={<TrackLessonPage />} />
                 <Route path="/learn/:lessonId" element={<LessonPage />} />
                 <Route path="/learn/assignments" element={<LearnAssignments />} />
                 <Route path="/ai" element={<AiDebug />} />
@@ -76,6 +82,9 @@ const App = () => (
                 <Route path="/whiteboards" element={<Whiteboards />} />
                 <Route path="/brainstorming" element={<Brainstorming />} />
                 <Route path="/assignments" element={<Assignments />} />
+                {/* 簽核審核/三主線總覽限 moderator（admin/officer），頁面內檢查 canModerate，
+                    後端 requireModerator 再驗一次；不放在 adminOnly 底下，幹部才進得來。 */}
+                <Route path="/admin/tracks" element={<TracksAdminPage />} />
                 <Route element={<ProtectedRoute adminOnly />}>
                   <Route path="/admin" element={<AdminAccounts />} />
                   <Route path="/admin/teaching" element={<TeachingAdmin />} />

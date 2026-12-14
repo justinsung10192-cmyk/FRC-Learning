@@ -1161,6 +1161,14 @@ const BADGE_DEFS = [
   { id: "attend-20", label: "出席 20 天", icon: "🌟", description: "累計簽到出席 20 天" },
   { id: "attend-30", label: "出席 30 天", icon: "💎", description: "累計簽到出席 30 天" },
   { id: "perfect-attendance", label: "全勤", icon: "🎖️", description: "有簽到活動的日子全數出席（至少 5 個活動日）" },
+  // 繪圖/加工主線（2026-12-14）：門檻以完成課數計，不宣稱「全部完成」
+  // （各主線總課數由內容檔定義，約 10 課）。
+  { id: "fusion-1", label: "繪圖起步", icon: "🎨", description: "完成繪圖（Fusion）主線 1 課" },
+  { id: "fusion-5", label: "繪圖進階", icon: "📐", description: "完成繪圖（Fusion）主線 5 課" },
+  { id: "fusion-10", label: "繪圖十課", icon: "🏗️", description: "完成繪圖（Fusion）主線 10 課" },
+  { id: "machining-1", label: "加工起步", icon: "🔩", description: "完成加工主線 1 課" },
+  { id: "machining-5", label: "加工進階", icon: "🛠️", description: "完成加工主線 5 課" },
+  { id: "machining-10", label: "加工十課", icon: "⚙️", description: "完成加工主線 10 課" },
 ];
 
 function computeBadges(stats, totalActivityDays) {
@@ -1172,11 +1180,15 @@ function computeBadges(stats, totalActivityDays) {
   for (const n of [1, 10, 20, 30]) if (stats.ojAc >= n) earned.add(`oj-${n}`);
   for (const n of [5, 10, 20, 30]) if (stats.attendanceDays >= n) earned.add(`attend-${n}`);
   if (totalActivityDays >= 5 && stats.attendanceDays >= totalActivityDays) earned.add("perfect-attendance");
+  for (const n of [1, 5, 10]) if ((stats.fusionPassed || 0) >= n) earned.add(`fusion-${n}`);
+  for (const n of [1, 5, 10]) if ((stats.machiningPassed || 0) >= n) earned.add(`machining-${n}`);
   return BADGE_DEFS.filter((b) => earned.has(b.id)).map((b) => b.id);
 }
 
 // 全員統計（排行榜/徽章共用）：只回姓名與統計，不含 email/學號/profileId。
-// 計分：綜合分 = 完成課數×10 + 判題 AC 題數×5 + 出席天數×2（介面註明）。
+// 計分：綜合分 = 三主線完成課數×10 + 判題 AC 題數×5 + 出席天數×2（介面註明）；
+// completedLessons 維持程式主線完成數（前端既有欄位），繪圖/加工另回
+// fusionPassed / machiningPassed 並同權重計入綜合分。
 // 出席天數 = 台北日期 distinct 簽到天數；ojAc 只計 /oj 30 題（排除 lesson-/rb-）。
 async function computeLeaderboard(env, callerId) {
   const profiles = await env.DB.prepare(
@@ -1200,6 +1212,17 @@ async function computeLeaderboard(env, callerId) {
   const activity = await env.DB.prepare(
     "SELECT COUNT(DISTINCT date(check_in_at, '+8 hours')) AS days FROM attendance_logs"
   ).first();
+  // 繪圖/加工完成數（track_progress passed）。migration 0009 尚未套用的環境
+  // （部署順序或舊測試）查不到表時視為 0，不讓排行榜整體失敗。
+  let trackRows = { results: [] };
+  try {
+    trackRows = await env.DB.prepare(
+      `SELECT profile_id, track, COUNT(*) AS n FROM track_progress
+       WHERE status = 'passed' GROUP BY profile_id, track`
+    ).all();
+  } catch (err) {
+    console.error(`排行榜主線完成數查詢失敗（0009 未套用？）：${err && err.message ? err.message : err}`);
+  }
   const totalActivityDays = activity ? activity.days : 0;
   const passedBy = new Map();
   for (const r of codeRows.results) {
@@ -1209,18 +1232,27 @@ async function computeLeaderboard(env, callerId) {
   }
   const ojBy = new Map(ojRows.results.map((r) => [r.profile_id, r.oj_ac]));
   const attendBy = new Map(attendRows.results.map((r) => [r.profile_id, r]));
+  const trackBy = new Map();
+  for (const r of trackRows.results) {
+    if (!trackBy.has(r.profile_id)) trackBy.set(r.profile_id, { fusion: 0, machining: 0 });
+    if (r.track === "fusion" || r.track === "machining") trackBy.get(r.profile_id)[r.track] = r.n;
+  }
   const entries = profiles.results.map((p) => {
     const passedLessonIds = passedBy.get(p.id) || new Set();
     const completedLessons = passedLessonIds.size;
+    const fusionPassed = trackBy.get(p.id)?.fusion || 0;
+    const machiningPassed = trackBy.get(p.id)?.machining || 0;
     const ojAc = ojBy.get(p.id) || 0;
     const attendanceDays = attendBy.get(p.id)?.days || 0;
     const checkins = attendBy.get(p.id)?.checkins || 0;
-    const score = completedLessons * 10 + ojAc * 5 + attendanceDays * 2;
+    const score = (completedLessons + fusionPassed + machiningPassed) * 10 + ojAc * 5 + attendanceDays * 2;
     const badges = computeBadges(
-      { passedLessonIds, completedLessons, ojAc, attendanceDays }, totalActivityDays);
+      { passedLessonIds, completedLessons, ojAc, attendanceDays, fusionPassed, machiningPassed },
+      totalActivityDays);
     return {
       name: p.name, isMe: p.id === callerId,
       completedLessons, totalLessons: ROBOT_LESSON_IDS.length,
+      fusionPassed, machiningPassed,
       ojAc, attendanceDays, checkins, score, badges, badgeCount: badges.length,
     };
   });
@@ -1441,6 +1473,123 @@ async function attendanceReport(env, from, to, granularity) {
     definition: "個人出席率 = 本人有簽到天數 ÷ 期間內全隊有簽到活動天數（台北日期）；全隊出席率 = 全員出席天數總和 ÷（活動天數 × 成員數）。",
     members, trend,
   };
+}
+
+// ---- 繪圖（Fusion）/ 加工主線（2026-12-14，TRACKS_SPEC.md；migration 0009）----
+// 進度存 track_progress（程式主線仍存 robot_code）；幹部簽核存 signoff_submissions，
+// 核准時同步寫 track_progress passed。通知沿用既有管道：Web Push（sendPushToSubs，
+// 依 profile_id 篩訂閱）+ Discord 公告頻道（postDiscordAnnouncement）；
+// 通知任何失敗只記錄、不擋提交/審核主流程。
+const TRACKS = ["fusion", "machining"];
+const TRACK_LABELS = { fusion: "繪圖（Fusion）", machining: "加工" };
+const TRACK_LESSON_ID_MAX = 64;
+const TRACK_METRICS_MAX_CHARS = 4000;
+const SIGNOFF_CONTENT_MAX = 5000;
+const SIGNOFF_FILE_URL_MAX = 2048;
+const SIGNOFF_FILE_NAME_MAX = 255;
+const SIGNOFF_COMMENT_MAX = 2000;
+
+// lessonId 白名單：track 限 fusion/machining，lessonId 須以 "<track>-" 開頭、
+// 長度上限內、僅英數與 . _ -（內容檔 fusion-course.ts / machining-course.ts
+// 定義 id 後若需更嚴格清單，在此同步；前綴規則已擋跨主線與任意字串灌入）。
+function isValidTrackLesson(track, lessonId) {
+  if (!TRACKS.includes(track)) return false;
+  if (typeof lessonId !== "string" || lessonId.length > TRACK_LESSON_ID_MAX) return false;
+  if (!lessonId.startsWith(`${track}-`) || lessonId.length <= track.length + 1) return false;
+  return /^[A-Za-z0-9._-]+$/.test(lessonId);
+}
+
+// fileUrl 限 https（Drive 上傳元件回傳的連結），擋 javascript:/data:/http 與帶帳密的 URL。
+function isValidSignoffFileUrl(v) {
+  if (typeof v !== "string" || v.length === 0 || v.length > SIGNOFF_FILE_URL_MAX) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+function trackProgressRecord(row) {
+  return {
+    track: row.track, lessonId: row.lesson_id, status: row.status,
+    passed: row.status === "passed", attempts: row.attempts,
+    metrics: row.metrics == null ? null : parseJsonText(row.metrics, null),
+    updatedAt: row.updated_at,
+  };
+}
+
+function signoffRecord(row) {
+  return {
+    id: row.id, profileId: row.profile_id,
+    ...(row.profile_name ? { profileName: row.profile_name } : {}),
+    track: row.track, lessonId: row.lesson_id,
+    content: row.content, fileUrl: row.file_url, fileName: row.file_name,
+    status: row.status, reviewerId: row.reviewer_id, comment: row.comment,
+    createdAt: row.created_at, reviewedAt: row.reviewed_at,
+  };
+}
+
+// 依 profile_id 篩推播訂閱發送（截止提醒同款）；VAPID 未設定或無訂閱回零計數。
+// 可能 throw（DB 錯誤），呼叫端一律 try/catch 包住，通知失敗不擋主流程。
+async function pushToProfiles(env, profileIds, notification) {
+  const zero = { sent: 0, failed: 0, total: 0 };
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || profileIds.length === 0) return zero;
+  const placeholders = profileIds.map(() => "?").join(",");
+  const subs = await env.DB.prepare(
+    `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE profile_id IN (${placeholders})`
+  ).bind(...profileIds).all();
+  if (subs.results.length === 0) return zero;
+  return sendPushToSubs(env, subs.results, notification);
+}
+
+// 新簽核提交通知幹部：推播給 admin/officer（不含提交者本人）+ Discord 公告頻道彙總。
+// 全程不 throw；回傳各管道結果供 API 回應標示。
+async function notifyModeratorsSignoff(env, caller, submission) {
+  const label = `${TRACK_LABELS[submission.track]}課程 ${submission.lessonId}`;
+  let push = { sent: 0, failed: 0, total: 0 };
+  try {
+    const mods = await env.DB.prepare(
+      `SELECT p.id FROM profiles p
+       LEFT JOIN team_members tm ON tm.profile_id = p.id
+       LEFT JOIN account_status a ON a.profile_id = p.id
+       WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+         AND (p.role = 'admin' OR tm.team_role = 'officer')`
+    ).all();
+    push = await pushToProfiles(env,
+      mods.results.map((r) => r.id).filter((id) => id !== caller.id),
+      { title: "📝 新的簽核提交", body: `${caller.name} 提交了${label}，待幹部簽核。`, url: "/admin" });
+  } catch (err) {
+    console.error(`簽核幹部推播失敗：${err && err.message ? err.message : err}`);
+  }
+  let discord = false;
+  try {
+    discord = await postDiscordAnnouncement(env, {
+      title: "新的簽核提交",
+      body: `${caller.name} 提交了${label}，待幹部簽核。`,
+      url: "/admin",
+    });
+  } catch (err) {
+    console.error(`簽核 Discord 通知失敗：${err && err.message ? err.message : err}`);
+  }
+  return { push, discord };
+}
+
+// 審核結果通知學員（推播）；不 throw，失敗回零計數。
+async function notifyStudentReview(env, submissionRow, decision, comment) {
+  const label = `${TRACK_LABELS[submissionRow.track]}課程 ${submissionRow.lesson_id}`;
+  try {
+    return await pushToProfiles(env, [submissionRow.profile_id], {
+      title: decision === "approved" ? "✅ 簽核通過" : "↩️ 簽核退回",
+      body: decision === "approved"
+        ? `${label}已核准通過。${comment ? `幹部評語：${comment}` : ""}`
+        : `${label}被退回。幹部評語：${comment}`,
+      url: `/learn/${submissionRow.track}/${submissionRow.lesson_id}`,
+    });
+  } catch (err) {
+    console.error(`簽核結果推播失敗：${err && err.message ? err.message : err}`);
+    return { sent: 0, failed: 0, total: 0 };
+  }
 }
 
 export default {
@@ -2922,6 +3071,315 @@ async function handleFetch(request, env) {
     }, 200, request);
   }
 
+  // ---- 繪圖（Fusion）/ 加工主線進度與幹部簽核（TRACKS_SPEC.md）----
+  // 學員只能讀寫自己（caller.id 綁定，不接受傳入 profileId）；
+  // 待簽核清單/審核/三主線總覽限 admin 或 officer（requireModerator）。
+
+  // 自己三主線進度：records 為 fusion/machining 逐課紀錄；
+  // 程式主線只回彙總（逐課 code 紀錄走 GET /api/robot-code）。
+  if (request.method === "GET" && path === "/api/tracks/progress") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT track, lesson_id, status, attempts, metrics, updated_at FROM track_progress WHERE profile_id = ? ORDER BY track ASC, lesson_id ASC"
+    ).bind(caller.id).all();
+    const records = rows.results.map(trackProgressRecord);
+    const summary = {};
+    for (const track of TRACKS) {
+      const mine = records.filter((r) => r.track === track);
+      summary[track] = {
+        passed: mine.filter((r) => r.passed).length,
+        attempted: mine.filter((r) => !r.passed).length,
+        passedLessonIds: mine.filter((r) => r.passed).map((r) => r.lessonId),
+      };
+    }
+    const codeRows = await env.DB.prepare(
+      "SELECT lesson_id, passed FROM robot_code WHERE profile_id = ?"
+    ).bind(caller.id).all();
+    const robotSummary = robotProgressSummary(codeRows.results);
+    return jsonResponse({
+      ok: true, records, summary,
+      programming: {
+        completedLessons: robotSummary.completedLessons,
+        totalLessons: ROBOT_LESSON_IDS.length,
+        currentLessonId: robotSummary.currentLessonId,
+        completedLessonIds: robotSummary.completedLessonIds,
+      },
+    }, 200, request);
+  }
+
+  // 記錄一次嘗試：attempts+1；passed 一旦 true 不倒退（同 robot-code 慣例）。
+  // metrics 未提供時保留舊值，明確傳 null 則清空。
+  if (request.method === "PUT" && path === "/api/tracks/progress") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isValidTrackLesson(body.track, body.lessonId)) {
+      return errorResponse("主線或課程不存在（track 限 fusion/machining，lessonId 須以對應主線前綴開頭）。", 400, request);
+    }
+    if (body.passed !== undefined && typeof body.passed !== "boolean") {
+      return errorResponse("passed 必須是布林值。", 400, request);
+    }
+    const metricsProvided = body.metrics !== undefined;
+    if (metricsProvided && body.metrics !== null &&
+        (!isJsonObject(body.metrics) || JSON.stringify(body.metrics).length > TRACK_METRICS_MAX_CHARS)) {
+      return errorResponse("metrics 格式不正確。", 400, request);
+    }
+    const status = body.passed === true ? "passed" : "attempted";
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO track_progress (profile_id, track, lesson_id, status, attempts, metrics, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)
+       ON CONFLICT(profile_id, track, lesson_id) DO UPDATE SET
+         status = CASE WHEN track_progress.status = 'passed' OR excluded.status = 'passed'
+                       THEN 'passed' ELSE 'attempted' END,
+         attempts = track_progress.attempts + 1,
+         metrics = CASE WHEN ? = 1 THEN excluded.metrics ELSE track_progress.metrics END,
+         updated_at = excluded.updated_at`
+    ).bind(
+      caller.id, body.track, body.lessonId, status,
+      metricsProvided && body.metrics !== null ? JSON.stringify(body.metrics) : null,
+      now, metricsProvided ? 1 : 0
+    ).run();
+    const row = await env.DB.prepare(
+      "SELECT track, lesson_id, status, attempts, metrics, updated_at FROM track_progress WHERE profile_id = ? AND track = ? AND lesson_id = ?"
+    ).bind(caller.id, body.track, body.lessonId).first();
+    return jsonResponse({ ok: true, record: trackProgressRecord(row) }, 200, request);
+  }
+
+  // 提交待簽核：同課已有 pending 則更新該筆（created_at 更新為本次提交時間，
+  // 待審佇列依此排序）；通知幹部推播+Discord，失敗不擋提交。
+  // content 與 fileUrl 至少一項；fileUrl 限 https。
+  if (request.method === "POST" && path === "/api/tracks/signoff") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isValidTrackLesson(body.track, body.lessonId)) {
+      return errorResponse("主線或課程不存在（track 限 fusion/machining，lessonId 須以對應主線前綴開頭）。", 400, request);
+    }
+    if (body.content != null && (typeof body.content !== "string" || body.content.length > SIGNOFF_CONTENT_MAX)) {
+      return errorResponse(`提交說明過長（最多 ${SIGNOFF_CONTENT_MAX} 字）。`, 400, request);
+    }
+    const content = typeof body.content === "string" ? body.content.trim() : "";
+    const fileUrl = body.fileUrl == null || body.fileUrl === "" ? null : body.fileUrl;
+    if (fileUrl !== null && !isValidSignoffFileUrl(fileUrl)) {
+      return errorResponse("檔案連結格式不正確（限 https 連結）。", 400, request);
+    }
+    if (body.fileName != null && (typeof body.fileName !== "string" || body.fileName.length > SIGNOFF_FILE_NAME_MAX)) {
+      return errorResponse("檔案名稱過長。", 400, request);
+    }
+    const fileName = typeof body.fileName === "string" && body.fileName.trim() ? body.fileName.trim() : null;
+    if (!content && !fileUrl) {
+      return errorResponse("請填寫提交說明或附上檔案連結。", 400, request);
+    }
+    const now = new Date().toISOString();
+    const updatePending = async (id) => {
+      const res = await env.DB.prepare(
+        `UPDATE signoff_submissions SET content = ?, file_url = ?, file_name = ?, created_at = ?
+         WHERE id = ? AND status = 'pending'`
+      ).bind(content, fileUrl, fileName, now, id).run();
+      return !!(res.meta && res.meta.changes > 0);
+    };
+    let submissionId = null;
+    let updated = false;
+    const existing = await env.DB.prepare(
+      `SELECT id FROM signoff_submissions
+       WHERE profile_id = ? AND track = ? AND lesson_id = ? AND status = 'pending'
+       ORDER BY created_at DESC LIMIT 1`
+    ).bind(caller.id, body.track, body.lessonId).first();
+    if (existing && await updatePending(existing.id)) {
+      submissionId = existing.id;
+      updated = true;
+    } else {
+      // 無 pending（或剛被審核掉）：新增。併發下撞 partial unique index 時
+      // 改更新對方剛建立的 pending，不回 409 讓學員重送。
+      submissionId = newId();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO signoff_submissions
+             (id, profile_id, track, lesson_id, content, file_url, file_name, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+        ).bind(submissionId, caller.id, body.track, body.lessonId, content, fileUrl, fileName, now).run();
+      } catch (err) {
+        if (!err || !String(err.message).includes("UNIQUE constraint failed")) throw err;
+        const raced = await env.DB.prepare(
+          `SELECT id FROM signoff_submissions
+           WHERE profile_id = ? AND track = ? AND lesson_id = ? AND status = 'pending'
+           ORDER BY created_at DESC LIMIT 1`
+        ).bind(caller.id, body.track, body.lessonId).first();
+        if (!raced || !(await updatePending(raced.id))) throw err;
+        submissionId = raced.id;
+        updated = true;
+      }
+    }
+    const row = await env.DB.prepare(
+      "SELECT * FROM signoff_submissions WHERE id = ?"
+    ).bind(submissionId).first();
+    const submission = signoffRecord(row);
+    const notified = await notifyModeratorsSignoff(env, caller, submission);
+    return jsonResponse({ ok: true, submission, updated, notified }, updated ? 200 : 201, request);
+  }
+
+  // 自己提交紀錄（含審核結果與評語），新到舊。
+  if (request.method === "GET" && path === "/api/tracks/signoff/mine") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT * FROM signoff_submissions WHERE profile_id = ? ORDER BY created_at DESC LIMIT 200"
+    ).bind(caller.id).all();
+    return jsonResponse({ ok: true, submissions: rows.results.map(signoffRecord) }, 200, request);
+  }
+
+  // 待簽核清單（moderator）：?status=pending（預設）/approved/rejected/all。
+  // pending 依提交時間舊到新（佇列順序），其餘新到舊；附 pending 總數供徽章顯示。
+  if (request.method === "GET" && path === "/api/admin/signoffs") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const status = url.searchParams.get("status") || "pending";
+    if (!["pending", "approved", "rejected", "all"].includes(status)) {
+      return errorResponse("status 必須是 pending、approved、rejected 或 all。", 400, request);
+    }
+    const order = status === "pending" ? "ASC" : "DESC";
+    const rows = status === "all"
+      ? await env.DB.prepare(
+          `SELECT s.*, p.name AS profile_name FROM signoff_submissions s
+           JOIN profiles p ON p.id = s.profile_id
+           ORDER BY s.created_at ${order} LIMIT 200`).all()
+      : await env.DB.prepare(
+          `SELECT s.*, p.name AS profile_name FROM signoff_submissions s
+           JOIN profiles p ON p.id = s.profile_id
+           WHERE s.status = ? ORDER BY s.created_at ${order} LIMIT 200`).bind(status).all();
+    const pending = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM signoff_submissions WHERE status = 'pending'"
+    ).first();
+    return jsonResponse({
+      ok: true, status, submissions: rows.results.map(signoffRecord),
+      pendingCount: pending ? pending.n : 0,
+    }, 200, request);
+  }
+
+  // 審核（moderator）：核准同時寫 track_progress passed；退回必須附評語。
+  // 已審核過的提交回 409（WHERE status='pending' 防併發重複審核）；通知學員推播，失敗不擋。
+  const signoffReviewMatch = path.match(/^\/api\/admin\/signoffs\/([^/]+)\/review$/);
+  if (request.method === "POST" && signoffReviewMatch) {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || (body.decision !== "approved" && body.decision !== "rejected")) {
+      return errorResponse("decision 必須是 approved 或 rejected。", 400, request);
+    }
+    if (body.comment != null && (typeof body.comment !== "string" || body.comment.length > SIGNOFF_COMMENT_MAX)) {
+      return errorResponse(`評語過長（最多 ${SIGNOFF_COMMENT_MAX} 字）。`, 400, request);
+    }
+    const comment = typeof body.comment === "string" && body.comment.trim() ? body.comment.trim() : null;
+    if (body.decision === "rejected" && !comment) {
+      return errorResponse("退回時請附上評語，學員才知道要改什麼。", 400, request);
+    }
+    const submissionId = decodeURIComponent(signoffReviewMatch[1]);
+    const existing = await env.DB.prepare(
+      "SELECT * FROM signoff_submissions WHERE id = ?"
+    ).bind(submissionId).first();
+    if (!existing) return errorResponse("找不到這筆簽核提交。", 404, request);
+    if (existing.status !== "pending") {
+      return errorResponse("這筆提交已審核過，不能重複審核。", 409, request);
+    }
+    const now = new Date().toISOString();
+    const res = await env.DB.prepare(
+      `UPDATE signoff_submissions
+       SET status = ?, reviewer_id = ?, comment = ?, reviewed_at = ?
+       WHERE id = ? AND status = 'pending'`
+    ).bind(body.decision, caller.id, comment, now, submissionId).run();
+    if (!res.meta || res.meta.changes === 0) {
+      return errorResponse("這筆提交已審核過，不能重複審核。", 409, request);
+    }
+    if (body.decision === "approved") {
+      // 核准寫進度 passed；attempts 已有紀錄時不加（審核不是新嘗試），
+      // 無紀錄時以 1 計（本次提交）。metrics 保留既有值。
+      await env.DB.prepare(
+        `INSERT INTO track_progress (profile_id, track, lesson_id, status, attempts, metrics, updated_at)
+         VALUES (?, ?, ?, 'passed', 1, NULL, ?)
+         ON CONFLICT(profile_id, track, lesson_id) DO UPDATE SET
+           status = 'passed', updated_at = excluded.updated_at`
+      ).bind(existing.profile_id, existing.track, existing.lesson_id, now).run();
+    }
+    const row = await env.DB.prepare(
+      `SELECT s.*, p.name AS profile_name FROM signoff_submissions s
+       JOIN profiles p ON p.id = s.profile_id WHERE s.id = ?`
+    ).bind(submissionId).first();
+    const push = await notifyStudentReview(env, existing, body.decision, comment);
+    return jsonResponse({
+      ok: true, submission: signoffRecord(row), notified: { push },
+    }, 200, request);
+  }
+
+  // 全班三主線總覽（moderator）：程式（robot_code）+ 繪圖/加工（track_progress）
+  // 完成數與逐課 id、待簽核數、最後活動。名單慣例同 robot-overview（全部帳號）。
+  if (request.method === "GET" && path === "/api/admin/tracks-overview") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const profiles = await env.DB.prepare(
+      "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
+    ).all();
+    const codeRows = await env.DB.prepare(
+      "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
+    ).all();
+    const trackRows = await env.DB.prepare(
+      "SELECT profile_id, track, lesson_id, status, updated_at FROM track_progress"
+    ).all();
+    const pendingRows = await env.DB.prepare(
+      "SELECT profile_id, COUNT(*) AS n FROM signoff_submissions WHERE status = 'pending' GROUP BY profile_id"
+    ).all();
+    const codeByProfile = new Map();
+    for (const r of codeRows.results) {
+      if (!codeByProfile.has(r.profile_id)) codeByProfile.set(r.profile_id, []);
+      codeByProfile.get(r.profile_id).push(r);
+    }
+    const trackByProfile = new Map();
+    for (const r of trackRows.results) {
+      if (!trackByProfile.has(r.profile_id)) trackByProfile.set(r.profile_id, []);
+      trackByProfile.get(r.profile_id).push(r);
+    }
+    const pendingByProfile = new Map(pendingRows.results.map((r) => [r.profile_id, r.n]));
+    let pendingSignoffs = 0;
+    const students = profiles.results.map((p) => {
+      const codeMine = codeByProfile.get(p.id) || [];
+      const robotSummary = robotProgressSummary(codeMine);
+      const trackMine = trackByProfile.get(p.id) || [];
+      const trackSummary = {};
+      for (const track of TRACKS) {
+        const mine = trackMine.filter((r) => r.track === track);
+        trackSummary[track] = {
+          passed: mine.filter((r) => r.status === "passed").length,
+          attempted: mine.filter((r) => r.status !== "passed").length,
+          passedLessonIds: mine.filter((r) => r.status === "passed").map((r) => r.lesson_id),
+          attemptedLessonIds: mine.filter((r) => r.status !== "passed").map((r) => r.lesson_id),
+        };
+      }
+      const pending = pendingByProfile.get(p.id) || 0;
+      pendingSignoffs += pending;
+      const lastActivity = [...codeMine, ...trackMine]
+        .map((r) => r.updated_at).filter(Boolean).sort().pop() || null;
+      return {
+        profileId: p.id, name: p.name, role: p.role, teamRole: p.team_role || null,
+        programming: {
+          completedLessons: robotSummary.completedLessons,
+          totalLessons: ROBOT_LESSON_IDS.length,
+          currentLessonId: robotSummary.currentLessonId,
+          completedLessonIds: robotSummary.completedLessonIds,
+        },
+        fusion: trackSummary.fusion,
+        machining: trackSummary.machining,
+        pendingSignoffs: pending,
+        lastActivity,
+      };
+    });
+    return jsonResponse({
+      ok: true, students,
+      programmingTotalLessons: ROBOT_LESSON_IDS.length,
+      pendingSignoffs,
+    }, 200, request);
+  }
+
   // ---- 線上判題（OJ）----
   if (request.method === "GET" && path === "/api/oj/problems") {
     const stats = await env.DB.prepare(
@@ -3107,7 +3565,7 @@ async function handleFetch(request, env) {
     return jsonResponse({
       ok: true, entries, me, totalActivityDays,
       badgeDefs: BADGE_DEFS,
-      scoring: "綜合分 = 完成課數×10 + 判題 AC 題數×5 + 出席天數×2",
+      scoring: "綜合分 = 三主線完成課數（程式+繪圖+加工）×10 + 判題 AC 題數×5 + 出席天數×2",
     }, 200, request);
   }
 

@@ -13,6 +13,9 @@ import {
   TerminalSquare,
   Trophy,
   BarChart3,
+  DraftingCompass,
+  Wrench,
+  ClipboardCheck,
   StickyNote,
   Users,
 } from "lucide-react";
@@ -33,7 +36,9 @@ import { useProfile } from "@/context/ProfileContext";
 
 const NAV_ITEMS = [
   { title: "隊員首頁", to: "/dashboard", icon: LayoutDashboard, exact: true },
-  { title: "實戰主線", to: "/learn", icon: GraduationCap },
+  { title: "三主線入口", to: "/learn", icon: GraduationCap },
+  { title: "繪圖主線（Fusion）", to: "/learn/fusion", icon: DraftingCompass },
+  { title: "加工主線", to: "/learn/machining", icon: Wrench },
   { title: "課程作業", to: "/learn/assignments", icon: ClipboardList },
   { title: "AI 除錯", to: "/ai", icon: Sparkles },
   { title: "線上判題", to: "/oj", icon: TerminalSquare },
@@ -57,8 +62,15 @@ export function AppSidebar() {
   };
   const isActive = (to: string, exact?: boolean) => {
     if (exact) return pathname === to;
-    // /learn/assignments 同時落在 /learn 前綴下，只亮「課程作業」。
-    if (to === "/learn" && pathname.startsWith("/learn/assignments")) return false;
+    // /learn 底下還有 assignments/fusion/machining 子頁，只亮對應項目；
+    // 程式主線課程頁 /learn/:lessonId 仍亮「三主線入口」。
+    if (to === "/learn") {
+      return (
+        pathname === "/learn" ||
+        (/^\/learn\/[^/]+$/.test(pathname) &&
+          !["/learn/assignments", "/learn/fusion", "/learn/machining"].includes(pathname))
+      );
+    }
     return pathname === to || pathname.startsWith(`${to}/`);
   };
 
@@ -107,6 +119,18 @@ export function AppSidebar() {
           <SidebarGroup>
             <SidebarGroupLabel>幹部</SidebarGroupLabel>
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/admin/tracks")}
+                  tooltip="主線簽核與總覽"
+                >
+                  <Link to="/admin/tracks" onClick={closeOnMobile}>
+                    <ClipboardCheck />
+                    <span>主線簽核與總覽</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton
                   asChild
