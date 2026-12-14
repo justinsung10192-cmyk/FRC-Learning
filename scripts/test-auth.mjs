@@ -22,6 +22,7 @@ function makeEnv(extra = {}) {
   const db = new DatabaseSync(":memory:");
   db.exec(migration);
   const env = {
+    EMAIL_CODE_ENABLED: "true", // 既有案例測驗證碼啟用流程；停用模式另有專節
     ...extra,
     DB: {
       prepare(sql) {
@@ -250,6 +251,46 @@ console.log("\n== 寄信可插拔（mock Resend）==");
   } finally {
     globalThis.fetch = origFetch;
   }
+}
+
+console.log("\n== 驗證碼停用模式（2026-12-14 緊急改版）==");
+{
+  const { db, call } = makeEnv({ EMAIL_CODE_ENABLED: "false" });
+  // 隊務內容保留情境：先放課程/集會
+  db.prepare("INSERT INTO courses (id,title,created_at) VALUES ('c1','課程一',?)").run(new Date().toISOString());
+  db.prepare("INSERT INTO meetings (id,title,meeting_date,created_at) VALUES ('m1','集會一','2026-12-14',?)").run(new Date().toISOString());
+  const st = await call("GET", "/api/auth/status");
+  check("status 回 emailCodeEnabled=false", st.data.emailCodeEnabled === false);
+  check("request-code 停用回 403", (await call("POST", "/api/auth/request-code", { email: "a@test.local", purpose: "register" })).status === 403);
+  check("upgrade 停用回 403", (await call("POST", "/api/auth/upgrade", { email: "a@test.local", code: "123456", password: "password123" })).status === 403);
+  check("reset-password 停用回 403", (await call("POST", "/api/auth/reset-password", { email: "a@test.local", code: "123456", password: "password123" })).status === 403);
+  // 第一個註冊（無驗證碼）→ admin + approved
+  const r1 = await call("POST", "/api/auth/register", { email: "boss@test.local", name: "管理者", password: "boss-pass-123" });
+  check("第一個註冊成管理者且已核准", r1.status === 201 && r1.data.profile.role === "admin" && r1.data.profile.approval_status === "approved");
+  check("管理者可存取 API", (await call("GET", "/api/profiles", undefined, bearer(r1.data.token))).status === 200);
+  check("課程/集會內容仍在", (await call("GET", "/api/courses", undefined, bearer(r1.data.token))).data.courses?.length === 1 &&
+    (await call("GET", "/api/meetings", undefined, bearer(r1.data.token))).data.meetings?.length === 1);
+  // 第二個註冊 → pending，被擋
+  const r2 = await call("POST", "/api/auth/register", { email: "stu@test.local", name: "學員", password: "stu-pass-123" });
+  check("第二個註冊待核准", r2.status === 201 && r2.data.profile.approval_status === "pending");
+  check("未核准存取 API 被擋 403", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 403);
+  // 錯誤密碼被擋
+  check("錯誤密碼登入 401", (await call("POST", "/api/auth/login", { email: "stu@test.local", password: "wrong-pass" })).status === 401);
+  // 管理者核准後可進
+  const ap = await call("POST", `/api/admin/approvals/${r2.data.profile.id}`, { action: "approve" }, bearer(r1.data.token));
+  check("管理者核准成功", ap.status === 200);
+  check("核准後可存取 API", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 200);
+  // 管理者重設密碼 → 舊 session 失效、新密碼可登入
+  const rp = await call("POST", `/api/admin/profiles/${r2.data.profile.id}/reset-password`, { password: "new-pass-456" }, bearer(r1.data.token));
+  check("管理者重設密碼成功", rp.status === 200);
+  check("重設後舊 token 失效 401", (await call("GET", "/api/profiles", undefined, bearer(r2.data.token))).status === 401);
+  check("新密碼可登入", (await call("POST", "/api/auth/login", { email: "stu@test.local", password: "new-pass-456" })).status === 200);
+  check("學員不能重設他人密碼", (await call("POST", `/api/admin/profiles/${r1.data.profile.id}/reset-password`, { password: "hack-pass-123" },
+    bearer((await call("POST", "/api/auth/login", { email: "stu@test.local", password: "new-pass-456" })).data.token))).status === 403);
+  // 登出撤銷
+  const lg = await call("POST", "/api/auth/login", { email: "boss@test.local", password: "boss-pass-123" });
+  await call("POST", "/api/auth/logout", {}, bearer(lg.data.token));
+  check("登出後 token 失效", (await call("GET", "/api/profiles", undefined, bearer(lg.data.token))).status === 401);
 }
 
 console.log(`\n結果：${passed} 通過，${failed} 失敗`);

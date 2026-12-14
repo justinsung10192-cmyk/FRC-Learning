@@ -122,26 +122,18 @@ export default function AdminAccounts() {
     if (profile?.role === "admin") void load();
   }, [load, profile?.role]);
 
-  // 待驗證帳號驗證碼（寄信未設定時管理者查看後轉交；查看會記錄存取）
-  interface PendingCode { email: string; purpose: string; code: string | null; attempts: number; expires_at: string; created_at: string }
-  const [pendingCodes, setPendingCodes] = useState<PendingCode[] | null>(null);
-  const [pendingEmailConfigured, setPendingEmailConfigured] = useState<boolean | null>(null);
-  const [pendingBusy, setPendingBusy] = useState(false);
-  const loadPendingCodes = useCallback(async () => {
-    setPendingBusy(true);
+  // 管理者重設學員密碼（驗證碼停用期間的忘記密碼途徑）
+  const resetUserPassword = useCallback(async (u: AdminUserItem) => {
+    const pw = window.prompt(`為「${u.name || u.email}」設定新密碼（至少 8 個字），設定後對方需重新登入：`);
+    if (!pw) return;
+    if (pw.length < 8) { toast.error("密碼至少需要 8 個字"); return; }
     try {
-      const res = await apiGet<{ emailConfigured: boolean; codes: PendingCode[] }>("/api/auth/pending-codes");
-      setPendingCodes(res.codes);
-      setPendingEmailConfigured(res.emailConfigured);
+      await apiPost(`/api/admin/profiles/${encodeURIComponent(u.id)}/reset-password`, { password: pw });
+      toast.success("已重設密碼，請把新密碼告訴對方");
     } catch {
-      toast.error("讀取待驗證碼失敗");
-    } finally {
-      setPendingBusy(false);
+      toast.error("重設密碼失敗");
     }
   }, []);
-  useEffect(() => {
-    if (profile?.role === "admin") void loadPendingCodes();
-  }, [loadPendingCodes, profile?.role]);
 
   // 待核准註冊申請
   interface PendingApproval { id: string; name: string; email: string; created_at: string }
@@ -478,6 +470,15 @@ export default function AdminAccounts() {
                           )}
                           <Button
                             variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => void resetUserPassword(u)}
+                            className="rounded-lg"
+                          >
+                            重設密碼
+                          </Button>
+                          <Button
+                            variant="ghost"
                             size="icon"
                             disabled={busy || isSelf}
                             onClick={() => setDeleteTarget(u)}
@@ -532,51 +533,6 @@ export default function AdminAccounts() {
                           </Button>
                         </div>
                       </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="rounded-2xl">
-        <CardHeader>
-          <CardTitle>待驗證帳號驗證碼</CardTitle>
-          <CardDescription>
-            {pendingEmailConfigured
-              ? "寄信服務已設定，驗證碼會自動寄到使用者 Email；此處為備援查看（查看會記錄存取）。"
-              : "寄信服務尚未設定：使用者取得驗證碼後，請在此查看並轉交給對方（10 分鐘內有效，查看會記錄存取）。之後買網域並在 Resend 設定後，將 Worker 的 RESEND_API_KEY 與 EMAIL_FROM 兩個 secret 設定完成即自動寄信。"}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Button variant="outline" className="rounded-xl" disabled={pendingBusy} onClick={() => void loadPendingCodes()}>
-            <RefreshCcw className="mr-2 h-4 w-4" />
-            {pendingBusy ? "讀取中…" : "重新整理"}
-          </Button>
-          {pendingCodes === null ? (
-            <p className="text-sm text-muted-foreground">讀取中…</p>
-          ) : pendingCodes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">目前沒有待驗證的驗證碼。</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Email</TableHead>
-                    <TableHead>用途</TableHead>
-                    <TableHead>驗證碼</TableHead>
-                    <TableHead>到期時間</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pendingCodes.map((c, i) => (
-                    <TableRow key={`${c.email}-${c.created_at}-${i}`}>
-                      <TableCell>{c.email}</TableCell>
-                      <TableCell>{c.purpose === "register" ? "註冊" : c.purpose === "reset" ? "重設密碼" : "舊帳號更新"}</TableCell>
-                      <TableCell className="font-mono text-base font-bold tracking-[0.2em]">{c.code ?? "（無法解密）"}</TableCell>
-                      <TableCell>{new Date(c.expires_at).toLocaleTimeString("zh-TW")}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

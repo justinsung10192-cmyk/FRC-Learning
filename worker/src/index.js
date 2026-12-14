@@ -278,6 +278,14 @@ async function decryptCode(env, stored) {
 function emailConfigured(env) {
   return !!(env.RESEND_API_KEY && env.EMAIL_FROM);
 }
+// 驗證碼功能暫時停用（2026-12-14 使用者指示）：預設關閉，
+// 之後接上寄信網域時把 Worker 環境變數 EMAIL_CODE_ENABLED 設為 "true" 即可重新啟用。
+function emailCodeEnabled(env) {
+  return env.EMAIL_CODE_ENABLED === "true";
+}
+function codeDisabled(request) {
+  return jsonResponse({ ok: false, error: "code_disabled", message: "驗證碼功能暫時停用，註冊不需驗證碼；忘記密碼請聯絡管理者重設。" }, 403, request);
+}
 // 寄信可插拔：設定 RESEND_API_KEY + EMAIL_FROM 後自動以 Resend 寄碼；
 // 未設定時碼照常產生，管理者在管理頁查看後轉交。
 async function sendCodeEmail(env, email, code, purpose) {
@@ -1043,10 +1051,11 @@ async function handleFetch(request, env) {
   }
   // ---- 登入系統 ----
   if (request.method === "GET" && path === "/api/auth/status") {
-    return jsonResponse({ ok: true, emailConfigured: emailConfigured(env) }, 200, request);
+    return jsonResponse({ ok: true, emailConfigured: emailConfigured(env), emailCodeEnabled: emailCodeEnabled(env) }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/auth/request-code") {
+    if (!emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     const purpose = body && body.purpose;
@@ -1084,8 +1093,10 @@ async function handleFetch(request, env) {
     if (await getProfileByEmail(env, email)) {
       return jsonResponse({ ok: false, error: "email_exists", message: "此 Email 已有帳號，請直接登入。" }, 409, request);
     }
-    const consumed = await consumeEmailCode(request, env, email, "register", body.code);
-    if (consumed.error) return consumed.error;
+    if (emailCodeEnabled(env)) {
+      const consumed = await consumeEmailCode(request, env, email, "register", body.code);
+      if (consumed.error) return consumed.error;
+    }
     const { passwordHash, passwordSalt } = await hashPassword(body.password);
     const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles").first();
     const role = count.n === 0 ? "admin" : "student";
@@ -1116,6 +1127,7 @@ async function handleFetch(request, env) {
 
   // 舊帳號強制更新：驗證碼 + 設密碼，資料與角色全保留。
   if (request.method === "POST" && path === "/api/auth/upgrade") {
+    if (!emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email)) return errorResponse("Email 格式不正確。", 400, request);
@@ -1136,6 +1148,7 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/auth/reset-password") {
+    if (!emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email)) return errorResponse("Email 格式不正確。", 400, request);
@@ -1214,6 +1227,7 @@ async function handleFetch(request, env) {
 
   // 管理者查看待驗證碼（寄信未設定時轉交學員）；存取記錄於 admin_code_views。
   if (request.method === "GET" && path === "/api/auth/pending-codes") {
+    if (!emailCodeEnabled(env)) return codeDisabled(request);
     const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
     await env.DB.prepare("INSERT INTO admin_code_views (id, admin_id, viewed_at) VALUES (?, ?, ?)")
@@ -1235,6 +1249,7 @@ async function handleFetch(request, env) {
   // 管理員授權碼（app_settings.admin_code）取回自己的更新驗證碼；
   // 一旦有管理者完成驗證，此端點永久停用。嘗試次數受鎖定限制。
   if (request.method === "POST" && path === "/api/auth/bootstrap-code") {
+    if (!emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email) || typeof (body && body.adminCode) !== "string" || !body.adminCode) {
@@ -1303,6 +1318,24 @@ async function handleFetch(request, env) {
       console.log("approval decision notify failed", err && err.message);
     }
     return jsonResponse({ ok: true, approval_status: next }, 200, request);
+  }
+
+  // 管理者重設學員密碼（驗證碼停用期間的忘記密碼途徑）；重設後撤銷該帳號所有 session。
+  const adminResetMatch = path.match(/^\/api\/admin\/profiles\/([^/]+)\/reset-password$/);
+  if (request.method === "POST" && adminResetMatch) {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!isStrongEnoughPassword(body && body.password)) return errorResponse("密碼至少需要 8 個字。", 400, request);
+    const targetId = decodeURIComponent(adminResetMatch[1]);
+    const target = await env.DB.prepare("SELECT id, email FROM profiles WHERE id = ?").bind(targetId).first();
+    if (!target) return errorResponse("找不到這個帳號。", 404, request);
+    const { passwordHash, passwordSalt } = await hashPassword(body.password);
+    await env.DB.prepare("UPDATE profiles SET email_verified = 1, password_hash = ?, password_salt = ? WHERE id = ?")
+      .bind(passwordHash, passwordSalt, targetId).run();
+    await env.DB.prepare("DELETE FROM sessions WHERE profile_id = ?").bind(targetId).run();
+    await clearAuthFailures(env, normalizeEmail(target.email), "login");
+    return jsonResponse({ ok: true }, 200, request);
   }
 
   // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
