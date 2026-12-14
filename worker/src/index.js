@@ -9,6 +9,7 @@
 // 不會寫入孤兒資料；未預期的資料庫錯誤一律回通用 500，不洩漏內部錯誤細節。
 
 import { OJ_PROBLEMS } from "./oj-problems.js";
+import { LESSON_PROBLEMS } from "./lesson-problems.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -586,6 +587,9 @@ const JUDGE0_JAVA_ID = 91;
 const OJ_CODE_MAX_CHARS = 20000;
 const OJ_MIN_INTERVAL_MS = 10000;
 const OJ_DAILY_LIMIT = 100;
+
+// 課程練習題（lesson-*）與 OJ 題庫共用判題接口；/api/oj/problems 列表仍只回 OJ 30 題。
+const ALL_OJ_PROBLEMS = [...OJ_PROBLEMS, ...LESSON_PROBLEMS];
 
 function ojB64Encode(str) {
   const bytes = new TextEncoder().encode(str);
@@ -1670,7 +1674,7 @@ async function handleFetch(request, env) {
 
   const ojProblemMatch = path.match(/^\/api\/oj\/problems\/([^/]+)$/);
   if (request.method === "GET" && ojProblemMatch) {
-    const problem = OJ_PROBLEMS.find((p) => p.id === decodeURIComponent(ojProblemMatch[1]));
+    const problem = ALL_OJ_PROBLEMS.find((p) => p.id === decodeURIComponent(ojProblemMatch[1]));
     if (!problem) return errorResponse("找不到這道題目。", 404, request);
     let mySubmissions = [];
     const callerId = request.headers.get("X-Profile-Id");
@@ -1687,9 +1691,9 @@ async function handleFetch(request, env) {
     const { error } = await requireAdmin(request, env);
     if (error) return error;
     const rows = await env.DB.prepare(
-      "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' THEN problem_id END) AS ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
+      "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id NOT LIKE 'lesson-%' THEN problem_id END) AS ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'lesson-%' THEN problem_id END) AS lesson_ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
     ).all();
-    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length }, 200, request);
+    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalLessonProblems: LESSON_PROBLEMS.length }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/oj/submit") {
@@ -1702,7 +1706,7 @@ async function handleFetch(request, env) {
     if (body.code.length > OJ_CODE_MAX_CHARS) {
       return errorResponse(`程式碼太長（上限 ${OJ_CODE_MAX_CHARS} 字）。`, 400, request);
     }
-    const problem = OJ_PROBLEMS.find((p) => p.id === body.problemId);
+    const problem = ALL_OJ_PROBLEMS.find((p) => p.id === body.problemId);
     if (!problem) return errorResponse("找不到這道題目。", 404, request);
 
     // 保護免費判題服務：送出間隔與每日上限（以台北時間日期計）。

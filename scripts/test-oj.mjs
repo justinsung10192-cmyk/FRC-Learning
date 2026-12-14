@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
 import { OJ_PROBLEMS } from "../worker/src/oj-problems.js";
+import { LESSON_PROBLEMS } from "../worker/src/lesson-problems.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0, failed = 0;
@@ -50,7 +51,7 @@ globalThis.fetch = async (url, init) => {
   if (judgeMode === "down") throw new Error("network down");
   const body = JSON.parse(init.body);
   const stdin = Buffer.from(body.stdin, "base64").toString();
-  const test = problem.tests.find((t) => t.input === stdin);
+  const test = [...OJ_PROBLEMS, ...LESSON_PROBLEMS].flatMap((p) => p.tests).find((t) => t.input === stdin);
   const b64 = (s) => Buffer.from(s).toString("base64");
   const payloads = {
     ac: { status: { id: 3 }, stdout: b64(test ? test.output : ""), time: "0.05" },
@@ -153,6 +154,33 @@ console.log("\n== 統計與管理員摘要 ==");
     summary.data.summary.some((r) => r.profile_id === "u1" && r.ac_problems === 1));
   const forbidden = await call("GET", "/api/oj/admin-summary", undefined, asUser);
   check("非管理員摘要 403", forbidden.status === 403);
+}
+
+
+console.log("\n== 課程練習判題（lesson-*） ==");
+{
+  check("課程題庫 56 題", LESSON_PROBLEMS.length === 56);
+  const lp = LESSON_PROBLEMS[0];
+  const list = await call("GET", "/api/oj/problems", undefined, asUser);
+  check("OJ 列表仍只有 30 題、不含課程題",
+    list.data.problems.length === OJ_PROBLEMS.length &&
+    !list.data.problems.some((p) => p.id.startsWith("lesson-")));
+  const d = await call("GET", `/api/oj/problems/${lp.id}`, undefined, asUser);
+  check("課程題詳情 200 含範例", d.status === 200 && d.data.problem.samples.length === 2);
+  const draw = JSON.stringify(d.data);
+  check("課程題詳情不含隱藏測資與參考解",
+    !draw.includes('"tests"') && !draw.includes('"solution"') && !draw.includes("public class Main"));
+  clearSubs(); judgeMode = "ac";
+  const ac = await call("POST", "/api/oj/submit", { problemId: lp.id, code }, asUser);
+  check("課程題 AC", ac.status === 200 && ac.data.verdict === "AC" && ac.data.passed === lp.tests.length,
+    `status=${ac.status} verdict=${ac.data?.verdict}`);
+  clearSubs(); judgeMode = "wa";
+  const wa = await call("POST", "/api/oj/submit", { problemId: lp.id, code }, asUser);
+  check("課程題 WA", wa.status === 200 && wa.data.verdict === "WA");
+  const summary = await call("GET", "/api/oj/admin-summary", undefined, { "X-Profile-Id": "a1" });
+  check("管理員摘要課程 AC 分開計",
+    summary.status === 200 && summary.data.totalLessonProblems === 56 &&
+    summary.data.summary.some((r) => r.profile_id === "u1" && r.lesson_ac_problems === 0 && r.ac_problems === 0));
 }
 
 globalThis.fetch = realFetch;

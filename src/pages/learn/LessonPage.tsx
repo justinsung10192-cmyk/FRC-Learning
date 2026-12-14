@@ -21,6 +21,155 @@ mistake: "常見錯誤",
 tip: "小提醒",
 };
 
+
+interface JudgeProblem {
+id: string;
+title: string;
+difficulty: string;
+tags: string[];
+statement: string;
+inputSpec: string;
+outputSpec: string;
+constraints: string;
+samples: { input: string; output: string }[];
+testCount: number;
+}
+interface JudgeResult {
+verdict: string;
+passed: number;
+total: number;
+results: { index: number; verdict: string; timeMs: number | null }[];
+compileError?: string;
+}
+const JUDGE_STARTER = `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        // 在這裡讀取輸入、計算、印出答案
+    }
+}
+`;
+const VERDICT_LABEL: Record<string, string> = {
+AC: "AC 通過",
+WA: "WA 答案錯誤",
+CE: "CE 編譯錯誤",
+RE: "RE 執行錯誤",
+TLE: "TLE 逾時",
+};
+
+// 課程練習判題區：題目與測資在後端，送出後真編譯執行判 AC/WA/CE/RE/TLE。
+// AC 紀錄存在 oj_submissions；課程完成狀態（標記完成／測驗）不受影響。
+function JudgeSection({ problemId }: { problemId: string }) {
+const [problem, setProblem] = useState<JudgeProblem | null>(null);
+const [ac, setAc] = useState(false);
+const [loadError, setLoadError] = useState("");
+const [code, setCode] = useState(JUDGE_STARTER);
+const [judging, setJudging] = useState(false);
+const [result, setResult] = useState<JudgeResult | null>(null);
+const [submitError, setSubmitError] = useState("");
+
+const load = () => {
+apiGet(`/api/oj/problems/${encodeURIComponent(problemId)}`)
+.then((data) => {
+const d = data as { problem: JudgeProblem; mySubmissions?: { verdict: string }[] };
+setProblem(d.problem);
+setAc((d.mySubmissions || []).some((x) => x.verdict === "AC"));
+})
+.catch((err: Error) => setLoadError(err.message || "判題題目載入失敗。"));
+};
+useEffect(load, [problemId]);
+
+const submit = async () => {
+if (judging) return;
+setJudging(true);
+setResult(null);
+setSubmitError("");
+try {
+const data = (await apiPost("/api/oj/submit", { problemId, code })) as JudgeResult;
+setResult(data);
+if (data.verdict === "AC") setAc(true);
+load();
+} catch (err) {
+setSubmitError(err instanceof Error ? err.message : "判題失敗，請稍後再試。");
+} finally {
+setJudging(false);
+}
+};
+
+if (loadError) return <p className="mt-3 text-sm text-red-600">{loadError}</p>;
+if (!problem) return <p className="mt-3 text-sm text-muted-foreground">判題題目載入中…</p>;
+
+return (
+<div className="mt-4 rounded-xl border border-dashed p-3">
+<div className="flex flex-wrap items-center gap-2">
+<h5 className="font-bold">送出判題（真執行測資）</h5>
+<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{problem.difficulty}</span>
+<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">共 {problem.testCount} 組測資</span>
+{ac && <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">已 AC</span>}
+</div>
+<p className="mt-2 whitespace-pre-wrap text-sm">{problem.statement}</p>
+<p className="mt-2 text-sm"><span className="font-medium">輸入：</span>{problem.inputSpec}</p>
+<p className="mt-1 text-sm"><span className="font-medium">輸出：</span>{problem.outputSpec}</p>
+<p className="mt-1 text-sm text-muted-foreground">限制：{problem.constraints}</p>
+<div className="mt-2 grid gap-3 sm:grid-cols-2">
+{problem.samples.map((s, i) => (
+<div key={i}>
+<p className="text-sm font-medium">範例輸入 {i + 1}</p>
+<pre className="overflow-x-auto rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">{s.input}</pre>
+<p className="mt-1 text-sm font-medium">範例輸出 {i + 1}</p>
+<pre className="overflow-x-auto rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">{s.output}</pre>
+</div>
+))}
+</div>
+<label className="mt-3 block text-sm font-medium">判題程式（Java，class 名稱固定 Main，讀 stdin 印 stdout）</label>
+<textarea
+className="mt-1 w-full rounded-lg border p-3 font-mono text-sm"
+rows={10}
+spellCheck={false}
+value={code}
+onChange={(e) => setCode(e.target.value)}
+/>
+<div className="mt-2 flex flex-wrap items-center gap-2">
+<button
+onClick={submit}
+disabled={judging}
+className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+>
+{judging ? "判題中（約 5–15 秒）…" : "送出判題"}
+</button>
+<span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。</span>
+</div>
+{submitError && <p className="mt-2 text-sm text-red-600">{submitError}</p>}
+{result && (
+<div className="mt-3 rounded-lg border p-3">
+<p className="font-bold">
+<span className={result.verdict === "AC" ? "text-green-700" : "text-red-700"}>
+{VERDICT_LABEL[result.verdict] ?? result.verdict}
+</span>
+<span className="ml-2 text-sm font-normal">通過 {result.passed}/{result.total} 組測資</span>
+</p>
+<div className="mt-2 flex flex-wrap gap-1.5">
+{result.results.map((r) => (
+<span
+key={r.index}
+className={`rounded-full px-2 py-0.5 text-xs ${r.verdict === "AC" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}
+>
+#{r.index} {r.verdict}{r.timeMs != null ? ` ${r.timeMs}ms` : ""}
+</span>
+))}
+</div>
+{result.compileError && (
+<pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
+{result.compileError}
+</pre>
+)}
+</div>
+)}
+</div>
+);
+}
+
 function ExerciseCard({ exercise, lessonId, profileId}: { exercise: Exercise; lessonId: string; profileId: string | null}) {
 const [code, setCode] = useState(exercise.starterCode);
 const [results, setResults] = useState<CheckResult[] | null>(null);
@@ -94,6 +243,7 @@ className="rounded-xl border px-4 py-2 text-sm"
 </ul>
 )}
 {showSolution && <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{exercise.solution}</pre>}
+<JudgeSection problemId={`lesson-${lessonId}-${exercise.id}`} />
 </div>
 );
 }
