@@ -30,7 +30,7 @@ interface SubmissionRow {
 }
 
 export default function LearnAssignments() {
-  const { profile, isAdmin } = useProfile();
+  const { profile, canModerate } = useProfile();
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
   const [contents, setContents] = useState<Record<string, string>>({});
@@ -118,7 +118,7 @@ export default function LearnAssignments() {
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div>
         <h1 className="text-2xl font-bold">課程作業</h1>
-        <p className="text-sm text-muted-foreground">管理者出題後會出現在這裡，學員可以繳交程式碼或文字說明，管理者會批改分數與評語。</p>
+        <p className="text-sm text-muted-foreground">幹部出題後會出現在這裡，學員可以繳交程式碼或文字說明，幹部會批改分數與評語。</p>
       </div>
 
       {!profile && (
@@ -133,9 +133,9 @@ export default function LearnAssignments() {
       {loading && <p className="text-sm text-muted-foreground">作業載入中…</p>}
       {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 
-      {isAdmin && (
+      {canModerate && (
         <section className="space-y-3 rounded-2xl border p-4">
-          <h2 className="text-lg font-bold">建立作業（管理者）</h2>
+          <h2 className="text-lg font-bold">建立作業（幹部）</h2>
           <label className="block text-sm font-medium">
             作業標題
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：寫出飛輪 PID 控制器" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
@@ -165,7 +165,7 @@ export default function LearnAssignments() {
       )}
 
       {loading ? null : assignments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">目前還沒有作業。管理者可以在管理後台出作業。</p>
+        <p className="text-sm text-muted-foreground">目前還沒有作業。幹部可以在教學管理出作業。</p>
       ) : (
         <div className="space-y-4">
           {assignments.map((a) => {

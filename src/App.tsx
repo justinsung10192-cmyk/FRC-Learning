@@ -34,6 +34,8 @@ const OjProblemPage = lazy(() => import("./pages/oj/OjProblem"));
 const TeachingAdmin = lazy(() => import("./pages/admin/TeachingAdmin"));
 const Leaderboard = lazy(() => import("./pages/Leaderboard"));
 const AttendanceReport = lazy(() => import("./pages/AttendanceReport"));
+const Announcements = lazy(() => import("./pages/Announcements"));
+const Notifications = lazy(() => import("./pages/Notifications"));
 
 function PageLoading() {
   return (
@@ -65,6 +67,8 @@ const App = () => (
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
                 <Route path="/dashboard" element={<Index />} />
+                <Route path="/announcements" element={<Announcements />} />
+                <Route path="/notifications" element={<Notifications />} />
                 <Route path="/learn" element={<LearnIndex />} />
                 <Route path="/learn/fusion" element={<TrackIndex track="fusion" />} />
                 <Route path="/learn/machining" element={<TrackIndex track="machining" />} />
@@ -85,9 +89,10 @@ const App = () => (
                 {/* 簽核審核/三主線總覽限 moderator（admin/officer），頁面內檢查 canModerate，
                     後端 requireModerator 再驗一次；不放在 adminOnly 底下，幹部才進得來。 */}
                 <Route path="/admin/tracks" element={<TracksAdminPage />} />
+                {/* 教學管理限 moderator（幹部可進；賽季/帳號/環境設定分頁在頁面內限管理員） */}
+                <Route path="/admin/teaching" element={<TeachingAdmin />} />
                 <Route element={<ProtectedRoute adminOnly />}>
                   <Route path="/admin" element={<AdminAccounts />} />
-                  <Route path="/admin/teaching" element={<TeachingAdmin />} />
                 </Route>
               </Route>
             </Route>

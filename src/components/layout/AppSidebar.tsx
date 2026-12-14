@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   BookOpen,
@@ -18,6 +19,9 @@ import {
   ClipboardCheck,
   StickyNote,
   Users,
+  Megaphone,
+  Inbox,
+  UserRound,
 } from "lucide-react";
 import {
   Sidebar,
@@ -33,9 +37,12 @@ import {
 } from "@/components/ui/sidebar";
 import { APP_NAME } from "@/lib/constants";
 import { useProfile } from "@/context/ProfileContext";
+import { fetchUnreadCount } from "@/lib/team-ops-api";
 
 const NAV_ITEMS = [
   { title: "隊員首頁", to: "/dashboard", icon: LayoutDashboard, exact: true },
+  { title: "站內公告", to: "/announcements", icon: Megaphone },
+  { title: "訊息匣", to: "/notifications", icon: Inbox, badge: "unread" as const },
   { title: "三主線入口", to: "/learn", icon: GraduationCap },
   { title: "程式主線", to: "/learn#programming-track", icon: Bot },
   { title: "繪圖主線（Fusion）", to: "/learn/fusion", icon: DraftingCompass },
@@ -50,11 +57,25 @@ const NAV_ITEMS = [
   { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
   { title: "作業", to: "/assignments", icon: ClipboardList },
   { title: "白板", to: "/whiteboards", icon: StickyNote },
+  { title: "個人資料與密碼", to: "/account", icon: UserRound },
   { title: "官方網站", to: "/", icon: Globe, exact: true },
 ];
 
 export function AppSidebar() {
   const { pathname } = useLocation();
+  const [unread, setUnread] = useState(0);
+  // 訊息匣未讀徽章：進站與換頁時更新，另每 60 秒輪詢。
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      fetchUnreadCount()
+        .then((n) => { if (!cancelled) setUnread(n); })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [pathname]);
   const { profile, canModerate } = useProfile();
   const { isMobile, setOpenMobile } = useSidebar();
   // 手機版點選選單後自動關閉側欄，不要遮住剛開啟的頁面。
@@ -110,6 +131,11 @@ export function AppSidebar() {
                   <Link to={item.to} onClick={closeOnMobile}>
                     <item.icon />
                     <span>{item.title}</span>
+                    {"badge" in item && item.badge === "unread" && unread > 0 && (
+                      <span className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
+                        {unread > 99 ? "99+" : unread}
+                      </span>
+                    )}
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -129,6 +155,18 @@ export function AppSidebar() {
                   <Link to="/admin/tracks" onClick={closeOnMobile}>
                     <ClipboardCheck />
                     <span>主線簽核與總覽</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/admin/teaching")}
+                  tooltip="教學管理"
+                >
+                  <Link to="/admin/teaching" onClick={closeOnMobile}>
+                    <GraduationCap />
+                    <span>教學管理</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -160,18 +198,6 @@ export function AppSidebar() {
                   <Link to="/admin" onClick={closeOnMobile}>
                     <ShieldCheck />
                     <span>帳號管理</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={isActive("/admin/teaching")}
-                  tooltip="教學管理"
-                >
-                  <Link to="/admin/teaching" onClick={closeOnMobile}>
-                    <GraduationCap />
-                    <span>教學管理</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

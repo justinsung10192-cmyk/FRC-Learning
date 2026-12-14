@@ -210,3 +210,197 @@ export function SeasonCalendarAdmin() {
     </section>
   );
 }
+
+// ---- 操作審計紀錄與資料匯出（2026-12-14，限管理員，後端把關）----
+import {
+  EXPORT_DATASETS, downloadCsvExport, downloadJsonExport, fetchAuditLogs,
+  type AuditLogEntry,
+} from "@/lib/team-ops-api";
+import { formatDate } from "@/lib/format";
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "account.delete": "刪除帳號",
+  "account.disable": "停用帳號",
+  "account.enable": "恢復帳號",
+  "account.role_change": "改管理員角色",
+  "account.officer_change": "改幹部身分",
+  "account.reset_password": "重設他人密碼",
+  "account.change_password": "自助改密碼",
+  "account.profile_update": "改姓名",
+  "account.admin_redeem": "授權碼升管理員",
+  "team_key.view": "查看加入金鑰",
+  "team_key.regenerate": "重新產生加入金鑰",
+  "team_key.customize": "自訂加入金鑰",
+  "announcement.create": "發佈公告",
+  "announcement.update": "編輯公告",
+  "announcement.archive": "下架公告",
+  "announcement.republish": "重新上架公告",
+  "announcement.delete": "刪除公告",
+  "push.send": "推播發送",
+  "signoff.review": "簽核審核",
+  "assignment.grade": "課程作業批改",
+  "assignment.feedback": "隊伍作業回饋",
+  "settings.app_update": "app 設定變更",
+  "season_calendar.update": "賽季日期編輯",
+  "data.export": "資料匯出",
+};
+
+export function AuditLogAdmin() {
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [action, setAction] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const load = async (nextAction: string) => {
+    setLoading(true);
+    setError("");
+    try {
+      setLogs(await fetchAuditLogs(nextAction));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "讀取審計紀錄失敗。");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(""); }, []);
+
+  return (
+    <section className="space-y-3 rounded-2xl border p-4">
+      <h2 className="text-lg font-bold">操作審計紀錄（僅管理員）</h2>
+      <p className="text-sm text-muted-foreground">
+        記錄刪帳號、改角色、加入金鑰操作、簽核、公告、推播、匯出等關鍵操作；
+        不記錄密碼、金鑰或密鑰內容。保留 2 年。
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={action}
+          onChange={(e) => { setAction(e.target.value); void load(e.target.value); }}
+          className="rounded-lg border px-3 py-2 text-sm"
+          aria-label="依操作類型篩選"
+        >
+          <option value="">全部操作</option>
+          {Object.entries(AUDIT_ACTION_LABELS).map(([id, label]) => (
+            <option key={id} value={id}>{label}（{id}）</option>
+          ))}
+        </select>
+        <button onClick={() => void load(action)} className="rounded-xl border px-4 py-2 text-sm font-medium">
+          重新整理
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
+      {!loading && logs.length === 0 && (
+        <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+          尚無審計紀錄（功能上線後的管理操作會出現在這裡）。
+        </p>
+      )}
+      {logs.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse text-sm">
+            <thead>
+              <tr>
+                <th className="border px-2 py-1 text-left">時間</th>
+                <th className="border px-2 py-1 text-left">操作者</th>
+                <th className="border px-2 py-1 text-left">操作</th>
+                <th className="border px-2 py-1 text-left">對象</th>
+                <th className="border px-2 py-1 text-left">詳情</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((log) => (
+                <tr key={log.id}>
+                  <td className="whitespace-nowrap border px-2 py-1">{formatDate(log.createdAt, true)}</td>
+                  <td className="border px-2 py-1">{log.actorName || "（系統）"}</td>
+                  <td className="border px-2 py-1">
+                    {AUDIT_ACTION_LABELS[log.action] || log.action}
+                    <span className="block text-xs text-muted-foreground">{log.action}</span>
+                  </td>
+                  <td className="border px-2 py-1">
+                    {log.targetType}{log.targetId ? ` · ${log.targetId.slice(0, 8)}…` : ""}
+                  </td>
+                  <td className="border px-2 py-1 text-xs">
+                    {Object.entries(log.detail)
+                      .map(([k, v]) => `${k}=${String(v)}`)
+                      .join("；") || "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function DataExportAdmin() {
+  const [dataset, setDataset] = useState<string>("profiles");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const run = async (kind: "json" | "csv") => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (kind === "json") {
+        const res = await downloadJsonExport();
+        const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
+        setNotice(
+          `JSON 匯出完成：${Object.keys(res.counts).length} 張表、共 ${total} 列` +
+          (res.truncated.length ? `；以下表超過 5000 列已截斷：${res.truncated.join("、")}` : "") +
+          "。匯出行為已寫入審計紀錄。",
+        );
+      } else {
+        const res = await downloadCsvExport(dataset);
+        setNotice(
+          `CSV 匯出完成：${dataset} 共 ${res.rowCount} 列` +
+          (res.truncated ? "（超過 5000 列已截斷）" : "") +
+          "。匯出行為已寫入審計紀錄。",
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "匯出失敗。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-4 rounded-2xl border p-4">
+      <div>
+        <h2 className="text-lg font-bold">資料匯出備份（僅管理員）</h2>
+        <p className="text-sm text-muted-foreground">
+          匯出隊務資料（成員、簽到、集會、公告、作業、進度、簽核、審計等）。
+          不含密碼 hash、登入 session、驗證碼、推播金鑰、加入金鑰與管理員授權碼；
+          白板僅匯出中繼資料（不含畫布內容）。每表上限 5000 列。
+          匯出檔含成員 email 與學號，請妥善保管、不要公開分享。
+        </p>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {notice && <p className="text-sm text-green-700">{notice}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => void run("json")} disabled={busy}
+          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          {busy ? "匯出中…" : "匯出全部（JSON）"}
+        </button>
+        <select
+          value={dataset} onChange={(e) => setDataset(e.target.value)}
+          className="rounded-lg border px-3 py-2 text-sm" aria-label="CSV 資料集"
+        >
+          {EXPORT_DATASETS.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <button
+          onClick={() => void run("csv")} disabled={busy}
+          className="rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
+          匯出 CSV
+        </button>
+      </div>
+    </section>
+  );
+}

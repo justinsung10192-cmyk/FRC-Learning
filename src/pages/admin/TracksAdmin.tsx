@@ -32,6 +32,7 @@ const STATUS_FILTERS: Array<{ id: SignoffStatus | "all"; label: string }> = [
 ];
 
 export function SignoffReviewAdmin() {
+  const { profile } = useProfile();
   const [status, setStatus] = useState<SignoffStatus | "all">("pending");
   const [submissions, setSubmissions] = useState<SignoffSubmission[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -184,7 +185,10 @@ export function SignoffReviewAdmin() {
                 {submission.comment ? `，評語：${submission.comment}` : ""}
               </p>
             )}
-            {submission.status === "pending" && (
+            {submission.status === "pending" && submission.profileId === profile?.id && (
+              <p className="text-sm text-muted-foreground">這是你的提交，請由其他幹部或管理員審核。</p>
+            )}
+            {submission.status === "pending" && submission.profileId !== profile?.id && (
               <div className="space-y-2">
                 <label className="block text-sm font-medium">
                   評語（核准可留空，退回必填）

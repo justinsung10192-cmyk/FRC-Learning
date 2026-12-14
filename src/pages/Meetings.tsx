@@ -30,6 +30,23 @@ import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { ActionItem, Meeting } from "@/lib/types";
 
+// 會議紀錄範本（2026-12-14）：一鍵帶入段落骨架，幹部再填內容；
+// 已有內容時附加在後面，不覆蓋既有紀錄。
+const MEETING_TEMPLATES: Array<{ id: string; label: string; category: string; content: string }> = [
+  {
+    id: "weekly", label: "例會範本", category: "例會",
+    content: "## 本週進度\n- 程式組：\n- 機構/繪圖組：\n- 加工組：\n- 公關/行政：\n\n## 討論與決議\n- \n\n## 下週目標\n- ",
+  },
+  {
+    id: "design", label: "設計檢討範本", category: "設計檢討",
+    content: "## 設計目標\n- \n\n## 方案比較\n- 方案 A：\n- 方案 B：\n\n## 決議\n- 採用：\n- 理由：\n\n## 風險與待驗證\n- ",
+  },
+  {
+    id: "postmortem", label: "賽後檢討範本", category: "賽後檢討",
+    content: "## 比賽結果摘要\n- \n\n## 做得好的\n- \n\n## 問題與根因\n- \n\n## 改進措施（負責人/期限見待辦）\n- ",
+  },
+];
+
 const EMPTY_FORM = {
   title: "",
   meeting_date: "",
@@ -399,7 +416,23 @@ export default function Meetings() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="meeting-content">會議內容</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Label htmlFor="meeting-content">會議內容</Label>
+                {MEETING_TEMPLATES.map((t) => (
+                  <Button
+                    key={t.id} type="button" variant="outline" size="sm" className="rounded-lg"
+                    onClick={() => setForm((prev) => ({
+                      ...prev,
+                      category: prev.category || t.category,
+                      content_markdown: prev.content_markdown.trim()
+                        ? `${prev.content_markdown.trimEnd()}\n\n${t.content}`
+                        : t.content,
+                    }))}
+                  >
+                    {t.label}
+                  </Button>
+                ))}
+              </div>
               <Textarea
                 id="meeting-content"
                 rows={5}

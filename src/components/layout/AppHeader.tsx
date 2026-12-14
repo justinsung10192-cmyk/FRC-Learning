@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { KeyRound, LogOut, Moon, Sun } from "lucide-react";
+import { Inbox, KeyRound, LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useTheme } from "@/components/theme-provider";
@@ -105,6 +106,24 @@ export function AppHeader() {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link to="/account">
+                <UserRound className="mr-2 h-4 w-4" />
+                個人資料與密碼
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/notifications">
+                <Inbox className="mr-2 h-4 w-4" />
+                訊息匣
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/announcements">
+                <Megaphone className="mr-2 h-4 w-4" />
+                站內公告
+              </Link>
+            </DropdownMenuItem>
             {profile?.role !== "admin" && (
               <DropdownMenuItem onClick={() => setCodeOpen(true)}>
                 <KeyRound className="mr-2 h-4 w-4" />

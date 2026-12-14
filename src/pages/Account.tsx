@@ -7,6 +7,7 @@ import { LogIn, LogOut, ShieldCheck, UserRound, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { apiPost } from "@/lib/api";
+import { changeMyPassword, updateMyName } from "@/lib/team-ops-api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -30,12 +31,21 @@ export default function Account() {
   const [avatarUrl, setAvatarUrl] = useState("");
   const [savingMember, setSavingMember] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newPassword2, setNewPassword2] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   // 學號/頭像欄位以目前值初始化（2026-12-14 修復：舊版欄位初始為空、
   // 只以 placeholder 顯示現值，只改一項送出會把另一項清掉）。
   useEffect(() => {
     setStudentId(profile?.student_id ?? "");
     setAvatarUrl(profile?.avatar_url ?? "");
+    setDisplayName(profile?.name ?? "");
     // 只在換帳號時同步，避免 refresh 覆蓋正在輸入的內容。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id]);
@@ -87,6 +97,43 @@ export default function Account() {
       setMemberError(msg);
     } finally {
       setSavingMember(false);
+    }
+  }
+
+  async function handleNameSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!displayName.trim()) { setNameError("姓名不可空白"); return; }
+    setSavingName(true);
+    setNameError(null);
+    try {
+      await updateMyName(displayName.trim());
+      await refresh();
+      toast.success("已更新姓名");
+    } catch (err) {
+      setNameError(err instanceof Error ? err.message : "更新失敗，請稍後再試");
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  async function handlePasswordSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 8) { setPasswordError("新密碼至少需要 8 個字"); return; }
+    if (newPassword !== newPassword2) { setPasswordError("兩次輸入的新密碼不一致"); return; }
+    setSavingPassword(true);
+    setPasswordError(null);
+    try {
+      const res = await changeMyPassword(currentPassword, newPassword);
+      setCurrentPassword(""); setNewPassword(""); setNewPassword2("");
+      toast.success(
+        res.revokedSessions > 0
+          ? `密碼已變更，其他 ${res.revokedSessions} 個裝置已登出`
+          : "密碼已變更",
+      );
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : "變更失敗，請稍後再試");
+    } finally {
+      setSavingPassword(false);
     }
   }
 
@@ -184,6 +231,30 @@ export default function Account() {
             </Card>
             <Card className="rounded-2xl">
               <CardHeader>
+                <CardTitle>個人資料</CardTitle>
+                <CardDescription>
+                  顯示姓名會出現在排行榜、簽到與公告作者等地方；Email 是登入帳號，如需更換請聯絡管理者。
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleNameSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="account-display-name">姓名</Label>
+                    <Input id="account-display-name" required maxLength={100}
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      className="rounded-xl" />
+                  </div>
+                  {nameError && <p className="text-sm text-destructive">{nameError}</p>}
+                  <Button type="submit" className="w-full rounded-xl"
+                    disabled={savingName || !displayName.trim() || displayName.trim() === (profile.name ?? "")}>
+                    {savingName ? "儲存中…" : "儲存姓名"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardHeader>
                 <CardTitle>學號與頭像</CardTitle>
                 <CardDescription>
                   隊務用的學號與頭像網址，管理者可在帳號管理看到；留空表示清除。
@@ -215,6 +286,44 @@ export default function Account() {
                   {memberError && <p className="text-sm text-destructive">{memberError}</p>}
                   <Button type="submit" className="w-full rounded-xl" disabled={savingMember}>
                     {savingMember ? "儲存中…" : "儲存學號與頭像"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle>變更密碼</CardTitle>
+                <CardDescription>
+                  需輸入目前密碼；變更後其他裝置會被登出，這台裝置保持登入。忘記目前密碼請聯絡管理者在後台重設。
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handlePasswordSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="account-current-password">目前密碼</Label>
+                    <Input id="account-current-password" type="password" required
+                      autoComplete="current-password" value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="rounded-xl" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="account-new-password">新密碼（至少 8 個字）</Label>
+                    <Input id="account-new-password" type="password" required
+                      autoComplete="new-password" value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="rounded-xl" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="account-new-password2">再次輸入新密碼</Label>
+                    <Input id="account-new-password2" type="password" required
+                      autoComplete="new-password" value={newPassword2}
+                      onChange={(e) => setNewPassword2(e.target.value)}
+                      className="rounded-xl" />
+                  </div>
+                  {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+                  <Button type="submit" className="w-full rounded-xl"
+                    disabled={savingPassword || !currentPassword || !newPassword || !newPassword2}>
+                    {savingPassword ? "變更中…" : "變更密碼"}
                   </Button>
                 </form>
               </CardContent>

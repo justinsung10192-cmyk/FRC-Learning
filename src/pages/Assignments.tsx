@@ -900,6 +900,9 @@ export default function Assignments() {
                     )}
                     <div className="mt-3 space-y-2">
                       <Label className="text-xs">幹部回饋</Label>
+                      {s.profile_id === profile?.id ? (
+                        <p className="text-sm text-muted-foreground">這是你的繳交，請由其他幹部或管理員回饋。</p>
+                      ) : (
                       <Textarea
                         rows={2}
                         placeholder="輸入回饋…"
@@ -907,6 +910,7 @@ export default function Assignments() {
                         onBlur={(e) => void saveFeedback(s, e.target.value)}
                         className="rounded-xl"
                       />
+                      )}
                     </div>
                   </div>
                 );

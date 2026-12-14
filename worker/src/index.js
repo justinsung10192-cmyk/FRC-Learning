@@ -259,6 +259,93 @@ async function requireModerator(request, env) {
   if (caller.role === "admin" || (await isOfficer(env, caller.id))) return { caller };
   return { error: errorResponse("只有管理者或幹部可以執行這個操作。", 403, request) };
 }
+// 「可用管理者」= 已核准、已驗證且設密碼、未停用（真的登得進後台者）。
+// 最後管理者防護以此計數：只數 role='admin' 會被停用/待啟用的
+// 管理者灌水，導致唯一可用管理者被降級/刪除後後台無人能進。
+async function countUsableAdmins(env) {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM profiles p
+     LEFT JOIN account_status a ON a.profile_id = p.id
+     WHERE p.role = 'admin' AND p.approval_status = 'approved'
+       AND p.email_verified = 1 AND p.password_hash IS NOT NULL
+       AND COALESCE(a.disabled, 0) = 0`).first();
+  return row ? row.n : 0;
+}
+
+// ---- 站內通知中心 / 操作審計（2026-12-14，migration 0011）----
+// auditLog / notifyProfiles 一律不 throw：通知與審計是輔助紀錄，
+// 失敗（例如舊測試 DB 尚未套用 0011）只記錄 log，不擋主流程。
+// detail 只存安全欄位：鍵名含 password/secret/key/token/hash 者一律剔除，
+// 字串截斷，避免密碼、金鑰明文或密鑰被寫進審計紀錄。
+function sanitizeAuditDetail(detail) {
+  if (!isJsonObject(detail)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(detail)) {
+    if (/password|secret|token|hash|salt|api[_-]?key|join[_-]?key|admin[_-]?code/i.test(k)) continue;
+    if (typeof v === "string") out[k] = v.slice(0, 300);
+    else if (typeof v === "number" || typeof v === "boolean" || v === null) out[k] = v;
+  }
+  return out;
+}
+async function auditLog(env, actor, action, targetType, targetId, detail) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO audit_logs (id, actor_id, actor_name, action, target_type, target_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(newId(), actor && actor.id ? actor.id : null,
+      actor && actor.name ? String(actor.name).slice(0, 100) : "",
+      action, targetType || "", targetId || null,
+      JSON.stringify(sanitizeAuditDetail(detail)), new Date().toISOString()).run();
+  } catch (err) {
+    console.error(`審計紀錄寫入失敗（${action}）：${err && err.message ? err.message : err}`);
+  }
+}
+// 站內訊息匣寫入：每位收件人一列；dedupeKey 有值時同收件人只留一列
+// （cron 截止提醒重跑/多實例防重複）。url 限站內路徑，外部連結改回首頁。
+async function notifyProfiles(env, profileIds, { kind, title, body, url, dedupeKey }) {
+  const ids = [...new Set((profileIds || []).filter((id) => typeof id === "string" && id))];
+  if (ids.length === 0) return 0;
+  const safeUrl = typeof url === "string" && url.startsWith("/") && !url.startsWith("//")
+    ? url.slice(0, 500) : "/";
+  let inserted = 0;
+  try {
+    const now = new Date().toISOString();
+    for (const pid of ids) {
+      const res = await env.DB.prepare(
+        `INSERT OR IGNORE INTO notifications
+           (id, profile_id, kind, title, body, url, dedupe_key, read_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`
+      ).bind(newId(), pid, String(kind || "system").slice(0, 40),
+        String(title || "").slice(0, 200), String(body || "").slice(0, 2000),
+        safeUrl, dedupeKey || null, now).run();
+      if (res.meta && res.meta.changes > 0) inserted += 1;
+    }
+  } catch (err) {
+    console.error(`站內通知寫入失敗：${err && err.message ? err.message : err}`);
+  }
+  return inserted;
+}
+// 已核准、未停用成員 id（公告/推播訊息匣收件人）；excludeIds 排除發送者本人。
+async function approvedMemberIds(env, excludeIds = []) {
+  const rows = await env.DB.prepare(
+    `SELECT p.id FROM profiles p
+     LEFT JOIN account_status a ON a.profile_id = p.id
+     WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0`
+  ).all();
+  const exclude = new Set(excludeIds);
+  return rows.results.map((r) => r.id).filter((id) => !exclude.has(id));
+}
+async function moderatorIds(env, excludeIds = []) {
+  const rows = await env.DB.prepare(
+    `SELECT p.id FROM profiles p
+     LEFT JOIN team_members tm ON tm.profile_id = p.id
+     LEFT JOIN account_status a ON a.profile_id = p.id
+     WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+       AND (p.role = 'admin' OR tm.team_role = 'officer')`
+  ).all();
+  const exclude = new Set(excludeIds);
+  return rows.results.map((r) => r.id).filter((id) => !exclude.has(id));
+}
+
 // 驗證碼加密（管理者查看用）：key 由 secret 衍生；無 secret 時明文前綴標記。
 function codeEncryptionSecret(env) {
   return env.CODE_ENCRYPTION_KEY || env.BOT_SECRET || env.DISCORD_TOKEN || null;
@@ -1011,7 +1098,7 @@ async function postDiscordAttendance(env, content) {
 
 async function handleDiscordAnnouncementPush(env) {
   if (!env.DISCORD_TOKEN || !env.ANNOUNCEMENT_CHANNEL_ID || !env.DB) return;
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+  // VAPID 未設定時仍寫入站內訊息匣（推播只是其中一個管道）。
 
   let messages;
   try {
@@ -1065,7 +1152,19 @@ async function handleDiscordAnnouncementPush(env) {
     const body = content
       ? content.slice(0, 200)
       : "（附件或嵌入內容，請至 Discord 查看）";
-    await sendPushToAll(env, { title: "📢 社團公告", body, url: "/dashboard" });
+    if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+      await sendPushToAll(env, { title: "📢 社團公告", body, url: "/dashboard" });
+    }
+    // Discord 公告同步進站內訊息匣（dedupe 以 Discord 訊息 id 防重跑重複）；
+    // 不自動建立站內公告，避免未經幹部確認的內容變成正式公告。
+    try {
+      await notifyProfiles(env, await approvedMemberIds(env), {
+        kind: "discord", title: "📢 社團公告（Discord）", body,
+        url: "/announcements", dedupeKey: `discord:${message.id}`,
+      });
+    } catch (err) {
+      console.error(`Discord 公告訊息匣寫入失敗：${err && err.message ? err.message : err}`);
+    }
   }
   // 即使最新訊息是 bot 發的也要更新，避免每分鐘重複掃描同一批。
   if (BigInt(latestId) > BigInt(lastSeen)) await saveLastSeen();
@@ -1215,6 +1314,15 @@ async function cleanupExpiredAuthData(env) {
     await env.DB.prepare(
       "DELETE FROM auth_rate WHERE last_at <= ? AND (locked_until IS NULL OR locked_until <= ?)"
     ).bind(new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString(), new Date(now).toISOString()).run();
+    // 0011 表可能尚未套用（舊環境）：各自 try，缺表不影響其他清理。
+    try {
+      await env.DB.prepare("DELETE FROM notifications WHERE read_at IS NOT NULL AND read_at <= ?")
+        .bind(new Date(now - 180 * 24 * 60 * 60 * 1000).toISOString()).run();
+    } catch { /* 0011 未套用 */ }
+    try {
+      await env.DB.prepare("DELETE FROM audit_logs WHERE created_at <= ?")
+        .bind(new Date(now - 730 * 24 * 60 * 60 * 1000).toISOString()).run();
+    } catch { /* 0011 未套用 */ }
   } catch (err) {
     console.error(`過期認證資料清理失敗：${err && err.message ? err.message : err}`);
   }
@@ -1486,6 +1594,12 @@ async function handleAssignmentReminders(env, now = new Date()) {
         reminded += 1;
         const dueText = formatTaipeiDateTime(new Date(dueMs));
         const whenText = threshold === 1 ? "1 小時內" : "24 小時內";
+        await notifyProfiles(env, recipients, {
+          kind: "assignment_due", title: `⏰ ${src.label}即將截止`,
+          body: `「${a.title}」將於 ${dueText} 截止（${whenText}），你尚未繳交。`,
+          url: src.url,
+          dedupeKey: `assignment-due:${src.kind}:${a.id}:${threshold}`,
+        });
         if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
           const placeholders = recipients.map(() => "?").join(",");
           const subs = await env.DB.prepare(
@@ -1699,8 +1813,12 @@ async function notifyModeratorsSignoff(env, caller, submission) {
        WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
          AND (p.role = 'admin' OR tm.team_role = 'officer')`
     ).all();
-    push = await pushToProfiles(env,
-      mods.results.map((r) => r.id).filter((id) => id !== caller.id),
+    const modIds = mods.results.map((r) => r.id).filter((id) => id !== caller.id);
+    await notifyProfiles(env, modIds, {
+      kind: "signoff_submitted", title: "📝 新的簽核提交",
+      body: `${caller.name} 提交了${label}，待幹部簽核。`, url: "/admin/tracks",
+    });
+    push = await pushToProfiles(env, modIds,
       { title: "📝 新的簽核提交", body: `${caller.name} 提交了${label}，待幹部簽核。`, url: "/admin" });
   } catch (err) {
     console.error(`簽核幹部推播失敗：${err && err.message ? err.message : err}`);
@@ -1721,6 +1839,14 @@ async function notifyModeratorsSignoff(env, caller, submission) {
 // 審核結果通知學員（推播）；不 throw，失敗回零計數。
 async function notifyStudentReview(env, submissionRow, decision, comment) {
   const label = `${TRACK_LABELS[submissionRow.track]}課程 ${submissionRow.lesson_id}`;
+  await notifyProfiles(env, [submissionRow.profile_id], {
+    kind: "signoff_review",
+    title: decision === "approved" ? "✅ 簽核通過" : "↩️ 簽核退回",
+    body: decision === "approved"
+      ? `${label}已核准通過。${comment ? `幹部評語：${comment}` : ""}`
+      : `${label}被退回。幹部評語：${comment}`,
+    url: `/learn/${submissionRow.track}/${submissionRow.lesson_id}`,
+  });
   try {
     return await pushToProfiles(env, [submissionRow.profile_id], {
       title: decision === "approved" ? "✅ 簽核通過" : "↩️ 簽核退回",
@@ -2034,12 +2160,14 @@ async function handleFetch(request, env) {
 
   // 團隊加入金鑰管理（僅管理者）：查看目前金鑰、重新產生、自訂。
   if (request.method === "GET" && path === "/api/admin/team-key") {
-    const { error } = await requireAdmin(request, env);
+    const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
-    return jsonResponse({ ok: true, teamKey: await currentTeamKey(env) }, 200, request);
+    const teamKey = await currentTeamKey(env);
+    await auditLog(env, caller, "team_key.view", "team_key", null, {});
+    return jsonResponse({ ok: true, teamKey }, 200, request);
   }
   if (request.method === "POST" && path === "/api/admin/team-key") {
-    const { error } = await requireAdmin(request, env);
+    const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     let key;
@@ -2054,13 +2182,16 @@ async function handleFetch(request, env) {
       return errorResponse("請提供 action=regenerate 或自訂 teamKey。", 400, request);
     }
     await storeTeamKey(env, key);
+    await auditLog(env, caller,
+      body && body.action === "regenerate" ? "team_key.regenerate" : "team_key.customize",
+      "team_key", null, {});
     return jsonResponse({ ok: true, teamKey: key }, 200, request);
   }
 
   // 管理者重設學員密碼（驗證碼停用期間的忘記密碼途徑）；重設後撤銷該帳號所有 session。
   const adminResetMatch = path.match(/^\/api\/admin\/profiles\/([^/]+)\/reset-password$/);
   if (request.method === "POST" && adminResetMatch) {
-    const { error } = await requireAdmin(request, env);
+    const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!isStrongEnoughPassword(body && body.password)) return errorResponse("密碼至少需要 8 個字。", 400, request);
@@ -2072,6 +2203,12 @@ async function handleFetch(request, env) {
       .bind(passwordHash, passwordSalt, targetId).run();
     await env.DB.prepare("DELETE FROM sessions WHERE profile_id = ?").bind(targetId).run();
     await clearAuthFailures(env, normalizeEmail(target.email), "login");
+    await auditLog(env, caller, "account.reset_password", "profile", targetId, {});
+    await notifyProfiles(env, [targetId], {
+      kind: "security", title: "🔐 密碼已被管理者重設",
+      body: "你的密碼已由管理者重設，所有裝置已登出，請用新密碼重新登入。若非你本人要求，請聯絡管理者。",
+      url: "/account",
+    });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2087,26 +2224,42 @@ async function handleFetch(request, env) {
   // ---- 帳號 ----
   if (request.method === "GET" && path === "/api/profiles") {
     // 全員 email 清單限幹部以上（管理後台用），一般學員不需取得。
-    const { error: profAuthError } = await requireModerator(request, env);
+    const { caller: profCaller, error: profAuthError } = await requireModerator(request, env);
     if (profAuthError) return profAuthError;
     const rows = await env.DB.prepare("SELECT id, name, email, role, created_at, email_verified FROM profiles ORDER BY created_at ASC").all();
-    return jsonResponse({ ok: true, profiles: rows.results }, 200, request);
+    // 個資最小揭露：幹部看進度只需姓名/角色，email 僅管理者可見。
+    const profiles = profCaller.role === "admin"
+      ? rows.results
+      : rows.results.map(({ email, ...rest }) => ({ ...rest, email: null }));
+    return jsonResponse({ ok: true, profiles }, 200, request);
   }
 
   const roleMatch = path.match(/^\/api\/profiles\/([^/]+)\/role$/);
   if (request.method === "POST" && roleMatch) {
     const body = await readJson(request);
     if (!body || (body.role !== "admin" && body.role !== "student")) return errorResponse("角色必須是 admin 或 student。", 400, request);
-    const { error: authError } = await requireAdmin(request, env);
+    const { caller: roleCaller, error: authError } = await requireAdmin(request, env);
     if (authError) return authError;
     const target = await env.DB.prepare("SELECT id, role FROM profiles WHERE id = ?").bind(roleMatch[1]).first();
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
-    // 最後一位管理者防護：不能把全站唯一的管理者降級。
-    if (body.role === "student" && target.role === "admin") {
-      const adminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles WHERE role = 'admin'").first();
-      if (adminCount.n <= 1) return errorResponse("不能把全站最後一位管理者降級，請先指派另一位管理者。", 400, request);
+    // 不可降級自己（防誤觸鎖死；要交接請由另一位管理者操作）。
+    if (body.role === "student" && target.id === roleCaller.id) {
+      return errorResponse("不能把自己的管理者身分降級，請由另一位管理者操作。", 400, request);
+    }
+    // 最後一位「可用」管理者防護（停用/待啟用者不計）。
+    if (body.role === "student" && target.role === "admin" && (await countUsableAdmins(env)) <= 1) {
+      return errorResponse("不能把全站最後一位可用管理者降級，請先指派另一位管理者。", 400, request);
     }
     await env.DB.prepare("UPDATE profiles SET role = ? WHERE id = ?").bind(body.role, roleMatch[1]).run();
+    await auditLog(env, roleCaller, "account.role_change", "profile", roleMatch[1],
+      { from: target.role, to: body.role });
+    if (target.role !== body.role) {
+      await notifyProfiles(env, [roleMatch[1]], {
+        kind: "role", title: "👤 你的角色已變更",
+        body: body.role === "admin" ? "你已被設為管理者。" : "你的管理者身分已被移除，現在是一般學員。",
+        url: "/dashboard",
+      });
+    }
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2144,7 +2297,8 @@ async function handleFetch(request, env) {
   if (request.method === "POST" && path === "/api/submissions") {
     const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
-    if (body && body.profileId && body.profileId !== caller.id && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+    // 繳交一律本人（幹部/管理者也不可代繳或竄改他人繳交）。
+    if (body && body.profileId && body.profileId !== caller.id) {
       return errorResponse("只能為自己繳交作業。", 403, request);
     }
     if (!requireFields(body, ["id", "assignmentId", "profileId", "content"])) return errorResponse("缺少繳交內容。", 400, request);
@@ -2162,16 +2316,23 @@ async function handleFetch(request, env) {
 
   const gradeMatch = path.match(/^\/api\/submissions\/([^/]+)\/grade$/);
   if (request.method === "POST" && gradeMatch) {
-    const { error: authError } = await requireModerator(request, env);
+    const { caller: gradeCaller, error: authError } = await requireModerator(request, env);
     if (authError) return authError;
     const body = await readJson(request);
     const score = Number(body && body.score);
     if (Number.isNaN(score) || score < 0 || score > 100) return errorResponse("分數必須在 0 到 100 之間。", 400, request);
     if (body && body.comment != null && (typeof body.comment !== "string" || body.comment.length > 1000)) return errorResponse("評語過長（最多 1000 字）。", 400, request);
-    const target = await env.DB.prepare("SELECT id FROM submissions WHERE id = ?").bind(gradeMatch[1]).first();
+    const target = await env.DB.prepare("SELECT id, profile_id FROM submissions WHERE id = ?").bind(gradeMatch[1]).first();
     if (!target) return errorResponse("找不到這筆繳交。", 404, request);
+    if (target.profile_id === gradeCaller.id) return errorResponse("不能批改自己的繳交，請由其他幹部或管理者批改。", 403, request);
     await env.DB.prepare("UPDATE submissions SET score = ?, comment = ? WHERE id = ?")
       .bind(score, (body && body.comment) || "", gradeMatch[1]).run();
+    await auditLog(env, gradeCaller, "assignment.grade", "submission", gradeMatch[1], { score });
+    await notifyProfiles(env, [target.profile_id], {
+      kind: "assignment_graded", title: "📝 課程作業已批改",
+      body: `你的繳交得到 ${score} 分。${body && body.comment ? `評語：${String(body.comment).slice(0, 300)}` : ""}`,
+      url: "/learn/assignments",
+    });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2179,7 +2340,8 @@ async function handleFetch(request, env) {
   if (request.method === "POST" && path === "/api/progress") {
     const { caller } = await requireCaller(request, env);
     const body = await readJson(request);
-    if (body && body.profileId && body.profileId !== caller.id && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+    // 進度一律本人寫入（幹部只讀全班進度，不可代寫/竄改）。
+    if (body && body.profileId && body.profileId !== caller.id) {
       return errorResponse("只能更新自己的進度。", 403, request);
     }
     if (!requireFields(body, ["lessonId", "profileId"])) return errorResponse("缺少課程或帳號。", 400, request);
@@ -2262,7 +2424,7 @@ async function handleFetch(request, env) {
   // ---- 帳號延伸：隊員列表／幹部指派／學號／停用／刪除／授權碼 ----
   if (request.method === "GET" && path === "/api/team/members") {
     // 含全員 email/學號/停用狀態/統計，限幹部以上（簽到代簽、繳交審閱、管理頁用）。
-    const { error: memAuthError } = await requireModerator(request, env);
+    const { caller: memCaller, error: memAuthError } = await requireModerator(request, env);
     if (memAuthError) return memAuthError;
     const rows = await env.DB.prepare(
       "SELECT p.id, p.name, p.email, p.role, p.created_at, p.email_verified, p.approval_status, tm.student_id, tm.avatar_url, tm.team_role, COALESCE(s.disabled, 0) AS disabled FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id LEFT JOIN account_status s ON s.profile_id = p.id ORDER BY p.created_at ASC"
@@ -2277,9 +2439,11 @@ async function handleFetch(request, env) {
     const attBy = new Map(attRows.results.map((r) => [r.profile_id, r.n]));
     const subBy = new Map(subRows.results.map((r) => [r.profile_id, r.n]));
     const ideaBy = new Map(ideaRows.results.map((r) => [r.profile_id, r.n]));
+    // 個資最小揭露：幹部代簽/審閱只需姓名與角色，email/學號僅管理者可見。
+    const seePrivate = memCaller.role === "admin";
     const members = rows.results.map((r) => ({
-      id: r.id, name: r.name, email: r.email, role: r.role, created_at: r.created_at, email_verified: r.email_verified === 1, approval_status: r.approval_status,
-      student_id: r.student_id || null, avatar_url: r.avatar_url || null,
+      id: r.id, name: r.name, email: seePrivate ? r.email : null, role: r.role, created_at: r.created_at, email_verified: r.email_verified === 1, approval_status: r.approval_status,
+      student_id: seePrivate ? (r.student_id || null) : null, avatar_url: r.avatar_url || null,
       team_role: r.team_role || null, disabled: r.disabled === 1,
       stats: { attendance: attBy.get(r.id) || 0, submissions: subBy.get(r.id) || 0, ideas: ideaBy.get(r.id) || 0 }
     }));
@@ -2290,7 +2454,6 @@ async function handleFetch(request, env) {
   if (request.method === "POST" && memberRoleMatch) {
     const { error, caller } = await requireAdmin(request, env);
     if (error) return error;
-    void caller;
     const body = await readJson(request);
     const teamRole = body && (body.teamRole !== undefined ? body.teamRole : body.role);
     if (teamRole !== "officer" && teamRole !== "member" && teamRole !== null) return errorResponse("幹部角色格式不正確。", 400, request);
@@ -2304,6 +2467,13 @@ async function handleFetch(request, env) {
     } else {
       await env.DB.prepare("UPDATE team_members SET team_role = NULL, updated_at = ? WHERE profile_id = ?").bind(now, memberRoleMatch[1]).run();
     }
+    await auditLog(env, caller, "account.officer_change", "profile", memberRoleMatch[1],
+      { to: teamRole === "officer" ? "officer" : "member" });
+    await notifyProfiles(env, [memberRoleMatch[1]], {
+      kind: "role", title: "👤 你的幹部身分已變更",
+      body: teamRole === "officer" ? "你已被指派為幹部，可使用幹部功能（簽核、批改、公告等）。" : "你的幹部身分已被移除。",
+      url: "/dashboard",
+    });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2332,42 +2502,79 @@ async function handleFetch(request, env) {
 
   const disableMatch = path.match(/^\/api\/profiles\/([^/]+)\/disable$/);
   if (request.method === "POST" && disableMatch) {
-    const { error } = await requireAdmin(request, env);
+    const { caller: disableCaller, error } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || typeof body.disabled !== "boolean") return errorResponse("停用狀態格式不正確。", 400, request);
     const target = await getProfile(env, disableMatch[1]);
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
-    // 防鎖死（比照降級/刪除的最後管理者防護）：停用後該帳號無法登入，
-    // 停用全站最後一位未停用管理者會讓後台無人能進。
-    if (body.disabled && target.role === "admin") {
-      const activeAdmins = await env.DB.prepare(
-        `SELECT COUNT(*) AS n FROM profiles p
-         LEFT JOIN account_status s ON s.profile_id = p.id
-         WHERE p.role = 'admin' AND COALESCE(s.disabled, 0) = 0`).first();
-      if (activeAdmins.n <= 1) {
-        return errorResponse("不能停用全站最後一位管理者，請先指派另一位管理者。", 400, request);
-      }
+    if (body.disabled && target.id === disableCaller.id) {
+      return errorResponse("不能停用自己的帳號，請由另一位管理者操作。", 400, request);
+    }
+    // 防鎖死：停用全站最後一位「可用」管理者會讓後台無人能進。
+    if (body.disabled && target.role === "admin" && (await countUsableAdmins(env)) <= 1) {
+      return errorResponse("不能停用全站最後一位可用管理者，請先指派另一位管理者。", 400, request);
     }
     await env.DB.prepare(
       "INSERT INTO account_status (profile_id, disabled, updated_at) VALUES (?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET disabled = excluded.disabled, updated_at = excluded.updated_at"
     ).bind(disableMatch[1], body.disabled ? 1 : 0, new Date().toISOString()).run();
+    await auditLog(env, disableCaller,
+      body.disabled ? "account.disable" : "account.enable",
+      "profile", disableMatch[1], { targetName: target.name || "" });
     return jsonResponse({ ok: true }, 200, request);
   }
 
   const deleteProfileMatch = path.match(/^\/api\/profiles\/([^/]+)$/);
   if (request.method === "DELETE" && deleteProfileMatch) {
-    const { error } = await requireAdmin(request, env);
+    const { caller: deleteCaller, error } = await requireAdmin(request, env);
     if (error) return error;
     const target = await getProfile(env, deleteProfileMatch[1]);
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
-    // 拒刪最後一位管理者；其歷史資料列保留，只刪 profiles 列。
-    if (target.role === "admin") {
-      const adminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM profiles WHERE role = 'admin'").first();
-      if (adminCount.n <= 1) return errorResponse("不能刪除全站最後一位管理者，請先指派另一位管理者。", 400, request);
+    if (target.id === deleteCaller.id) {
+      return errorResponse("不能刪除自己的帳號，請由另一位管理者操作。", 400, request);
     }
-    await env.DB.prepare("DELETE FROM sessions WHERE profile_id = ?").bind(deleteProfileMatch[1]).run();
-    await env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(deleteProfileMatch[1]).run();
+    // 拒刪最後一位「可用」管理者。
+    if (target.role === "admin" && (await countUsableAdmins(env)) <= 1) {
+      return errorResponse("不能刪除全站最後一位可用管理者，請先指派另一位管理者。", 400, request);
+    }
+    // 連同相關資料刪除（與帳號管理 UI 說明一致）：個人資料列刪除，
+    // 團隊內容（集會/教材/提案/討論）保留但作者改 NULL，避免外鍵擋下刪除
+    // 或留下孤兒個資。先查現有資料表，舊測試 DB 缺表時跳過該表。
+    const targetId = deleteProfileMatch[1];
+    const existingTables = new Set(
+      (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all())
+        .results.map((r) => r.name));
+    const deleteRows = [
+      ["sessions", "profile_id"], ["push_subscriptions", "profile_id"],
+      ["team_members", "profile_id"], ["account_status", "profile_id"],
+      ["attendance_logs", "profile_id"], ["submissions", "profile_id"],
+      ["team_submissions", "profile_id"], ["lesson_progress", "profile_id"],
+      ["code_attempts", "profile_id"], ["robot_code", "profile_id"],
+      ["track_progress", "profile_id"], ["signoff_submissions", "profile_id"],
+      ["oj_submissions", "profile_id"], ["idea_votes", "profile_id"],
+      ["idea_comments", "profile_id"], ["discussion_comments", "profile_id"],
+      ["whiteboards", "owner_id"], ["notifications", "profile_id"],
+    ];
+    const nullifyRows = [
+      ["meetings", "created_by"], ["courses", "created_by"],
+      ["assignments", "created_by"], ["team_assignments", "created_by"],
+      ["ideas", "author_id"], ["discussion_threads", "author_id"],
+      ["signoff_submissions", "reviewer_id"], ["announcements", "author_id"],
+    ];
+    for (const [table, column] of deleteRows) {
+      if (existingTables.has(table)) {
+        await env.DB.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).bind(targetId).run();
+      }
+    }
+    for (const [table, column] of nullifyRows) {
+      if (existingTables.has(table)) {
+        await env.DB.prepare(`UPDATE ${table} SET ${column} = NULL WHERE ${column} = ?`).bind(targetId).run();
+      }
+    }
+    await env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(targetId).run();
+    // 審計在刪除後寫入（actor 為操作者，不受刪除影響），保留目標姓名快照供追溯。
+    await auditLog(env, deleteCaller, "account.delete", "profile", targetId,
+      { targetName: target.name || "", targetRole: target.role || "" });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2389,6 +2596,7 @@ async function handleFetch(request, env) {
     }
     await clearAuthFailures(env, redeemKey, "admin_redeem");
     await env.DB.prepare("UPDATE profiles SET role = 'admin' WHERE id = ?").bind(caller.id).run();
+    await auditLog(env, caller, "account.admin_redeem", "profile", caller.id, {});
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2522,10 +2730,9 @@ async function handleFetch(request, env) {
   if (meetingMatch && (request.method === "PUT" || request.method === "DELETE")) {
     const meeting = await env.DB.prepare("SELECT * FROM meetings WHERE id = ?").bind(meetingMatch[1]).first();
     if (!meeting) return errorResponse("找不到這場集會。", 404, request);
-    const { error, caller } = await requireCaller(request, env);
+    // 集會編輯/刪除限幹部以上（與前端一致；被取消幹部身分者不再保留編輯權）。
+    const { error } = await requireModerator(request, env);
     if (error) return error;
-    const canEdit = caller.id === meeting.created_by || caller.role === "admin" || (await isOfficer(env, caller.id));
-    if (!canEdit) return errorResponse("只有建立者或幹部可以修改集會。", 403, request);
     if (request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM meetings WHERE id = ?").bind(meetingMatch[1]).run();
       return jsonResponse({ ok: true }, 200, request);
@@ -2572,6 +2779,10 @@ async function handleFetch(request, env) {
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     const boardType = body.boardType || "personal";
+    // 共享白板限幹部建立（與前端一致；學員只能建個人白板）。
+    if (boardType === "shared" && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+      return errorResponse("只有管理者或幹部可以建立共享白板。", 403, request);
+    }
     const isPublic = boardType === "shared" ? 1 : (body.isPublicView === true ? 1 : 0);
     await env.DB.prepare(
       "INSERT INTO whiteboards (id, title, board_type, event_tag, owner_id, scene_data, is_public_view, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -2585,8 +2796,16 @@ async function handleFetch(request, env) {
     if (!board) return errorResponse("找不到這個白板。", 404, request);
     const { error, caller } = await requireCaller(request, env);
     if (error) return error;
-    const canEdit = caller.id === board.owner_id || caller.role === "admin" || (await isOfficer(env, caller.id));
-    if (!canEdit) return errorResponse("只有擁有者或幹部可以修改白板。", 403, request);
+    // 與前端一致：個人白板只有擁有者可編輯（幹部/管理者也不可看改他人私人白板）；
+    // 共享白板由幹部以上編輯；刪除限擁有者或管理者（管理者 moderation）。
+    const moderator = caller.role === "admin" || (await isOfficer(env, caller.id));
+    const canEdit = board.board_type === "shared" ? moderator : caller.id === board.owner_id;
+    const canDelete = caller.id === board.owner_id || caller.role === "admin";
+    if (request.method === "DELETE" ? !canDelete : !canEdit) {
+      return errorResponse(request.method === "DELETE"
+        ? "只有擁有者或管理者可以刪除白板。"
+        : "個人白板只有擁有者可以修改，共享白板由幹部修改。", 403, request);
+    }
     if (request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM whiteboards WHERE id = ?").bind(whiteboardMatch[1]).run();
       return jsonResponse({ ok: true }, 200, request);
@@ -2599,6 +2818,10 @@ async function handleFetch(request, env) {
     if (body.sceneData != null && !isJsonObject(body.sceneData)) return errorResponse("白板內容格式不正確。", 400, request);
     if (sceneDataTooLarge(body.sceneData)) return errorResponse("白板內容過大（上限約 1.5MB），請清除部分筆觸或便條。", 400, request);
     if (body.isPublicView != null && typeof body.isPublicView !== "boolean") return errorResponse("公開設定格式不正確。", 400, request);
+    // 學員不可把個人白板改成共享（繞過建立限制）；幹部可調整類型。
+    if (body.boardType === "shared" && board.board_type !== "shared" && !moderator) {
+      return errorResponse("只有管理者或幹部可以把白板改為共享。", 403, request);
+    }
     await env.DB.prepare(
       "UPDATE whiteboards SET title = COALESCE(?, title), board_type = COALESCE(?, board_type), event_tag = COALESCE(?, event_tag), scene_data = COALESCE(?, scene_data), is_public_view = COALESCE(?, is_public_view), updated_at = ? WHERE id = ?"
     ).bind(
@@ -2711,7 +2934,8 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/discussions") {
-    const { error, caller } = await requireCaller(request, env);
+    // 討論串由管理者建立（與前端一致；學員/幹部可留言參與）。
+    const { error, caller } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("討論串標題格式不正確。", 400, request);
@@ -2722,7 +2946,7 @@ async function handleFetch(request, env) {
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     await env.DB.prepare("INSERT INTO discussion_threads (id, title, content, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(id, body.title, body.content || "", caller.id, body.authorName || caller.name || "", now).run();
+      .bind(id, body.title, body.content || "", caller.id, caller.name || "", now).run();
     return jsonResponse({ ok: true, id }, 201, request);
   }
 
@@ -2742,7 +2966,7 @@ async function handleFetch(request, env) {
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     await env.DB.prepare("INSERT INTO discussion_comments (id, thread_id, profile_id, author_name, content, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(id, discussionCommentsMatch[1], caller.id, body.authorName || caller.name || "", body.content, now).run();
+      .bind(id, discussionCommentsMatch[1], caller.id, caller.name || "", body.content, now).run();
     return jsonResponse({ ok: true, id }, 201, request);
   }
 
@@ -2916,7 +3140,8 @@ async function handleFetch(request, env) {
       (v) => v != null && v !== "" && !(typeof v === "string" && (/^[A-Za-z0-9_-]{10,200}$/.test(v) || isHttpsUrl(v, 1000)))
     )) return errorResponse("繳交圖片格式不正確。", 400, request);
     if (body.textContent != null && (typeof body.textContent !== "string" || body.textContent.length > 20000)) return errorResponse("文字繳交過長（最多 20000 字）。", 400, request);
-    if (caller.id !== body.profileId && caller.role !== "admin" && !(await isOfficer(env, caller.id))) {
+    // 繳交一律本人（幹部只檢視/回饋，不可代繳或覆寫他人繳交）。
+    if (caller.id !== body.profileId) {
       return errorResponse("只能為自己繳交作業。", 403, request);
     }
     const assignment = await env.DB.prepare("SELECT id FROM team_assignments WHERE id = ?").bind(body.assignmentId).first();
@@ -2951,13 +3176,19 @@ async function handleFetch(request, env) {
 
   const teamFeedbackMatch = path.match(/^\/api\/team\/submissions\/([^/]+)\/feedback$/);
   if (request.method === "POST" && teamFeedbackMatch) {
-    const { error } = await requireModerator(request, env);
+    const { caller: feedbackCaller, error } = await requireModerator(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || typeof body.feedback !== "string" || body.feedback.length > 5000) return errorResponse("回饋內容格式不正確。", 400, request);
-    const target = await env.DB.prepare("SELECT id FROM team_submissions WHERE id = ?").bind(teamFeedbackMatch[1]).first();
+    const target = await env.DB.prepare("SELECT id, profile_id FROM team_submissions WHERE id = ?").bind(teamFeedbackMatch[1]).first();
     if (!target) return errorResponse("找不到這筆繳交。", 404, request);
+    if (target.profile_id === feedbackCaller.id) return errorResponse("不能回饋自己的繳交，請由其他幹部或管理者回饋。", 403, request);
     await env.DB.prepare("UPDATE team_submissions SET officer_feedback = ? WHERE id = ?").bind(body.feedback, teamFeedbackMatch[1]).run();
+    await auditLog(env, feedbackCaller, "assignment.feedback", "team_submission", teamFeedbackMatch[1], {});
+    await notifyProfiles(env, [target.profile_id], {
+      kind: "assignment_feedback", title: "📝 隊伍作業有新回饋",
+      body: String(body.feedback).slice(0, 500), url: "/assignments",
+    });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -2976,7 +3207,7 @@ async function handleFetch(request, env) {
     if (!isValidPushEndpoint(body.endpoint) || !isValidPushKeys(body.p256dh, body.auth)) {
       return errorResponse("訂閱資料格式不正確。", 400, request);
     }
-    if (caller.id !== body.profileId && caller.role !== "admin") return errorResponse("只能為自己建立推播訂閱。", 403, request);
+    if (caller.id !== body.profileId) return errorResponse("只能為自己建立推播訂閱。", 403, request);
     const target = await getProfile(env, body.profileId);
     if (!target) return errorResponse("找不到這個帳號。", 404, request);
     // 每人訂閱數上限，避免灌入大量 endpoint 放大每次推播的對外請求。
@@ -3001,7 +3232,7 @@ async function handleFetch(request, env) {
     if (!isNonEmptyString(profileId, 128) || !isNonEmptyString(endpoint, 1000)) return errorResponse("缺少訂閱資料。", 400, request);
     const { caller, error: authError } = await requireCaller(request, env);
     if (authError) return authError;
-    if (caller.id !== profileId && caller.role !== "admin") return errorResponse("只能刪除自己的推播訂閱。", 403, request);
+    if (caller.id !== profileId) return errorResponse("只能刪除自己的推播訂閱。", 403, request);
     await env.DB.prepare("DELETE FROM push_subscriptions WHERE profile_id = ? AND endpoint = ?").bind(profileId, endpoint).run();
     return jsonResponse({ ok: true }, 200, request);
   }
@@ -3022,22 +3253,38 @@ async function handleFetch(request, env) {
     // 保留呼叫者身分：只有網站管理者發的通知才同步到 Discord，
     // bot-secret 呼叫多半源自 Discord 公告本身，同步回去會重複發。
     let callerType = isBot(request, env) ? "bot" : null;
+    let pushCaller = null;
     if (!callerType) {
-      const { error } = await requireAdmin(request, env);
+      const { caller, error } = await requireAdmin(request, env);
       if (error) return error;
       callerType = "admin";
+      pushCaller = caller;
     }
-    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return errorResponse("推播服務尚未設定，請稍後再試。", 503, request);
     const notification = {
       title: body.title,
       body: body.body || "",
       url: body.url || "/"
     };
-    const { sent, failed, total } = await sendPushToAll(env, notification);
+    // 推播同步進站內訊息匣：沒開推播/沒看到推播的人也能在站內查到。
+    // 外部 https 連結不進訊息匣點擊（notifyProfiles 只收站內路徑）。
+    const inboxCount = await notifyProfiles(env, await approvedMemberIds(env), {
+      kind: "push", title: notification.title, body: notification.body,
+      url: notification.url.startsWith("/") ? notification.url : "/notifications",
+    });
+    let sent = 0, failed = 0, total = 0;
+    if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+      ({ sent, failed, total } = await sendPushToAll(env, notification));
+    }
     const discord = callerType === "admin"
       ? await postDiscordAnnouncement(env, notification)
       : false;
-    return jsonResponse({ ok: true, sent, failed, total, discord }, 200, request);
+    await auditLog(env, pushCaller || { id: null, name: "Discord bot" },
+      "push.send", "push", null,
+      { title: notification.title, sent, total, inboxCount, discord, via: callerType });
+    return jsonResponse({
+      ok: true, sent, failed, total, discord, inboxCount,
+      pushConfigured: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+    }, 200, request);
   }
 
   // ---- 機器人錄音上傳（x-bot-secret；收音檔 multipart → Drive 上傳 → courses insert） ----
@@ -3087,7 +3334,7 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/app-settings") {
-    const { error } = await requireAdmin(request, env);
+    const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || typeof body !== "object") return errorResponse("缺少設定內容。", 400, request);
@@ -3106,6 +3353,8 @@ async function handleFetch(request, env) {
         "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
       ).bind(key, raw.trim(), new Date().toISOString()).run();
     }
+    await auditLog(env, caller, "settings.app_update", "app_settings", null,
+      { keys: provided.join(",") });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -3533,6 +3782,9 @@ async function handleFetch(request, env) {
     if (existing.status !== "pending") {
       return errorResponse("這筆提交已審核過，不能重複審核。", 409, request);
     }
+    if (existing.profile_id === caller.id) {
+      return errorResponse("不能簽核自己的提交，請由其他幹部或管理者審核。", 403, request);
+    }
     const now = new Date().toISOString();
     const res = await env.DB.prepare(
       `UPDATE signoff_submissions
@@ -3557,6 +3809,9 @@ async function handleFetch(request, env) {
        JOIN profiles p ON p.id = s.profile_id WHERE s.id = ?`
     ).bind(submissionId).first();
     const push = await notifyStudentReview(env, existing, body.decision, comment);
+    await auditLog(env, caller, "signoff.review", "signoff_submission", submissionId,
+      { decision: body.decision, track: existing.track, lessonId: existing.lesson_id,
+        studentName: row.profile_name || "" });
     return jsonResponse({
       ok: true, submission: signoffRecord(row), notified: { push },
     }, 200, request);
@@ -3716,7 +3971,8 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "GET" && path === "/api/oj/admin-summary") {
-    const { error } = await requireAdmin(request, env);
+    // 教學進度統計（姓名+AC 數，無 email）：幹部可看，與其他總覽一致。
+    const { error } = await requireModerator(request, env);
     if (error) return error;
     const rows = await env.DB.prepare(
       "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'lesson-%' THEN problem_id END) AS lesson_ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'rb-%' THEN problem_id END) AS robot_ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
@@ -3860,7 +4116,7 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/admin/season-calendar") {
-    const { error } = await requireAdmin(request, env);
+    const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     const events = body ? normalizeSeasonEvents(body.events) : null;
@@ -3868,6 +4124,8 @@ async function handleFetch(request, env) {
     await env.DB.prepare(
       "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
     ).bind(SEASON_CALENDAR_KEY, JSON.stringify(events), new Date().toISOString()).run();
+    await auditLog(env, caller, "season_calendar.update", "season_calendar", null,
+      { eventCount: events.length });
     return jsonResponse({ ok: true, teamEvents: events }, 200, request);
   }
 
@@ -3884,6 +4142,420 @@ async function handleFetch(request, env) {
     }
     const report = await attendanceReport(env, from, to, granularity);
     return jsonResponse({ ok: true, report }, 200, request);
+  }
+
+
+  // ---- 個人資料與密碼自助修改（2026-12-14）----
+  // 改姓名（學號/頭像沿用 /api/team/members/:id/student-id 本人端點）。
+  if (request.method === "POST" && path === "/api/auth/profile") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.name, 100) || !body.name.trim()) {
+      return errorResponse("姓名格式不正確（1–100 字）。", 400, request);
+    }
+    await env.DB.prepare("UPDATE profiles SET name = ? WHERE id = ?")
+      .bind(body.name.trim(), caller.id).run();
+    await auditLog(env, caller, "account.profile_update", "profile", caller.id,
+      { from: caller.name || "", to: body.name.trim() });
+    const member = await env.DB.prepare(
+      "SELECT student_id, avatar_url, team_role FROM team_members WHERE profile_id = ?"
+    ).bind(caller.id).first();
+    return jsonResponse({
+      ok: true,
+      profile: {
+        ...publicProfile({ ...caller, name: body.name.trim() }),
+        teamRole: member ? member.team_role : null,
+        student_id: member ? member.student_id : null,
+        avatar_url: member ? member.avatar_url : null,
+        disabled: false,
+      },
+    }, 200, request);
+  }
+
+  // 自助改密碼：驗舊密碼（錯誤次數鎖定比照登入）、新密碼至少 8 字且
+  // 不可與舊密碼相同；改後撤銷其他所有 session，本裝置 session 保留。
+  if (request.method === "POST" && path === "/api/auth/change-password") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.currentPassword !== "string" || !body.currentPassword) {
+      return errorResponse("請輸入目前密碼。", 400, request);
+    }
+    if (!isStrongEnoughPassword(body.newPassword)) {
+      return errorResponse("新密碼至少需要 8 個字。", 400, request);
+    }
+    if (body.newPassword === body.currentPassword) {
+      return errorResponse("新密碼不可與目前密碼相同。", 400, request);
+    }
+    const rateKey = normalizeEmail(caller.email) || caller.id;
+    if (isLocked(await authRateRow(env, rateKey, "change_password"))) {
+      return errorResponse("舊密碼錯誤次數過多，請稍後再試。", 429, request);
+    }
+    const row = await env.DB.prepare(
+      "SELECT password_hash, password_salt FROM profiles WHERE id = ?"
+    ).bind(caller.id).first();
+    const ok = row
+      ? await verifyPassword(body.currentPassword, row.password_hash, row.password_salt)
+      : false;
+    if (!ok) {
+      await recordAuthFailure(env, rateKey, "change_password");
+      return errorResponse("目前密碼不正確。", 400, request);
+    }
+    await clearAuthFailures(env, rateKey, "change_password");
+    const { passwordHash, passwordSalt } = await hashPassword(body.newPassword);
+    await env.DB.prepare(
+      "UPDATE profiles SET password_hash = ?, password_salt = ? WHERE id = ?"
+    ).bind(passwordHash, passwordSalt, caller.id).run();
+    const currentToken = bearerToken(request);
+    const currentHash = currentToken ? await sha256Hex(currentToken) : "";
+    const revoked = await env.DB.prepare(
+      "DELETE FROM sessions WHERE profile_id = ? AND token_hash <> ?"
+    ).bind(caller.id, currentHash).run();
+    await auditLog(env, caller, "account.change_password", "profile", caller.id,
+      { revokedSessions: revoked.meta ? revoked.meta.changes : 0 });
+    await notifyProfiles(env, [caller.id], {
+      kind: "security", title: "🔐 密碼已變更",
+      body: "你的密碼剛剛被變更，其他裝置已登出。若不是你本人操作，請立即聯絡管理者。",
+      url: "/account",
+    });
+    return jsonResponse({
+      ok: true, revokedSessions: revoked.meta ? revoked.meta.changes : 0,
+    }, 200, request);
+  }
+
+  // ---- 站內公告（2026-12-14）----
+  // 幹部/管理員發佈、置頂、下架；學員可讀已發佈公告；未登入一律 401
+  // （全域閘門）。與 Discord/推播關係：站內公告是正式紀錄，發佈時可勾選
+  // 同步 Discord 公告頻道與 Web Push；不勾選就只進站內訊息匣。
+  // Discord 頻道新訊息會推播+進訊息匣，但不自動變成站內公告。
+  const announcementRecord = (r) => ({
+    id: r.id, title: r.title, body: r.body,
+    pinned: r.pinned === 1, status: r.status,
+    authorId: r.author_id, authorName: r.author_name,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  if (request.method === "GET" && path === "/api/announcements") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const canModerateAnn = caller.role === "admin" || (await isOfficer(env, caller.id));
+    const includeArchived = canModerateAnn && url.searchParams.get("includeArchived") === "1";
+    const rows = includeArchived
+      ? await env.DB.prepare(
+          "SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 100").all()
+      : await env.DB.prepare(
+          "SELECT * FROM announcements WHERE status = 'published' ORDER BY pinned DESC, created_at DESC LIMIT 100").all();
+    return jsonResponse({
+      ok: true, canManage: canModerateAnn,
+      announcements: rows.results.map(announcementRecord),
+    }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/announcements") {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.title, 200) || !body.title.trim()) {
+      return errorResponse("公告標題格式不正確（1–200 字）。", 400, request);
+    }
+    if (body.body != null && (typeof body.body !== "string" || body.body.length > 10000)) {
+      return errorResponse("公告內文過長（最多 10000 字）。", 400, request);
+    }
+    if ((await windowRateCount(env, caller.id, "announcement", 3600_000)) >= 20) {
+      return errorResponse("公告發佈太頻繁，請稍後再試。", 429, request);
+    }
+    await bumpWindowRate(env, caller.id, "announcement", 3600_000);
+    const now = new Date().toISOString();
+    const id = newId();
+    const title = body.title.trim();
+    const text = typeof body.body === "string" ? body.body.trim() : "";
+    await env.DB.prepare(
+      `INSERT INTO announcements
+         (id, title, body, pinned, status, author_id, author_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'published', ?, ?, ?, ?)`
+    ).bind(id, title, text, body.pinned === true ? 1 : 0,
+      caller.id, caller.name || "", now, now).run();
+    const inboxCount = await notifyProfiles(
+      env, await approvedMemberIds(env, [caller.id]), {
+        kind: "announcement", title: `📢 ${title}`,
+        body: text.slice(0, 500), url: "/announcements",
+        dedupeKey: `announcement:${id}`,
+      });
+    let discord = false;
+    if (body.syncDiscord === true) {
+      discord = await postDiscordAnnouncement(env, { title, body: text, url: "/announcements" });
+    }
+    let push = { sent: 0, failed: 0, total: 0 };
+    if (body.syncPush === true && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+      try {
+        push = await sendPushToAll(env, {
+          title: `📢 ${title}`, body: text.slice(0, 200), url: "/announcements",
+        });
+      } catch (err) {
+        console.error(`公告推播失敗：${err && err.message ? err.message : err}`);
+      }
+    }
+    await auditLog(env, caller, "announcement.create", "announcement", id,
+      { title, pinned: body.pinned === true, syncDiscord: body.syncDiscord === true,
+        syncPush: body.syncPush === true, inboxCount });
+    const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ?").bind(id).first();
+    return jsonResponse({
+      ok: true, announcement: announcementRecord(row), inboxCount, discord, push,
+    }, 201, request);
+  }
+
+  const announcementMatch = path.match(/^\/api\/announcements\/([^/]+)$/);
+  if (announcementMatch && (request.method === "PUT" || request.method === "DELETE")) {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const annId = decodeURIComponent(announcementMatch[1]);
+    const existing = await env.DB.prepare(
+      "SELECT * FROM announcements WHERE id = ?").bind(annId).first();
+    if (!existing) return errorResponse("找不到這則公告。", 404, request);
+    if (request.method === "DELETE") {
+      // 永久刪除僅管理員；幹部用下架（status=archived）即可。
+      if (caller.role !== "admin") {
+        return errorResponse("只有管理者可以永久刪除公告，幹部請用下架。", 403, request);
+      }
+      await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(annId).run();
+      await auditLog(env, caller, "announcement.delete", "announcement", annId,
+        { title: existing.title });
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const body = await readJson(request);
+    if (!body || typeof body !== "object") return errorResponse("缺少公告內容。", 400, request);
+    if (body.title != null && (!isNonEmptyString(body.title, 200) || !body.title.trim())) {
+      return errorResponse("公告標題格式不正確（1–200 字）。", 400, request);
+    }
+    if (body.body != null && (typeof body.body !== "string" || body.body.length > 10000)) {
+      return errorResponse("公告內文過長（最多 10000 字）。", 400, request);
+    }
+    if (body.status != null && body.status !== "published" && body.status !== "archived") {
+      return errorResponse("公告狀態必須是 published 或 archived。", 400, request);
+    }
+    if (body.pinned != null && typeof body.pinned !== "boolean") {
+      return errorResponse("置頂狀態格式不正確。", 400, request);
+    }
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `UPDATE announcements SET
+         title = COALESCE(?, title), body = COALESCE(?, body),
+         pinned = COALESCE(?, pinned), status = COALESCE(?, status),
+         updated_at = ?
+       WHERE id = ?`
+    ).bind(
+      body.title != null ? body.title.trim() : null,
+      body.body != null ? body.body.trim() : null,
+      body.pinned != null ? (body.pinned ? 1 : 0) : null,
+      body.status ?? null, now, annId).run();
+    const action = body.status === "archived" && existing.status !== "archived"
+      ? "announcement.archive"
+      : body.status === "published" && existing.status !== "published"
+        ? "announcement.republish" : "announcement.update";
+    await auditLog(env, caller, action, "announcement", annId,
+      { title: body.title != null ? body.title.trim() : existing.title,
+        pinned: body.pinned != null ? body.pinned : existing.pinned === 1 });
+    const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ?").bind(annId).first();
+    return jsonResponse({ ok: true, announcement: announcementRecord(row) }, 200, request);
+  }
+
+  // ---- 站內通知中心（訊息匣）----
+  // 只能讀/標記自己的通知；未讀數供頂欄鈴鐺與側欄徽章。
+  const notificationRecord = (r) => ({
+    id: r.id, kind: r.kind, title: r.title, body: r.body, url: r.url,
+    read: r.read_at !== null, readAt: r.read_at, createdAt: r.created_at,
+  });
+  if (request.method === "GET" && path === "/api/notifications/unread-count") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const row = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM notifications WHERE profile_id = ? AND read_at IS NULL"
+    ).bind(caller.id).first();
+    return jsonResponse({ ok: true, unreadCount: row ? row.n : 0 }, 200, request);
+  }
+
+  if (request.method === "GET" && path === "/api/notifications") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const limitRaw = Number(url.searchParams.get("limit") || 50);
+    const limit = Number.isInteger(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 50;
+    const unreadOnly = url.searchParams.get("unreadOnly") === "1";
+    const rows = unreadOnly
+      ? await env.DB.prepare(
+          "SELECT * FROM notifications WHERE profile_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT ?"
+        ).bind(caller.id, limit).all()
+      : await env.DB.prepare(
+          "SELECT * FROM notifications WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?"
+        ).bind(caller.id, limit).all();
+    const unread = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM notifications WHERE profile_id = ? AND read_at IS NULL"
+    ).bind(caller.id).first();
+    return jsonResponse({
+      ok: true, unreadCount: unread ? unread.n : 0,
+      notifications: rows.results.map(notificationRecord),
+    }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/notifications/read-all") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const res = await env.DB.prepare(
+      "UPDATE notifications SET read_at = ? WHERE profile_id = ? AND read_at IS NULL"
+    ).bind(new Date().toISOString(), caller.id).run();
+    return jsonResponse({
+      ok: true, marked: res.meta ? res.meta.changes : 0, unreadCount: 0,
+    }, 200, request);
+  }
+
+  const notificationReadMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+  if (request.method === "POST" && notificationReadMatch) {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const res = await env.DB.prepare(
+      "UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND profile_id = ?"
+    ).bind(new Date().toISOString(),
+      decodeURIComponent(notificationReadMatch[1]), caller.id).run();
+    if (!res.meta || res.meta.changes === 0) {
+      return errorResponse("找不到這則通知。", 404, request);
+    }
+    const unread = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM notifications WHERE profile_id = ? AND read_at IS NULL"
+    ).bind(caller.id).first();
+    return jsonResponse({ ok: true, unreadCount: unread ? unread.n : 0 }, 200, request);
+  }
+
+  // ---- 操作審計紀錄查詢（僅管理員）----
+  if (request.method === "GET" && path === "/api/admin/audit-logs") {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const limitRaw = Number(url.searchParams.get("limit") || 100);
+    const limit = Number.isInteger(limitRaw) ? Math.min(500, Math.max(1, limitRaw)) : 100;
+    const action = url.searchParams.get("action") || "";
+    if (action && !/^[a-z0-9_.]{1,60}$/.test(action)) {
+      return errorResponse("action 格式不正確。", 400, request);
+    }
+    const rows = action
+      ? await env.DB.prepare(
+          "SELECT * FROM audit_logs WHERE action = ? ORDER BY created_at DESC LIMIT ?"
+        ).bind(action, limit).all()
+      : await env.DB.prepare(
+          "SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?"
+        ).bind(limit).all();
+    return jsonResponse({
+      ok: true,
+      auditLogs: rows.results.map((r) => ({
+        id: r.id, actorId: r.actor_id, actorName: r.actor_name,
+        action: r.action, targetType: r.target_type, targetId: r.target_id,
+        detail: parseJsonText(r.detail, {}), createdAt: r.created_at,
+      })),
+    }, 200, request);
+  }
+
+  // ---- 資料匯出備份（僅管理員）----
+  // JSON 全量隊務資料 / CSV 單一資料集。不含：密碼 hash/salt、session、
+  // 驗證碼、推播訂閱金鑰、app_settings 敏感值（admin_code/加入金鑰/
+  // Discord 狀態）。每表上限 5000 列，超限在 truncated 標示。
+  if (request.method === "GET" && path === "/api/admin/export") {
+    const { caller, error } = await requireAdmin(request, env);
+    if (error) return error;
+    const format = url.searchParams.get("format") || "json";
+    const dataset = url.searchParams.get("dataset") || "";
+    const EXPORT_LIMIT = 5000;
+    const EXPORT_TABLES = {
+      profiles: "SELECT id, name, email, role, approval_status, email_verified, approved_by, approved_at, created_at FROM profiles ORDER BY created_at ASC",
+      team_members: "SELECT profile_id, student_id, avatar_url, team_role, updated_at FROM team_members",
+      account_status: "SELECT profile_id, disabled, updated_at FROM account_status",
+      attendance_logs: "SELECT * FROM attendance_logs ORDER BY check_in_at ASC",
+      meetings: "SELECT * FROM meetings ORDER BY meeting_date ASC",
+      announcements: "SELECT * FROM announcements ORDER BY created_at ASC",
+      courses: "SELECT * FROM courses ORDER BY created_at ASC",
+      assignments: "SELECT * FROM assignments ORDER BY created_at ASC",
+      submissions: "SELECT * FROM submissions ORDER BY created_at ASC",
+      team_assignments: "SELECT * FROM team_assignments ORDER BY created_at ASC",
+      team_submissions: "SELECT * FROM team_submissions ORDER BY submitted_at ASC",
+      lesson_progress: "SELECT * FROM lesson_progress ORDER BY updated_at ASC",
+      robot_code: "SELECT profile_id, lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code ORDER BY updated_at ASC",
+      track_progress: "SELECT * FROM track_progress ORDER BY updated_at ASC",
+      signoff_submissions: "SELECT * FROM signoff_submissions ORDER BY created_at ASC",
+      oj_submissions: "SELECT id, profile_id, profile_name, problem_id, verdict, passed, total, code, created_at FROM oj_submissions ORDER BY created_at ASC",
+      ideas: "SELECT * FROM ideas ORDER BY created_at ASC",
+      idea_comments: "SELECT * FROM idea_comments ORDER BY created_at ASC",
+      discussion_threads: "SELECT * FROM discussion_threads ORDER BY created_at ASC",
+      discussion_comments: "SELECT * FROM discussion_comments ORDER BY created_at ASC",
+      whiteboards: "SELECT id, title, board_type, event_tag, owner_id, is_public_view, created_at, updated_at FROM whiteboards ORDER BY updated_at ASC",
+      settings: "SELECT key, value, updated_at FROM settings",
+      audit_logs: "SELECT * FROM audit_logs ORDER BY created_at ASC",
+    };
+    if (format !== "json" && format !== "csv") {
+      return errorResponse("format 必須是 json 或 csv。", 400, request);
+    }
+    if (format === "csv" && !EXPORT_TABLES[dataset]) {
+      return errorResponse(
+        `CSV 匯出請指定 dataset（${Object.keys(EXPORT_TABLES).join("、")}）。`, 400, request);
+    }
+    // 先寫審計，匯出內容才包含本次匯出紀錄。
+    await auditLog(env, caller, "data.export", "export", null,
+      { format, dataset: format === "csv" ? dataset : "all" });
+    const existingTables = new Set(
+      (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all())
+        .results.map((r) => r.name));
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === "csv") {
+      if (!existingTables.has(dataset)) {
+        return errorResponse("這個資料集目前不存在（migration 尚未套用）。", 404, request);
+      }
+      const rows = (await env.DB.prepare(
+        `${EXPORT_TABLES[dataset]} LIMIT ${EXPORT_LIMIT + 1}`).all()).results;
+      const truncated = rows.length > EXPORT_LIMIT;
+      const data = truncated ? rows.slice(0, EXPORT_LIMIT) : rows;
+      const columns = data.length > 0 ? Object.keys(data[0]) : [];
+      const esc = (v) => {
+        let text = v == null ? "" : String(v);
+        if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const content = "﻿" + [
+        columns.map(esc).join(","),
+        ...data.map((r) => columns.map((c) => esc(r[c])).join(",")),
+      ].join("\n");
+      return jsonResponse({
+        ok: true, format, dataset, rowCount: data.length, truncated,
+        filename: `frc7526-${dataset}-${stamp}.csv`,
+        contentType: "text/csv;charset=utf-8", content,
+      }, 200, request);
+    }
+    const tables = {};
+    const counts = {};
+    const truncated = [];
+    const missing = [];
+    for (const [name, sql] of Object.entries(EXPORT_TABLES)) {
+      if (!existingTables.has(name)) { missing.push(name); continue; }
+      const rows = (await env.DB.prepare(`${sql} LIMIT ${EXPORT_LIMIT + 1}`).all()).results;
+      if (rows.length > EXPORT_LIMIT) truncated.push(name);
+      tables[name] = rows.slice(0, EXPORT_LIMIT);
+      counts[name] = tables[name].length;
+    }
+    // app_settings 只匯出非敏感公開設定。
+    if (existingTables.has("app_settings")) {
+      const rows = (await env.DB.prepare(
+        "SELECT key, value, updated_at FROM app_settings WHERE key IN ('github_repo', 'season_calendar')"
+      ).all()).results;
+      tables.app_settings_public = rows;
+      counts.app_settings_public = rows.length;
+    }
+    return jsonResponse({
+      ok: true, format, exportedAt: new Date().toISOString(),
+      exportedBy: caller.name || "",
+      filename: `frc7526-export-${stamp}.json`,
+      counts, truncated, missingTables: missing,
+      excluded: [
+        "profiles.password_hash / password_salt", "sessions", "email_codes",
+        "auth_rate", "push_subscriptions（推播金鑰）",
+        "app_settings 敏感值（admin_code、team_join_key、discord_*）",
+        "whiteboards.scene_data（僅匯出中繼資料）",
+      ],
+      tables,
+    }, 200, request);
   }
 
   return errorResponse("找不到這個 API 路徑。", 404, request);

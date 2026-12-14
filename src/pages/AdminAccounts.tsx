@@ -206,6 +206,11 @@ export default function AdminAccounts() {
     try {
       // officer 不是 profiles.role，改走 team_members；member 表示取消 officer。
       if (role === "officer") {
+        // 先把管理者降回學員（最後可用管理員會被後端拒絕），再指派幹部，
+        // 避免「選了幹部卻仍是管理員」。
+        await apiPost(`/api/profiles/${encodeURIComponent(userId)}/role`, {
+          role: "student",
+        });
         await apiPost(`/api/team/members/${encodeURIComponent(userId)}/role`, {
           teamRole: "officer",
         });
@@ -267,7 +272,9 @@ export default function AdminAccounts() {
     if (!title.trim()) return;
     setSending(true);
     try {
-      const data = await apiPost<{ sent?: number; failed?: number }>("/api/push/send", {
+      const data = await apiPost<{
+        sent?: number; failed?: number; inboxCount?: number; pushConfigured?: boolean;
+      }>("/api/push/send", {
         title: title.trim(),
         body: body.trim(),
         url: url.trim() || "/",
@@ -275,7 +282,11 @@ export default function AdminAccounts() {
       if (typeof data?.sent !== "number") {
         throw new Error("發送失敗");
       }
-      toast.success(`已發送通知（成功 ${data.sent}，失敗 ${data.failed ?? 0}）`);
+      toast.success(
+        data.pushConfigured === false
+          ? `手機推播尚未設定，通知已送入 ${data.inboxCount ?? 0} 位成員的站內訊息匣`
+          : `已發送通知（推播成功 ${data.sent}，失敗 ${data.failed ?? 0}，訊息匣 ${data.inboxCount ?? 0} 人）`,
+      );
       setTitle("");
       setBody("");
       setUrl("/");
@@ -413,7 +424,7 @@ export default function AdminAccounts() {
                           onValueChange={(value) =>
                             void changeRole(u.id, value as UserRole)
                           }
-                          disabled={busy}
+                          disabled={busy || isSelf}
                         >
                           <SelectTrigger className="h-8 w-[110px] rounded-lg">
                             <SelectValue />

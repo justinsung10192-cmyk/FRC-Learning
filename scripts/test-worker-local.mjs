@@ -119,21 +119,21 @@ console.log("\n== 作業與繳交：存在檢查與長度上限 ==");
   const r = await call("POST", "/api/assignments", { id: "a1", title: "作業一", lessonId: "java-1" });
   check("建立作業回 201", r.status === 201);
   check("標題 201 字回 400", (await call("POST", "/api/assignments", { id: "a2", title: "題".repeat(201), lessonId: "java-1" })).status === 400);
-  check("繳交到不存在的作業回 404", (await call("POST", "/api/submissions", { id: "s1", assignmentId: "nope", profileId: "u2", content: "code" })).status === 404);
-  check("繳交用不存在的帳號回 404", (await call("POST", "/api/submissions", { id: "s1", assignmentId: "a1", profileId: "ghost", content: "code" })).status === 404);
-  check("繳交內容 20001 字回 400", (await call("POST", "/api/submissions", { id: "s1", assignmentId: "a1", profileId: "u2", content: "x".repeat(20001) })).status === 400);
+  check("繳交到不存在的作業回 404", (await call("POST", "/api/submissions", { id: "s1", assignmentId: "nope", profileId: "u2", content: "code" }, { "Authorization": "Bearer test-token-u2" })).status === 404);
+  check("代他人繳交回 403", (await call("POST", "/api/submissions", { id: "s1", assignmentId: "a1", profileId: "ghost", content: "code" }, { "Authorization": "Bearer test-token-u2" })).status === 403);
+  check("繳交內容 20001 字回 400", (await call("POST", "/api/submissions", { id: "s1", assignmentId: "a1", profileId: "u2", content: "x".repeat(20001) }, { "Authorization": "Bearer test-token-u2" })).status === 400);
   check("繳交不存在資料後無孤兒列", count("submissions") === 0);
-  const ok = await call("POST", "/api/submissions", { id: "s1", assignmentId: "a1", profileId: "u2", content: "我的程式碼" });
+  const ok = await call("POST", "/api/submissions", { id: "s1", assignmentId: "a1", profileId: "u2", content: "我的程式碼" }, { "Authorization": "Bearer test-token-u2" });
   check("正常繳交回 201", ok.status === 201);
 }
 
 console.log("\n== 進度與檢查紀錄：帳號存在檢查 ==");
 {
-  check("進度用不存在的帳號回 404", (await call("POST", "/api/progress", { lessonId: "java-1", profileId: "ghost", completed: true })).status === 404);
+  check("代他人寫進度回 403", (await call("POST", "/api/progress", { lessonId: "java-1", profileId: "ghost", completed: true }, { "Authorization": "Bearer test-token-u2" })).status === 403);
   check("進度寫入後無孤兒列", count("lesson_progress") === 0);
-  const ok = await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 80 });
+  const ok = await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 80 }, { "Authorization": "Bearer test-token-u2" });
   check("正常送測驗回 200", ok.status === 200);
-  check("測驗分數 150 回 400", (await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 150 })).status === 400);
+  check("測驗分數 150 回 400", (await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 150 }, { "Authorization": "Bearer test-token-u2" })).status === 400);
   check("POST /api/attempts 已移除回 404", (await call("POST", "/api/attempts", { id: "t1", lessonId: "java-1", profileId: "u2", passed: 2, total: 3 })).status === 404);
   check("attempts 移除後無寫入", count("code_attempts") === 0);
 }
@@ -384,8 +384,14 @@ console.log("\n== 整併版：推播訂閱 upsert、public-key、send 無金鑰�
   check("偽裝子網域 endpoint 回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: "https://fcm.googleapis.com.evil.example/push", p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 400);
   check("p256dh 長度錯誤回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh: "p256dh-value", auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 400);
   check("auth 太短回 400", (await call("POST", "/api/push/subscriptions", { profileId: "u2", endpoint: ep, p256dh, auth: Buffer.alloc(8, 2).toString("base64url") }, { "Authorization": "Bearer test-token-u2" })).status === 400);
-  check("訂閱不存在的帳號回 404", (await call("POST", "/api/push/subscriptions", { profileId: "ghost", endpoint: ep, p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u1" })).status === 404);
-  check("無 VAPID 金鑰時 send 回 503", (await call("POST", "/api/push/send", { title: "公告", body: "內容" }, { "Authorization": "Bearer test-token-u1" })).status === 503);
+  check("代他人建推播訂閱回 403", (await call("POST", "/api/push/subscriptions", { profileId: "ghost", endpoint: ep, p256dh, auth: authKey }, { "Authorization": "Bearer test-token-u2" })).status === 403);
+  // 2026-12-14 行為變更：無 VAPID 時推播送不出，但通知仍寫入站內訊息匣，
+  // 回 200 + pushConfigured:false（舊行為回 503 且通知遺失）。
+  {
+    const r = await call("POST", "/api/push/send", { title: "公告", body: "內容" }, { "Authorization": "Bearer test-token-u1" });
+    check("無 VAPID 金鑰時 send 仍進訊息匣並標示 pushConfigured:false",
+      r.status === 200 && r.data.pushConfigured === false && r.data.sent === 0);
+  }
   check("一般學生 send 回 403", (await call("POST", "/api/push/send", { title: "公告" }, { "Authorization": "Bearer test-token-u5" })).status === 403);
   check("刪除推播訂閱回 200", (await call("DELETE", "/api/push/subscriptions", { profileId: "u2", endpoint: ep }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   check("刪除後訂閱歸零", count("push_subscriptions") === 0);

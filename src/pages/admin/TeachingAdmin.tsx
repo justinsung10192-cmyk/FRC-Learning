@@ -1,12 +1,13 @@
-// 教學管理（對照 A 的 view-admin / renderAdmin）：總覽、出作業、批改、帳號角色管理、環境設定。
-// 只有 isAdmin 能進，否則顯示拒絕訊息。
+// 教學管理：總覽、出作業、批改、簽核、權限總覽（幹部以上可進）；
+// 賽季日曆、帳號角色、環境設定分頁限管理員（後端同步把關）。
 import { useEffect, useState } from "react";
 import { LESSONS, getLesson } from "../../data/robot-course";
 import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
 import { apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
-import { BadgesAdmin, SeasonCalendarAdmin } from "./AdminExtras";
+import { AuditLogAdmin, BadgesAdmin, DataExportAdmin, SeasonCalendarAdmin } from "./AdminExtras";
 import { SignoffReviewAdmin, TracksOverviewAdmin } from "./TracksAdmin";
+import { PERMISSION_MATRIX, PERMISSION_NOTES } from "../../lib/permission-matrix";
 
 function uid(): string {
   return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
@@ -55,23 +56,26 @@ interface SettingsMap {
   maxRpm?: string;
 }
 
-type Tab = "overview" | "robot" | "tracks" | "signoffs" | "badges" | "season" | "assignments" | "grading" | "accounts" | "settings";
+type Tab = "overview" | "robot" | "tracks" | "signoffs" | "badges" | "season" | "assignments" | "grading" | "accounts" | "settings" | "permissions" | "audit" | "export";
 
-const TABS: Array<{ id: Tab; label: string }> = [
+const TABS: Array<{ id: Tab; label: string; adminOnly?: boolean }> = [
   { id: "overview", label: "總覽" },
   { id: "robot", label: "程式主線明細" },
   { id: "signoffs", label: "主線簽核" },
   { id: "tracks", label: "三主線總覽" },
   { id: "badges", label: "徽章總覽" },
-  { id: "season", label: "賽季日曆" },
+  { id: "season", label: "賽季日曆", adminOnly: true },
   { id: "assignments", label: "出作業" },
   { id: "grading", label: "批改" },
-  { id: "accounts", label: "帳號管理" },
-  { id: "settings", label: "環境設定" },
+  { id: "accounts", label: "帳號管理", adminOnly: true },
+  { id: "settings", label: "環境設定", adminOnly: true },
+  { id: "permissions", label: "權限總覽" },
+  { id: "audit", label: "操作審計", adminOnly: true },
+  { id: "export", label: "資料匯出", adminOnly: true },
 ];
 
 export default function TeachingAdmin() {
-  const { profile, isAdmin } = useProfile();
+  const { profile, isAdmin, canModerate } = useProfile();
   const [tab, setTab] = useState<Tab>("tracks");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [progressRows, setProgressRows] = useState<ProgressRow[]>([]);
@@ -133,20 +137,20 @@ export default function TeachingAdmin() {
   };
 
   useEffect(() => {
-    if (isAdmin) load();
-  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (canModerate) load();
+  }, [canModerate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!isAdmin) {
+  if (!canModerate) {
     return (
       <div className="mx-auto max-w-6xl space-y-4 p-4">
-        <h1 className="text-2xl font-bold">管理後台</h1>
-        <p className="text-sm text-muted-foreground">只有管理者可以進入。可以在這裡出作業、批改繳交、看全班進度、管理帳號角色與環境設定。</p>
+        <h1 className="text-2xl font-bold">教學管理</h1>
         <p className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm">
-          只有管理者可以進入管理後台。第一個帳號為初始管理者，之後的角色由管理者指派。
+          只有管理員或幹部可以進入教學管理。
         </p>
       </div>
     );
   }
+  const visibleTabs = TABS.filter((t) => isAdmin || !t.adminOnly);
 
   const statsByProfile = (): Record<string, { done: number; scores: number[] }> => {
     const stats: Record<string, { done: number; scores: number[] }> = {};
@@ -235,15 +239,17 @@ export default function TeachingAdmin() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div>
-        <h1 className="text-2xl font-bold">管理後台</h1>
-        <p className="text-sm text-muted-foreground">只有管理者可以進入。可以在這裡出作業、批改繳交、看全班進度、管理帳號角色與環境設定。</p>
-        <p className="text-sm text-muted-foreground">安全提醒：本站帳號免密碼、後端不做身份驗證，僅供教學／小班內使用，請勿放敏感資料。</p>
+        <h1 className="text-2xl font-bold">教學管理</h1>
+        <p className="text-sm text-muted-foreground">
+          管理員與幹部可出作業、批改繳交、看全班進度與簽核；
+          {isAdmin ? "賽季日曆、帳號角色與環境設定亦在此管理。" : "賽季日曆、帳號管理與環境設定限管理員。"}
+        </p>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 
       <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
@@ -265,7 +271,7 @@ export default function TeachingAdmin() {
             <thead>
               <tr>
                 <th className="border px-2 py-1 text-left">姓名</th>
-                <th className="border px-2 py-1 text-left">Email</th>
+                {isAdmin && <th className="border px-2 py-1 text-left">Email</th>}
                 <th className="border px-2 py-1 text-left">角色</th>
                 <th className="border px-2 py-1 text-left">完成課程</th>
                 <th className="border px-2 py-1 text-left">測驗平均</th>
@@ -286,7 +292,7 @@ export default function TeachingAdmin() {
                 return (
                   <tr key={p.id}>
                     <td className="border px-2 py-1">{p.name}</td>
-                    <td className="border px-2 py-1">{p.email}</td>
+                    {isAdmin && <td className="border px-2 py-1">{p.email}</td>}
                     <td className="border px-2 py-1">{p.role === "admin" ? "管理者" : "學員"}</td>
                     <td className="border px-2 py-1">
                       {s.done} / {LESSONS.length}
@@ -306,7 +312,9 @@ export default function TeachingAdmin() {
       {tab === "signoffs" && <SignoffReviewAdmin />}
       {tab === "tracks" && <TracksOverviewAdmin />}
       {tab === "badges" && <BadgesAdmin />}
-      {tab === "season" && <SeasonCalendarAdmin />}
+      {tab === "season" && isAdmin && <SeasonCalendarAdmin />}
+      {tab === "audit" && isAdmin && <AuditLogAdmin />}
+      {tab === "export" && isAdmin && <DataExportAdmin />}
 
       {tab === "assignments" && (
         <section className="space-y-3 rounded-2xl border p-4">
@@ -386,9 +394,13 @@ export default function TeachingAdmin() {
                       className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
                     />
                   </label>
-                  <button onClick={() => grade(s.id)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-                    儲存批改
-                  </button>
+                  {s.profile_id === profile?.id ? (
+                    <p className="text-sm text-muted-foreground">這是你的繳交，請由其他幹部或管理員批改。</p>
+                  ) : (
+                    <button onClick={() => grade(s.id)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+                      儲存批改
+                    </button>
+                  )}
                 </div>
               );
             })
@@ -396,7 +408,7 @@ export default function TeachingAdmin() {
         </section>
       )}
 
-      {tab === "accounts" && (
+      {tab === "accounts" && isAdmin && (
         <section className="space-y-3 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">帳號管理</h2>
           <p className="text-sm text-muted-foreground">角色由管理者指派：學員建立帳號時不能自選角色。第一個帳號為初始管理者。</p>
@@ -434,7 +446,8 @@ export default function TeachingAdmin() {
         </section>
       )}
 
-      {tab === "settings" && (
+      {tab === "permissions" && <PermissionsOverview />}
+      {tab === "settings" && isAdmin && (
         <section className="space-y-3 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">環境設定</h2>
           <label className="block text-sm font-medium">
@@ -469,7 +482,7 @@ export default function TeachingAdmin() {
 
 // ---- 實戰主線機器人課程：全班總覽 → 學員逐課明細 → 程式碼唯讀檢視 ----
 // 資料來自 GET /api/admin/robot-overview 與 /api/admin/robot-student/:id
-// （admin 或 officer 可讀；本頁本身維持管理者限定）。
+// （admin 或 officer 可讀）。
 
 interface RobotOverviewStudent {
   profileId: string;
@@ -847,6 +860,57 @@ function RobotCourseAdmin() {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+// 權限總覽（唯讀）：資料來自 lib/permission-matrix，與 docs/權限矩陣.md 共用定義。
+function PermissionsOverview() {
+  const groups = [...new Set(PERMISSION_MATRIX.map((r) => r.group))];
+  return (
+    <section className="space-y-4 rounded-2xl border p-4">
+      <div>
+        <h2 className="text-lg font-bold">權限總覽（唯讀）</h2>
+        <p className="text-sm text-muted-foreground">
+          各角色可用功能一覽，後端 API 同步把關；完整說明見 docs/權限矩陣.md。
+        </p>
+      </div>
+      {groups.map((group) => (
+        <div key={group} className="space-y-2">
+          <h3 className="font-bold">{group}</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th className="border px-2 py-1 text-left">功能</th>
+                  <th className="border px-2 py-1 text-left">未登入</th>
+                  <th className="border px-2 py-1 text-left">一般學員</th>
+                  <th className="border px-2 py-1 text-left">幹部</th>
+                  <th className="border px-2 py-1 text-left">管理員</th>
+                  <th className="border px-2 py-1 text-left">說明</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PERMISSION_MATRIX.filter((r) => r.group === group).map((r) => (
+                  <tr key={r.feature}>
+                    <td className="border px-2 py-1">{r.feature}</td>
+                    <td className="border px-2 py-1">{r.guest}</td>
+                    <td className="border px-2 py-1">{r.student}</td>
+                    <td className="border px-2 py-1">{r.officer}</td>
+                    <td className="border px-2 py-1">{r.admin}</td>
+                    <td className="border px-2 py-1 text-muted-foreground">{r.note || ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        {PERMISSION_NOTES.map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
     </section>
   );
 }

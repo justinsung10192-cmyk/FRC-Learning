@@ -148,10 +148,10 @@ has(profileCtxSrc, 'apiPost<AuthResult>("/api/auth/register"', "B3：註冊走�
 has(lessonPageSrc, "lessonId: lesson.id, profileId, quizScore: s", "B8：進度依 profile id 分開儲存");
 has(lessonPageSrc, "abortRef.current?.abort()", "B9：切換課程／卸載時中止備援 Worker 驗收");
 has(lessonPageSrc, "controller.signal.aborted", "B9：停止中止驗收且不保存嘗試");
-has(teachingAdminSrc, "只有管理者可以進入", "B10：非管理者顯示拒絕訊息、不清空容器");
+has(teachingAdminSrc, "只有管理員或幹部可以進入教學管理", "B10：非幹部顯示拒絕訊息、不清空容器");
 check("B10：管理後台不以 innerHTML 清空容器", !teachingAdminSrc.includes('innerHTML = ""'));
 has(apiSrc, 'headers["Authorization"] = `Bearer ${token}`', "B11：前端請求帶 Bearer token");
-has(teachingAdminSrc, "僅供教學／小班內使用，請勿放敏感資料", "B11：管理後台畫面安全提醒");
+has(teachingAdminSrc, "賽季日曆、帳號管理與環境設定限管理員", "B11：教學管理標示管理員專屬分頁");
 has(apiSrc, "upgrade_required", "B11：api.ts 處理舊帳號更新導向");
 has(lessonPageSrc, "const isCorrect = submitted && oi === q.answerIndex", "B14：送出後才公布答案（submitted 守門）");
 has(lessonPageSrc, "setAnswers((prev) => ({ ...prev, [qi]: oi }))", "B14：點選只記錄、不標對錯");
@@ -161,7 +161,7 @@ has(workerSrc, 'errorResponse("找不到這筆繳交。", 404, request)', "B16�
 has(workerSrc, 'errorResponse("找不到這個帳號。", 404, request)', "B16：role 目標不存在回 404");
 has(workerSrc, "requireAdmin(request, env)", "B11：後端 role 端點以 token 檢查管理者");
 check("B11：後端不再接受 X-Profile-Id", !workerSrc.includes('headers.get("X-Profile-Id")'));
-has(workerSrc, "不能把全站最後一位管理者降級", "最後一位管理者防護");
+has(workerSrc, "不能把全站最後一位可用管理者降級", "最後一位管理者防護");
 has(workerSrc, "INSERT OR IGNORE INTO lesson_progress", "B1：後端 progress 先建列、completed 預設 0");
 check("B6：新版課程頁無舊飛輪參數輸入框（改寫程式驗收）", !lessonPageSrc.includes("max={5676}"));
 check("B12：部署指南已從網站移除", !htmlSrc.includes("部署指南") && !appSrc.includes("deploy") && !lessonPageSrc.includes("部署指南"));
