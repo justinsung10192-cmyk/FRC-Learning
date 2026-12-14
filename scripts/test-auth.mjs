@@ -90,7 +90,7 @@ console.log("\n== 註冊全流程（寄信未設定，admin 看碼）==");
   check("bootstrap 在已有已驗證 admin 後停用",
     (await call("POST", "/api/auth/bootstrap-code", { email: "admin@test.local", adminCode: "secret-admin-code" })).status === 403);
   const adminRow = db.prepare("SELECT password_hash, password_salt, email_verified FROM profiles WHERE id='admin1'").get();
-  check("密碼非明文且 PBKDF2>=100k", adminRow.password_hash.startsWith("pbkdf2$210000$") && !adminRow.password_hash.includes("admin-pass") && adminRow.email_verified === 1 && !!adminRow.password_salt);
+  check("密碼非明文且 PBKDF2=100k(Workers上限)", adminRow.password_hash.startsWith("pbkdf2$100000$") && !adminRow.password_hash.includes("admin-pass") && adminRow.email_verified === 1 && !!adminRow.password_salt);
 
   // 舊學員更新：admin 在 pending-codes 看碼轉交
   await call("POST", "/api/auth/request-code", { email: "stu@test.local", purpose: "upgrade" });
@@ -218,7 +218,7 @@ console.log("\n== 驗證碼錯誤上限 / 過期 / 每日上限 / 登入鎖定 =
   check("每日取碼達上限回 429", (await call("POST", "/api/auth/request-code", { email: "b@test.local", purpose: "register" })).status === 429);
 
   // 登入鎖定遞增
-  db.prepare("INSERT INTO profiles (id,name,email,role,created_at,email_verified,password_hash,password_salt) VALUES ('u1','乙','u@test.local','student',?,1,'pbkdf2$210000$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=','AAAAAAAAAAAAAAAAAAAAAA==')")
+  db.prepare("INSERT INTO profiles (id,name,email,role,created_at,email_verified,password_hash,password_salt) VALUES ('u1','乙','u@test.local','student',?,1,'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=','AAAAAAAAAAAAAAAAAAAAAA==')")
     .run(new Date().toISOString());
   for (let i = 0; i < 5; i++) await call("POST", "/api/auth/login", { email: "u@test.local", password: "wrong-pass" });
   check("登入失敗 5 次後鎖定回 429", (await call("POST", "/api/auth/login", { email: "u@test.local", password: "wrong-pass" })).status === 429);

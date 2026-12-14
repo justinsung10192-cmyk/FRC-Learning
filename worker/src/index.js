@@ -111,7 +111,7 @@ function isBot(request, env) {
 }
 
 // ---- 登入系統（Email 驗證碼 + 密碼 + opaque session token）----
-// 密碼：PBKDF2-HMAC-SHA256，210,000 iterations（>=100k），16 bytes 隨機鹽，
+// 密碼：PBKDF2-HMAC-SHA256，100,000 iterations（Cloudflare Workers 上限即 100k，超過會拋錯），16 bytes 隨機鹽，
 // password_hash 存 "pbkdf2$<iterations>$<base64 衍生金鑰>"，password_salt 存 base64 鹽。
 // 驗證碼：6 位數，DB 存 SHA-256(email:purpose:code) 供比對；另存 AES-GCM 加密碼
 // （key 由 CODE_ENCRYPTION_KEY 或既有 secret 衍生）供管理者在寄信未設定時查看轉交；
@@ -119,7 +119,7 @@ function isBot(request, env) {
 // 風險取捨：DB 外洩且 secret 同時外洩時，未過期碼可被解密（效期僅 10 分鐘）；
 // 寄信設定完成後管理頁仍可看碼作為備援，存取一律寫 admin_code_views。
 // Session：32 bytes 隨機 token，DB 只存 SHA-256 hash，效期 30 天，登出即撤銷。
-const PBKDF2_ITERATIONS = 210000;
+const PBKDF2_ITERATIONS = 100000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_MAX_ATTEMPTS = 5;
@@ -1016,6 +1016,7 @@ export default {
     try {
       return await handleFetch(request, env);
     } catch (err) {
+      console.log("unhandled error", request.method, new URL(request.url).pathname, err && err.stack || err);
       // 未預期的錯誤一律回通用訊息，不把資料庫錯誤細節或堆疊洩漏給呼叫端。
       const msg = err && err.message ? String(err.message) : "";
       if (msg.includes("UNIQUE constraint failed")) {

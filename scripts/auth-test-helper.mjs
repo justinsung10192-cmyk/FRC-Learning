@@ -20,7 +20,7 @@ export function authHeaders(profileId) {
 // 將既有測試帳號標記為已驗證並建立 session（token = test-token-<id>）。
 export function seedSession(db, profileId) {
   db.prepare(
-    "UPDATE profiles SET email_verified = 1, password_hash = 'pbkdf2$210000$dGVzdA==', password_salt = 'dGVzdA==' WHERE id = ?"
+    "UPDATE profiles SET email_verified = 1, password_hash = 'pbkdf2$100000$dGVzdA==', password_salt = 'dGVzdA==' WHERE id = ?"
   ).run(profileId);
   const hash = createHash("sha256").update(testToken(profileId)).digest("hex");
   db.prepare(
