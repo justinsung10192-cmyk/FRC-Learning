@@ -872,7 +872,7 @@ async function handleDiscordAnnouncementPush(env) {
     const body = content
       ? content.slice(0, 200)
       : "（附件或嵌入內容，請至 Discord 查看）";
-    await sendPushToAll(env, { title: "📢 社團公告", body, url: "/" });
+    await sendPushToAll(env, { title: "📢 社團公告", body, url: "/dashboard" });
   }
   // 即使最新訊息是 bot 發的也要更新，避免每分鐘重複掃描同一批。
   if (BigInt(latestId) > BigInt(lastSeen)) await saveLastSeen();
@@ -1296,7 +1296,7 @@ async function handleFetch(request, env) {
     // 通知申請人（Web Push；pending 帳號多半尚無訂閱，接不上只 log）。
     try {
       const result = await sendPushToProfiles(env, [targetId], next === "approved"
-        ? { title: "✅ 註冊申請已核准", body: "你已可使用 FRC 7526 隊務與程式教學平台。", url: "/" }
+        ? { title: "✅ 註冊申請已核准", body: "你已可使用 FRC 7526 隊務與程式教學平台。", url: "/dashboard" }
         : { title: "註冊申請未通過", body: "你的註冊申請未通過核准，請聯絡管理者。", url: "/account" });
       console.log(`approval ${next} notify ${targetId}: sent=${result.sent}`);
     } catch (err) {

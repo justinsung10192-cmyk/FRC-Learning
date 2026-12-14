@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { AppLayout } from "@/components/layout/AppLayout";
+import OfficialSite from "./pages/public/OfficialSite";
 import Index from "./pages/Index";
 import Account from "./pages/Account";
 import Attendance from "./pages/Attendance";
@@ -23,18 +24,26 @@ import OjIndex from "./pages/oj/OjIndex";
 import OjProblemPage from "./pages/oj/OjProblem";
 import TeachingAdmin from "./pages/admin/TeachingAdmin";
 
+// 路由架構（2026-12-14 官網併入）：
+// - "/" 公開官方首頁（未登入可看，單頁錨點：#about #teams #seasons
+//   #camp #sponsors #join #platform），不帶隊務側欄。
+// - "/account" 公開登入／註冊／申請狀態。
+// - 其餘教學（/learn /ai /oj）、隊務（/dashboard /attendance …）一律
+//   ProtectedRoute：未登入或未核准導向 /account；管理後台（/admin*）
+//   另加 adminOnly，學員／幹部導回 /dashboard。後端 API 同步驗證 token。
 const App = () => (
   <TooltipProvider>
     <Toaster />
     <Sonner />
     <BrowserRouter>
       <Routes>
+        <Route path="/" element={<OfficialSite />} />
         <Route path="/account" element={<Account />} />
         <Route path="/login" element={<Navigate to="/account" replace />} />
-        <Route path="/register" element={<Navigate to="/account" replace />} />
+        <Route path="/register" element={<Navigate to="/account?mode=register" replace />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            <Route path="/" element={<Index />} />
+            <Route path="/dashboard" element={<Index />} />
             <Route path="/learn" element={<LearnIndex />} />
             <Route path="/learn/:lessonId" element={<LessonPage />} />
             <Route path="/learn/assignments" element={<LearnAssignments />} />
@@ -47,8 +56,10 @@ const App = () => (
             <Route path="/whiteboards" element={<Whiteboards />} />
             <Route path="/brainstorming" element={<Brainstorming />} />
             <Route path="/assignments" element={<Assignments />} />
-            <Route path="/admin" element={<AdminAccounts />} />
-            <Route path="/admin/teaching" element={<TeachingAdmin />} />
+            <Route element={<ProtectedRoute adminOnly />}>
+              <Route path="/admin" element={<AdminAccounts />} />
+              <Route path="/admin/teaching" element={<TeachingAdmin />} />
+            </Route>
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />

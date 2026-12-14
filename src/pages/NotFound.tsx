@@ -11,7 +11,7 @@ export default function NotFound() {
           你造訪的頁面不存在，或連結已經失效。
         </p>
         <Button asChild className="rounded-xl">
-          <Link to="/">回到首頁</Link>
+          <Link to="/">回官方網站首頁</Link>
         </Button>
       </div>
     </div>

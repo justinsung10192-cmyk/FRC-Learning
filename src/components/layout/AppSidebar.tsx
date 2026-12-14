@@ -4,6 +4,7 @@ import {
   Bot,
   CalendarCheck,
   ClipboardList,
+  Globe,
   GraduationCap,
   LayoutDashboard,
   Lightbulb,
@@ -28,7 +29,7 @@ import { APP_NAME } from "@/lib/constants";
 import { useProfile } from "@/context/ProfileContext";
 
 const NAV_ITEMS = [
-  { title: "首頁", to: "/", icon: LayoutDashboard, exact: true },
+  { title: "隊員首頁", to: "/dashboard", icon: LayoutDashboard, exact: true },
   { title: "學習", to: "/learn", icon: GraduationCap },
   { title: "AI 除錯", to: "/ai", icon: Sparkles },
   { title: "線上判題", to: "/oj", icon: TerminalSquare },
@@ -38,6 +39,7 @@ const NAV_ITEMS = [
   { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
   { title: "作業", to: "/assignments", icon: ClipboardList },
   { title: "白板", to: "/whiteboards", icon: StickyNote },
+  { title: "官方網站", to: "/", icon: Globe, exact: true },
 ];
 
 export function AppSidebar() {
@@ -52,7 +54,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link to="/" className="gap-3">
+              <Link to="/dashboard" className="gap-3">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <Bot className="h-5 w-5" />
                 </div>

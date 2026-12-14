@@ -1,4 +1,14 @@
-# FRC 7526 隊務與程式教學（整併版）
+# FRC Team 7526 官方網站＋隊務與程式教學（整併版）
+
+官方網站與教學/隊務平台同網域（https://frc-learning.pages.dev）：
+`/` 為公開官方首頁（未登入可看，單頁錨點 #about 關於我們 / #teams 組別介紹 /
+#seasons 賽季歷程 / #camp 營隊與推廣 / #sponsors 贊助我們 / #join 加入我們 /
+#platform 隊員平台入口）；`/account` 為登入/註冊/申請狀態；教學（/learn /ai /oj）、
+隊務（/dashboard /attendance …）一律登入且核准後才能進（前端 ProtectedRoute＋
+後端 API token 驗證），管理後台（/admin*）限 admin。公開頁只放公開事實
+（Welcome to Team、雄中+雄女聯隊、2018 成立/rookie 2019、IG @kskgfrc_7526），
+個資/內部資料不上公開頁，模擬賽/off-season 成績明確標示、非 FIRST 官方獎項。
+官網驗收：`npm run build && node scripts/test-official-site.mjs`（含本機 mock 守衛實測）。
 
 FRC 教學網站（A）× 7526s-online-home（B）整併後的單一網站。
 風格與架構底子用 B（React + Vite + TypeScript + Tailwind + shadcn/ui），
