@@ -59,7 +59,7 @@ type Tab = "overview" | "robot" | "tracks" | "signoffs" | "badges" | "season" | 
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "overview", label: "總覽" },
-  { id: "robot", label: "機器人課程" },
+  { id: "robot", label: "程式主線明細" },
   { id: "signoffs", label: "主線簽核" },
   { id: "tracks", label: "三主線總覽" },
   { id: "badges", label: "徽章總覽" },
@@ -72,7 +72,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
 
 export default function TeachingAdmin() {
   const { profile, isAdmin } = useProfile();
-  const [tab, setTab] = useState<Tab>("robot");
+  const [tab, setTab] = useState<Tab>("tracks");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [progressRows, setProgressRows] = useState<ProgressRow[]>([]);
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);

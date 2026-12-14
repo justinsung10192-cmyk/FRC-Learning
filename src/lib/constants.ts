@@ -1,6 +1,6 @@
 import type { IdeaStatus, UserRole } from "@/lib/types";
 
-export const APP_NAME = "FRC 7526 隊務與程式教學";
+export const APP_NAME = "FRC 7526 隊務與三主線教學";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: "管理員",

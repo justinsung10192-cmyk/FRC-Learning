@@ -85,7 +85,7 @@ export default function Account() {
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
-          <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與程式教學</h1>
+          <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與三主線教學</h1>
           <p className="mt-1 text-sm text-muted-foreground">隊務管理與 FRC 程式教學平台</p>
           <Link to="/" className="mt-2 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">← 回官方網站</Link>
         </div>

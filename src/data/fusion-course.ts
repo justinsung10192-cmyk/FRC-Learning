@@ -76,6 +76,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "在 Fusion 新建設計（單位 mm），在 XY 平面畫一張草圖：一個 80×50 mm 矩形，中心在原點，四角各一個 Ø5.5 mm 圓，圓心距矩形邊各 10 mm。截圖（含 Browser 與草圖全貌）備查，並完成本課測驗。",
     acceptance: "quiz",
+    simId: "sketch-basics",
+    simIds: ["sketch-basics"],
     checklist: [
       "文件單位為 mm",
       "矩形中心落在原點（用對角線或 Symmetric／Coincident 對齊原點）",
@@ -137,6 +139,7 @@ export const FUSION_LESSONS: TrackLesson[] = [
     task: "完成 sketch-constraint 模擬：依題目把草圖補到完全約束（選對約束與尺寸、避開過度約束）。同時在 Fusion 把第 1 課草圖做到全黑，改板寬為 90 mm 驗證孔位仍對稱後改回 80 mm。",
     acceptance: "sim",
     simId: "sketch-constraint",
+    simIds: ["sketch-constraint"],
     checklist: [
       "能分辨幾何約束與尺寸約束的用途",
       "對稱孔位用 Symmetric 約束而非兩個相同尺寸",
@@ -199,6 +202,7 @@ export const FUSION_LESSONS: TrackLesson[] = [
     task: "完成 extrude-preview 模擬（判斷拉伸／旋轉結果與方向）。並在 Fusion 練習：以第 1 課草圖對稱拉伸 6 mm 成板、孔位 Cut 貫穿、四角 Fillet R5；另用 Revolve 畫一個階梯軸剖面預覽（不需交件，截圖備查）。",
     acceptance: "sim",
     simId: "extrude-preview",
+    simIds: ["extrude-preview", "feature-fillet"],
     checklist: [
       "板件用對稱拉伸（Symmetric），板厚 6 mm",
       "孔以 Cut 貫穿（All），方向朝材料內部",
@@ -259,6 +263,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "在 Fusion 用 Revolve 建軸套：外徑 Ø30 mm、內孔 Ø12.7 mm、長 40 mm，兩端面平齊（不加倒角或僅 C0.5 以下小倒角）。匯出 STL（mm）上傳幾何驗證，並在 checklist 自行量測確認內孔 Ø12.7 mm。",
     acceptance: "geometry",
+    simId: "shaft-fit",
+    simIds: ["shaft-fit"],
     geometrySpec: {
       name: "軸套 Ø30×Ø12.7×40",
       bboxMm: [30, 30, 40],
@@ -316,6 +322,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "在 Fusion 建平板支架：100×60×6 mm、四角 R6、四個 Ø6.5 mm 通孔，孔心距各邊 12 mm（孔距 76×36 mm）。匯出 STL（mm）上傳幾何驗證，並截圖量測孔距佐證。",
     acceptance: "geometry",
+    simId: "bracket-hole-layout",
+    simIds: ["bracket-hole-layout", "sheet-metal-bend"],
     geometrySpec: {
       name: "平板支架 100×60×6",
       bboxMm: [100, 60, 6],
@@ -389,6 +397,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "完成本課測驗（皆為計算題，請先手算）。另在紙上或 Fusion 草圖驗算：20DP 齒輪 z1=12、z2=48，換算模數、節圓直徑與中心距（mm），寫下過程備查。",
     acceptance: "quiz",
+    simId: "gear-mesh",
+    simIds: ["gear-mesh"],
     checklist: [
       "能寫出 d = m×z 與 a = m(z1+z2)/2 並代入計算",
       "知道嚙合條件：模數相同、壓力角相同",
@@ -451,6 +461,7 @@ export const FUSION_LESSONS: TrackLesson[] = [
     task: "完成 assembly-interference 模擬（判斷干涉／貼合／間隙並調整位置）。並在 Fusion 練習：把第 5 課支架與第 4 課軸套組裝（軸套以 Revolute 接在支架孔軸線上），跑一次 Inspect > Interference 截圖備查。",
     acceptance: "sim",
     simId: "assembly-interference",
+    simIds: ["assembly-interference"],
     checklist: [
       "會動／重複的零件做成 Component 而非散 Body",
       "基準零件已 Ground，其餘以 Joint 定位（非拖曳擺放）",
@@ -516,6 +527,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "為第 5 課平板支架出工程圖：正視圖＋側視圖，標外形 100×60、板厚 6、4× Ø6.5 通孔、孔距 76×36、R6 圓角，標題欄含零件名／材料（6061 鋁板 6 mm，庫存依隊內設備調整）／版次。匯出 PDF 或截圖上傳簽核。",
     acceptance: "signoff",
+    simId: "drawing-views",
+    simIds: ["drawing-views"],
     checklist: [
       "視圖足以獨立加工（正視圖看孔位、側視圖看板厚）",
       "孔註記完整：4× Ø6.5 通孔，孔距 76×36 mm",
@@ -582,6 +595,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "把第 5 課支架匯出切割用 DXF（草圖右鍵 Export DXF，單位 mm，含外形與四孔、不含建構線），並匯出 STEP。上傳兩檔案（或截圖＋檔名清單）簽核，交付訊息寫明材料 6061 鋁板 6 mm、數量 1、版次 v1。",
     acceptance: "signoff",
+    simId: "export-format",
+    simIds: ["export-format"],
     checklist: [
       "DXF 為零件輪廓（外形＋孔），不含圖框／尺寸線／建構線",
       "DXF 單位 mm，重新開啟量測已知尺寸正確（無 25.4 倍誤差）",
@@ -642,6 +657,8 @@ export const FUSION_LESSONS: TrackLesson[] = [
     ],
     task: "完成本課測驗。另以第 5 課支架為例寫一份交付檢查紀錄：逐項核對本課交付檢查表（格線／邊距／板厚庫存依隊內設備調整處註明「待幹部確認」），上傳或貼上紀錄備查。",
     acceptance: "quiz",
+    simId: "frc-design-check",
+    simIds: ["frc-design-check"],
     checklist: [
       "能說明孔位格線慣例與隊內採用規格（未定處標示待確認）",
       "鏈條／皮帶中心距用計算器驗算、取整數節數／齒數回算",

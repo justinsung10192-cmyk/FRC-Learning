@@ -4,8 +4,11 @@ import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
+  Bot,
   ClipboardList,
+  DraftingCompass,
   GraduationCap,
+  Wrench,
   Lightbulb,
   Sparkles,
   StickyNote,
@@ -19,7 +22,10 @@ import { formatDate } from "@/lib/format";
 import type { Meeting } from "@/lib/types";
 
 const QUICK_LINKS = [
-  { to: "/learn", title: "實戰主線", desc: "FRC 程式課程", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+  { to: "/learn", title: "三主線入口", desc: "程式／繪圖／加工", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+  { to: "/learn#programming-track", title: "程式主線", desc: "組裝機器人程式", icon: Bot, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+  { to: "/learn/fusion", title: "繪圖主線", desc: "Fusion 建模設計", icon: DraftingCompass, className: "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300" },
+  { to: "/learn/machining", title: "加工主線", desc: "加工與安全實作", icon: Wrench, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
   { to: "/ai", title: "AI 除錯", desc: "程式除錯助手", icon: Sparkles, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
   { to: "/attendance", title: "簽到", desc: "記錄出勤", icon: CalendarCheck, className: "bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300" },
   { to: "/courses", title: "教材檔案", desc: "學習教材", icon: BookOpen, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },

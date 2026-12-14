@@ -16,16 +16,8 @@ import { FUSION_LESSONS } from "../src/data/fusion-course.ts";
 import { MACHINING_LESSONS } from "../src/data/machining-course.ts";
 
 const LEGAL_ACCEPTANCE = new Set(["quiz", "sim", "geometry", "signoff"]);
-const LEGAL_SIM_IDS = new Set([
-  "caliper",
-  "micrometer",
-  "drill-tap",
-  "safety-hazard",
-  "material-tool",
-  "sketch-constraint",
-  "extrude-preview",
-  "assembly-interference",
-]);
+import { SIM_IDS } from "../src/components/track-sims/sim-logic.ts";
+const LEGAL_SIM_IDS = new Set(SIM_IDS);
 
 let passed = 0;
 let failed = 0;

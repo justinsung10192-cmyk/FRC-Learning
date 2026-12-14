@@ -37,6 +37,7 @@ import { useProfile } from "@/context/ProfileContext";
 const NAV_ITEMS = [
   { title: "隊員首頁", to: "/dashboard", icon: LayoutDashboard, exact: true },
   { title: "三主線入口", to: "/learn", icon: GraduationCap },
+  { title: "程式主線", to: "/learn#programming-track", icon: Bot },
   { title: "繪圖主線（Fusion）", to: "/learn/fusion", icon: DraftingCompass },
   { title: "加工主線", to: "/learn/machining", icon: Wrench },
   { title: "課程作業", to: "/learn/assignments", icon: ClipboardList },
@@ -64,11 +65,11 @@ export function AppSidebar() {
     if (exact) return pathname === to;
     // /learn 底下還有 assignments/fusion/machining 子頁，只亮對應項目；
     // 程式主線課程頁 /learn/:lessonId 仍亮「三主線入口」。
-    if (to === "/learn") {
+    if (to === "/learn") return pathname === "/learn";
+    if (to === "/learn#programming-track") {
       return (
-        pathname === "/learn" ||
-        (/^\/learn\/[^/]+$/.test(pathname) &&
-          !["/learn/assignments", "/learn/fusion", "/learn/machining"].includes(pathname))
+        /^\/learn\/[^/]+$/.test(pathname) &&
+        !["/learn/assignments", "/learn/fusion", "/learn/machining"].includes(pathname)
       );
     }
     return pathname === to || pathname.startsWith(`${to}/`);
@@ -87,7 +88,7 @@ export function AppSidebar() {
                 <div className="flex flex-col text-left">
                   <span className="truncate text-sm font-bold">{APP_NAME}</span>
                   <span className="truncate text-xs text-muted-foreground">
-                    社團管理與程式教學
+                    社團管理與三主線教學
                   </span>
                 </div>
               </Link>

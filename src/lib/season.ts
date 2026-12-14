@@ -3,7 +3,7 @@
 // 2027 Kickoff 2027-01-09 12:00 ET（台北 2027-01-10 01:00）；
 // Official Q&A 2027-01-13 開啟；Week Zero 2027-02-20；
 // Week 1 賽事 2027-03-03~03-07；FIRST Championship 2027-04-28~05-01（Houston）。
-// 隊伍專屬日期（區域賽/營隊）不在此寫死，由管理員在教學管理「賽季日曆」
+// 隊伍專屬日期（如區域賽）不在此寫死，由管理員在教學管理「賽季日曆」
 // 編輯（app_settings.season_calendar），未設定時官網顯示「日期公布後更新」。
 import type { SeasonTeamEvent } from "./features-api";
 

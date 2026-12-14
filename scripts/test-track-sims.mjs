@@ -117,7 +117,7 @@ console.log("\n== 拉伸/旋轉/干涉 ==");
   // 孔 22 / 軸 20 → 間隙 1.0，無干涉但偏移 0.8 未對中
   const loose = interferenceCheck(0.8, 0, 22, 20);
   check("無干涉但未對中不通過", !loose.interfering && !loose.passed && !loose.centered);
-  check("simId 白名單", SIM_IDS.length === 8 && isSimId("caliper") && !isSimId("nope"));
+  check("simId 白名單", SIM_IDS.length === 26 && isSimId("caliper") && !isSimId("nope"));
 }
 
 console.log("\n== 測驗判定與安全鎖定 ==");

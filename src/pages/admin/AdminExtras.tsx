@@ -81,7 +81,6 @@ export function BadgesAdmin() {
 
 const KIND_OPTIONS: Array<{ id: SeasonEventKind; label: string }> = [
   { id: "regional", label: "區域賽" },
-  { id: "camp", label: "營隊" },
   { id: "competition", label: "競賽" },
   { id: "other", label: "其他隊伍活動" },
 ];
@@ -131,7 +130,7 @@ export function SeasonCalendarAdmin() {
       <div>
         <h2 className="text-lg font-bold">賽季日曆（隊伍專屬日期）</h2>
         <p className="text-sm text-muted-foreground">
-          區域賽、營隊等隊伍日期在此編輯，儲存後顯示在官網「賽季倒數」區塊；
+          區域賽等隊伍日期在此編輯，儲存後顯示在官網「賽季倒數」區塊；
           清單為空時官網顯示「日期公布後更新」。FIRST 官方日期（Kickoff{" "}
           {OFFICIAL_SEASON_EVENTS[0].dateLabelZh} 等）已內建並附官方來源，不需在此設定。
         </p>
@@ -141,7 +140,7 @@ export function SeasonCalendarAdmin() {
       {!loaded && <p className="text-sm text-muted-foreground">載入中…</p>}
       {loaded && events.length === 0 && (
         <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-          目前尚未設定隊伍日期，官網顯示「日期公布後更新」。按「新增日期」填入區域賽／營隊日期。
+          目前尚未設定隊伍日期，官網顯示「日期公布後更新」。按「新增日期」填入區域賽日期。
         </p>
       )}
       {events.map((e, idx) => (

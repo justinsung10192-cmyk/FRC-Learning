@@ -9,10 +9,12 @@ import { ROBOT_TASKS } from "../../lib/robot-sim";
 import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
 import { WPILIB_LESSON_ORDER } from "../../lib/wpilib-export";
 import { useProfile } from "../../context/ProfileContext";
-import { CertificateCard } from "../../components/certificate-card";
+import { CertificateCard, TrackCertificateCard } from "../../components/certificate-card";
 import { getTrackLessons } from "../../lib/track-courses";
 import {
+  ACCEPTANCE_LABEL,
   TRACK_META,
+  lessonSimIds,
   fetchMyTracksProgress,
   passedLessonIds,
   trackCompletion,
@@ -97,12 +99,62 @@ export default function LearnIndex() {
     );
   };
 
+  // 繪圖/加工與程式同等呈現：各自完整課表卡片、進度與證書（非附屬入口）。
+  const trackDetailSection = (track: TrackId) => {
+    const lessons = getTrackLessons(track);
+    const passed = passedLessonIds(trackProgress, track);
+    const completion = trackCompletion(lessons, passed);
+    const meta = TRACK_META[track];
+    const attempted = new Set(
+      trackProgress.filter((r) => r.track === track).map((r) => r.lessonId),
+    );
+    return (
+      <section key={track} id={`${track}-track`} className="space-y-4">
+        <div>
+          <h2 className="text-xl font-bold">
+            {meta.icon} {meta.label}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {meta.description} 已完成 {completion.passed} / {completion.total} 課（{completion.pct}%）。
+          </p>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+            <div className="h-full rounded-full bg-green-600" style={{ width: `${completion.pct}%` }} />
+          </div>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {lessons.map((l) => {
+            const done = passed.has(l.id);
+            const simCount = lessonSimIds(l).length;
+            return (
+              <div key={l.id} className="rounded-2xl border p-4">
+                <h3 className="font-bold">第 {l.number} 課：{l.title}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">{l.summary}</p>
+                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  <span className={`rounded-full px-2 py-0.5 ${done ? "bg-green-100 font-bold text-green-800" : attempted.has(l.id) ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                    {done ? "已通過驗收" : attempted.has(l.id) ? "嘗試中" : "未開始"}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                    {ACCEPTANCE_LABEL[l.acceptance]}{simCount > 0 ? `＋模擬器 ${simCount} 個` : ""}
+                  </span>
+                </div>
+                <Link to={`/learn/${track}/${l.id}`} className="mt-3 inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+                  {done ? "回顧課程" : attempted.has(l.id) ? "繼續挑戰" : "進入課程"}
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+        <TrackCertificateCard track={track} />
+      </section>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div>
         <h1 className="text-2xl font-bold">三主線學習入口</h1>
         <p className="text-sm text-muted-foreground">
-          程式、繪圖（Fusion）、加工三條主線同站學習，排行榜/徽章/證書涵蓋三主線。
+          程式、繪圖（Fusion）、加工是同層級的三條主線，同站學習、進度/排行榜/徽章/證書同等計算，沒有哪一組是附屬。
           繪圖與加工驗收以概念模擬、STL 幾何驗證與幹部簽核為主，加工安全第一課必過。
         </p>
       </div>
@@ -297,6 +349,9 @@ export default function LearnIndex() {
           </section>
         );
       })}
+
+      {trackDetailSection("fusion")}
+      {trackDetailSection("machining")}
     </div>
   );
 }

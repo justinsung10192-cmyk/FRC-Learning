@@ -44,18 +44,16 @@ check("守衛擋未登入/pending/rejected 導向 /account",
   guard.includes('to="/account"'));
 check("守衛擋非 admin 進管理後台導回 /dashboard",
   guard.includes('adminOnly && profile.role !== "admin"') && guard.includes('to="/dashboard"'));
-for (const id of ["about", "culture", "teams", "seasons", "camp", "sponsors", "join", "faq", "platform"]) {
+for (const id of ["about", "culture", "teams", "seasons", "outreach", "sponsors", "join", "faq", "platform"]) {
   check(`官網區塊 #${id} 存在`, site.includes(`id="${id}"`));
 }
 for (const fact of ["Welcome to Team", "高雄中學", "高雄女中", "2018", "2019", "@kskgfrc_7526",
   "Southern Cross Regional", "New Taipei City", "隊員登入", "加入金鑰",
-  // 第4批新增區塊關鍵字（理念文化/技能樹/分齡營隊/推廣/贊助/加入/機構）
+  // 新增區塊關鍵字（理念文化/技能樹/推廣/贊助/加入/機構）
   "WTT, Welcome to the team. A team makes the world of STEM!",
   "天生我材必有用", "包容・創新・合作", "實作精神", "互助與感恩",
   "技能樹", "入門", "進階", "賽季實戰", "SOP", "教學平台以 Java 為主",
-  "分齡課程方向", "國小中低年級", "國小高年級", "入校課程",
-  "STEAM 創客培力", "機械手臂", "15–20 人", "單日 7 小時",
-  "8/17–8/19", "2026 企畫方向", "豐泰盃", "偏鄉", "計畫中",
+  "豐泰盃", "偏鄉", "計畫中",
   "感謝狀", "公關品", "維修區海報", "冠名專場", "物資需求清單", "經費用途",
   "依贊助額度分級", "說明會", "六週建置期", "考試週暫停",
   "懸吊式爬升", "Intake", "Elevator", "藻球", "Cage"]) {
@@ -84,9 +82,9 @@ check("聯絡連結齊全（IG/FB/TBA/FIRST 官方），不公開個資",
   site.includes("https://www.thebluealliance.com/team/7526") &&
   site.includes("frc-events.firstinspires.org/2025/team/7526") &&
   !/(09\d{2}[- ]?\d{3}[- ]?\d{3}|@[a-z0-9.-]+\.(com|tw)\b.*(gmail|yahoo))/i.test(site));
-check("營隊歷年紀錄（2025 三天）與 2026 企畫分開、不寫確定課表",
-  site.includes("2025 實際紀錄") && site.includes("共三天") && !site.includes("4 天") &&
-  site.includes("尚未公布前不預先承諾"));
+check("官網無營隊內容（2026-12-14 使用者指示全移除，中英同步）",
+  !site.includes("營隊") && !/\bcamp\b/i.test(site.replaceAll("camp:", "")) &&
+  !site.includes('id="camp"') && !site.includes("#camp"));
 check("加入 FAQ：換組/跨校/費用時間以說明會公布、不編造",
   site.includes("可以換組嗎") && site.includes("跨校") && site.includes("於招募說明會公布"));
 const css = readFileSync(join(root, "src/globals.css"), "utf8");
@@ -127,7 +125,7 @@ try {
   rmSync(ssrDir, { recursive: true, force: true });
   for (const text of ["Welcome to Team", "關於我們", "隊伍理念與文化", "天生我材必有用",
     "組別介紹與培訓路徑", "技能樹", "賽季歷程與成績", "FIRST 官方紀錄",
-    "模擬賽／off-season 隊伍紀錄", "營隊與 STEM 教育推廣", "豐泰盃",
+    "模擬賽／off-season 隊伍紀錄", "推廣活動", "豐泰盃",
     "贊助我們", "依贊助額度分級", "加入我們", "六週建置期", "常見問題",
     "隊員登入", "註冊申請", "@kskgfrc_7526", "並非 FIRST 官方獎項",
     "加入金鑰"]) {

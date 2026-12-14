@@ -11,7 +11,7 @@ import {
   ArrowRight, Award, Bot, Cable, CalendarClock, ChevronDown, Code2,
   DraftingCompass, ExternalLink, Facebook, Globe, GraduationCap, HandHeart,
   HeartHandshake, Instagram, Lightbulb, LogIn, Megaphone, Menu, Package,
-  Rocket, Route, ShieldCheck, Sparkles, Sprout, TentTree, Trophy, Users,
+  Rocket, Route, ShieldCheck, Sparkles, Sprout, Trophy, Users,
   Wrench, X,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
@@ -222,11 +222,10 @@ function content(lang: Lang) {
   return {
     nav: [
       { href: "#about", label: L(lang, "關於我們", "About") },
+      { href: "#teams", label: L(lang, "組別介紹", "Teams") },
+      { href: "#seasons", label: L(lang, "賽季成績", "Seasons") },
+      { href: "#outreach", label: L(lang, "推廣活動", "Outreach") },
       { href: "#season-calendar", label: L(lang, "賽季倒數", "Countdown") },
-      { href: "#culture", label: L(lang, "理念文化", "Culture") },
-      { href: "#teams", label: L(lang, "組別培訓", "Teams") },
-      { href: "#seasons", label: L(lang, "賽季歷程", "Seasons") },
-      { href: "#camp", label: L(lang, "營隊推廣", "Camp") },
       { href: "#sponsors", label: L(lang, "贊助我們", "Sponsor") },
       { href: "#join", label: L(lang, "加入我們", "Join Us") },
       { href: "#faq", label: "FAQ" },
@@ -238,6 +237,7 @@ function content(lang: Lang) {
     heroSlogan: "WTT, Welcome to the team. A team makes the world of STEM!",
     heroJoin: L(lang, "加入我們", "Join Us"),
     heroAbout: L(lang, "認識 7526", "Meet 7526"),
+    heroSponsor: L(lang, "贊助我們", "Sponsor Us"),
     stats: [
       { value: 2018, suffix: "", label: L(lang, "隊伍成立", "Founded") },
       { value: 2019, suffix: "", label: "FIRST Rookie Year" },
@@ -259,8 +259,8 @@ function content(lang: Lang) {
           "Team 7526 unites students from two schools. Members with different strengths work side by side — design, fabrication, electrical and programming, and public relations — to build every robot together.") },
       { icon: Rocket, color: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
         title: L(lang, "學的不只是機器人", "More Than Robots"),
-        desc: L(lang, "除了工程實作，隊員也在賽季中練習專案管理、知識傳承與對外溝通：拉贊助、辦營隊、寫公關信，把一支學生隊伍真正運作起來。",
-          "Beyond engineering, members practice project management, mentorship, and outreach: raising sponsorship, running camps, and writing to partners — learning to truly run a student team.") },
+        desc: L(lang, "除了工程實作，隊員也在賽季中練習專案管理、知識傳承與對外溝通：拉贊助、辦推廣活動、寫公關信，把一支學生隊伍真正運作起來。",
+          "Beyond engineering, members practice project management, mentorship, and outreach: raising sponsorship, running outreach, and writing to partners — learning to truly run a student team.") },
     ],
     historyTitle: L(lang, "歷史沿革", "Our History"),
     history: [
@@ -268,7 +268,7 @@ function content(lang: Lang) {
       { year: "2019", text: L(lang, "以 Rookie 身分首度參與 FRC，前往 Southern Cross Regional；同年參與 Taiwan Off-Season。", "Rookie season — first FRC event at the Southern Cross Regional, plus the Taiwan Off-Season.") },
       { year: "2020–2021", text: L(lang, "正式賽事受影響期間，以模擬賽與 At Home 挑戰延續訓練與實戰經驗。", "Kept training through simulation events and the At Home challenge while in-person events were disrupted.") },
       { year: "2022", text: L(lang, "重返實體賽場，參與 New Taipei City x Hon Hai Regional。", "Returned to in-person competition at the New Taipei City x Hon Hai Regional.") },
-      { year: "2025", text: L(lang, "參與 New Taipei City Regional 與 Taiwan Playoff，並舉辦暑期體驗營。", "Competed at the New Taipei City Regional and Taiwan Playoff, and ran our summer experience camp.") },
+      { year: "2025", text: L(lang, "參與 New Taipei City Regional 與 Taiwan Playoff，", "Competed at the New Taipei City Regional and Taiwan Playoff.") },
     ],
     cultureTitle: L(lang, "隊伍理念與文化", "Our Culture & Values"),
     cultureDesc: L(lang,
@@ -311,9 +311,9 @@ function content(lang: Lang) {
         skills: [L(lang, "配電接線", "Wiring"), "Java", L(lang, "感測器與控制", "Sensors & control")],
         fit: L(lang, "喜歡程式邏輯、電子電路或想學寫程式的人。", "Students into programming logic, electronics, or eager to learn to code.") },
       { title: L(lang, "公關組", "Public Relations"), en: "Public Relations",
-        desc: L(lang, "對外窗口：贊助洽談、社群經營、招生與營隊推廣，讓更多人認識 7526，也讓隊伍有資源繼續比賽。",
-          "The team's public face: sponsorship outreach, social media, recruitment, and camp promotion — helping more people discover 7526 and keeping the team resourced."),
-        work: L(lang, "贊助企劃與洽談、社群內容、招生宣傳、營隊籌辦與活動紀錄。", "Sponsorship proposals and outreach, social content, recruitment, camp planning, and event documentation."),
+        desc: L(lang, "對外窗口：贊助洽談、社群經營、招生與對外推廣，讓更多人認識 7526，也讓隊伍有資源繼續比賽。",
+          "The team's public face: sponsorship outreach, social media, recruitment, and outreach — helping more people discover 7526 and keeping the team resourced."),
+        work: L(lang, "贊助企劃與洽談、社群內容、招生宣傳、推廣活動籌辦與紀錄。", "Sponsorship proposals and outreach, social content, recruitment, outreach planning, and event documentation."),
         skills: [L(lang, "贊助洽談", "Sponsorship"), L(lang, "社群經營", "Social media"), L(lang, "招生推廣", "Outreach")],
         fit: L(lang, "擅長溝通、寫作、設計或活動企劃的人。", "Students strong in communication, writing, design, or event planning.") },
     ],
@@ -329,7 +329,7 @@ function content(lang: Lang) {
       { stage: "LV.2", title: L(lang, "進階", "Advanced"),
         points: [L(lang, "專題實作與子系統負責", "Projects & subsystem ownership"), L(lang, "撰寫與維護 SOP 文件", "Writing & maintaining SOPs"), L(lang, "帶領新成員練習", "Mentoring newer members")] },
       { stage: "LV.3", title: L(lang, "賽季實戰", "Season Ready"),
-        points: [L(lang, "六週建置期衝刺", "Six-week build sprint"), L(lang, "賽場維修與策略執行", "Pit repairs & match strategy"), L(lang, "對外推廣與營隊帶領", "Outreach & leading camps")] },
+        points: [L(lang, "六週建置期衝刺", "Six-week build sprint"), L(lang, "賽場維修與策略執行", "Pit repairs & match strategy"), L(lang, "對外推廣與活動帶領", "Outreach & leading events")] },
     ],
     seasonsTitle: L(lang, "賽季歷程與成績", "Seasons & Results"),
     seasonsDesc: L(lang, "點選年份查看該賽季。成績分為「FIRST 官方紀錄」與「模擬賽／off-season 隊伍紀錄」兩層標示，並附官方查證連結。",
@@ -371,35 +371,8 @@ function content(lang: Lang) {
       { year: "2020", text: L(lang, "懸吊式爬升機構，挑戰賽季爬升任務。", "A suspension-style climbing mechanism for the season's climb task.") },
       { year: "2025", text: L(lang, "機構培訓方向：Intake 進料、Elevator 升降、藻球處理與 Cage 爬升，作為培訓與設計練習主軸。", "Training focus: intake, elevator, algae handling, and cage climbing mechanisms.") },
     ],
-    campTitle: L(lang, "營隊與 STEM 教育推廣", "Camp & STEM Education"),
-    campDesc1: L(lang, "我們相信 STEM 教育應該從動手做開始。7526 透過暑期體驗營、入校課程與創客培力活動，把 FRC 的實作精神帶給更多年齡層的學生——由隊員親自規劃課程、擔任隊輔。",
-      "We believe STEM education starts with building. Through our summer experience camp, in-school courses, and maker programs, 7526 members design lessons and mentor younger students in the FRC spirit."),
-    campDesc2: L(lang, "營隊同時是隊伍招募新生與籌募競賽費用的重要管道。歷年紀錄與新一年度企畫分開標示；日期與報名資訊以社群公告為準。",
-      "The camp also helps recruit new members and raise competition funds. Past records and upcoming plans are labelled separately; dates and registration follow our social channels."),
-    campAsk: L(lang, "私訊詢問營隊資訊", "Ask about the camp"),
-    campJoin: L(lang, "想加入隊伍？", "Want to join the team?"),
-    ageTitle: L(lang, "分齡課程方向", "Age-Based Course Tracks"),
-    ageCards: [
-      { title: L(lang, "國小中低年級", "Lower Elementary"), desc: L(lang, "以遊戲與動手組裝為主，認識結構、齒輪與簡單電路，在玩中建立 STEM 興趣。", "Play-based building: structures, gears, and simple circuits that spark STEM curiosity.") },
-      { title: L(lang, "國小高年級", "Upper Elementary"), desc: L(lang, "加入微控板與小型馬達，完成能移動、能完成任務的小型機器人作品。", "Microcontrollers and small motors — build a small robot that moves and completes tasks.") },
-      { title: L(lang, "國中", "Junior High"), desc: L(lang, "銜接 FRC 思維：機構設計、程式邏輯與團隊合作，體驗仿 FRC 賽制與策略。", "Bridging to FRC thinking: mechanism design, programming logic, teamwork, and game strategy.") },
-    ],
-    campRecordsTitle: L(lang, "歷年紀錄與實例", "Past Records & Examples"),
-    campRecords: [
-      { tag: L(lang, "2025 實際紀錄", "2025 Record"), title: L(lang, "暑期體驗營（8/17–8/19，三天）", "Summer Experience Camp (Aug 17–19, 3 days)"),
-        desc: L(lang, "在高雄中學舉行，學員親手完成一台仿 FRC 機器人：從木料結構、微控板到小型馬達，一步步把設計變成能上場比賽的作品。",
-          "Held at Kaohsiung Senior High School, campers built a mini FRC-style robot — wooden structure, microcontroller, and small motors — ready to compete.") },
-      { tag: L(lang, "培力實例", "Program Example"), title: L(lang, "STEAM 創客培力：機械手臂", "STEAM Maker Program: Robotic Arm"),
-        desc: L(lang, "以機械手臂為主題的創客培力課程，約 15–20 人規模、單日 7 小時，帶學員完成機構組裝與控制實作。",
-          "A robotic-arm maker course for about 15–20 students in a single 7-hour day, covering assembly and control.") },
-      { tag: L(lang, "入校課程", "In-School Courses"), title: L(lang, "把 STEM 課程帶進校園", "Bringing STEM Into Schools"),
-        desc: L(lang, "依學校需求規劃入校課程與體驗活動，讓更多學生在自己的校園接觸機器人與工程實作。",
-          "We plan in-school courses and hands-on sessions with partner schools, bringing robotics to students on their own campuses.") },
-    ],
-    campPlanTag: L(lang, "2026 企畫方向", "2026 Direction"),
-    campPlan: L(lang, "2026 年將延續暑期體驗營與入校推廣方向，擴大分齡課程；確定日期與課表以社群公告為準，尚未公布前不預先承諾。",
-      "In 2026 we plan to continue the summer camp and in-school outreach with expanded age tracks. Confirmed dates and schedules will be announced on our social channels."),
     outreachTitle: L(lang, "推廣活動", "Outreach"),
+    outreachDesc: L(lang, "除了比賽，我們也走出校園參與推廣活動，讓更多人認識機器人與工程實作。第一次認識 7526 的你，可以從這裡看見隊伍在賽場外的樣子。", "Beyond competition, we take part in outreach events so more people can discover robotics and hands-on engineering. New to 7526? This is what the team looks like off the field."),
     outreachCards: [
       { tag: L(lang, "2022–2025 參與", "Joined 2022–2025"), title: L(lang, "豐泰盃", "Feng Tai Cup"),
         desc: L(lang, "隊伍於 2022 至 2025 年間參與豐泰盃相關活動，並以照片紀錄留存歷年參與足跡。", "The team took part in Feng Tai Cup activities from 2022 to 2025, keeping photo records of each year.") },
@@ -413,15 +386,15 @@ function content(lang: Lang) {
       { title: L(lang, "經費支持", "Financial Support"),
         desc: L(lang, "協助隊伍負擔競賽報名、機器人材料與加工、參賽交通等費用，讓賽季計畫順利推進。",
           "Help cover competition entry, robot materials and machining, and travel so our season plan moves forward."),
-        points: [L(lang, "競賽報名費", "Competition entry fees"), L(lang, "材料與加工", "Materials & machining"), L(lang, "參賽交通", "Travel"), L(lang, "營隊與推廣", "Camps & outreach")] },
+        points: [L(lang, "競賽報名費", "Competition entry fees"), L(lang, "材料與加工", "Materials & machining"), L(lang, "參賽交通", "Travel"), L(lang, "推廣活動", "Outreach")] },
       { title: L(lang, "物資與技術", "Materials & Expertise"),
         desc: L(lang, "材料、零件、加工資源或技術指導，都是隊伍非常需要的支持形式。",
           "Materials, parts, machining resources, or technical mentorship are all forms of support we deeply value."),
         points: [L(lang, "材料與零件", "Materials & parts"), L(lang, "加工資源", "Machining access"), L(lang, "工具與設備", "Tools & equipment"), L(lang, "技術指導", "Technical mentorship")] },
       { title: L(lang, "品牌露出", "Brand Visibility"),
-        desc: L(lang, "贊助夥伴的露出方式（官網、社群、營隊與活動現場等）可依贊助方案進一步討論。",
-          "Partner visibility — on our website, social channels, camps, and events — can be arranged according to the sponsorship plan."),
-        points: [L(lang, "官網與社群露出", "Website & social visibility"), L(lang, "營隊與活動現場", "Camps & events"), L(lang, "依方案討論", "Tailored to the plan")] },
+        desc: L(lang, "贊助夥伴的露出方式（官網、社群與活動現場等）可依贊助方案進一步討論。",
+          "Partner visibility — on our website, social channels, and at events — can be arranged according to the sponsorship plan."),
+        points: [L(lang, "官網與社群露出", "Website & social visibility"), L(lang, "活動現場", "At events"), L(lang, "依方案討論", "Tailored to the plan")] },
     ],
     sponsorReturnTitle: L(lang, "贊助回饋", "Partner Benefits"),
     sponsorReturns: [
@@ -440,7 +413,6 @@ function content(lang: Lang) {
       L(lang, "馬達、感測器與電子零件", "Motors, sensors & electronics"),
       L(lang, "加工與切割資源", "Machining & cutting access"),
       L(lang, "手工具與量測設備", "Hand tools & measurement gear"),
-      L(lang, "營隊教材與教具", "Camp teaching materials"),
       L(lang, "參賽運輸支援", "Competition transport support"),
     ],
     sponsorUseTitle: L(lang, "經費用途", "How Funds Are Used"),
@@ -448,17 +420,17 @@ function content(lang: Lang) {
       L(lang, "競賽報名費", "Competition entry"),
       L(lang, "機器人材料與加工", "Robot materials & machining"),
       L(lang, "參賽交通", "Competition travel"),
-      L(lang, "營隊與 STEM 推廣", "Camps & STEM outreach"),
+      L(lang, "STEM 推廣活動", "STEM outreach"),
     ],
     sponsorCtaTitle: L(lang, "想成為 7526 的贊助夥伴？", "Become a 7526 Sponsor"),
     sponsorCtaDesc: L(lang, "歡迎透過 Instagram 或 Facebook 私訊與我們聯繫，我們會提供贊助企劃書與進一步說明。",
       "Message us on Instagram or Facebook and we will share our sponsorship proposal and further details."),
     sponsorCtaBtn: L(lang, "@kskgfrc_7526 私訊聯繫", "Message @kskgfrc_7526"),
     joinTitle: L(lang, "加入我們", "Join Us"),
-    joinDesc: L(lang, "不論你喜歡設計、加工、配電、程式還是公關，7526 都有你的位置。我們透過雄中社團、雄女隊員、各校志願者與營隊等管道招募新成員。",
-      "Whether you love design, fabrication, electrical work, programming, or PR, there is a place for you on 7526. We recruit through the Kaohsiung Senior High club, Kaohsiung Girls' members, volunteers from other schools, and our camp."),
+    joinDesc: L(lang, "不論你喜歡設計、加工、配電、程式還是公關，7526 都有你的位置。我們透過雄中社團、雄女隊員、各校志願者等管道招募新成員。",
+      "Whether you love design, fabrication, electrical work, programming, or PR, there is a place for you on 7526. We recruit through the Kaohsiung Senior High club, Kaohsiung Girls' members, and volunteers from other schools."),
     joinSteps: [
-      { step: "01", title: L(lang, "追蹤我們", "Follow Us"), desc: L(lang, "追蹤 IG @kskgfrc_7526 與 FB「FRC Team7526」，掌握招生、說明會與營隊消息。", "Follow @kskgfrc_7526 on Instagram and \"FRC Team7526\" on Facebook for recruitment, info sessions, and camp news.") },
+      { step: "01", title: L(lang, "追蹤我們", "Follow Us"), desc: L(lang, "追蹤 IG @kskgfrc_7526 與 FB「FRC Team7526」，掌握招生與說明會消息。", "Follow @kskgfrc_7526 on Instagram and \"FRC Team7526\" on Facebook for recruitment and info sessions.") },
       { step: "02", title: L(lang, "參加說明會", "Attend the Info Session"), desc: L(lang, "招募說明會介紹各組別、培訓節奏與加入方式；費用、時間等細節於說明會公布，也歡迎先私訊詢問。", "Our info session covers each team, the training rhythm, and how to join; fees and schedules are announced there. Feel free to message us first.") },
       { step: "03", title: L(lang, "一起做機器人", "Build Robots With Us"), desc: L(lang, "通過招募後加入組別，跟著學長姐從基礎課程一路練到賽季六週建置期。", "After recruitment, join a team and train with senior members from the basics to the six-week build season.") },
     ],
@@ -468,7 +440,6 @@ function content(lang: Lang) {
       { icon: ShieldCheck, title: L(lang, "考試週暫停", "Exam Weeks Pause"), desc: L(lang, "段考等考試週暫停隊務活動，讓隊員專心準備學業——學業與機器人，我們都認真。", "Team activities pause during exam weeks so members can focus on schoolwork — we take both seriously.") },
       { icon: Rocket, title: L(lang, "六週建置期", "Six-Week Build"), desc: L(lang, "賽季公布題目後進入六週建置期，全隊衝刺完成設計、加工、配電與程式。", "Once the season game is revealed, the six-week build sprint covers design, fabrication, wiring, and code.") },
     ],
-    joinCamp: L(lang, "先來參加營隊", "Start With the Camp"),
     faqTitle: L(lang, "常見問題", "FAQ"),
     faqs: [
       { q: L(lang, "沒有基礎可以加入嗎？", "Can I join with no experience?"),
@@ -486,21 +457,18 @@ function content(lang: Lang) {
       { q: L(lang, "賽季建置期有多長？", "How long is the build season?"),
         a: L(lang, "賽季題目公布後，我們有六週建置期完成機器人，之後站上賽場與聯盟夥伴合作競技。",
           "After the season game is revealed, we have a six-week build period to finish the robot before competing with our alliance partners.") },
-      { q: L(lang, "營隊什麼時候舉辦？怎麼報名？", "When is the camp and how do I register?"),
-        a: L(lang, "2025 年暑期體驗營於 8/17–8/19 在高雄中學舉行（共三天）。新一年度日期與報名方式以 IG／FB 公告為準，也可以私訊詢問。",
-          "Our 2025 summer experience camp ran Aug 17–19 (three days) at Kaohsiung Senior High School. New dates and registration are announced on Instagram and Facebook — feel free to message us.") },
       { q: L(lang, "贊助要怎麼聯繫？回饋有哪些？", "How can we sponsor the team, and what are the benefits?"),
         a: L(lang, "透過 Instagram 私訊 @kskgfrc_7526 或 Facebook 粉專聯繫，我們會提供贊助企劃書。回饋包含感謝狀、公關品、自媒體露出、隊服／機器人 Logo、維修區海報與冠名專場等，依贊助額度分級。",
           "Message @kskgfrc_7526 on Instagram or our Facebook page for the sponsorship proposal. Benefits include certificates, merchandise, social features, logo placement on apparel and the robot, pit posters, and named events, tiered by sponsorship level.") },
       { q: L(lang, "隊員平台是什麼？外人可以進去嗎？", "What is the member platform? Can the public access it?"),
-        a: L(lang, "隊員平台整合程式教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
+        a: L(lang, "隊員平台整合程式、繪圖、加工三主線教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
           "The member platform hosts our programming courses, online judge, and team management for members only; new accounts require a team join key. All public information is on this site.") },
     ],
     platformEyebrow: "Member Platform",
     platformTitle: L(lang, "隊員教學與隊務平台", "Member Learning & Team Platform"),
-    platformDesc: L(lang, "程式教學課程（以 Java 為主）、線上判題與隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需輸入加入金鑰，才能進入教學與隊務功能。",
-      "Programming courses (Java-based), the online judge, and team management live in the member platform, for members only. New accounts need a team join key before accessing learning and team features."),
-    platformTags: [L(lang, "程式教學", "Programming Courses"), L(lang, "線上判題", "Online Judge"), L(lang, "簽到與集會", "Attendance & Meetings"), L(lang, "作業與課程", "Assignments & Classes")],
+    platformDesc: L(lang, "程式（Java）、繪圖（Fusion）、加工三條同等主線課程，連同線上判題與隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需輸入加入金鑰，才能進入教學與隊務功能。",
+      "Three equal learning tracks — programming (Java), CAD (Fusion), and machining — plus the online judge and team management live in the member platform, for members only. New accounts need a team join key before accessing learning and team features."),
+    platformTags: [L(lang, "程式主線", "Programming Track"), L(lang, "繪圖主線（Fusion）", "CAD Track (Fusion)"), L(lang, "加工主線", "Machining Track"), L(lang, "線上判題", "Online Judge"), L(lang, "簽到與集會", "Attendance & Meetings")],
     enterPlatform: L(lang, "進入隊員平台", "Enter Member Platform"),
     viewStatus: L(lang, "查看申請狀態", "View Application Status"),
     memberLogin: L(lang, "隊員登入", "Member Login"),
@@ -558,7 +526,7 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
   ] : [];
   const kindLabel = (kind: SeasonTeamEvent["kind"]) => ({
     regional: L(lang, "區域賽", "Regional"),
-    camp: L(lang, "營隊", "Camp"),
+    camp: L(lang, "隊伍活動", "Team Event"),
     competition: L(lang, "競賽", "Competition"),
     other: L(lang, "隊伍活動", "Team Event"),
   }[kind]);
@@ -575,8 +543,8 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
             {L(lang, "賽季倒數與重要日期", "Season Countdown & Key Dates")}
           </h2>
           <p className="mt-3 leading-relaxed text-slate-300">
-            {L(lang, "FIRST 官方日期以官方行事曆為準；隊伍專屬日期（區域賽、營隊）公布後由管理員更新。",
-              "Official FIRST dates follow the FIRST calendar; team dates (regionals, camps) are updated by admins once announced.")}
+            {L(lang, "FIRST 官方日期以官方行事曆為準；隊伍專屬日期（如區域賽）公布後由管理員更新。",
+              "Official FIRST dates follow the FIRST calendar; team dates (such as regionals) are updated by admins once announced.")}
           </p>
         </Reveal>
 
@@ -631,8 +599,8 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
             <h3 className="text-lg font-bold">{L(lang, "7526 隊伍日期", "Team 7526 Dates")}</h3>
             {teamEvents.length === 0 ? (
               <div className="mt-4 rounded-2xl border border-dashed border-white/25 bg-white/[0.04] p-6 text-center">
-                <TentTree className="mx-auto h-8 w-8 text-sky-300" />
-                <p className="mt-3 font-bold">{L(lang, "區域賽／營隊日期公布後更新", "Regional & camp dates will be posted once announced")}</p>
+                <CalendarClock className="mx-auto h-8 w-8 text-sky-300" />
+                <p className="mt-3 font-bold">{L(lang, "區域賽日期公布後更新", "Regional dates will be posted once announced")}</p>
                 <p className="mt-1 text-sm text-slate-300">
                   {L(lang, "日期確定後會在此公布，敬請關注我們的社群。",
                     "Confirmed dates will appear here — follow our social channels for updates.")}
@@ -834,6 +802,10 @@ export default function OfficialSite() {
                 className="rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
                 <a href="#about">{t.heroAbout}</a>
               </Button>
+              <Button asChild size="lg" variant="outline"
+                className="rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                <a href="#sponsors">{t.heroSponsor}</a>
+              </Button>
               <Button asChild size="lg" variant="ghost"
                 className="rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
                 <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />@kskgfrc_7526</a>
@@ -861,8 +833,6 @@ export default function OfficialSite() {
             </div>
           </div>
         </section>
-
-        <SeasonCountdown lang={lang} />
 
         {/* About */}
         <section id="about" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
@@ -1096,88 +1066,28 @@ export default function OfficialSite() {
           </div>
         </section>
 
-        {/* Camp & outreach */}
-        <section id="camp" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
-          <Watermark text="STEM" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+        {/* Outreach */}
+        <section id="outreach" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
+          <Watermark text="OUTREACH" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <div className="grid items-start gap-10 lg:grid-cols-2">
-              <Reveal dir="left">
-                <p className={eyebrowCls}><span className="font-mono text-blue-700/70 dark:text-sky-300/70">{"// "}</span>Camp & Outreach</p>
-                <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.campTitle}</h2>
-                <p className="mt-4 leading-relaxed text-muted-foreground">{t.campDesc1}</p>
-                <p className="mt-3 leading-relaxed text-muted-foreground">{t.campDesc2}</p>
-                <div className="mt-7 flex flex-wrap gap-3">
-                  <Button asChild className={gradBtn}>
-                    <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{t.campAsk}</a>
-                  </Button>
-                  <Button asChild variant="outline" className="rounded-full px-6"><a href="#join">{t.campJoin}</a></Button>
-                </div>
-                <div className="mt-8 rounded-3xl border border-dashed border-blue-700/40 bg-blue-700/5 p-6 dark:bg-sky-400/5">
-                  <p className={chip}>{t.campPlanTag}</p>
-                  <p className="mt-3 leading-relaxed text-muted-foreground">{t.campPlan}</p>
-                </div>
-              </Reveal>
-              <div>
-                <Reveal dir="right">
-                  <h3 className="flex items-center gap-2 text-lg font-black">
-                    <GraduationCap className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.ageTitle}
-                  </h3>
-                </Reveal>
-                <div className="mt-4 grid gap-4">
-                  {t.ageCards.map((item, i) => (
-                    <Reveal key={item.title} delay={i * 110} dir="right">
-                      <Tilt>
-                        <div className="official-card rounded-3xl border bg-card p-6">
-                          <div className="flex items-center gap-3">
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 font-mono text-sm font-black text-white">{i + 1}</span>
-                            <h4 className="font-bold">{item.title}</h4>
-                          </div>
-                          <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
-                        </div>
-                      </Tilt>
-                    </Reveal>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <Reveal className="mt-14">
-              <h3 className="flex items-center gap-2 text-xl font-black tracking-tight">
-                <TentTree className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.campRecordsTitle}
-              </h3>
-            </Reveal>
-            <div className="mt-6 grid gap-6 md:grid-cols-3">
-              {t.campRecords.map((item, i) => (
-                <Reveal key={item.title} delay={i * 110} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
+            <SectionHeading eyebrow="Outreach" title={t.outreachTitle} desc={t.outreachDesc} />
+            <div className="mt-10 grid gap-6 md:grid-cols-2">
+              {t.outreachCards.map((item, i) => (
+                <Reveal key={item.title} delay={i * 110} dir={i ? "right" : "left"}>
                   <Tilt className="h-full">
                     <div className="official-card h-full rounded-3xl border bg-card p-6">
                       <span className={chip}>{item.tag}</span>
-                      <h4 className="mt-3 font-bold">{item.title}</h4>
-                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
+                      <h3 className="mt-3 text-lg font-bold">{item.title}</h3>
+                      <p className="mt-2 leading-relaxed text-muted-foreground">{item.desc}</p>
                     </div>
                   </Tilt>
                 </Reveal>
               ))}
             </div>
-
-            <Reveal className="mt-12">
-              <h3 className="flex items-center gap-2 text-xl font-black tracking-tight">
-                <Megaphone className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.outreachTitle}
-              </h3>
-            </Reveal>
-            <div className="mt-6 grid gap-6 md:grid-cols-2">
-              {t.outreachCards.map((item, i) => (
-                <Reveal key={item.title} delay={i * 110} dir={i ? "right" : "left"}>
-                  <div className="official-card h-full rounded-3xl border bg-card p-6">
-                    <span className={chip}>{item.tag}</span>
-                    <h4 className="mt-3 font-bold">{item.title}</h4>
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
           </div>
         </section>
+
+        <SeasonCountdown lang={lang} />
 
         {/* Sponsors */}
         <section id="sponsors" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
@@ -1307,9 +1217,6 @@ export default function OfficialSite() {
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
                 <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />Facebook「FRC Team7526」</a>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-full px-7">
-                <a href="#camp"><TentTree className="mr-1.5 h-4 w-4" />{t.joinCamp}</a>
               </Button>
             </div>
           </div>

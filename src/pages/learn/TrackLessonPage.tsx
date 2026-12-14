@@ -204,6 +204,11 @@ export default function TrackLessonPage() {
   const onSimPass = (simId: string) => (metrics: SimPassMetrics) => {
     setSimsPassed((prev) => new Set(prev).add(simId));
     setSimMetrics((prev) => ({ ...prev, [simId]: metrics }));
+    // 配套模擬（geometry/signoff 課）通過也記錄進度 metrics，管理員總覽可見；
+    // 主驗收仍以幾何判定/幹部簽核為準，不因模擬通過就直接算過課。
+    if (lesson.acceptance === "geometry" || lesson.acceptance === "signoff") {
+      recordAttempt({ acceptance: lesson.acceptance, simPassed: simId, ...metrics });
+    }
   };
 
   const onStlFile = async (file: File | null) => {
@@ -577,7 +582,7 @@ export default function TrackLessonPage() {
             )}
             {lesson.acceptance !== "sim" && lesson.acceptance !== "quiz" && simIds.length > 0 && (
               <div className="space-y-3 border-t pt-4">
-                <h3 className="text-base font-bold">配套練習模擬器</h3>
+                <h3 className="text-base font-bold">配套模擬器（通過記錄進度）</h3>
                 {renderSims(false)}
               </div>
             )}
