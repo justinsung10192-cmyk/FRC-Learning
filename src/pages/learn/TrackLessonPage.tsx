@@ -436,7 +436,7 @@ export default function TrackLessonPage() {
               : " 這是本主線最後一課。"}
           </p>
         </div>
-        {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
+        {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">進度載入中…</p>}
         {loadError && <LoadError message={loadError} onRetry={() => { setLoadError(""); setLoading(true); reload().catch((err: Error) => setLoadError(err.message || "讀取進度失敗。")).finally(() => setLoading(false)); }} />}
         {recordNotice && <p role="status" className="text-sm font-medium text-green-700 dark:text-green-400">{recordNotice}</p>}
         {recordError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{recordError}</p>}

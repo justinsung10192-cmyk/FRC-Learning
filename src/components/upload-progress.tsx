@@ -63,9 +63,9 @@ export function UploadProgressView({
   const busy = progress.phase !== "done";
 
   return (
-    <div className="space-y-2 rounded-xl border bg-muted/40 p-3" aria-live="polite">
+    <div className="space-y-2 rounded-xl border bg-muted/40 p-3" aria-live="polite" aria-busy={busy}>
       <div className="flex items-center gap-2 text-sm">
-        {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />}
+        {busy && <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-primary" />}
         <span className="min-w-0 flex-1 truncate font-medium">
           {fileName ? `${fileName} · ` : ""}
           {PHASE_LABEL[progress.phase]}

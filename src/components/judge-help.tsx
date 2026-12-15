@@ -230,6 +230,7 @@ export function SolutionUnlock({
           <button
             onClick={load}
             disabled={loading || !unlocked}
+            aria-busy={loading}
             className="min-h-11 rounded-xl border px-3 py-1 text-sm disabled:opacity-50"
           >
             {loading ? "載入中…" : unlocked ? "查看參考解" : "尚未解鎖"}

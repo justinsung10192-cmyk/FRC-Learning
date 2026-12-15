@@ -254,7 +254,7 @@ export default function Whiteboards() {
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || busy) return;
     setBusy(true);
     try {
       await apiPost("/api/whiteboards", {
@@ -547,7 +547,7 @@ export default function Whiteboards() {
         </div>
         {loadError && !loading && <LoadError message={loadError} onRetry={() => void loadBoards()} />}
         {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div role="status" aria-busy="true" aria-label="白板清單載入中" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-40 w-full rounded-2xl" />
           ))}
@@ -671,7 +671,7 @@ export default function Whiteboards() {
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" aria-busy={busy} disabled={busy}>
                 {busy ? "建立中…" : "建立白板"}
               </Button>
             </DialogFooter>

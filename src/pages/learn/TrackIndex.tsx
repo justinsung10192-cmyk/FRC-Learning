@@ -101,7 +101,7 @@ export default function TrackIndex({ track }: { track: TrackId }) {
       </div>
 
       {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
-      {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
+      {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">進度載入中…</p>}
 
       <section className="space-y-3 rounded-2xl border p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -92,7 +92,7 @@ check("驗證邏輯/文案未動",
   && acct.includes("await login(email, password)"));
 check("載入 spinner 裝飾隱藏＋狀態朗讀",
   acct.includes('aria-hidden="true" className="h-8 w-8 animate-spin')
-  && acct.includes('<p role="status" className="text-sm text-muted-foreground">確認登入狀態中…</p>'));
+  && acct.includes('<p role="status" aria-busy="true" className="text-sm text-muted-foreground">確認登入狀態中…</p>'));
 
 console.log(`\n結果：${passed} 通過、${failed} 失敗`);
 process.exit(failed ? 1 : 0);

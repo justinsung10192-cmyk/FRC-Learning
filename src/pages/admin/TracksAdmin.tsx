@@ -200,7 +200,7 @@ export function SignoffReviewAdmin() {
       )}
       {notice && <p role="status" className="text-sm font-medium text-green-700">{notice}</p>}
       {loading && (
-        <div className="space-y-3" aria-label="簽核清單載入中">
+        <div role="status" aria-busy="true" className="space-y-3" aria-label="簽核清單載入中">
           <Skeleton className="h-28 w-full rounded-2xl" />
           <Skeleton className="h-28 w-full rounded-2xl" />
         </div>

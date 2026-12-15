@@ -380,7 +380,7 @@ export default function LearnIndex() {
         </div>
       )}
       {loadError && <LoadError message={loadError} onRetry={() => setReloadKey((k) => k + 1)} />}
-      {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
+      {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">進度載入中…</p>}
 
       <section className="space-y-4 rounded-2xl border p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

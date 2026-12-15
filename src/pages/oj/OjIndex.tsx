@@ -91,8 +91,8 @@ export default function OjIndex() {
 
       {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
       {!problems && !error && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> 載入題庫中…
+        <p role="status" aria-busy="true" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> 載入題庫中…
         </p>
       )}
 

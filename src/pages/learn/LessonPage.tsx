@@ -410,7 +410,7 @@ function JudgeProblemCard({
       </div>
       {loadError && <div className="mt-2"><LoadError message={loadError} onRetry={() => { setLoadError(""); load(); }} /></div>}
       {!problem && !loadError && (
-        <p className="mt-2 text-sm text-muted-foreground">判題題目載入中…</p>
+        <p role="status" aria-busy="true" className="mt-2 text-sm text-muted-foreground">判題題目載入中…</p>
       )}
       {problem && (
         <>

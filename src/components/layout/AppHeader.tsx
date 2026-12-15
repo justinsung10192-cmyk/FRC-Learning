@@ -42,7 +42,7 @@ export function AppHeader() {
 
   async function redeemCode() {
     const trimmed = code.trim();
-    if (!trimmed || !profile) return;
+    if (!trimmed || !profile || codeBusy) return;
     setCodeBusy(true);
     try {
       await apiPost("/api/admin/redeem", { code: trimmed });
@@ -175,7 +175,7 @@ export function AppHeader() {
               >
                 取消
               </Button>
-              <Button type="submit" disabled={codeBusy || !code.trim()}>
+              <Button type="submit" aria-busy={codeBusy} disabled={codeBusy || !code.trim()}>
                 {codeBusy ? "驗證中…" : "確認"}
               </Button>
             </DialogFooter>

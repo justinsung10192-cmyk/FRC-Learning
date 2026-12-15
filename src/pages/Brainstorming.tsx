@@ -175,7 +175,7 @@ export default function Brainstorming() {
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || saving) return;
     setSaving(true);
     try {
       await apiPost("/api/ideas", {
@@ -252,7 +252,7 @@ export default function Brainstorming() {
 
   async function handleCreateThread(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || threadSaving) return;
     setThreadSaving(true);
     try {
       await apiPost("/api/discussions", {
@@ -385,7 +385,7 @@ export default function Brainstorming() {
           </div>
 
           {loading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div role="status" aria-busy="true" aria-label="提案清單載入中" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <Skeleton key={i} className="h-44 w-full rounded-2xl" />
               ))}
@@ -494,7 +494,7 @@ export default function Brainstorming() {
 
         <TabsContent value="threads" className="mt-4 space-y-6">
           {loading ? (
-            <div className="space-y-3">
+            <div role="status" aria-busy="true" aria-label="討論串清單載入中" className="space-y-3">
               {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-24 w-full rounded-2xl" />
               ))}
@@ -591,7 +591,7 @@ export default function Brainstorming() {
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" aria-busy={saving} disabled={saving}>
                 {saving ? "提出中…" : "提出點子"}
               </Button>
             </DialogFooter>
@@ -632,7 +632,7 @@ export default function Brainstorming() {
               <Button type="button" variant="outline" onClick={() => setThreadOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={threadSaving || !threadTitle.trim()}>
+              <Button type="submit" aria-busy={threadSaving} disabled={threadSaving || !threadTitle.trim()}>
                 {threadSaving ? "建立中…" : "建立討論串"}
               </Button>
             </DialogFooter>

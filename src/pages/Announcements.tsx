@@ -73,6 +73,7 @@ export default function Announcements() {
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     try {
       if (editing) {
@@ -279,7 +280,7 @@ export default function Announcements() {
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
-              <Button type="submit" disabled={saving || !title.trim()}>
+              <Button type="submit" aria-busy={saving} disabled={saving || !title.trim()}>
                 {saving ? "儲存中…" : editing ? "儲存" : "發佈"}
               </Button>
             </DialogFooter>

@@ -85,7 +85,7 @@ export default function Attendance() {
 
   async function handleCheckIn(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || checkInBusy) return;
     setCheckInBusy(true);
     try {
       await apiPost("/api/attendance", {
@@ -122,7 +122,7 @@ export default function Attendance() {
 
   async function handleProxy(e: FormEvent) {
     e.preventDefault();
-    if (!profile || !proxyForm.memberId) return;
+    if (!profile || !proxyForm.memberId || proxyBusy) return;
     setProxyBusy(true);
     try {
       await apiPost("/api/attendance", {
@@ -246,7 +246,7 @@ export default function Attendance() {
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
-        <div className="space-y-3">
+        <div role="status" aria-busy="true" aria-label="簽到紀錄載入中" className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-20 w-full rounded-2xl" />
           ))}
@@ -334,7 +334,7 @@ export default function Attendance() {
               <Button type="button" variant="outline" onClick={() => setCheckInOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={checkInBusy}>
+              <Button type="submit" aria-busy={checkInBusy} disabled={checkInBusy}>
                 {checkInBusy ? "簽到中…" : "簽到"}
               </Button>
             </DialogFooter>
@@ -381,7 +381,7 @@ export default function Attendance() {
               <Button type="button" variant="outline" onClick={() => setProxyOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={proxyBusy || !proxyForm.memberId}>
+              <Button type="submit" aria-busy={proxyBusy} disabled={proxyBusy || !proxyForm.memberId}>
                 {proxyBusy ? "簽到中…" : "代為簽到"}
               </Button>
             </DialogFooter>

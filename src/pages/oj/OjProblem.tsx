@@ -156,8 +156,8 @@ export default function OjProblemPage() {
   if (error) return <LoadError message={error} onRetry={() => { setError(""); load(); }} />;
   if (!problem) {
     return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> 載入題目中…
+      <p role="status" aria-busy="true" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> 載入題目中…
       </p>
     );
   }

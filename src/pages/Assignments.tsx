@@ -216,7 +216,7 @@ export default function Assignments() {
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || saving) return;
     setSaving(true);
     try {
       await apiPost("/api/team/assignments", {
@@ -718,7 +718,7 @@ export default function Assignments() {
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" aria-busy={saving} disabled={saving}>
                 {saving ? "發布中…" : "發布作業"}
               </Button>
             </DialogFooter>
@@ -876,7 +876,7 @@ export default function Assignments() {
               >
                 取消
               </Button>
-              <Button type="submit" disabled={submitBusy}>
+              <Button type="submit" aria-busy={submitBusy} disabled={submitBusy}>
                 {submitBusy ? "繳交中…" : "繳交作業"}
               </Button>
             </DialogFooter>
@@ -1078,8 +1078,8 @@ export default function Assignments() {
               </div>
               <div className="max-h-[55vh] overflow-y-auto p-1">
                 {previewLoading ? (
-                  <div className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                  <div role="status" aria-busy="true" className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+                    <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
                     載入中…
                   </div>
                 ) : previewError ? (
@@ -1107,8 +1107,8 @@ export default function Assignments() {
               {!previewPath ? (
                 <p className="text-sm text-muted-foreground">點擊左側檔案以預覽內容</p>
               ) : previewBusy ? (
-                <div className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                <div role="status" aria-busy="true" className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
                   載入中…
                 </div>
               ) : fileError ? (

@@ -136,7 +136,7 @@ export default function AttendanceReport() {
 
       {error && <LoadError message={error} onRetry={() => void load()} />}
       {loading && !report && (
-        <div className="space-y-3" aria-label="出席率報表載入中">
+        <div role="status" aria-busy="true" className="space-y-3" aria-label="出席率報表載入中">
           <Skeleton className="h-40 w-full rounded-2xl" />
           <Skeleton className="h-64 w-full rounded-2xl" />
         </div>

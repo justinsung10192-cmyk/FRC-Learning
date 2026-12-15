@@ -492,7 +492,7 @@ export default function Courses() {
               >
                 取消
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" aria-busy={saving} disabled={saving}>
                 {saving ? "上傳中…" : "新增課程"}
               </Button>
             </DialogFooter>

@@ -316,7 +316,7 @@ export default function TeachingAdmin() {
       {error && <LoadError message={error} onRetry={() => void load()} />}
       {notice && <p role="status" className="rounded-xl border p-3 text-sm">{notice}</p>}
       {loading && profiles.length === 0 && !error && (
-        <p className="text-sm text-muted-foreground" aria-label="管理資料載入中">管理資料載入中…</p>
+        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">管理資料載入中…</p>
       )}
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="教學管理分頁">
@@ -821,7 +821,7 @@ function RobotCourseAdmin() {
           顯示 {visibleStudents.length} / {students.length} 人
         </span>
       </div>
-      {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
+      {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">載入中…</p>}
       {error && <LoadError message={error} onRetry={loadOverview} />}
       {!loading && !error && (
         <div className="overflow-x-auto">
@@ -919,7 +919,7 @@ function RobotCourseAdmin() {
               關閉明細
             </button>
           </div>
-          {detailLoading && <p className="text-sm text-muted-foreground">明細載入中…</p>}
+          {detailLoading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">明細載入中…</p>}
           {detailError && <p role="alert" className="text-sm text-red-600">明細載入失敗：{detailError}。請再點一次學員姓名重試。</p>}
           {detail && (
             <div className="overflow-x-auto">

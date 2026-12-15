@@ -44,7 +44,7 @@ export default function PublicProfilesAdmin() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  if (loading) return <p className="p-6 text-muted-foreground">載入中…</p>;
+  if (loading) return <p role="status" aria-busy="true" className="p-6 text-muted-foreground">載入中…</p>;
   if (error) return <div className="mx-auto w-full max-w-4xl p-4 sm:p-6"><LoadError message={error} onRetry={() => { setLoading(true); void load(); }} /></div>;
 
   return (

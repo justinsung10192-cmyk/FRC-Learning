@@ -43,10 +43,11 @@ export function NotificationBell() {
           variant="ghost"
           size="icon"
           aria-label={unread > 0 ? `通知，${unread} 則未讀` : "通知"}
+          aria-busy={busy}
           className={`relative h-11 w-11 ${subscribed ? "text-primary" : ""}`}
         >
           {busy ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
           ) : subscribed ? (
             <Bell className="h-5 w-5" />
           ) : (

@@ -197,6 +197,7 @@ export default function AdminAccounts() {
   }
   async function saveCustomTeamKey(e: FormEvent) {
     e.preventDefault();
+    if (teamKeyBusy) return;
     if (customKey.trim().length < 10) { toast.error("金鑰至少需要 10 個字"); return; }
     setTeamKeyBusy(true);
     try {
@@ -228,8 +229,8 @@ export default function AdminAccounts() {
 
   if (loading || !profile) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <div role="status" aria-busy="true" aria-label="帳號資料載入中" className="flex h-64 items-center justify-center">
+        <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -309,7 +310,7 @@ export default function AdminAccounts() {
 
   async function sendPush(e: FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || sending) return;
     setSending(true);
     try {
       const data = await apiPost<{
@@ -341,6 +342,7 @@ export default function AdminAccounts() {
 
   async function saveAdminCode(e: FormEvent) {
     e.preventDefault();
+    if (adminCodeBusy) return;
     if (!adminCode.trim()) {
       toast.error("請輸入授權代碼");
       return;
@@ -434,8 +436,8 @@ export default function AdminAccounts() {
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {loadingUsers ? (
-            <div className="flex h-40 items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            <div role="status" aria-busy="true" aria-label="成員清單載入中" className="flex h-40 items-center justify-center">
+              <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : (
             <Table>
@@ -610,7 +612,7 @@ export default function AdminAccounts() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <code className="rounded-xl bg-muted px-4 py-2 font-mono text-lg font-bold tracking-wider">
+            <code role={teamKey ? undefined : "status"} aria-busy={!teamKey || undefined} className="rounded-xl bg-muted px-4 py-2 font-mono text-lg font-bold tracking-wider">
               {teamKey ?? "讀取中…"}
             </code>
             <Button
@@ -642,7 +644,7 @@ export default function AdminAccounts() {
               onChange={(e) => setCustomKey(e.target.value)}
               className="flex-1 rounded-xl"
             />
-            <Button type="submit" variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
+            <Button type="submit" aria-busy={teamKeyBusy} variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
               {teamKeyBusy ? "處理中…" : "改用自訂金鑰"}
             </Button>
           </form>
@@ -667,7 +669,7 @@ export default function AdminAccounts() {
               onChange={(e) => setAdminCode(e.target.value)}
               className="flex-1 rounded-xl"
             />
-            <Button type="submit" disabled={adminCodeBusy || adminCode.trim().length < 12} className="rounded-xl">
+            <Button type="submit" aria-busy={adminCodeBusy} disabled={adminCodeBusy || adminCode.trim().length < 12} className="rounded-xl">
               {adminCodeBusy ? "儲存中…" : "儲存授權代碼"}
             </Button>
           </form>
@@ -714,7 +716,7 @@ export default function AdminAccounts() {
                 className="rounded-xl"
               />
             </div>
-            <Button type="submit" disabled={sending || !title.trim()}>
+            <Button type="submit" aria-busy={sending} disabled={sending || !title.trim()}>
               {sending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               <Send className="mr-2 h-4 w-4" />
               發送通知
@@ -746,7 +748,7 @@ export default function AdminAccounts() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setResetTarget(null)}>取消</Button>
-              <Button type="submit" disabled={resetBusy || resetPassword.length < 8}>
+              <Button type="submit" aria-busy={resetBusy} disabled={resetBusy || resetPassword.length < 8}>
                 {resetBusy ? "重設中…" : "確認重設"}
               </Button>
             </DialogFooter>

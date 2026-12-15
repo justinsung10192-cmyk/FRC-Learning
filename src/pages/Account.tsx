@@ -96,7 +96,7 @@ export default function Account() {
 
   async function handleMemberSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || savingMember) return;
     setSavingMember(true);
     setMemberError(null);
     try {
@@ -116,6 +116,7 @@ export default function Account() {
 
   async function handleNameSubmit(e: FormEvent) {
     e.preventDefault();
+    if (savingName) return;
     if (!displayName.trim()) { setNameError("姓名不可空白"); return; }
     setSavingName(true);
     setNameError(null);
@@ -132,6 +133,7 @@ export default function Account() {
 
   async function handlePasswordSubmit(e: FormEvent) {
     e.preventDefault();
+    if (savingPassword) return;
     if (newPassword.length < 8) { setPasswordError("新密碼至少需要 8 個字"); return; }
     if (newPassword !== newPassword2) { setPasswordError("兩次輸入的新密碼不一致"); return; }
     setSavingPassword(true);
@@ -170,7 +172,7 @@ export default function Account() {
           <Card className="rounded-2xl">
             <CardContent className="flex flex-col items-center gap-3 p-8">
               <div aria-hidden="true" className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              <p role="status" className="text-sm text-muted-foreground">確認登入狀態中…</p>
+              <p role="status" aria-busy="true" className="text-sm text-muted-foreground">確認登入狀態中…</p>
             </CardContent>
           </Card>
         ) : (
@@ -267,7 +269,7 @@ export default function Account() {
                       className="rounded-xl" />
                   </div>
                   {nameError && <p id="account-name-error" role="alert" className="text-sm text-destructive">{nameError}</p>}
-                  <Button type="submit" className="w-full rounded-xl"
+                  <Button type="submit" aria-busy={savingName} className="w-full rounded-xl"
                     disabled={savingName || !displayName.trim() || displayName.trim() === (profile.name ?? "")}>
                     {savingName ? "儲存中…" : "儲存姓名"}
                   </Button>
@@ -307,7 +309,7 @@ export default function Account() {
                     />
                   </div>
                   {memberError && <p id="account-member-error" role="alert" className="text-sm text-destructive">{memberError}</p>}
-                  <Button type="submit" className="w-full rounded-xl" disabled={savingMember}>
+                  <Button type="submit" aria-busy={savingMember} className="w-full rounded-xl" disabled={savingMember}>
                     {savingMember ? "儲存中…" : "儲存學號與頭像"}
                   </Button>
                 </form>
@@ -325,7 +327,7 @@ export default function Account() {
                 {publicProfile
                   ? <PublicProfileEditor initial={publicProfile} nameLabel="公開顯示名稱"
                       onSave={async (p) => { await saveMyPublicProfile(p); setPublicProfile(p); }} />
-                  : <p className="text-sm text-muted-foreground">載入中…</p>}
+                  : <p role="status" aria-busy="true" className="text-sm text-muted-foreground">載入中…</p>}
               </CardContent>
             </Card>
             <Card className="rounded-2xl">
@@ -362,7 +364,7 @@ export default function Account() {
                       className="rounded-xl" />
                   </div>
                   {passwordError && <p id="account-password-change-error" role="alert" className="text-sm text-destructive">{passwordError}</p>}
-                  <Button type="submit" className="w-full rounded-xl"
+                  <Button type="submit" aria-busy={savingPassword} className="w-full rounded-xl"
                     disabled={savingPassword || !currentPassword || !newPassword || !newPassword2}>
                     {savingPassword ? "變更中…" : "變更密碼"}
                   </Button>
@@ -425,7 +427,7 @@ export default function Account() {
                   </div>
                 )}
                 {error && <p id="account-auth-error" role="alert" className="text-sm text-destructive">{error}</p>}
-                <Button type="submit" className="w-full rounded-xl" disabled={busy}>
+                <Button type="submit" aria-busy={busy} className="w-full rounded-xl" disabled={busy}>
                   <LogIn className="mr-2 h-4 w-4" />
                   {busy ? "處理中…" : mode === "login" ? "登入" : "完成註冊"}
                 </Button>

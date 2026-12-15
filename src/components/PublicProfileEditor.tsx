@@ -44,6 +44,7 @@ export default function PublicProfileEditor({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (showEnrollmentYear && form.enrollmentYear !== null &&
         (!Number.isInteger(form.enrollmentYear) || form.enrollmentYear < 2015 || form.enrollmentYear > 2035)) {
       setError("入學年份請填 2015–2035 的整數年份，或留空。");
@@ -161,7 +162,7 @@ export default function PublicProfileEditor({
       </div>
 
       {error && <p id={`${uid}-error`} role="alert" className="text-sm font-medium text-destructive">{error}</p>}
-      <Button type="submit" disabled={busy} className="w-fit">{busy ? "儲存中…" : "儲存公開資料"}</Button>
+      <Button type="submit" aria-busy={busy} disabled={busy} className="w-fit">{busy ? "儲存中…" : "儲存公開資料"}</Button>
     </form>
   );
 }

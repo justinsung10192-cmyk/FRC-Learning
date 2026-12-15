@@ -123,7 +123,7 @@ export default function Index() {
       )}
 
       {/* 統計卡片 */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div role={loading ? "status" : undefined} aria-busy={loading || undefined} aria-label={loading ? "統計載入中" : undefined} className="grid gap-4 sm:grid-cols-3">
         {loading ? (
           Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-28 rounded-2xl" />

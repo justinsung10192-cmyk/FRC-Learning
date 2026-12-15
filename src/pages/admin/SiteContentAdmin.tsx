@@ -1639,7 +1639,7 @@ export default function SiteContentAdmin() {
               <div style={previewWidth === "desktop"
                 ? { width: 1100, zoom: 0.4 } as React.CSSProperties
                 : { width: 390, maxWidth: "100%", margin: "0 auto" }}>
-                <Suspense fallback={<p className="p-6 text-sm">預覽載入中…</p>}>
+                <Suspense fallback={<p role="status" aria-busy="true" className="p-6 text-sm">預覽載入中…</p>}>
                   <OfficialSitePreview previewContent={content} previewLang={previewLang} />
                 </Suspense>
               </div>
@@ -1688,7 +1688,7 @@ export default function SiteContentAdmin() {
             <div style={previewWidth === "mobile"
               ? { width: 390, maxWidth: "100%", margin: "0 auto" }
               : { width: "100%" }}>
-              <Suspense fallback={<p className="p-6 text-sm">預覽載入中…</p>}>
+              <Suspense fallback={<p role="status" aria-busy="true" className="p-6 text-sm">預覽載入中…</p>}>
                 <OfficialSitePreview previewContent={content} previewLang={previewLang} />
               </Suspense>
             </div>

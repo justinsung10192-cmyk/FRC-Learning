@@ -123,7 +123,7 @@ export default function Meetings() {
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || saving) return;
     setSaving(true);
 
     const attendees = form.attendees
@@ -549,7 +549,7 @@ export default function Meetings() {
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" aria-busy={saving} disabled={saving}>
                 {saving ? "儲存中…" : editing ? "儲存變更" : "建立會議"}
               </Button>
             </DialogFooter>
