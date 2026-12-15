@@ -79,6 +79,7 @@ export default function Account() {
         if (!name.trim()) throw new Error("請輸入姓名");
         if (password.length < 8) throw new Error("密碼至少需要 8 個字");
         if (password !== password2) throw new Error("兩次輸入的密碼不一致");
+        if (!teamKey.trim()) throw new Error("請輸入加入金鑰（向管理者取得）");
         await register(email, name, password, teamKey);
         toast.success("註冊完成，已登入");
       }
@@ -398,8 +399,8 @@ export default function Account() {
                 )}
                 {mode === "register" && (
                   <div className="space-y-2">
-                    <Label htmlFor="account-team-key">加入金鑰</Label>
-                    <Input id="account-team-key" placeholder="向管理者取得的團隊金鑰" value={teamKey}
+                    <Label htmlFor="account-team-key">加入金鑰（必填，向管理者取得）</Label>
+                    <Input id="account-team-key" required placeholder="輸入團隊加入金鑰" value={teamKey}
                       onChange={(e) => setTeamKey(e.target.value)} className="rounded-xl" autoComplete="off" />
                   </div>
                 )}
