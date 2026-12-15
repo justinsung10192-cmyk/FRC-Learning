@@ -236,7 +236,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         );
       })}
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={submit}
           className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
         >
@@ -248,7 +248,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
           </span>
         )}
         {submitted && (
-          <button
+          <button type="button"
             onClick={() => {
               setAnswers({});
               setSubmitted(false);
@@ -447,7 +447,7 @@ function JudgeProblemCard({
         <CodeEditor value={code} onChange={onCodeChange} onSubmit={() => void submit()} rows={12} label={`判題程式 ${problemId}`} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={submit}
           disabled={judging || !problem}
           className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
@@ -455,7 +455,7 @@ function JudgeProblemCard({
           {judging ? "判題中（約 5–15 秒）…" : "送出判題"}
         </button>
         <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
-        <button
+        <button type="button"
           onClick={() => {
             if (window.confirm("還原範本會清掉這題目前的程式（草稿也會清除），確定嗎？")) {
               clearDraft(`judge:${problemId}`, profileId);
@@ -1042,7 +1042,7 @@ function SimTaskSection({
       />
       {result && trajectory.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <button type="button"
             onClick={() => {
               if (!playing && replayIndex >= trajectory.length - 1) {
                 setReplayIndex(0);
@@ -1086,24 +1086,24 @@ function SimTaskSection({
         onSubmit={() => void run()}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={run}
           disabled={running}
           className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {running ? "驗收中…" : "送出驗收"}
         </button>
-        <button
+        <button type="button"
           onClick={stop}
           disabled={!running}
           className="min-h-11 rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
         >
           停止
         </button>
-        <button onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
+        <button type="button" onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
           重置結果
         </button>
-        <button
+        <button type="button"
           onClick={() => {
             if (window.confirm("還原範本會清掉目前編輯的程式（草稿也會清除），確定嗎？")) {
               codeDirtyRef.current = true;
@@ -1344,7 +1344,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
           </div>
         );
       })()}
-      <button
+      <button type="button"
         onClick={download}
         disabled={busy}
         className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"

@@ -909,7 +909,7 @@ function RobotCourseAdmin() {
             <h3 className="font-bold">
               {selected.name} 的逐課明細（完成 {selected.completedLessons} / {totalLessons} 課）
             </h3>
-            <button
+            <button type="button"
               onClick={() => {
                 setSelected(null);
                 setDetail(null);
