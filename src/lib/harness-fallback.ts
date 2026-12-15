@@ -926,7 +926,7 @@ function createStudentRuntime(): any {
     },
     setDefaultCommand: function (sub, cmd) {
       if (cmd && !cmd.getRequirements().has(sub)) {
-        throw new Error("Default command must require its subsystem");
+        throw new Error("預設指令必須把該子系統加入 requirements：請在指令建構子裡呼叫 addRequirements(子系統) 後再執行。");
       }
       if (!cmd) this.defaults.delete(sub);
       else this.defaults.set(sub, cmd);
@@ -1709,7 +1709,7 @@ function createStudentRuntime(): any {
       return snapshot();
     },
     tick: function (worldState) {
-      if (!instance) throw new Error("程式尚未初始化");
+      if (!instance) throw new Error("程式尚未初始化，請重新執行驗收。");
       applyWorld(worldState);
       scheduler.run();
       return snapshot();
@@ -2616,7 +2616,7 @@ export async function runHarnessFallback(
   options?: { signal?: AbortSignal; reason?: string },
 ): Promise<SimRunResult> {
   if (typeof Worker === "undefined" || typeof Blob === "undefined") {
-    throw new Error("備援執行需要瀏覽器 Web Worker 環境。");
+    throw new Error("這個瀏覽器不支援背景執行程式，請改用最新版 Chrome、Edge 或 Safari 再試。");
   }
   return runWithAdapter(
     task,

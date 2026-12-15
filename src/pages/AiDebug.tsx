@@ -114,7 +114,18 @@ export default function AiDebug() {
           ],
         }),
       });
-      if (!res.ok) throw new Error("API 回應 " + res.status);
+      if (!res.ok) {
+        const hint = res.status === 401 || res.status === 403
+          ? "Key 可能不正確或沒有權限，請檢查 Key 後再試"
+          : res.status === 404
+            ? "端點或模型名稱可能不正確，請檢查後再試"
+            : res.status === 429
+              ? "請求太頻繁或額度用完，請稍後再試或檢查服務商額度"
+              : res.status >= 500
+                ? "AI 服務商暫時異常，請稍後再試"
+                : "請檢查端點、模型與 Key 後再試";
+        throw new Error("AI 服務回應異常（狀態碼 " + res.status + "）：" + hint + "。");
+      }
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
       setAnswer(data.choices?.[0]?.message?.content || "沒有收到回應，請檢查端點與 Key 是否正確。");
     } catch (err) {

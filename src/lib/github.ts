@@ -78,7 +78,7 @@ export async function listBranches(repo: string): Promise<string[]> {
   const res = await fetch(
     `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/branches?per_page=100`,
   );
-  if (!res.ok) throw new Error(`取得分支失敗（HTTP ${res.status}）`);
+  if (!res.ok) throw new Error(`取得分支失敗（HTTP ${res.status}），請確認儲存庫存在且為公開，或稍後再試。`);
   const data = (await res.json()) as { name: string }[];
   return data.map((b) => b.name);
 }
@@ -91,7 +91,7 @@ export async function listRepoFiles(repo: string, branch: string): Promise<RepoF
       branch,
     )}?recursive=1`,
   );
-  if (!res.ok) throw new Error(`取得檔案列表失敗（HTTP ${res.status}）`);
+  if (!res.ok) throw new Error(`取得檔案列表失敗（HTTP ${res.status}），請確認儲存庫與分支正確，或稍後再試。`);
   const data = (await res.json()) as {
     truncated?: boolean;
     tree?: { path: string; type: string; size?: number }[];
@@ -113,9 +113,9 @@ export async function fetchFileText(repo: string, branch: string, path: string):
       path,
     )}?ref=${encodeURIComponent(branch)}`,
   );
-  if (!res.ok) throw new Error(`讀取檔案失敗（HTTP ${res.status}）`);
+  if (!res.ok) throw new Error(`讀取檔案失敗（HTTP ${res.status}），請確認檔案路徑正確，或稍後再試。`);
   const data = (await res.json()) as { encoding?: string; content?: string };
-  if (data.encoding !== "base64" || !data.content) throw new Error("無法解析此檔案的內容");
+  if (data.encoding !== "base64" || !data.content) throw new Error("無法解析此檔案的內容，請確認檔案不是空的，或改在 GitHub 上開啟查看。");
   const bytes = Uint8Array.from(atob(data.content.replace(/\n/g, "")), (c) => c.charCodeAt(0));
   return new TextDecoder("utf-8").decode(bytes);
 }
@@ -133,7 +133,7 @@ export async function fetchFileBlobUrl(
     )}?ref=${encodeURIComponent(branch)}`,
     { headers: { Accept: "application/vnd.github.raw" } },
   );
-  if (!res.ok) throw new Error(`讀取檔案失敗（HTTP ${res.status}）`);
+  if (!res.ok) throw new Error(`讀取檔案失敗（HTTP ${res.status}），請確認檔案路徑正確，或稍後再試。`);
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }

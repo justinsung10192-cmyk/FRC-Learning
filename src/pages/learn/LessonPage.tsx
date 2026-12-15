@@ -157,7 +157,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
       // 不傳 completed，避免覆蓋驗收完成狀態（worker 未傳欄位保留原值）。
       await apiPost("/api/progress", { lessonId: lesson.id, profileId, quizScore: s });
     } catch (err) {
-      setError("成績已算出，但寫入後端失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setError("成績已算出，但沒能儲存到你的帳號：" + (err instanceof Error ? err.message.replace(/。$/, "") : "未知錯誤") + "。請檢查網路後再按一次送出。");
     }
   };
 
@@ -1290,7 +1290,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
       setDoneCount(WPILIB_LESSON_ORDER.filter((id) => codes[id]).length);
       downloadWpilibProject(codes, studentName);
     } catch (err) {
-      setError("匯出失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setError("匯出失敗：" + (err instanceof Error ? err.message.replace(/。$/, "") : "未知錯誤") + "。請檢查網路後稍後再試。");
     } finally {
       setBusy(false);
     }

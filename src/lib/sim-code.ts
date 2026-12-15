@@ -171,7 +171,7 @@ self.onmessage = function (e) {
       student = factory();
       self.postMessage({ type: "ready" });
     } else if (msg.type === "tick") {
-      if (!student) throw new Error("程式尚未初始化");
+      if (!student) throw new Error("程式尚未初始化，請重新執行。");
       const value = student.calculate.apply(null, msg.inputs);
       const rawFields = student.snapshot();
       const fields = {};

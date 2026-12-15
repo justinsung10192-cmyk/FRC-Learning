@@ -284,7 +284,7 @@ export function startDriveUpload(
   async function createSession(): Promise<string> {
     try {
       const data = await deps.createSession(file);
-      if (!data?.sessionUrl) throw new Error("未取得上傳工作階段");
+      if (!data?.sessionUrl) throw new Error("上傳準備失敗，請檢查網路後重新上傳。");
       return data.sessionUrl;
     } catch (err) {
       if (isNotConfiguredError(err)) {
@@ -420,7 +420,7 @@ export function startDriveUpload(
         ? err
         : new Error("檔案已上傳，但完成處理失敗，請稍後再試。");
     }
-    if (!result?.id) throw new Error("上傳失敗：未取得 Google Drive 檔案 ID");
+    if (!result?.id) throw new Error("上傳失敗：未取得 Google Drive 檔案 ID，請重新上傳。");
     emit("done", total);
     return result;
 

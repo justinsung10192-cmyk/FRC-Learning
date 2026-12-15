@@ -44,7 +44,7 @@ export function LoadError({
     >
       <p className="flex min-w-0 items-start gap-2 text-sm text-destructive">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        <span>載入失敗：{message}。這不是「沒有資料」，請檢查網路後重試。</span>
+        <span>載入失敗：{message.replace(/[。．.]+$/, "")}。這不是「沒有資料」，請檢查網路後重試。</span>
       </p>
       <button
         type="button"
