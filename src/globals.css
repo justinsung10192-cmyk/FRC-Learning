@@ -30,7 +30,8 @@
 
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
-    --ring: 221 100% 70%;
+    /* 焦點環：70% 明度對白底對比僅約 2.8:1，60% 約 4.2:1（對深色底約 4.9:1），鍵盤焦點才看得清 */
+    --ring: 221 100% 60%;
 
     --radius: 0.5rem;
 
@@ -107,10 +108,20 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* 鍵盤操作焦點全站可見（滑鼠點擊不顯示，避免干擾） */
+  /* 鍵盤操作焦點全站可見（滑鼠點擊不顯示，避免干擾）。
+     自訂 <button>/<a>/可互動元素只要沒有 outline-none 就自動有焦點環；
+     ui 元件自帶 focus-visible:ring 時其 outline-none 會蓋掉這裡，不會雙環。 */
   :focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
+  }
+
+  /* Windows 高對比模式：焦點環改用系統 Highlight 色，避免自訂色被強制配色吃掉 */
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 
   ::selection {

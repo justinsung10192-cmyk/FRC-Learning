@@ -36,6 +36,7 @@ import {
 import { SignoffForm, SignoffStatusCard } from "./SignoffForm";
 import { LoadError } from "@/components/page-header";
 import { geometryNextSteps, quizGap } from "@/lib/track-model";
+import { nextRadioIndex, QUIZ_KEYBOARD_HINT } from "@/lib/quiz-keyboard";
 
 export default function TrackLessonPage() {
   const params = useParams<{ track: string; lessonId: string }>();
@@ -286,6 +287,7 @@ export default function TrackLessonPage() {
               ? "本課測驗必須全部答對才通過（安全課規定），答錯可看解析後重答。"
               : "測驗達 80% 通過，答錯可看解析後重答。"
             : "自我檢測（不計入本課驗收）：答完看解析確認觀念。"}
+          {QUIZ_KEYBOARD_HINT}
         </p>
         {lesson.quiz.map((question, qi) => (
           <fieldset key={qi} className="space-y-2 rounded-xl border p-3">
@@ -301,7 +303,7 @@ export default function TrackLessonPage() {
               {question.options.map((option, oi) => (
                 <label
                   key={oi}
-                  className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
+                  className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background ${
                     quizAnswers[qi] === oi ? "border-blue-600 bg-blue-50 dark:bg-blue-950" : ""
                   } ${quizResult && oi === question.answer ? "border-green-500 bg-green-50 dark:bg-green-950" : ""}`}
                 >
@@ -316,6 +318,24 @@ export default function TrackLessonPage() {
                         return next;
                       })
                     }
+                    onKeyDown={(e) => {
+                      // 方向鍵原生 radio 已支援（焦點＋選取同步）；只補 Home/End 跳首尾
+                      if (e.key !== "Home" && e.key !== "End") return;
+                      const next = nextRadioIndex(e.key, oi, question.options.length);
+                      if (next == null) return;
+                      e.preventDefault();
+                      setQuizAnswers((prev) => {
+                        const arr = [...prev];
+                        arr[qi] = next;
+                        return arr;
+                      });
+                      const group = e.currentTarget.closest("fieldset");
+                      group
+                        ?.querySelectorAll<HTMLInputElement>(
+                          `input[type="radio"][name="quiz-${lesson.id}-${qi}"]`,
+                        )
+                        [next]?.focus();
+                    }}
                     className="h-5 w-5 shrink-0"
                   />
                   {option}

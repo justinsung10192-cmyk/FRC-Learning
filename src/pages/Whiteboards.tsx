@@ -511,7 +511,7 @@ export default function Whiteboards() {
                   placeholder="輸入內容…"
                   disabled={!canEdit}
                   onChange={(e) => updateNoteText(note.id, e.target.value)}
-                  className="flex-1 w-full resize-none bg-transparent px-2 pb-2 text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400"
+                  className="flex-1 w-full resize-none rounded bg-transparent px-2 pb-2 text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 />
               </div>
             ))}

@@ -29,6 +29,7 @@ import {
   type RobotCodeRecord,
 } from "../../lib/robot-code-api";
 import { explainBehaviorFailure, exportReadiness, scoreQuiz } from "../../lib/teaching";
+import { nextRadioIndex, QUIZ_KEYBOARD_HINT, radioTabIndex } from "../../lib/quiz-keyboard";
 import {
   AiDebugLink,
   ErrorExplanationBox,
@@ -110,6 +111,8 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState<number | null>(null);
   const [error, setError] = useState("");
+  // 方向鍵切換選項時把焦點一起移過去（radiogroup 慣例：焦點與選取同步）
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
   const quiz = lesson.quiz || [];
 
   useEffect(() => {
@@ -174,10 +177,14 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         const chosen = answers[qi];
         return (
           <div key={qi} className="space-y-2 border-b pb-3 last:border-0">
-            <p className="text-sm font-medium">
+            <p id={`quiz-q-${lesson.id}-${qi}`} className="text-sm font-medium">
               Q{qi + 1}. {q.question}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div
+              role="radiogroup"
+              aria-labelledby={`quiz-q-${lesson.id}-${qi}`}
+              className="flex flex-wrap gap-2"
+            >
               {q.options.map((opt, oi) => {
                 const isCorrect = submitted && oi === q.answerIndex;
                 const isWrong = submitted && oi === chosen && oi !== q.answerIndex;
@@ -185,8 +192,23 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
                 return (
                   <button
                     key={oi}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen === oi}
+                    tabIndex={radioTabIndex(oi, chosen)}
+                    ref={(el) => {
+                      if (el) optionRefs.current.set(`${qi}-${oi}`, el);
+                      else optionRefs.current.delete(`${qi}-${oi}`);
+                    }}
                     disabled={submitted}
                     onClick={() => setAnswers((prev) => ({ ...prev, [qi]: oi }))}
+                    onKeyDown={(e) => {
+                      const next = nextRadioIndex(e.key, oi, q.options.length);
+                      if (next == null || submitted) return;
+                      e.preventDefault();
+                      setAnswers((prev) => ({ ...prev, [qi]: next }));
+                      optionRefs.current.get(`${qi}-${next}`)?.focus();
+                    }}
                     className={`min-h-11 rounded-xl border px-3 py-1.5 text-sm ${
                       isCorrect
                         ? "border-green-600 bg-green-100 text-green-800"
@@ -239,7 +261,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        測驗是選做練習，不影響本課驗收完成；答錯可以按「重新作答」再試，成績以最後一次送出為準。
+        測驗是選做練習，不影響本課驗收完成；答錯可以按「重新作答」再試，成績以最後一次送出為準。{QUIZ_KEYBOARD_HINT}
       </p>
       {error && <p className="text-sm text-amber-700">{error}</p>}
     </section>
