@@ -737,9 +737,11 @@ export default function AdminAccounts() {
               <Label htmlFor="reset-password">新密碼</Label>
               <Input id="reset-password" type="password" required minLength={8}
                 autoComplete="new-password" value={resetPassword}
+                {...(resetPassword.length > 0 && resetPassword.length < 8
+                  ? { "aria-invalid": true, "aria-describedby": "reset-password-error" } : {})}
                 onChange={(e) => setResetPassword(e.target.value)} className="rounded-xl" />
               {resetPassword.length > 0 && resetPassword.length < 8 && (
-                <p className="text-sm text-destructive">密碼至少需要 8 個字（目前 {resetPassword.length} 個）。</p>
+                <p id="reset-password-error" className="text-sm text-destructive">密碼至少需要 8 個字（目前 {resetPassword.length} 個）。</p>
               )}
             </div>
             <DialogFooter>

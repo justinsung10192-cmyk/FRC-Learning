@@ -9,6 +9,7 @@ import {
 import { OFFICIAL_SEASON_EVENTS } from "@/lib/season";
 import { EmptyState, LoadError, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { multiFieldErrorProps, seasonCalendarFirstInvalid } from "@/lib/form-errors";
 
 export function BadgesAdmin() {
   const [data, setData] = useState<LeaderboardData | null>(null);
@@ -129,14 +130,13 @@ export function SeasonCalendarAdmin() {
   const update = (idx: number, patch: Partial<SeasonTeamEvent>) =>
     setEvents((prev) => prev.map((e, i) => (i === idx ? { ...e, ...patch } : e)));
 
-  const validationError = (() => {
-    for (const [i, e] of events.entries()) {
-      if (!e.titleZh.trim()) return `第 ${i + 1} 筆日期缺少中文標題，請填寫後再儲存。`;
-      if (!e.date) return `第 ${i + 1} 筆「${e.titleZh}」缺少開始日，請選擇日期後再儲存。`;
-      if (e.endDate && e.endDate < e.date) return `第 ${i + 1} 筆「${e.titleZh}」結束日早於開始日，請調整。`;
-    }
-    return "";
-  })();
+  const firstInvalid = seasonCalendarFirstInvalid(events);
+  const validationError = !firstInvalid ? ""
+    : firstInvalid.reason === "title"
+      ? `第 ${firstInvalid.index + 1} 筆日期缺少中文標題，請填寫後再儲存。`
+      : firstInvalid.reason === "date"
+        ? `第 ${firstInvalid.index + 1} 筆「${events[firstInvalid.index].titleZh}」缺少開始日，請選擇日期後再儲存。`
+        : `第 ${firstInvalid.index + 1} 筆「${events[firstInvalid.index].titleZh}」結束日早於開始日，請調整。`;
 
   const save = async () => {
     if (saving || validationError) return;
@@ -177,7 +177,8 @@ export function SeasonCalendarAdmin() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
               標題（中文，必填）
-              <input value={e.titleZh} onChange={(ev) => update(idx, { titleZh: ev.target.value })}
+              <input id={`season-event-${idx}-title-zh`} value={e.titleZh} onChange={(ev) => update(idx, { titleZh: ev.target.value })}
+                {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-title-zh`, firstInvalid?.fieldIds ?? [])}
                 placeholder="例如：2027 New Taipei City Regional"
                 className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
             </label>
@@ -198,12 +199,14 @@ export function SeasonCalendarAdmin() {
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm font-medium">
                 開始日（必填）
-                <input type="date" value={e.date} onChange={(ev) => update(idx, { date: ev.target.value })}
+                <input id={`season-event-${idx}-date`} type="date" value={e.date} onChange={(ev) => update(idx, { date: ev.target.value })}
+                  {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-date`, firstInvalid?.fieldIds ?? [])}
                   className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
               </label>
               <label className="text-sm font-medium">
                 結束日（選填）
-                <input type="date" value={e.endDate || ""}
+                <input id={`season-event-${idx}-end-date`} type="date" value={e.endDate || ""}
+                  {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-end-date`, firstInvalid?.fieldIds ?? [])}
                   onChange={(ev) => update(idx, { endDate: ev.target.value || null })}
                   className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
               </label>
@@ -236,7 +239,7 @@ export function SeasonCalendarAdmin() {
           className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {saving ? "儲存中…" : "儲存並發布到官網"}
         </button>
-        {validationError && <p role="alert" className="w-full text-sm text-destructive">{validationError}</p>}
+        {validationError && <p id="season-calendar-validation-error" role="alert" className="w-full text-sm text-destructive">{validationError}</p>}
       </div>
     </section>
   );

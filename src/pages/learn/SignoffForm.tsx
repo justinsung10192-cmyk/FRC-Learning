@@ -1,7 +1,7 @@
 // 幹部簽核提交表單（2026-12-14）：說明文字 + 選用檔案（走既有 Google Drive
 // 分段上傳元件 upload-progress / drive-upload）或貼上 https 連結。
 // 同課已有 pending 時後端更新該筆；退回後可修改重交。
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { apiPost } from "@/lib/api";
 import {
   startDriveUpload,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/tracks-api";
 import { signoffReadiness } from "@/lib/track-model";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
+import { fieldErrorProps, signoffErrorFieldSuffix } from "@/lib/form-errors";
 
 export function SignoffStatusCard({ submission }: { submission: SignoffSubmission }) {
   const styles = {
@@ -106,6 +107,9 @@ export function SignoffForm({
     attachmentOpenable: false,
   });
   const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const errorSuffix = signoffErrorFieldSuffix(error);
+  const errorFieldId = errorSuffix ? `${uid}-${errorSuffix}` : null;
   // 已上傳成功的檔案快取：簽核 POST 失敗重試時不重傳整檔（避免 Drive 重複檔）。
   const uploadedRef = useRef<{ file: File; url: string; name: string } | null>(null);
 
@@ -234,6 +238,8 @@ export function SignoffForm({
       <label className="block text-sm font-medium">
         附上檔案（選用，照片/截圖/STL/STEP 等，上傳至隊上 Google Drive）
         <input
+          id={`${uid}-file`}
+          {...fieldErrorProps(error, `${uid}-error`, `${uid}-file`, errorFieldId)}
           type="file"
           onChange={(e) => { uploadedRef.current = null; setFile(e.target.files?.[0] ?? null); }}
           className="mt-1 block w-full text-sm font-normal"
@@ -243,6 +249,8 @@ export function SignoffForm({
       <label className="block text-sm font-medium">
         或貼上檔案連結（選用，https）
         <input
+          id={`${uid}-link`}
+          {...fieldErrorProps(error, `${uid}-error`, `${uid}-link`, errorFieldId)}
           type="url"
           value={link}
           onChange={(e) => setLink(e.target.value)}
@@ -294,8 +302,8 @@ export function SignoffForm({
           );
         })}
       </fieldset>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {notice && <p className="text-sm font-medium text-green-700">{notice}</p>}
+      {error && <p id={`${uid}-error`} role="alert" className="text-sm text-red-600">{error}</p>}
+      {notice && <p role="status" className="text-sm font-medium text-green-700">{notice}</p>}
       <button
         type="button"
         disabled={busy || !readiness.canSubmit}

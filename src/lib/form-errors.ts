@@ -50,3 +50,67 @@ export function fieldErrorProps(
   if (!message || invalidFieldId !== fieldId) return {};
   return { "aria-invalid": true, "aria-describedby": errorId };
 }
+
+/** 多欄位版 fieldErrorProps：錯誤同時牽涉多欄（如日期區間）時用。 */
+export function multiFieldErrorProps(
+  message: string | null,
+  errorId: string,
+  fieldId: string,
+  invalidFieldIds: readonly string[],
+): { "aria-invalid"?: true; "aria-describedby"?: string } {
+  if (!message || !invalidFieldIds.includes(fieldId)) return {};
+  return { "aria-invalid": true, "aria-describedby": errorId };
+}
+
+/**
+ * 出席率報表日期區間：缺哪欄掛哪欄；起始日晚於結束日是兩欄的
+ * 關係錯誤，兩欄都掛。欄位 id 對應 AttendanceReport.tsx。
+ */
+export function attendanceRangeInvalidFieldIds(from: string, to: string): string[] {
+  if (!from || !to) {
+    return [!from ? "attendance-from" : null, !to ? "attendance-to" : null]
+      .filter((id): id is string => id !== null);
+  }
+  if (from > to) return ["attendance-from", "attendance-to"];
+  return [];
+}
+
+/**
+ * 賽季日曆第一筆不合法的事件（與 AdminExtras 既有驗證順序一致：
+ * 逐筆檢查中文標題→開始日→結束日早於開始日）。
+ * 只回報位置與出錯欄位 id，錯誤文案仍由元件依既有字串組裝。
+ */
+export function seasonCalendarFirstInvalid(
+  events: readonly { titleZh: string; date: string; endDate: string | null }[],
+): { index: number; reason: "title" | "date" | "range"; fieldIds: string[] } | null {
+  for (const [i, e] of events.entries()) {
+    if (!e.titleZh.trim()) return { index: i, reason: "title", fieldIds: [`season-event-${i}-title-zh`] };
+    if (!e.date) return { index: i, reason: "date", fieldIds: [`season-event-${i}-date`] };
+    if (e.endDate && e.endDate < e.date) {
+      return { index: i, reason: "range", fieldIds: [`season-event-${i}-date`, `season-event-${i}-end-date`] };
+    }
+  }
+  return null;
+}
+
+/**
+ * 公開個人資料表單：錯誤文案 → 欄位 id 後綴（元件以 useId 前綴組成完整 id）。
+ * 儲存失敗等全域錯誤回 null，不硬掛。
+ */
+export function publicProfileErrorFieldSuffix(message: string | null): string | null {
+  if (!message) return null;
+  if (/入學年份/.test(message)) return "enrollment-year";
+  if (/照片/.test(message)) return "public-photo";
+  return null;
+}
+
+/**
+ * 幹部簽核表單：錯誤文案 → 欄位 id 後綴（元件以 useId 前綴組成完整 id）。
+ * 「說明或檔案/連結至少一項」「提交前檢查未完成」牽涉多欄/清單，不硬掛。
+ */
+export function signoffErrorFieldSuffix(message: string | null): string | null {
+  if (!message) return null;
+  if (/檔案連結必須是 https/.test(message)) return "link";
+  if (/^檔案上傳失敗/.test(message)) return "file";
+  return null;
+}

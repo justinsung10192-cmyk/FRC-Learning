@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { fieldErrorProps, publicProfileErrorFieldSuffix } from "@/lib/form-errors";
 
 export default function PublicProfileEditor({
   initial, nameLabel, onSave, showEnrollmentYear = true,
@@ -27,6 +28,8 @@ export default function PublicProfileEditor({
   const [error, setError] = useState<string | null>(null);
 
   const set = (patch: Partial<MyPublicProfile>) => setForm((f) => ({ ...f, ...patch }));
+  const errorSuffix = publicProfileErrorFieldSuffix(error);
+  const errorFieldId = errorSuffix ? `${uid}-${errorSuffix}` : null;
   const toggleGroup = (key: string) =>
     set({ groups: form.groups.includes(key) ? form.groups.filter((g) => g !== key) : [...form.groups, key] });
 
@@ -80,6 +83,7 @@ export default function PublicProfileEditor({
           <div className="grid gap-1.5">
             <Label htmlFor={`${uid}-enrollment-year`}>入學年份（屆次，選填）</Label>
             <Input id={`${uid}-enrollment-year`} type="number" inputMode="numeric" min={2015} max={2035} step={1}
+              {...fieldErrorProps(error, `${uid}-error`, `${uid}-enrollment-year`, errorFieldId)}
               value={form.enrollmentYear ?? ""}
               onChange={(e) => set({ enrollmentYear: e.target.value === "" ? null : Number(e.target.value) })}
               placeholder="例如：2024" />
@@ -146,6 +150,7 @@ export default function PublicProfileEditor({
         <div className="grid gap-2">
           <Label htmlFor={`${uid}-public-photo`}>公開照片（JPG/PNG/WebP，會自動縮圖）</Label>
           <input id={`${uid}-public-photo`} type="file" accept="image/jpeg,image/png,image/webp"
+            {...fieldErrorProps(error, `${uid}-error`, `${uid}-public-photo`, errorFieldId)}
             onChange={(e) => handlePhoto(e.target.files?.[0])} className="text-sm" />
           {form.photoData && (
             <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => set({ photoData: null })}>
@@ -155,7 +160,7 @@ export default function PublicProfileEditor({
         </div>
       </div>
 
-      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+      {error && <p id={`${uid}-error`} role="alert" className="text-sm font-medium text-destructive">{error}</p>}
       <Button type="submit" disabled={busy} className="w-fit">{busy ? "儲存中…" : "儲存公開資料"}</Button>
     </form>
   );

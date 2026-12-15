@@ -8,6 +8,7 @@ import {
 } from "@/lib/features-api";
 import { EmptyState, LoadError, PageHeader, SearchField, matchesQuery } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { attendanceRangeInvalidFieldIds, multiFieldErrorProps } from "@/lib/form-errors";
 
 function taipeiToday(offsetDays = 0): string {
   return new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400000)
@@ -25,6 +26,7 @@ export default function AttendanceReport() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<"rate" | "name" | "days">("rate");
   const rangeError = !from || !to ? "請選擇起始日與結束日。" : from > to ? "起始日不能晚於結束日，請調整日期後再查詢。" : "";
+  const rangeInvalidIds = attendanceRangeInvalidFieldIds(from, to);
 
   const load = useCallback(async () => {
     if (!from || !to || from > to) return;
@@ -93,12 +95,14 @@ export default function AttendanceReport() {
       <section className="flex flex-wrap items-end gap-3 rounded-2xl border p-4">
         <label className="text-sm font-medium">
           起始日
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)}
+          <input id="attendance-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)}
+            {...multiFieldErrorProps(rangeError, "attendance-range-error", "attendance-from", rangeInvalidIds)}
             className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         </label>
         <label className="text-sm font-medium">
           結束日
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)}
+          <input id="attendance-to" type="date" value={to} onChange={(e) => setTo(e.target.value)}
+            {...multiFieldErrorProps(rangeError, "attendance-range-error", "attendance-to", rangeInvalidIds)}
             className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         </label>
         <div className="flex gap-2" role="tablist" aria-label="趨勢粒度">
@@ -126,7 +130,7 @@ export default function AttendanceReport() {
           className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           匯出 CSV
         </button>
-        {rangeError && <p role="alert" className="w-full text-sm text-destructive">{rangeError}</p>}
+        {rangeError && <p id="attendance-range-error" role="alert" className="w-full text-sm text-destructive">{rangeError}</p>}
         <p className="w-full text-xs text-muted-foreground">改日期或粒度後按「查詢」才會重新計算；快速期間只填日期。</p>
       </section>
 
