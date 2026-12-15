@@ -1,0 +1,127 @@
+// 公開個人資料頁權限/隱私測試（2026-12-15）：
+// opt-in 預設不公開、公開 API 不洩漏 email/學號、社群 URL 白名單、
+// 照片類型/大小/magic bytes、幹部下架、指導老師幹部管理、未核准不可設定。
+// 用法：node scripts/test-public-profiles.mjs
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import worker from "../worker/src/index.js";
+import { seedSession, authHeaders } from "./auth-test-helper.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const migration = ["0001_init.sql", "0002_team.sql", "0005_auth.sql", "0006_approval.sql",
+  "0011_team_ops.sql", "0012_public_profiles.sql"]
+  .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
+
+let passed = 0, failed = 0;
+const failures = [];
+function check(name, ok, detail = "") {
+  if (ok) { passed++; console.log(`  ✓ ${name}` + (detail ? ` — ${detail}` : "")); }
+  else { failed++; failures.push(name); console.log(`  ✗ ${name}` + (detail ? ` — ${detail}` : "")); }
+}
+
+const db = new DatabaseSync(":memory:");
+db.exec(migration);
+const env = {
+  DB: {
+    prepare(sql) {
+      const stmt = db.prepare(sql);
+      const bound = (...params) => ({
+        run() { const info = stmt.run(...params); return { success: true, meta: { changes: info.changes } }; },
+        all() { return { results: stmt.all(...params) }; },
+        first() { const row = stmt.get(...params); return row === undefined ? null : row; },
+      });
+      return { bind: (...p) => bound(...p), run: () => bound().run(), all: () => bound().all(), first: () => bound().first() };
+    },
+  },
+};
+async function call(method, path, body, headers = {}) {
+  const init = { method, headers: { "Content-Type": "application/json", ...headers } };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const res = await worker.fetch(new Request("https://test.local" + path, init), env);
+  let data = null;
+  try { data = await res.json(); } catch { /* ignore */ }
+  return { status: res.status, data };
+}
+
+const now = new Date().toISOString();
+for (const [id, name, role] of [["admin1", "管理者", "admin"], ["off1", "幹部", "student"],
+  ["stu1", "學員甲", "student"], ["stu2", "學員乙", "student"], ["pend1", "待核准", "student"]]) {
+  db.prepare("INSERT INTO profiles (id,name,email,role,created_at) VALUES (?,?,?,?,?)")
+    .run(id, name, `${id}@test.local`, role, now);
+  seedSession(db, id);
+}
+db.prepare("UPDATE profiles SET approval_status='pending' WHERE id='pend1'").run();
+db.prepare("INSERT INTO team_members (profile_id, student_id, team_role, updated_at) VALUES ('off1','S001','officer',?)").run(now);
+db.prepare("INSERT INTO team_members (profile_id, student_id, team_role, updated_at) VALUES ('stu1','S002',NULL,?)").run(now);
+
+const jpeg = "data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]).toString("base64");
+const base = {
+  isPublic: true, displayName: "小明", bio: "喜歡機器人 <script>alert(1)</script>",
+  groups: ["programming-electrical", "pr-admin"], officerTitle: "隊長",
+  socials: [{ platform: "instagram", url: "https://www.instagram.com/example/" }],
+  photoData: jpeg,
+};
+
+// 未登入：公開目錄可讀且初始為空；設定端點 401
+let r = await call("GET", "/api/public/members");
+check("未登入可讀公開目錄（初始空）", r.status === 200 && r.data.members.length === 0 && r.data.mentors.length === 0);
+check("未登入設定公開頁回 401", (await call("POST", "/api/public-profile/me", base)).status === 401);
+check("待核准帳號設定公開頁回 403", (await call("POST", "/api/public-profile/me", base, authHeaders("pend1"))).status === 403);
+
+// 學員設定並公開
+r = await call("POST", "/api/public-profile/me", base, authHeaders("stu1"));
+check("學員可設定並開啟公開", r.status === 200 && r.data.isPublic === true);
+r = await call("GET", "/api/public/members");
+const m = r.data.members[0];
+check("公開目錄出現已公開隊員", r.data.members.length === 1 && m.name === "小明" && m.officerTitle === "隊長");
+check("公開 API 不含 email/學號/登入資訊",
+  !JSON.stringify(r.data).includes("@test.local") && !JSON.stringify(r.data).includes("S002") &&
+  !("email" in m) && !("student_id" in m));
+check("多組選擇保留", JSON.stringify(m.groups) === JSON.stringify(["programming-electrical", "pr-admin"]));
+
+// 預設不公開：stu2 只存不公開
+await call("POST", "/api/public-profile/me", { ...base, isPublic: false, displayName: "乙" }, authHeaders("stu2"));
+r = await call("GET", "/api/public/members");
+check("未開啟公開者不出現在目錄", r.data.members.length === 1);
+
+// 驗證：javascript:、假 IG 網域、SVG、假 jpeg、超大照片、非法分組
+for (const [name, patch] of [
+  ["javascript: 社群連結被擋", { socials: [{ platform: "website", url: "javascript:alert(1)" }] }],
+  ["IG 平台假網域被擋", { socials: [{ platform: "instagram", url: "https://evil.example/x" }] }],
+  ["SVG 照片被擋", { photoData: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" }],
+  ["HTML 偽裝 jpeg 被擋（magic bytes）", { photoData: "data:image/jpeg;base64," + Buffer.from("<html>hi").toString("base64") }],
+  ["超大照片被擋", { photoData: "data:image/jpeg;base64," + "A".repeat(700000) }],
+  ["非法分組被擋", { groups: ["hacking"] }],
+  ["過長自介被擋", { bio: "x".repeat(501) }],
+]) {
+  const res = await call("POST", "/api/public-profile/me", { ...base, ...patch }, authHeaders("stu1"));
+  check(name, res.status === 400);
+}
+
+// 幹部下架；學員不能下架別人
+check("學員不能下架他人公開頁", (await call("POST", "/api/admin/public-profiles/stu1/takedown", {}, authHeaders("stu2"))).status === 403);
+r = await call("POST", "/api/admin/public-profiles/stu1/takedown", {}, authHeaders("off1"));
+check("幹部可下架公開頁", r.status === 200);
+r = await call("GET", "/api/public/members");
+check("下架後目錄消失", r.data.members.length === 0);
+
+// 指導老師：學員不可管理，幹部可新增/公開/刪除
+const mentor = { name: "王老師", isPublic: true, bio: "指導老師", groups: ["fabrication-design"],
+  officerTitle: "指導老師", socials: [], photoData: null };
+check("學員不能管理指導老師", (await call("POST", "/api/admin/mentors", mentor, authHeaders("stu1"))).status === 403);
+r = await call("POST", "/api/admin/mentors", mentor, authHeaders("off1"));
+check("幹部可新增指導老師", r.status === 200 && !!r.data.id);
+const mentorId = r.data.id;
+r = await call("GET", "/api/public/members");
+check("公開指導老師出現在目錄", r.data.mentors.length === 1 && r.data.mentors[0].name === "王老師");
+r = await call("GET", "/api/admin/mentors", undefined, authHeaders("off1"));
+check("幹部管理清單含老師與隊員公開頁狀態", r.status === 200 && r.data.mentors.length === 1 && Array.isArray(r.data.memberPages));
+r = await call("POST", "/api/admin/mentors", { action: "delete", id: mentorId }, authHeaders("admin1"));
+check("管理員可刪除指導老師", r.status === 200);
+r = await call("GET", "/api/public/members");
+check("刪除後目錄無指導老師", r.data.mentors.length === 0);
+
+console.log(`\n公開個人資料頁測試：${passed} 通過、${failed} 失敗` + (failures.length ? `（${failures.join("；")}）` : ""));
+process.exit(failed ? 1 : 0);

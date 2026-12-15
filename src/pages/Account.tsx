@@ -13,6 +13,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { displayRoleOf, RoleBadge } from "@/components/role-badge";
+import PublicProfileEditor from "@/components/PublicProfileEditor";
+import { fetchMyPublicProfile, saveMyPublicProfile, type MyPublicProfile } from "@/lib/public-profile-api";
 
 type Mode = "login" | "register";
 
@@ -39,6 +41,13 @@ export default function Account() {
   const [newPassword2, setNewPassword2] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [publicProfile, setPublicProfile] = useState<MyPublicProfile | null>(null);
+  useEffect(() => {
+    if (!profile || (profile.approval_status && profile.approval_status !== "approved")) return;
+    let cancelled = false;
+    fetchMyPublicProfile().then((p) => { if (!cancelled) setPublicProfile(p); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [profile?.id, profile?.approval_status]);
 
   // 學號/頭像欄位以目前值初始化（2026-12-14 修復：舊版欄位初始為空、
   // 只以 placeholder 顯示現值，只改一項送出會把另一項清掉）。
@@ -288,6 +297,21 @@ export default function Account() {
                     {savingMember ? "儲存中…" : "儲存學號與頭像"}
                   </Button>
                 </form>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle>公開個人資料頁</CardTitle>
+                <CardDescription>
+                  設定出現在官網隊員區的公開資料（社群、照片、自介、分組、幹部職稱）。
+                  預設不公開，你開啟後才會顯示，可隨時關閉。
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {publicProfile
+                  ? <PublicProfileEditor initial={publicProfile} nameLabel="公開顯示名稱"
+                      onSave={async (p) => { await saveMyPublicProfile(p); setPublicProfile(p); }} />
+                  : <p className="text-sm text-muted-foreground">載入中…</p>}
               </CardContent>
             </Card>
             <Card className="rounded-2xl">

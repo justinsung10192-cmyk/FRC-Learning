@@ -173,6 +173,30 @@ export function AppSidebar() {
               <SidebarMenuItem>
                 <SidebarMenuButton
                   asChild
+                  isActive={isActive("/admin/public-profiles")}
+                  tooltip="公開資料管理"
+                >
+                  <Link to="/admin/public-profiles" onClick={closeOnMobile}>
+                    <Globe />
+                    <span>公開資料管理</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/admin/site-content")}
+                  tooltip="官網內容管理"
+                >
+                  <Link to="/admin/site-content" onClick={closeOnMobile}>
+                    <Globe />
+                    <span>官網內容管理</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
                   isActive={isActive("/attendance-report")}
                   tooltip="出席率報表"
                 >

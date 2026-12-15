@@ -542,6 +542,71 @@ function isHttpsUrl(v, max = 2048) {
   } catch { return false; }
 }
 
+// ---- 公開個人資料頁（2026-12-15 定案）----
+// 隊員 opt-in 公開（預設關閉），指導老師由幹部管理。公開 API 只回傳
+// is_public=1 的公開欄位，絕不含 email/學號/登入資訊。
+// 分組三組（可多選）：程式配電 / 加工繪圖 / 公關行政。
+const PUBLIC_GROUPS = ["programming-electrical", "fabrication-design", "pr-admin"];
+const SOCIAL_HOSTS = {
+  instagram: ["instagram.com", "www.instagram.com"],
+  facebook: ["facebook.com", "www.facebook.com", "m.facebook.com"],
+  threads: ["threads.net", "www.threads.net", "threads.com", "www.threads.com"],
+  youtube: ["youtube.com", "www.youtube.com", "youtu.be"],
+  github: ["github.com", "www.github.com"],
+  website: null, // 任意 https（仍擋 javascript:/data:/帳密）
+};
+const PHOTO_MAX_CHARS = 600_000; // data URL 字元上限（約 450KB 圖檔）
+function validatePhotoData(v) {
+  if (v == null || v === "") return { ok: true, value: null };
+  if (typeof v !== "string" || v.length > PHOTO_MAX_CHARS) return { ok: false };
+  const m = v.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return { ok: false }; // SVG/HTML/gif 一律擋
+  let head;
+  try { head = b64decode(m[2].slice(0, 64)); } catch { return { ok: false }; }
+  const magicOk =
+    (m[1] === "jpeg" && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) ||
+    (m[1] === "png" && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) ||
+    (m[1] === "webp" && head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+      head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50);
+  return magicOk ? { ok: true, value: v } : { ok: false };
+}
+function validatePublicProfileFields(body) {
+  if (!isJsonObject(body)) return null;
+  const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  const bio = typeof body.bio === "string" ? body.bio.trim() : "";
+  const officerTitle = typeof body.officerTitle === "string" ? body.officerTitle.trim() : "";
+  if (displayName.length > 60 || bio.length > 500 || officerTitle.length > 60) return null;
+  if (!Array.isArray(body.groups) || body.groups.length > PUBLIC_GROUPS.length) return null;
+  const groups = [...new Set(body.groups)];
+  if (!groups.every((g) => PUBLIC_GROUPS.includes(g))) return null;
+  if (!Array.isArray(body.socials) || body.socials.length > 6) return null;
+  const socials = [];
+  for (const s of body.socials) {
+    if (!isJsonObject(s) || !(s.platform in SOCIAL_HOSTS)) return null;
+    if (!isHttpsUrl(s.url, 500)) return null;
+    const hosts = SOCIAL_HOSTS[s.platform];
+    if (hosts && !hosts.includes(new URL(s.url).hostname.toLowerCase())) return null;
+    socials.push({ platform: s.platform, url: s.url });
+  }
+  const photo = validatePhotoData(body.photoData);
+  if (!photo.ok) return null;
+  return {
+    isPublic: body.isPublic === true ? 1 : 0,
+    displayName, bio, officerTitle, groups, socials, photoData: photo.value,
+  };
+}
+function publicMemberView(row, fallbackName) {
+  return {
+    id: row.profile_id || row.id,
+    name: (row.display_name || row.name || fallbackName || "").trim(),
+    bio: row.bio || "",
+    groups: parseJsonText(row.groups_json, []),
+    officerTitle: row.officer_title || row.title || "",
+    socials: parseJsonText(row.socials_json, []),
+    photoData: row.photo_data || null,
+  };
+}
+
 // ---- 團隊加入金鑰（新會員註冊用，取代管理員手動核准）----
 // 金鑰以 AES-GCM 加密存 app_settings.team_join_key（encryptCode/decryptCode，
 // key 由既有 secret 衍生），管理者可在帳號管理頁查看/重新產生/自訂；
@@ -1889,6 +1954,200 @@ export default {
   }
 };
 
+
+// ---- 官網內容管理 + AI 介面助理（2026-12-15）----
+// 權限鎖死：此模組只能讀寫 site_content_versions（內容/造型/動畫）。
+// AI 路徑只接受白名單 path 的 patch、schema 驗證後產生草稿，永遠不發布；
+// 碰不到帳號/權限/加入金鑰/個資/成績/部署/任何金鑰（金鑰僅管理員設定、永不回傳）。
+const SITE_CONTENT_KEYS = ["version","theme","style","animation","sections","hero","stats","texts",
+  "history","groups","seasons","outreach","sponsors","faqs","news","photos","mediaLinks",
+  "contact","seo","logoData","customSections"];
+const SITE_SECTION_IDS = ["hero","visitor","about","culture","teams","seasons","outreach",
+  "season-calendar","sponsors","members","join","faq","media","platform","news","photos"];
+const SITE_ACCENTS = ["blue-violet","deep-blue","sky","emerald","rose","amber"];
+const AI_DAILY_LIMIT = 30;
+
+function isPlainObject(v){return v&&typeof v==="object"&&!Array.isArray(v);}
+function siteUrlOk(v){
+  if(typeof v!=="string"||v.length>600) return false;
+  if(/^#[a-zA-Z0-9_-]+$/.test(v)) return true;
+  if(/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return true;
+  return isHttpsUrl(v,600);
+}
+// 遞迴驗證：擋 HTML/JS 注入字串、javascript:/data: 連結、超長字串、危險 key。
+function validateSiteValue(v, depth){
+  if(depth>8) return false;
+  if(v===null||typeof v==="boolean") return true;
+  if(typeof v==="number") return Number.isFinite(v)&&Math.abs(v)<1e7;
+  if(typeof v==="string"){
+    if(v.length>700000) return false;
+    if(v.startsWith("data:image/")) return validatePhotoData(v).ok;
+    if(v.length>4000) return false;
+    if(/<\s*\/?\s*(script|iframe|img|a|div|span|style|link|object|embed|form|input|button|svg|math)\b/i.test(v)) return false;
+    if(/^\s*(javascript|data|vbscript):/i.test(v)) return false;
+    if(/\bon\w+\s*=/i.test(v)) return false;
+    return true;
+  }
+  if(Array.isArray(v)) return v.length<=200 && v.every(x=>validateSiteValue(x,depth+1));
+  if(isPlainObject(v)){
+    const ks=Object.keys(v);
+    if(ks.length>200) return false;
+    return ks.every(k=>!/^(__proto__|constructor|prototype)$/.test(k)&&validateSiteValue(v[k],depth+1));
+  }
+  return false;
+}
+function validateSiteContent(c){
+  if(!isPlainObject(c)) return "內容格式不正確";
+  for(const k of Object.keys(c)) if(!SITE_CONTENT_KEYS.includes(k)) return `不允許的欄位：${k}`;
+  if(JSON.stringify(c).length>4_000_000) return "內容太大";
+  if(!validateSiteValue(c,0)) return "內容含不允許的字串、連結或圖片格式";
+  // 造型/動畫數值上下限
+  const st=c.style||{}, an=c.animation||{};
+  if(st.accent&&!SITE_ACCENTS.includes(st.accent)) return "主題色不在預設色票內";
+  const range=(v,lo,hi)=>v===undefined||(typeof v==="number"&&v>=lo&&v<=hi);
+  if(!range(st.titleScale,0.8,1.4)||!range(st.fontScale,0.9,1.15)||!range(st.radius,0,32)||
+     !range(st.spacing,0.8,1.3)||!range(st.bgIntensity,0,1)) return "造型數值超出允許範圍";
+  if(st.cardStyle&&!["plain","border","glow","glass"].includes(st.cardStyle)) return "卡片樣式不正確";
+  if(an.effect&&!["fade","slide","glow","float","none"].includes(an.effect)) return "動畫效果不正確";
+  if(an.trigger&&!["scroll","load"].includes(an.trigger)) return "動畫觸發方式不正確";
+  if(!range(an.speed,0.5,2)||!range(an.intensity,0,1)) return "動畫數值超出允許範圍";
+  if(c.sections!==undefined){
+    if(!Array.isArray(c.sections)||c.sections.length>SITE_SECTION_IDS.length) return "區塊設定不正確";
+    for(const s of c.sections) if(!isPlainObject(s)||!SITE_SECTION_IDS.includes(s.id)||typeof s.visible!=="boolean") return "區塊設定不正確";
+  }
+  // 連結白名單（https / #錨點 / mailto）
+  const urls=[];
+  const collect=(v)=>{ if(Array.isArray(v))v.forEach(collect);
+    else if(isPlainObject(v)) for(const [k,val] of Object.entries(v)){
+      if((k==="url"||k==="href"||k==="instagram"||k==="facebook")&&typeof val==="string"&&val) urls.push(val);
+      else collect(val); } };
+  collect(c);
+  if(urls.some(u=>!siteUrlOk(u))) return "連結必須是 https、#錨點或 mailto";
+  if(c.contact&&c.contact.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.contact.email)) return "聯絡信箱格式不正確";
+  return null;
+}
+async function siteContentRow(env,status){
+  return env.DB.prepare("SELECT * FROM site_content_versions WHERE status=? ORDER BY created_at DESC LIMIT 1").bind(status).first();
+}
+async function saveSiteVersion(env,caller,content,status,note){
+  const id=newId(), now=new Date().toISOString();
+  if(status==="published") await env.DB.prepare("UPDATE site_content_versions SET status='archived' WHERE status='published'").run();
+  if(status==="draft") await env.DB.prepare("UPDATE site_content_versions SET status='archived' WHERE status='draft'").run();
+  await env.DB.prepare("INSERT INTO site_content_versions (id,content_json,status,note,created_by,created_at,published_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(id,JSON.stringify(content),status,note||"",caller?caller.id:null,now,status==="published"?now:null).run();
+  return id;
+}
+// AI patch 白名單 path：只允許內容/造型/動畫欄位。
+const AI_PATH_RE=/^(style|animation|theme|hero|texts|stats|sections|history|groups|seasons|outreach|sponsors|faqs|news|mediaLinks|contact|seo|customSections)(\.[a-zA-Z0-9_-]+|\[\d+\])*$/;
+function applyAiPatch(content,patch){
+  if(!Array.isArray(patch)||patch.length===0||patch.length>60) return {error:"AI 變更格式不正確"};
+  const next=JSON.parse(JSON.stringify(content));
+  const summary=[];
+  for(const op of patch){
+    if(!isPlainObject(op)||typeof op.path!=="string"||!("value" in op)) return {error:"AI 變更格式不正確"};
+    if(!AI_PATH_RE.test(op.path)) return {error:`AI 不允許修改此欄位：${op.path}`};
+    if(/(__proto__|constructor|prototype|password|token|secret|key|role|permission|account|profile|join)/i.test(op.path))
+      return {error:`AI 不允許修改此欄位：${op.path}`};
+    const parts=op.path.replace(/\[(\d+)\]/g,".$1").split(".");
+    let cur=next;
+    for(let i=0;i<parts.length-1;i++){
+      const k=/^\d+$/.test(parts[i])?Number(parts[i]):parts[i];
+      if(cur[k]===undefined) cur[k]=/^\d+$/.test(parts[i+1])?[]:{};
+      cur=cur[k];
+      if(typeof cur!=="object"||cur===null) return {error:`AI 路徑不正確：${op.path}`};
+    }
+    const last=/^\d+$/.test(parts[parts.length-1])?Number(parts[parts.length-1]):parts[parts.length-1];
+    cur[last]=op.value;
+    summary.push(typeof op.summary==="string"&&op.summary?op.summary.slice(0,120):op.path);
+  }
+  const err=validateSiteContent(next);
+  if(err) return {error:err};
+  return {content:next,summary};
+}
+async function geminiSitePatch(env,instruction,current){
+  const row=await env.DB.prepare("SELECT value FROM app_settings WHERE key='ai_gemini_key'").first();
+  const apiKey=row?await decryptCode(env,row.value):null;
+  if(!apiKey) return {error:"尚未設定 AI 金鑰，請管理員先在內容管理頁設定 Gemini 金鑰。",code:"no_key"};
+  const prompt=[
+    "你是 FRC 7526 官網的介面助理。幹部指令如下，請只輸出 JSON：{\"patch\":[{\"path\":\"...\",\"value\":...,\"summary\":\"中文變更摘要\"}]}。",
+    "path 白名單根欄位：style,animation,theme,hero,texts,stats,sections,history,groups,seasons,outreach,sponsors,faqs,news,mediaLinks,contact,seo,customSections。",
+    "style: accent(blue-violet|deep-blue|sky|emerald|rose|amber),heroDark(bool),titleScale(0.8-1.4),fontScale(0.9-1.15),radius(0-32),spacing(0.8-1.3),cardStyle(plain|border|glow|glass),bgIntensity(0-1)。",
+    "animation: effect(fade|slide|glow|float|none),speed(0.5-2),intensity(0-1),trigger(scroll|load)。",
+    "雙語文字格式 {\"zh\":\"...\",\"en\":\"...\"}；新增消息加到 news 陣列尾端（path 用 news[索引]，項目 {id,title:{zh,en},body:{zh,en},photoData:null,pinned:false,date:\"YYYY-MM-DD\"}）。",
+    "禁止 HTML/CSS/JS、禁止改帳號/權限/金鑰/個資。不要編造未提供的事實；日期未知就用今天日期字串由幹部再改。",
+    "目前內容（節錄）："+JSON.stringify({style:current.style,animation:current.animation,hero:current.hero,texts:current.texts,news:(current.news||[]).slice(-3),sections:current.sections}).slice(0,6000),
+    "幹部指令："+instruction,
+  ].join("\n");
+  const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),25000);
+  try{
+    const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",{
+      method:"POST",signal:ctrl.signal,
+      headers:{"Content-Type":"application/json","x-goog-api-key":apiKey},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}],
+        generationConfig:{responseMimeType:"application/json",temperature:0.2}}),
+    });
+    if(!res.ok) return {error:`AI 服務回應異常（${res.status}），未產生草稿。請稍後再試或檢查金鑰/額度。`};
+    const data=await res.json().catch(()=>null);
+    const text=data&&data.candidates&&data.candidates[0]&&data.candidates[0].content&&
+      data.candidates[0].content.parts&&data.candidates[0].content.parts[0]&&data.candidates[0].content.parts[0].text;
+    if(!text) return {error:"AI 未回傳可用內容，未產生草稿。"};
+    let parsed; try{parsed=JSON.parse(text);}catch{return {error:"AI 回傳格式錯誤，未產生草稿。"};}
+    return {patch:parsed.patch};
+  }catch(e){
+    return {error:e&&e.name==="AbortError"?"AI 回應逾時，未產生草稿。":"AI 連線失敗，未產生草稿。"};
+  }finally{clearTimeout(timer);}
+}
+
+
+// ---- 文件辨識（2026-12-15）：僅幹部；AI 只產 patch 建議，幹部勾選後才成草稿 ----
+// 檔案預設不保存（keepFile=true 才存 doc_uploads，僅幹部可刪、永不公開）。
+// 疑似個資（電話/email/身分證格式）的變更預設排除並警示。
+const DOC_MIMES = {
+  "application/pdf": "pdf", "image/jpeg": "image", "image/png": "image", "image/webp": "image",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "office",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "office",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "office",
+};
+const PII_RE = /([A-Z][12]\d{8})|(09\d{2}[- ]?\d{3}[- ]?\d{3})|([\w.+-]+@[\w-]+\.[\w.]+)/;
+function patchHasPii(op) {
+  const s = JSON.stringify(op.value || "");
+  // 隊伍公開信箱不算個資
+  return PII_RE.test(s.replace(/frc7526@gmail\.com/g, ""));
+}
+async function geminiDocPatch(env, instruction, filePart, textPart) {
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key='ai_gemini_key'").first();
+  const apiKey = row ? await decryptCode(env, row.value) : null;
+  if (!apiKey) return { error: "尚未設定 AI 金鑰，請管理員先在內容管理頁設定 Gemini 金鑰。", code: "no_key" };
+  const prompt = [
+    "你是 FRC 7526 官網文件辨識助理。從文件擷取可公開的官網內容更新，只輸出 JSON：",
+    "{\"patch\":[{\"path\":\"...\",\"value\":...,\"summary\":\"中文摘要\",\"source\":\"第X頁/段落\",\"confidence\":\"high|low\"}],\"notes\":[\"待確認事項\"]}",
+    "path 白名單根欄位：hero,texts,stats,history,groups,seasons,outreach,sponsors,faqs,news,mediaLinks,contact,seo,customSections。",
+    "雙語 {\"zh\":\"...\",\"en\":\"...\"}；贊助廠商加 sponsors[索引] {name,logoData:null}；賽季 seasons[索引]；消息 news[索引]。",
+    "數字/日期/金額必須在 source 標明出處頁碼或段落；不確定標 confidence=low 並寫入 notes，不要編造。",
+    "不要擷取個人電話/email/身分證/內部機密；禁止 HTML/JS；禁止改帳號/權限/金鑰。",
+    instruction ? "幹部補充說明：" + instruction : "",
+    textPart ? "文件文字內容：\n" + textPart.slice(0, 30000) : "",
+  ].join("\n");
+  const parts = [{ text: prompt }];
+  if (filePart) parts.push({ inline_data: { mime_type: filePart.mime, data: filePart.data } });
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+      method: "POST", signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } }),
+    });
+    if (!res.ok) return { error: `AI 辨識服務回應異常（${res.status}），未產生草稿。` };
+    const data = await res.json().catch(() => null);
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) return { error: "AI 未回傳可用辨識結果，未產生草稿。" };
+    let parsed; try { parsed = JSON.parse(text); } catch { return { error: "AI 回傳格式錯誤，未產生草稿。" }; }
+    return { patch: parsed.patch, notes: Array.isArray(parsed.notes) ? parsed.notes.slice(0, 20) : [] };
+  } catch (e) {
+    return { error: e && e.name === "AbortError" ? "文件辨識逾時，未產生草稿。請縮小檔案再試。" : "文件辨識連線失敗，未產生草稿。" };
+  } finally { clearTimeout(timer); }
+}
+
 async function handleFetch(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -2215,10 +2474,184 @@ async function handleFetch(request, env) {
   // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
   // 有效 session token；舊帳號（未驗證/未設密碼）回 403 upgrade_required。
   const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key",
-    ...(request.method === "GET" && path === "/api/season-calendar" ? ["/api/season-calendar"] : [])];
+    ...(request.method === "GET" && path === "/api/season-calendar" ? ["/api/season-calendar"] : []),
+    ...(request.method === "GET" && path === "/api/public/members" ? ["/api/public/members"] : []),
+    ...(request.method === "GET" && path === "/api/public/site-content" ? ["/api/public/site-content"] : [])];
   if (!publicPaths.includes(path)) {
     const { error } = await requireCaller(request, env);
     if (error) return error;
+  }
+
+
+  // ---- 官網內容管理 + AI 介面助理 ----
+  if (request.method === "GET" && path === "/api/public/site-content") {
+    const row = await siteContentRow(env, "published");
+    return jsonResponse({ ok: true, content: row ? parseJsonText(row.content_json, null) : null }, 200, request);
+  }
+  if (path.startsWith("/api/admin/site-content")) {
+    const isAdminOnly = path.endsWith("/restore") || path.endsWith("/export") ||
+      path.endsWith("/import") || path.endsWith("/ai-key");
+    const { caller, error } = isAdminOnly ? await requireAdmin(request, env)
+      : await requireModerator(request, env);
+    if (error) return error;
+    if (request.method === "GET" && path === "/api/admin/site-content") {
+      const [pub, draft, versions] = await Promise.all([
+        siteContentRow(env, "published"), siteContentRow(env, "draft"),
+        env.DB.prepare("SELECT id,status,note,created_by,created_at,published_at FROM site_content_versions ORDER BY created_at DESC LIMIT 30").all(),
+      ]);
+      const keyRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key='ai_gemini_key'").first();
+      return jsonResponse({ ok: true,
+        published: pub ? parseJsonText(pub.content_json, null) : null,
+        draft: draft ? parseJsonText(draft.content_json, null) : null,
+        versions: versions.results, aiConfigured: !!(keyRow && keyRow.value),
+        isAdmin: caller.role === "admin" }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/draft") {
+      const body = await readJson(request);
+      const err = validateSiteContent(body && body.content);
+      if (err) return errorResponse(err, 400, request);
+      const id = await saveSiteVersion(env, caller, body.content, "draft", body.note || "手動草稿");
+      await auditLog(env, caller, "site_content.draft", "site_content", id, {});
+      return jsonResponse({ ok: true, id }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/publish") {
+      const body = await readJson(request);
+      let content = body && body.content;
+      if (!content) {
+        const draft = await siteContentRow(env, "draft");
+        if (!draft) return errorResponse("目前沒有草稿可發布。", 400, request);
+        content = parseJsonText(draft.content_json, null);
+      }
+      const err = validateSiteContent(content);
+      if (err) return errorResponse(err, 400, request);
+      const id = await saveSiteVersion(env, caller, content, "published", (body && body.note) || "發布");
+      await env.DB.prepare("UPDATE site_content_versions SET status='archived' WHERE status='draft'").run();
+      await auditLog(env, caller, "site_content.publish", "site_content", id, {});
+      return jsonResponse({ ok: true, id }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/restore") {
+      const body = await readJson(request);
+      const row = body && body.versionId
+        ? await env.DB.prepare("SELECT * FROM site_content_versions WHERE id=?").bind(body.versionId).first() : null;
+      if (!row) return errorResponse("找不到這個版本。", 404, request);
+      const content = parseJsonText(row.content_json, null);
+      const err = validateSiteContent(content);
+      if (err) return errorResponse(err, 400, request);
+      const id = await saveSiteVersion(env, caller, content, "published", `回復版本 ${row.id.slice(0, 8)}`);
+      await auditLog(env, caller, "site_content.restore", "site_content", id, { from: row.id });
+      return jsonResponse({ ok: true, id }, 200, request);
+    }
+    if (request.method === "GET" && path === "/api/admin/site-content/export") {
+      const pub = await siteContentRow(env, "published");
+      await auditLog(env, caller, "site_content.export", "site_content", pub ? pub.id : null, {});
+      return jsonResponse({ ok: true, content: pub ? parseJsonText(pub.content_json, null) : null }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/import") {
+      const body = await readJson(request);
+      const err = validateSiteContent(body && body.content);
+      if (err) return errorResponse(`匯入內容驗證失敗：${err}`, 400, request);
+      const id = await saveSiteVersion(env, caller, body.content, "draft", "匯入內容（待預覽確認後發布）");
+      await auditLog(env, caller, "site_content.import", "site_content", id, {});
+      return jsonResponse({ ok: true, id }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/ai-key") {
+      const body = await readJson(request);
+      if (body && body.action === "clear") {
+        await env.DB.prepare("DELETE FROM app_settings WHERE key='ai_gemini_key'").run();
+        await auditLog(env, caller, "site_ai.key_clear", "site_content", null, {});
+        return jsonResponse({ ok: true, aiConfigured: false }, 200, request);
+      }
+      const key = body && typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+      if (key.length < 10 || key.length > 200 || /\s/.test(key)) return errorResponse("金鑰格式不正確。", 400, request);
+      await env.DB.prepare("INSERT INTO app_settings (key,value,updated_at) VALUES ('ai_gemini_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+        .bind(await encryptCode(env, key), new Date().toISOString()).run();
+      await auditLog(env, caller, "site_ai.key_set", "site_content", null, {});
+      return jsonResponse({ ok: true, aiConfigured: true }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/ai") {
+      const body = await readJson(request);
+      const instruction = body && typeof body.instruction === "string" ? body.instruction.trim() : "";
+      if (!instruction || instruction.length > 1000) return errorResponse("請輸入 1000 字內的中文指令。", 400, request);
+      const today = new Date().toISOString().slice(0, 10);
+      const used = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at LIKE ?")
+        .bind(caller.id, today + "%").first();
+      if (used && used.n >= AI_DAILY_LIMIT) return errorResponse("今天 AI 助理使用次數已達上限，明天再試。", 429, request);
+      await auditLog(env, caller, "site_ai.request", "site_content", null, { instruction: instruction.slice(0, 200) });
+      // AI 只能以目前草稿（或已發布）為基底產生新草稿，永不直接發布。
+      const base = (await siteContentRow(env, "draft")) || (await siteContentRow(env, "published"));
+      if (!base) return errorResponse("尚無內容基底，請先儲存一版內容。", 400, request);
+      const current = parseJsonText(base.content_json, null);
+      const ai = await geminiSitePatch(env, instruction, current);
+      if (ai.error) return jsonResponse({ ok: false, error: ai.error, code: ai.code || "ai_error" }, ai.code === "no_key" ? 503 : 502, request);
+      const applied = applyAiPatch(current, ai.patch);
+      if (applied.error) return errorResponse(`AI 變更被擋下：${applied.error}。未產生草稿，線上內容不受影響。`, 400, request);
+      const id = await saveSiteVersion(env, caller, applied.content, "draft", `AI 草稿：${instruction.slice(0, 60)}`);
+      await auditLog(env, caller, "site_ai.draft", "site_content", id, { summary: applied.summary });
+      return jsonResponse({ ok: true, id, summary: applied.summary, draft: applied.content }, 200, request);
+    }
+
+    if (request.method === "POST" && path === "/api/admin/site-content/doc-recognize") {
+      const body = await readJson(request);
+      const fileName = body && typeof body.fileName === "string" ? body.fileName.slice(0, 200) : "";
+      const mime = body && typeof body.mime === "string" ? body.mime : "";
+      const kind = DOC_MIMES[mime];
+      if (!fileName || !kind) return errorResponse("只支援 PDF、Word(docx)、PowerPoint(pptx)、Excel(xlsx) 與 jpg/png/webp 圖片；可執行檔與 SVG/HTML 不接受。", 400, request);
+      if (/\.(exe|bat|sh|js|html?|svg|zip|rar)$/i.test(fileName)) return errorResponse("此檔案類型不接受。", 400, request);
+      const size = Number(body.size) || 0;
+      if (size <= 0 || size > 8 * 1024 * 1024) return errorResponse("檔案大小需在 8MB 以內。", 400, request);
+      let filePart = null, textPart = null;
+      if (kind === "office") {
+        textPart = typeof body.text === "string" ? body.text : "";
+        if (!textPart.trim()) return errorResponse("無法從此文件擷取文字，請確認檔案未損壞或改傳 PDF。", 400, request);
+        if (textPart.length > 200000) textPart = textPart.slice(0, 200000);
+      } else {
+        const data = typeof body.dataBase64 === "string" ? body.dataBase64 : "";
+        if (!data || data.length > 11_000_000 || !/^[A-Za-z0-9+/=]+$/.test(data))
+          return errorResponse("檔案內容格式不正確或太大（上限 8MB）。", 400, request);
+        filePart = { mime, data };
+      }
+      await auditLog(env, caller, "site_doc.upload", "site_content", null, { fileName, mime, size });
+      if (body.keepFile === true) {
+        await env.DB.prepare("INSERT INTO doc_uploads (id,file_name,mime,size,data_b64,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(newId(), fileName, mime, size, filePart ? filePart.data : null, caller.id, new Date().toISOString()).run();
+      }
+      const ai = await geminiDocPatch(env, typeof body.instruction === "string" ? body.instruction.slice(0, 500) : "", filePart, textPart);
+      if (ai.error) return jsonResponse({ ok: false, error: ai.error, code: ai.code || "ai_error" }, ai.code === "no_key" ? 503 : 502, request);
+      if (!Array.isArray(ai.patch)) return errorResponse("AI 辨識結果格式錯誤，未產生草稿。", 502, request);
+      const ops = [], excluded = [];
+      for (const op of ai.patch.slice(0, 60)) {
+        if (!isPlainObject(op) || typeof op.path !== "string" || !AI_PATH_RE.test(op.path)) { excluded.push({ path: String(op && op.path), reason: "欄位不在允許範圍" }); continue; }
+        if (patchHasPii(op)) { excluded.push({ path: op.path, reason: "疑似含個人資料（電話/email/身分證格式），預設不帶入" }); continue; }
+        ops.push({ path: op.path, value: op.value,
+          summary: typeof op.summary === "string" ? op.summary.slice(0, 200) : op.path,
+          source: typeof op.source === "string" ? op.source.slice(0, 120) : "文件（未標頁碼）",
+          confidence: op.confidence === "low" ? "low" : "high" });
+      }
+      await auditLog(env, caller, "site_doc.recognize", "site_content", null, { fileName, ops: ops.length, excluded: excluded.length });
+      return jsonResponse({ ok: true, ops, excluded, notes: ai.notes || [] }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/doc-apply") {
+      const body = await readJson(request);
+      const base = (await siteContentRow(env, "draft")) || (await siteContentRow(env, "published"));
+      if (!base) return errorResponse("尚無內容基底，請先儲存一版內容。", 400, request);
+      const applied = applyAiPatch(parseJsonText(base.content_json, null), body && body.ops);
+      if (applied.error) return errorResponse(`勾選的變更被擋下：${applied.error}。未產生草稿。`, 400, request);
+      const id = await saveSiteVersion(env, caller, applied.content, "draft", "文件辨識草稿（幹部勾選確認）");
+      await auditLog(env, caller, "site_doc.apply", "site_content", id, { summary: applied.summary });
+      return jsonResponse({ ok: true, id, summary: applied.summary, draft: applied.content }, 200, request);
+    }
+    if (request.method === "GET" && path === "/api/admin/site-content/doc-files") {
+      const rows = await env.DB.prepare("SELECT id,file_name,mime,size,created_at FROM doc_uploads ORDER BY created_at DESC LIMIT 50").all();
+      return jsonResponse({ ok: true, files: rows.results }, 200, request);
+    }
+    const docDel = path.match(/^\/api\/admin\/site-content\/doc-files\/([^/]+)$/);
+    if (request.method === "DELETE" && docDel) {
+      await env.DB.prepare("DELETE FROM doc_uploads WHERE id=?").bind(decodeURIComponent(docDel[1])).run();
+      await auditLog(env, caller, "site_doc.delete_file", "site_content", docDel[1], {});
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    return errorResponse("找不到這個內容管理操作。", 404, request);
   }
 
   // ---- 帳號 ----
@@ -4113,6 +4546,141 @@ async function handleFetch(request, env) {
   // 公開：官網賽季倒數讀隊伍專屬日期（未設定回空陣列，前端顯示「日期公布後更新」）。
   if (request.method === "GET" && path === "/api/season-calendar") {
     return jsonResponse({ ok: true, teamEvents: await readSeasonEvents(env) }, 200, request);
+  }
+
+// 公開：官網隊員/指導老師目錄。只回傳 opt-in 公開者與公開欄位，
+  // 絕不含 email/學號/登入資訊；停用/未核准帳號不出現。
+  if (request.method === "GET" && path === "/api/public/members") {
+    const members = await env.DB.prepare(
+      `SELECT pp.profile_id, pp.display_name, pp.bio, pp.groups_json, pp.officer_title,
+              pp.socials_json, pp.photo_data, p.name AS account_name
+       FROM public_profiles pp JOIN profiles p ON p.id = pp.profile_id
+       LEFT JOIN account_status a ON a.profile_id = p.id
+       WHERE pp.is_public = 1 AND p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+       ORDER BY pp.updated_at ASC`
+    ).all();
+    const mentors = await env.DB.prepare(
+      `SELECT id, name, bio, groups_json, title, socials_json, photo_data
+       FROM mentor_profiles WHERE is_public = 1 ORDER BY sort_order ASC, updated_at ASC`
+    ).all();
+    return jsonResponse({
+      ok: true,
+      members: members.results.map((r) => publicMemberView(r, r.account_name)),
+      mentors: mentors.results.map((r) => publicMemberView(r)),
+    }, 200, request);
+  }
+
+  // 本人公開頁設定（讀取）：未設定回預設關閉的空白表單。
+  if (request.method === "GET" && path === "/api/public-profile/me") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const row = await env.DB.prepare(
+      "SELECT * FROM public_profiles WHERE profile_id = ?"
+    ).bind(caller.id).first();
+    return jsonResponse({
+      ok: true,
+      profile: row ? {
+        isPublic: row.is_public === 1,
+        displayName: row.display_name, bio: row.bio,
+        groups: parseJsonText(row.groups_json, []),
+        officerTitle: row.officer_title,
+        socials: parseJsonText(row.socials_json, []),
+        photoData: row.photo_data,
+      } : { isPublic: false, displayName: "", bio: "", groups: [], officerTitle: "", socials: [], photoData: null },
+    }, 200, request);
+  }
+
+  // 本人公開頁設定（寫入）：只有已加入隊伍（核准+登入）的帳號可設定。
+  if (request.method === "POST" && path === "/api/public-profile/me") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    const fields = validatePublicProfileFields(body);
+    if (!fields) return errorResponse("公開資料格式不正確（分組/社群連結/照片/長度限制）。", 400, request);
+    await env.DB.prepare(
+      `INSERT INTO public_profiles (profile_id, is_public, display_name, bio, groups_json, officer_title, socials_json, photo_data, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(profile_id) DO UPDATE SET is_public = excluded.is_public, display_name = excluded.display_name,
+         bio = excluded.bio, groups_json = excluded.groups_json, officer_title = excluded.officer_title,
+         socials_json = excluded.socials_json, photo_data = excluded.photo_data, updated_at = excluded.updated_at`
+    ).bind(caller.id, fields.isPublic, fields.displayName, fields.bio, JSON.stringify(fields.groups),
+      fields.officerTitle, JSON.stringify(fields.socials), fields.photoData, new Date().toISOString()).run();
+    await auditLog(env, caller, "public_profile.update", "public_profile", caller.id,
+      { isPublic: fields.isPublic === 1 });
+    return jsonResponse({ ok: true, isPublic: fields.isPublic === 1 }, 200, request);
+  }
+
+  // 幹部/管理員下架不當公開頁（只關公開，不刪本人設定）。
+  const takedownMatch = path.match(/^\/api\/admin\/public-profiles\/([^/]+)\/takedown$/);
+  if (request.method === "POST" && takedownMatch) {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const targetId = decodeURIComponent(takedownMatch[1]);
+    const upd = await env.DB.prepare(
+      "UPDATE public_profiles SET is_public = 0, updated_at = ? WHERE profile_id = ?"
+    ).bind(new Date().toISOString(), targetId).run();
+    if (!upd.meta || upd.meta.changes === 0) return errorResponse("找不到這個公開頁。", 404, request);
+    await auditLog(env, caller, "public_profile.takedown", "public_profile", targetId, {});
+    await notifyProfiles(env, [targetId], {
+      kind: "security", title: "公開個人資料頁已被下架",
+      body: "幹部已將你的公開個人資料頁關閉，如有疑問請聯絡幹部。", url: "/account",
+    });
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // 指導老師管理（幹部/管理員）：老師不需帳號，公開與否由幹部控制。
+  if (request.method === "GET" && path === "/api/admin/mentors") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    const rows = await env.DB.prepare(
+      "SELECT * FROM mentor_profiles ORDER BY sort_order ASC, updated_at ASC"
+    ).all();
+    const pub = await env.DB.prepare(
+      `SELECT pp.profile_id, pp.is_public, p.name FROM public_profiles pp
+       JOIN profiles p ON p.id = pp.profile_id ORDER BY pp.updated_at ASC`
+    ).all();
+    return jsonResponse({
+      ok: true,
+      mentors: rows.results.map((r) => ({
+        id: r.id, name: r.name, isPublic: r.is_public === 1, bio: r.bio,
+        groups: parseJsonText(r.groups_json, []), officerTitle: r.title,
+        socials: parseJsonText(r.socials_json, []), photoData: r.photo_data,
+        sortOrder: r.sort_order,
+      })),
+      memberPages: pub.results.map((r) => ({
+        profileId: r.profile_id, name: r.name, isPublic: r.is_public === 1,
+      })),
+    }, 200, request);
+  }
+
+  if (request.method === "POST" && path === "/api/admin/mentors") {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!isJsonObject(body)) return errorResponse("格式不正確。", 400, request);
+    if (body.action === "delete") {
+      if (!isNonEmptyString(body.id, 128)) return errorResponse("缺少指導老師 id。", 400, request);
+      const del = await env.DB.prepare("DELETE FROM mentor_profiles WHERE id = ?").bind(body.id).run();
+      if (!del.meta || del.meta.changes === 0) return errorResponse("找不到這位指導老師。", 404, request);
+      await auditLog(env, caller, "mentor.delete", "mentor", body.id, {});
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 60) return errorResponse("指導老師姓名格式不正確（1–60 字）。", 400, request);
+    const fields = validatePublicProfileFields({ ...body, displayName: name, officerTitle: body.officerTitle ?? body.title ?? "" });
+    if (!fields) return errorResponse("指導老師資料格式不正確（分組/社群連結/照片/長度限制）。", 400, request);
+    const sortOrder = Number.isInteger(body.sortOrder) ? Math.max(-999, Math.min(999, body.sortOrder)) : 0;
+    const id = isNonEmptyString(body.id, 128) ? body.id : newId();
+    await env.DB.prepare(
+      `INSERT INTO mentor_profiles (id, name, is_public, bio, groups_json, title, socials_json, photo_data, sort_order, created_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_public = excluded.is_public, bio = excluded.bio,
+         groups_json = excluded.groups_json, title = excluded.title, socials_json = excluded.socials_json,
+         photo_data = excluded.photo_data, sort_order = excluded.sort_order, updated_at = excluded.updated_at`
+    ).bind(id, name, fields.isPublic, fields.bio, JSON.stringify(fields.groups), fields.officerTitle,
+      JSON.stringify(fields.socials), fields.photoData, sortOrder, caller.id, new Date().toISOString()).run();
+    await auditLog(env, caller, "mentor.upsert", "mentor", id, { isPublic: fields.isPublic === 1 });
+    return jsonResponse({ ok: true, id }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/admin/season-calendar") {

@@ -32,6 +32,8 @@ const AiDebug = lazy(() => import("./pages/AiDebug"));
 const OjIndex = lazy(() => import("./pages/oj/OjIndex"));
 const OjProblemPage = lazy(() => import("./pages/oj/OjProblem"));
 const TeachingAdmin = lazy(() => import("./pages/admin/TeachingAdmin"));
+const PublicProfilesAdmin = lazy(() => import("./pages/admin/PublicProfilesAdmin"));
+const SiteContentAdmin = lazy(() => import("./pages/admin/SiteContentAdmin"));
 const Leaderboard = lazy(() => import("./pages/Leaderboard"));
 const AttendanceReport = lazy(() => import("./pages/AttendanceReport"));
 const Announcements = lazy(() => import("./pages/Announcements"));
@@ -91,6 +93,8 @@ const App = () => (
                 <Route path="/admin/tracks" element={<TracksAdminPage />} />
                 {/* 教學管理限 moderator（幹部可進；賽季/帳號/環境設定分頁在頁面內限管理員） */}
                 <Route path="/admin/teaching" element={<TeachingAdmin />} />
+                <Route path="/admin/public-profiles" element={<PublicProfilesAdmin />} />
+                <Route path="/admin/site-content" element={<SiteContentAdmin />} />
                 <Route element={<ProtectedRoute adminOnly />}>
                   <Route path="/admin" element={<AdminAccounts />} />
                 </Route>
