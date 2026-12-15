@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
@@ -56,6 +57,12 @@ import {
   type Stroke,
 } from "@/lib/drawing";
 import { formatDate } from "@/lib/format";
+import {
+  NOTE_MOVE_HINT,
+  arrowKeyDelta,
+  movedNotePosition,
+  placedNotePosition,
+} from "@/lib/note-move";
 import type { StickyNote, Whiteboard } from "@/lib/types";
 import { WhiteboardCanvas } from "@/components/whiteboard-canvas";
 
@@ -73,6 +80,10 @@ export default function Whiteboards() {
   const [notes, setNotes] = useState<StickyNote[]>([]);
   const [drawing, setDrawing] = useState<DrawingData>(emptyDrawing);
   const [mode, setMode] = useState<"notes" | "canvas">("notes");
+  // 拖曳替代（WCAG 2.5.7）：拿起的便條 id 與給螢幕閱讀器的操作公告。
+  const [pickedNoteId, setPickedNoteId] = useState<string | null>(null);
+  const [moveAnnouncement, setMoveAnnouncement] = useState("");
+  const suppressHandleClickRef = useRef(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -153,7 +164,7 @@ export default function Whiteboards() {
     } catch (err) {
       if (saveSeqRef.current === seq) {
         setSaveState("error");
-        toast.error(err instanceof Error ? err.message : "儲存白板失敗");
+        toast.error(err instanceof Error ? err.message : "儲存白板失敗，請稍後再試");
       }
     }
   }, []);
@@ -225,6 +236,8 @@ export default function Whiteboards() {
     setDrawing(nextDrawing);
     dirtyRef.current = false;
     setSaveState("idle");
+    setPickedNoteId(null);
+    setMoveAnnouncement("");
     setMode(nextNotes.length === 0 && nextDrawing.strokes.length > 0 ? "canvas" : "notes");
   }
 
@@ -237,6 +250,8 @@ export default function Whiteboards() {
     drawingRef.current = emptyDrawing();
     setDrawing(emptyDrawing());
     setSaveState("idle");
+    setPickedNoteId(null);
+    setMoveAnnouncement("");
   }
 
   function persistNotes(next: StickyNote[], immediate = false) {
@@ -266,7 +281,7 @@ export default function Whiteboards() {
       });
     } catch (err) {
       setBusy(false);
-      toast.error(err instanceof Error ? err.message : "建立白板失敗");
+      toast.error(err instanceof Error ? err.message : "建立白板失敗，請稍後再試");
       return;
     }
     setBusy(false);
@@ -283,7 +298,7 @@ export default function Whiteboards() {
       await apiDelete(`/api/whiteboards/${encodeURIComponent(deleting.id)}`);
     } catch (err) {
       setDeleteBusy(false);
-      toast.error(err instanceof Error ? err.message : "刪除白板失敗");
+      toast.error(err instanceof Error ? err.message : "刪除白板失敗，請稍後再試");
       return;
     }
     setDeleteBusy(false);
@@ -309,7 +324,66 @@ export default function Whiteboards() {
   }
 
   function deleteNote(id: string) {
+    if (pickedNoteId === id) setPickedNoteId(null);
     persistNotes(notesRef.current.filter((n) => n.id !== id), true);
+  }
+
+  // ---- 拖曳替代：方向鍵移動 / 拿起後點選新位置（WCAG 2.5.7、2.1.1）----
+  function togglePickNote(note: StickyNote, noteIdx: number) {
+    if (!canEdit) return;
+    if (pickedNoteId === note.id) {
+      setPickedNoteId(null);
+      setMoveAnnouncement(`便條 ${noteIdx + 1} 已放下。`);
+    } else {
+      setPickedNoteId(note.id);
+      setMoveAnnouncement(
+        `已拿起便條 ${noteIdx + 1}，點選白板上的新位置放下，或用方向鍵移動，按 Esc 取消。`,
+      );
+    }
+  }
+
+  function handleNoteHandleKeyDown(
+    e: ReactKeyboardEvent<HTMLSpanElement>,
+    note: StickyNote,
+    noteIdx: number,
+  ) {
+    if (!canEdit) return;
+    const delta = arrowKeyDelta(e.key, e.shiftKey);
+    if (delta) {
+      e.preventDefault();
+      persistNotes(
+        notesRef.current.map((n) =>
+          n.id === note.id ? { ...n, ...movedNotePosition(n, delta.dx, delta.dy) } : n,
+        ),
+      );
+      return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      togglePickNote(note, noteIdx);
+    } else if (e.key === "Escape" && pickedNoteId === note.id) {
+      e.preventDefault();
+      setPickedNoteId(null);
+      setMoveAnnouncement(`已取消拿起便條 ${noteIdx + 1}。`);
+    }
+  }
+
+  function placePickedNote(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!canEdit || !pickedNoteId) return;
+    // 點在把手/刪除鈕/便條內容上不放置（把手點擊負責拿起/放下）。
+    if ((e.target as HTMLElement).closest("[data-note-handle], button, textarea")) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+    const idx = notesRef.current.findIndex((n) => n.id === pickedNoteId);
+    persistNotes(
+      notesRef.current.map((n) =>
+        n.id === pickedNoteId ? { ...n, ...placedNotePosition(n, clickX, clickY) } : n,
+      ),
+      true,
+    );
+    setPickedNoteId(null);
+    setMoveAnnouncement(idx >= 0 ? `便條 ${idx + 1} 已移到新位置。` : "便條已移到新位置。");
   }
 
   function updateNoteText(id: string, text: string) {
@@ -333,6 +407,8 @@ export default function Whiteboards() {
       if (!d) return;
       const dx = ev.clientX - d.startX;
       const dy = ev.clientY - d.startY;
+      // 真的拖動過：放開後的 click 不要誤觸發拿起/放下。
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) suppressHandleClickRef.current = true;
       const next = notesRef.current.map((n) =>
         n.id === d.id
           ? { ...n, x: Math.max(0, d.origX + dx), y: Math.max(0, d.origY + dy) }
@@ -347,6 +423,11 @@ export default function Whiteboards() {
       dragRef.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      if (suppressHandleClickRef.current) {
+        window.setTimeout(() => {
+          suppressHandleClickRef.current = false;
+        }, 50);
+      }
       persistNotes(notesRef.current, true);
     };
 
@@ -404,6 +485,9 @@ export default function Whiteboards() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <span role="status" className="sr-only">
+                {saveState === "saving" ? "白板儲存中" : saveState === "saved" ? "白板已儲存" : saveState === "error" ? "白板儲存失敗，可按重試" : ""}
+              </span>
               {saveState === "saving" && (
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -437,8 +521,8 @@ export default function Whiteboards() {
                   size="sm"
                   variant={mode === "notes" ? "default" : "ghost"}
                   role="radio" aria-checked={mode === "notes"} tabIndex={mode === "notes" ? 0 : -1}
-                  className="h-8 rounded-lg"
-                  onClick={() => setMode("notes")}
+                  className="min-h-11 rounded-lg"
+                  onClick={() => { setMode("notes"); setPickedNoteId(null); }}
                 >
                   <StickyNoteIcon className="mr-1.5 h-4 w-4" />
                   便條
@@ -447,8 +531,8 @@ export default function Whiteboards() {
                   size="sm"
                   variant={mode === "canvas" ? "default" : "ghost"}
                   role="radio" aria-checked={mode === "canvas"} tabIndex={mode === "canvas" ? 0 : -1}
-                  className="h-8 rounded-lg"
-                  onClick={() => setMode("canvas")}
+                  className="min-h-11 rounded-lg"
+                  onClick={() => { setMode("canvas"); setPickedNoteId(null); }}
                 >
                   <Brush className="mr-1.5 h-4 w-4" />
                   畫布
@@ -475,11 +559,19 @@ export default function Whiteboards() {
               }}
             />
           ) : (
-          <div className="relative h-[70vh] overflow-hidden rounded-2xl border bg-muted/40">
+          <div
+            className="relative h-[70vh] overflow-hidden rounded-2xl border bg-muted/40"
+            onPointerDown={placePickedNote}
+          >
+            <p role="status" aria-live="polite" className="sr-only">
+              {moveAnnouncement}
+            </p>
             {notes.map((note, noteIdx) => (
               <div
                 key={note.id}
-                className="absolute flex flex-col overflow-hidden rounded-xl shadow-md"
+                className={`absolute flex flex-col overflow-hidden rounded-xl shadow-md ${
+                  pickedNoteId === note.id ? "ring-2 ring-ring" : ""
+                }`}
                 style={{
                   left: note.x,
                   top: note.y,
@@ -494,13 +586,34 @@ export default function Whiteboards() {
                   }`}
                   onPointerDown={(e) => startDrag(e, note)}
                 >
-                  <span className="text-[11px] font-medium text-slate-500">
-                    {canEdit ? "拖曳移動" : ""}
-                  </span>
+                  {canEdit ? (
+                    <span
+                      data-note-handle
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={pickedNoteId === note.id}
+                      aria-label={`移動便條 ${noteIdx + 1}${note.text ? `：${note.text.slice(0, 30)}` : ""}。${NOTE_MOVE_HINT}`}
+                      title={NOTE_MOVE_HINT}
+                      className="flex-1 rounded text-left text-[11px] font-medium text-slate-500 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      onKeyDown={(e) => handleNoteHandleKeyDown(e, note, noteIdx)}
+                      onClick={() => {
+                        if (suppressHandleClickRef.current) return;
+                        togglePickNote(note, noteIdx);
+                      }}
+                    >
+                      {pickedNoteId === note.id ? "已拿起，點選新位置放下" : "拖曳移動"}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-medium text-slate-500" />
+                  )}
                   {canEdit && (
                     <button
                       type="button"
-                      onClick={() => deleteNote(note.id)}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteNote(note.id);
+                      }}
                       className="text-slate-400 hover:text-slate-700"
                       aria-label={`刪除便條 ${noteIdx + 1}${note.text ? `：${note.text.slice(0, 30)}` : ""}`}
                     >
@@ -597,14 +710,14 @@ export default function Whiteboards() {
                     </Button>
                   )}
                 </div>
-                <h3 className="font-bold">
+                <h2 className="font-bold">
                   <button type="button"
                     className="min-h-11 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={`開啟白板：${board.title}`}
                     onClick={(e) => { e.stopPropagation(); if (!board.scene_redacted) openBoard(board); }}>
                     {board.title}
                   </button>
-                </h3>
+                </h2>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {board.scene_redacted
                     ? `他人個人白板（內容不顯示，管理員可刪除）· ${formatDate(board.updated_at, true)} 更新`

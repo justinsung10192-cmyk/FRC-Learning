@@ -372,7 +372,7 @@ export function WhiteboardCanvas({
                   variant={tool === id ? "default" : "outline"}
                   role="radio" aria-checked={tool === id} tabIndex={radioTabIndex(toolIdx, TOOLS.findIndex((t) => t.id === tool))}
                   title={label}
-                  className="h-9 rounded-xl px-2.5"
+                  className="min-h-11 rounded-xl px-2.5"
                   onClick={() => setTool(id)}
                 >
                   <Icon aria-hidden className="h-4 w-4 sm:mr-1.5" />
@@ -393,7 +393,7 @@ export function WhiteboardCanvas({
                   title={c}
                   onClick={() => setColor(c)}
                   className={cn(
-                    "h-7 w-7 shrink-0 rounded-full border border-black/10 transition-transform hover:scale-110",
+                    "h-9 w-9 shrink-0 rounded-full border border-black/10 transition-transform hover:scale-110",
                     color === c && "ring-2 ring-primary ring-offset-2 ring-offset-card",
                   )}
                   style={{ backgroundColor: c }}
@@ -402,7 +402,7 @@ export function WhiteboardCanvas({
               <label
                 title="自訂顏色"
                 className={cn(
-                  "relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-full border border-black/10",
+                  "relative h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-black/10",
                   !PRESET_COLORS.includes(color) &&
                     "ring-2 ring-primary ring-offset-2 ring-offset-card",
                 )}
@@ -450,7 +450,7 @@ export function WhiteboardCanvas({
                 type="button"
                 size="icon"
                 variant="outline"
-                className="h-9 w-9 rounded-xl"
+                className="h-11 w-11 rounded-xl"
                 title="復原"
                 aria-label="復原"
                 disabled={history.past.length === 0}
@@ -462,7 +462,7 @@ export function WhiteboardCanvas({
                 type="button"
                 size="icon"
                 variant="outline"
-                className="h-9 w-9 rounded-xl"
+                className="h-11 w-11 rounded-xl"
                 title="重做"
                 aria-label="重做"
                 disabled={history.future.length === 0}
@@ -474,7 +474,7 @@ export function WhiteboardCanvas({
                 type="button"
                 size="icon"
                 variant="outline"
-                className="h-9 w-9 rounded-xl text-destructive hover:text-destructive"
+                className="h-11 w-11 rounded-xl text-destructive hover:text-destructive"
                 title="清除全部"
                 aria-label="清除全部"
                 disabled={strokes.length === 0}
@@ -486,7 +486,7 @@ export function WhiteboardCanvas({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-9 rounded-xl px-2.5"
+                className="min-h-11 rounded-xl px-2.5"
                 title="匯出 PNG"
                 onClick={exportPng}
               >
@@ -505,7 +505,7 @@ export function WhiteboardCanvas({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-9 rounded-xl px-2.5"
+                className="min-h-11 rounded-xl px-2.5"
                 title="匯出 PNG"
                 onClick={exportPng}
               >

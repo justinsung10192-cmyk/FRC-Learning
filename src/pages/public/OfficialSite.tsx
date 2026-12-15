@@ -871,7 +871,11 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           </div>
         </div>
       </section>)}
-    {customs.map((c, ci) => (
+    {customs.map((c, ci) => {
+      // CMS 自訂區塊標題為空時 SectionHeading 不渲染 h2，卡片/FAQ 標題
+      // 升為 h2 避免資料相依跳級（WCAG 1.3.1）；有標題時維持 h3。
+      const CardHeading = pick(c.title, lang)?.trim() ? "h3" : "h2";
+      return (
       // 自訂區塊不在 sections 排序清單內：給高 order，避免 CMS 重排時跳到 Hero 前。
       <section key={c.id || ci} id={`custom-${c.id}`} style={{ order: 100 + ci }}
         className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
@@ -888,7 +892,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               {(c.cards || []).filter((card) => pick(card.title, lang) || pick(card.desc, lang)).map((card, i) => (
                 <article key={i} className="official-card rounded-3xl border bg-card p-6">
                   {pick(card.tag, lang) && <p className="text-xs font-bold text-blue-800 dark:text-sky-300">{pick(card.tag, lang)}</p>}
-                  {pick(card.title, lang) && <h3 className="mt-2 break-words font-black">{pick(card.title, lang)}</h3>}
+                  {pick(card.title, lang) && <CardHeading className="mt-2 break-words font-black">{pick(card.title, lang)}</CardHeading>}
                   {pick(card.desc, lang) && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{pick(card.desc, lang)}</p>}
                 </article>))}
             </div>)}
@@ -896,7 +900,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
             <div className="mx-auto mt-10 max-w-3xl space-y-4">
               {(c.faqs || []).filter((f) => pick(f.q, lang) || pick(f.a, lang)).map((f, i) => (
                 <article key={i} className="official-card rounded-3xl border bg-card p-6">
-                  {pick(f.q, lang) && <h3 className="break-words font-black">{pick(f.q, lang)}</h3>}
+                  {pick(f.q, lang) && <CardHeading className="break-words font-black">{pick(f.q, lang)}</CardHeading>}
                   {pick(f.a, lang) && <p className="mt-2 whitespace-pre-line break-words text-muted-foreground">{pick(f.a, lang)}</p>}
                 </article>))}
             </div>)}
@@ -912,7 +916,9 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               })}
             </div>)}
         </div>
-      </section>))}
+      </section>
+      );
+    })}
   </>);
 }
 
@@ -1174,9 +1180,13 @@ export default function OfficialSite({ previewContent, previewLang }: {
   const approved = !!profile && (!profile.approval_status || profile.approval_status === "approved");
   const pendingOrRejected = !!profile && !approved;
 
-  // 同步 <html lang> 供螢幕閱讀器與搜尋引擎判斷語言。
+  // 同步 <html lang> 供螢幕閱讀器與搜尋引擎判斷語言（WCAG 3.1.1）；
+  // 離開官網（卸載）時還原平台預設 zh-Hant-TW，避免英文官網的 lang="en"
+  // 殘留到中文隊員平台，害螢幕閱讀器用英文語音讀中文。
   useEffect(() => {
-    if (!embedded) document.documentElement.lang = lang === "zh" ? "zh-Hant-TW" : "en";
+    if (embedded) return;
+    document.documentElement.lang = lang === "zh" ? "zh-Hant-TW" : "en";
+    return () => { document.documentElement.lang = "zh-Hant-TW"; };
   }, [lang, embedded]);
 
   function toggleLang() {
@@ -1264,7 +1274,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
   const FooterTag = embedded ? "div" : "footer";
 
   return (
-    <div ref={rootRef} className="official-cms min-h-screen bg-background text-foreground"
+    <div ref={rootRef} lang={lang === "zh" ? "zh-Hant-TW" : "en"}
+      className="official-cms min-h-screen bg-background text-foreground"
       data-accent={cms.style?.accent || "blue-violet"} data-card={cms.style?.cardStyle || "border"}
       data-anim={cms.animation?.effect || "fade"}
       style={{ fontSize: `${clamp(cms.style?.fontScale, 0.9, 1.15, 1) * 100}%`,
@@ -1328,7 +1339,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           style={{ transform: "scaleX(0)" }} />
       )}
       {previewState !== "off" && (
-        <div role="status" className="sticky top-0 z-50 bg-amber-400 px-4 py-2 text-center text-sm font-black text-amber-950">
+        <div role="status" className="bg-amber-400 px-4 py-2 text-center text-sm font-black text-amber-950">
           {previewState === "draft"
             ? L(lang, "草稿預覽（尚未發布，訪客看不到這個版本）", "Draft preview (not published yet)")
             : L(lang, "無法載入草稿（需幹部/管理員登入），以下顯示已發布內容", "Could not load draft (officer/admin login required); showing published content")}
@@ -1336,7 +1347,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
       )}
       {!embedded && <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>}
       <HeaderTag className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
+        <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
           <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
             aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
             {cms.logoData
@@ -1351,7 +1362,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <span className="hidden truncate text-xs text-muted-foreground min-[420px]:block">{T("brandSub", "Welcome to Team", "Welcome to Team")}</span>
             </span>
           </a>
-          <nav ref={navRef} className="relative ml-1 hidden items-center gap-0.5 xl:flex"
+          <nav ref={navRef} className="relative ml-1 hidden min-w-0 items-center gap-0.5 overflow-x-auto xl:flex px-1 py-1"
             aria-label={L(lang, "官網導覽", "Official site navigation")}>
             {t.nav.map((item, i) => (
               <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
@@ -1365,21 +1376,22 @@ export default function OfficialSite({ previewContent, previewLang }: {
               style={{ opacity: 0 }} />
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <Button variant="outline" size="sm" className="h-11 rounded-full px-3" onClick={toggleLang}
-              aria-label={L(lang, "Switch to English", "切換為中文")}>
+            <Button variant="outline" size="sm" className="min-h-11 rounded-full px-3" onClick={toggleLang}
+              lang={lang === "zh" ? "en" : "zh-Hant-TW"}
+              aria-label={L(lang, "EN：Switch to English", "中文：切換為中文")}>
               <Globe className="mr-1 h-4 w-4" />
               {lang === "zh" ? "EN" : "中文"}
             </Button>
             {approved ? (
-              <Button asChild className="h-11 rounded-full px-3 sm:px-4"><Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 hidden h-4 w-4 sm:block" /></Link></Button>
+              <Button asChild className="min-h-11 rounded-full px-3 sm:px-4"><Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 hidden h-4 w-4 sm:block" /></Link></Button>
             ) : pendingOrRejected ? (
-              <Button asChild className="h-11 rounded-full px-3 sm:px-4"><Link to="/account">{t.viewStatus}</Link></Button>
+              <Button asChild className="min-h-11 rounded-full px-3 sm:px-4"><Link to="/account">{t.viewStatus}</Link></Button>
             ) : (
               <>
                 <Button asChild variant="ghost" className="hidden rounded-full xl:inline-flex">
                   <Link to="/account?mode=register">{t.registerApply}</Link>
                 </Button>
-                <Button asChild className="h-11 rounded-full px-3 sm:px-4">
+                <Button asChild className="min-h-11 rounded-full px-3 sm:px-4">
                   <Link to="/account"><LogIn className="mr-1 h-4 w-4" />{t.memberLogin}</Link>
                 </Button>
               </>
@@ -1420,7 +1432,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
         )}
       </HeaderTag>
 
-      <MainTag id="top" tabIndex={-1} className="flex flex-col outline-none">
+      <MainTag id="top" tabIndex={-1} className="flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         {/* Hero */}
         <section id="hero" className={`relative overflow-hidden text-white ${cms.style?.heroDark ? "bg-slate-950" : "bg-slate-950"}`}>
           <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.14]"
@@ -1505,7 +1517,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <a href={safeHref(card.href, "#join")} {...extProps(safeHref(card.href, "#join"))}
                     className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
-                    <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>
+                    {card.title && <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>}
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}{extHint(safeHref(card.href, "#join"), lang)}</p>
                     <span className="mt-3 inline-flex items-center text-sm font-bold text-blue-800 dark:text-sky-200">
                       {T("visitorGoLabel", "前往", "Go")}<ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-1" />
@@ -1530,7 +1542,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                       <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${card.color}`}>
                         <card.icon className="h-6 w-6" />
                       </div>
-                      <h3 className="mt-4 text-lg font-bold">{card.title}</h3>
+                      {card.title && <h3 className="mt-4 text-lg font-bold">{card.title}</h3>}
                       <p className="mt-2 leading-relaxed text-muted-foreground">{card.desc}</p>
                     </div>
                   </Tilt>
@@ -1567,7 +1579,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <Tilt className="h-full">
                     <div className="official-card h-full rounded-3xl border border-white/12 bg-white/[0.05] p-7 backdrop-blur">
                       <card.icon className="h-7 w-7 text-sky-300" />
-                      <h3 className="mt-3 text-lg font-bold">{card.title}</h3>
+                      {card.title && <h3 className="mt-3 text-lg font-bold">{card.title}</h3>}
                       <p className="mt-2 leading-relaxed text-slate-300">{card.desc}</p>
                     </div>
                   </Tilt>
@@ -1599,6 +1611,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <button key={`${g.title}-${i}`} type="button" role="tab"
                       id={`official-group-tab-${i}`} aria-controls="official-group-panel"
                       aria-selected={i === safeGroupIdx} tabIndex={i === safeGroupIdx ? 0 : -1}
+                      aria-label={g.title || L(lang, `第 ${i + 1} 組`, `Group ${i + 1}`)}
                       onClick={() => setGroupIdx(i)}
                       className={`inline-flex min-h-11 items-center gap-2 rounded-full px-5 py-2.5 font-bold transition-all ${i === safeGroupIdx ? "scale-105 bg-gradient-to-r from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
                       <Icon className="h-4 w-4 shrink-0" />{g.title}
@@ -1614,7 +1627,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <GroupIcon className="h-8 w-8" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="break-words text-2xl font-black tracking-tight">{group.title}</h3>
+                    {group.title && <h3 className="break-words text-2xl font-black tracking-tight">{group.title}</h3>}
                     {group.en && <p className="break-words font-mono text-sm text-muted-foreground">{group.en.toUpperCase()}</p>}
                   </div>
                 </div>
@@ -1658,7 +1671,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                       <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 font-mono text-sm font-black text-white shadow-lg shadow-blue-700/30">
                         {s.stage}
                       </span>
-                      <h4 className="mt-4 text-lg font-black">{s.title}</h4>
+                      {s.title && <h4 className="mt-4 text-lg font-black">{s.title}</h4>}
                       <ul className="mt-3 space-y-2 text-left">
                         {s.points.map((p, j) => (
                           <li key={`${p}-${j}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
@@ -1681,7 +1694,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowSeasons", "Seasons", "Seasons")} title={t.seasonsTitle} desc={t.seasonsDesc} />
             <Reveal className="mx-auto mt-12 max-w-4xl">
-              <div className="relative overflow-x-auto pb-2 [-webkit-overflow-scrolling:touch]">
+              <div className="relative -mt-1 overflow-x-auto pb-2 pt-1 [-webkit-overflow-scrolling:touch]">
                 <div className="relative min-w-[30rem] px-1 sm:min-w-0">
                   <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
                   <div aria-hidden className="absolute left-0 top-5 h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500"
@@ -1785,8 +1798,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <Reveal key={`${item.title}-${i}`} delay={i * 110} dir={i ? "right" : "left"}>
                   <Tilt className="h-full">
                     <div className="official-card h-full rounded-3xl border bg-card p-6">
-                      <span className={chip}>{item.tag}</span>
-                      <h3 className="mt-3 text-lg font-bold">{item.title}</h3>
+                      {item.tag && <span className={chip}>{item.tag}</span>}
+                      {item.title && <h3 className="mt-3 text-lg font-bold">{item.title}</h3>}
                       <p className="mt-2 leading-relaxed text-muted-foreground">{item.desc}</p>
                     </div>
                   </Tilt>
@@ -1920,7 +1933,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <div className="official-card relative h-full overflow-hidden rounded-3xl border bg-card p-7">
                       <span aria-hidden className="absolute -right-2 -top-4 select-none font-mono text-7xl font-black text-blue-700/10 dark:text-sky-300/10">{item.step}</span>
                       <p className="relative font-mono text-sm font-black tracking-widest text-blue-800 dark:text-sky-200">{item.step}</p>
-                      <h3 className="relative mt-2 text-lg font-bold">{item.title}</h3>
+                      {item.title && <h3 className="relative mt-2 text-lg font-bold">{item.title}</h3>}
                       <p className="relative mt-2 leading-relaxed text-muted-foreground">{item.desc}</p>
                     </div>
                   </Tilt>
@@ -1935,7 +1948,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <Reveal key={`${item.title}-${i}`} delay={i * 110} dir="up">
                   <div className="official-card h-full rounded-3xl border bg-card p-6">
                     <item.icon className="h-7 w-7 text-blue-700 dark:text-sky-300" />
-                    <h4 className="mt-3 font-bold">{item.title}</h4>
+                    {item.title && <h4 className="mt-3 font-bold">{item.title}</h4>}
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
                   </div>
                 </Reveal>
@@ -2106,46 +2119,55 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.nav.map((item, i) => (
                 <li key={`${item.href}-${i}`}>
                   <a href={item.href} {...extProps(item.href)}
-                    className="inline-flex min-h-9 items-center py-1 transition-colors hover:text-white">{item.label}{extHint(item.href, lang)}</a>
+                    className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{item.label}{extHint(item.href, lang)}</a>
                 </li>
               ))}
+              {/* WCAG 2.4.5：頁首導覽未列的區塊在頁尾網站地圖補齊，避免只能捲動尋找 */}
+              <li><a href="#culture" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "隊伍理念與文化", "Our Culture")}</a></li>
+              {(cms.news || []).some((n) => n && (pick(n.title, lang) || pick(n.body, lang) || n.photoData)) && (
+                <li><a href="#news" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{pick(cms.texts?.newsTitle, lang) || L(lang, "最新消息", "News")}</a></li>
+              )}
+              {(cms.photos || []).some((ph) => ph?.photoData) && (
+                <li><a href="#photos" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{pick(cms.texts?.photosTitle, lang) || L(lang, "照片牆", "Gallery")}</a></li>
+              )}
+              <li><a href="#platform" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "隊員教學與隊務平台", "Member Platform")}</a></li>
             </ul>
           </nav>
           <div>
             <h3 className="font-bold text-white">{t.footerContact}</h3>
             <ul className="mt-3 grid text-sm">
               <li>
-                <a href={contactIg} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                <a href={contactIg} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Instagram className="h-4 w-4" />{T("footerIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <a href={contactFb} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                <a href={contactFb} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Facebook className="h-4 w-4" />{T("footerFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <a href={TBA_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                <a href={TBA_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Trophy className="h-4 w-4" />{T("footerTbaLabel", "The Blue Alliance — Team 7526", "The Blue Alliance — Team 7526")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <a href={FIRST_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                <a href={FIRST_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Award className="h-4 w-4" />{T("footerFirstLabel", "FIRST FRC Events — Team 7526", "FIRST FRC Events — Team 7526")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <Link to={approved ? "/dashboard" : "/account"} className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                <Link to={approved ? "/dashboard" : "/account"} className="inline-flex min-h-11 items-center gap-2 py-1 transition-colors hover:text-white">
                   <LogIn className="h-4 w-4" />{approved ? t.enterPlatform : t.memberLogin}
                 </Link>
               </li>
               <li>
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}
-                  className="inline-flex min-h-9 items-center gap-2 break-all py-1 transition-colors hover:text-white">
+                  className="inline-flex min-h-11 items-center gap-2 break-all py-1 transition-colors hover:text-white">
                   <Mail className="h-4 w-4 shrink-0" />{cms.contact?.email || "frc7526@gmail.com"}
                 </a>
               </li>
-              <li><a href="/privacy.html" className="inline-flex min-h-9 items-center py-1 transition-colors hover:text-white">{t.privacy}</a></li>
+              <li><a href="/privacy.html" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{t.privacy}</a></li>
             </ul>
           </div>
         </div>
@@ -2158,7 +2180,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
       </FooterTag>
 
       {!embedded && !approved && showMobileCta && !menuOpen && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 px-4 pt-3 backdrop-blur lg:hidden"
+        <div data-official-mobile-cta className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 px-4 pt-3 backdrop-blur lg:hidden"
           style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}>
           <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
             <a href="#join"

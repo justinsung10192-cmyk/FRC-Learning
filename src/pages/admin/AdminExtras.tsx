@@ -9,6 +9,7 @@ import {
 import { OFFICIAL_SEASON_EVENTS } from "@/lib/season";
 import { EmptyState, LoadError, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Plus, RefreshCcw } from "lucide-react";
 import { multiFieldErrorProps, seasonCalendarFirstInvalid } from "@/lib/form-errors";
 
 export function BadgesAdmin() {
@@ -183,54 +184,54 @@ export function SeasonCalendarAdmin() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
               標題（中文，必填）
-              <input id={`season-event-${idx}-title-zh`} value={e.titleZh} onChange={(ev) => update(idx, { titleZh: ev.target.value })}
+              <input id={`season-event-${idx}-title-zh`} aria-required="true" value={e.titleZh} onChange={(ev) => update(idx, { titleZh: ev.target.value })}
                 {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-title-zh`, firstInvalid?.fieldIds ?? [])}
                 placeholder="例如：2027 New Taipei City Regional"
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
             </label>
             <label className="text-sm font-medium">
               標題（英文）
               <input value={e.titleEn} onChange={(ev) => update(idx, { titleEn: ev.target.value })}
                 placeholder="e.g. 2027 New Taipei City Regional"
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
             </label>
             <label className="text-sm font-medium">
               類型
               <select value={e.kind}
                 onChange={(ev) => update(idx, { kind: ev.target.value as SeasonEventKind })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal">
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal">
                 {KIND_OPTIONS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm font-medium">
                 開始日（必填）
-                <input id={`season-event-${idx}-date`} type="date" value={e.date} onChange={(ev) => update(idx, { date: ev.target.value })}
+                <input id={`season-event-${idx}-date`} aria-required="true" type="date" value={e.date} onChange={(ev) => update(idx, { date: ev.target.value })}
                   {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-date`, firstInvalid?.fieldIds ?? [])}
-                  className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
               </label>
               <label className="text-sm font-medium">
                 結束日（選填）
                 <input id={`season-event-${idx}-end-date`} type="date" value={e.endDate || ""}
                   {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-end-date`, firstInvalid?.fieldIds ?? [])}
                   onChange={(ev) => update(idx, { endDate: ev.target.value || null })}
-                  className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
               </label>
             </div>
             <label className="text-sm font-medium">
               備註（中文）
               <input value={e.noteZh} onChange={(ev) => update(idx, { noteZh: ev.target.value })}
                 placeholder="例如：新北市 · 隊伍參賽"
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
             </label>
             <label className="text-sm font-medium">
               備註（英文）
               <input value={e.noteEn} onChange={(ev) => update(idx, { noteEn: ev.target.value })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
             </label>
           </div>
           <button type="button" onClick={() => setEvents((prev) => prev.filter((_, i) => i !== idx))}
-            aria-label={`刪除日期：${e.titleZh || `第 ${idx + 1} 筆`}`}
+            aria-label={`刪除此日期：${e.titleZh || `第 ${idx + 1} 筆`}`}
             className="min-h-11 rounded-lg border border-red-300 px-3 py-1 text-sm text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             刪除此日期
           </button>
@@ -238,11 +239,11 @@ export function SeasonCalendarAdmin() {
       ))}
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setEvents((prev) => [...prev, emptyEvent()])}
-          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          ＋ 新增日期
+          className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Plus className="mr-1 h-4 w-4" aria-hidden />新增日期
         </button>
         <button type="button" onClick={() => void save()} disabled={saving || !loaded || !!validationError}
-          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
           {saving ? "儲存中…" : "儲存並發布到官網"}
         </button>
         {validationError && <p id="season-calendar-validation-error" role="alert" className="w-full text-sm text-destructive">{validationError}</p>}
@@ -333,7 +334,7 @@ export function AuditLogAdmin() {
         <select
           value={action}
           onChange={(e) => { setAction(e.target.value); void load(e.target.value); }}
-          className="rounded-lg border px-3 py-2 text-sm"
+          className="min-h-11 rounded-lg border px-3 py-2 text-sm"
           aria-label="依操作類型篩選"
         >
           <option value="">全部操作</option>
@@ -344,7 +345,8 @@ export function AuditLogAdmin() {
         <SearchField id="audit-search" label="搜尋審計紀錄" placeholder="搜尋操作者、操作或詳情"
           value={query} onChange={(v) => { setQuery(v); setVisible(50); }} />
         <button type="button" onClick={() => void load(action)} disabled={loading}
-          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <RefreshCcw className="mr-2 h-4 w-4" aria-hidden />
           {loading ? "載入中…" : "重新整理"}
         </button>
       </div>
@@ -452,13 +454,13 @@ export function DataExportAdmin() {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button"
           onClick={() => void run("json")} disabled={busy}
-          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           {busy ? "匯出中…" : "匯出全部（JSON）"}
         </button>
         <select
           value={dataset} onChange={(e) => setDataset(e.target.value)}
-          className="rounded-lg border px-3 py-2 text-sm" aria-label="CSV 資料集"
+          className="min-h-11 rounded-lg border px-3 py-2 text-sm" aria-label="CSV 資料集"
         >
           {EXPORT_DATASETS.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>

@@ -45,7 +45,7 @@ export function usePushNotifications() {
       const perm = await Notification.requestPermission();
       setPermission(perm);
       if (perm !== "granted") {
-        toast.error("未允許通知權限，無法開啟推播");
+        toast.error("未允許通知權限，無法開啟推播。請在瀏覽器網站設定允許通知後再試。");
         return;
       }
 
@@ -55,7 +55,7 @@ export function usePushNotifications() {
         const data = await apiGet<{ publicKey?: string }>("/api/push/public-key");
         const publicKey = data?.publicKey;
         if (!publicKey) {
-          toast.error("伺服器尚未設定推播金鑰");
+          toast.error("伺服器尚未設定推播金鑰，請聯絡管理者設定後再試");
           return;
         }
         sub = await reg.pushManager.subscribe({
@@ -69,7 +69,7 @@ export function usePushNotifications() {
       const p256dh = json.keys?.p256dh;
       const auth = json.keys?.auth;
       if (!endpoint || !p256dh || !auth) {
-        toast.error("無法取得訂閱資訊");
+        toast.error("無法取得訂閱資訊，請稍後再試");
         return;
       }
 
@@ -84,7 +84,7 @@ export function usePushNotifications() {
       toast.success("已開啟推播通知");
     } catch (err) {
       console.error(err);
-      toast.error("開啟通知失敗");
+      toast.error("開啟通知失敗，請稍後再試");
     } finally {
       setBusy(false);
     }
@@ -110,7 +110,7 @@ export function usePushNotifications() {
       toast.success("已關閉推播通知");
     } catch (err) {
       console.error(err);
-      toast.error("關閉通知失敗");
+      toast.error("關閉通知失敗，請稍後再試");
     } finally {
       setBusy(false);
     }

@@ -63,7 +63,7 @@ console.log("\n== 全域焦點環 ==");
 const css = read("src/globals.css");
 check("全域 :focus-visible 焦點環存在", /:focus-visible\s*\{\s*outline: 2px solid hsl\(var\(--ring\)\);/.test(css));
 check("不用 :focus 全域環（滑鼠點擊不顯示）", !/^\s*:focus\s*\{/m.test(css));
-check("高對比模式焦點環", css.includes("@media (forced-colors: active)") && css.includes("outline: 2px solid Highlight;"));
+check("高對比模式焦點環", css.includes("@media (forced-colors: active)") && css.includes("outline: 2px solid Highlight !important;"));
 check("淺色 --ring 對比加強（60%）", css.includes("--ring: 221 100% 60%;"));
 check("白板便條 textarea 有焦點環（原 outline-none 無替代）",
   read("src/pages/Whiteboards.tsx").includes("focus-visible:ring-inset"));

@@ -91,7 +91,7 @@ check("CMS 英文欄 lang=en 共 2 處（BiField 英文、要點英文）",
   (siteAdmin.match(/lang="en"/g) ?? []).length === 2);
 
 console.log("\n== textarea label 關聯真缺口修正 ==");
-check("白板便條 textarea aria-label", read("src/pages/Whiteboards.tsx").includes('aria-label="便條內容"'));
+check("白板便條 textarea aria-label 含序號", read("src/pages/Whiteboards.tsx").includes("aria-label={`便條 ${noteIdx + 1} 內容`}"));
 check("CMS BiField 中文欄 aria-label（英文欄原本已有）",
   siteAdmin.includes("aria-label={`${label}中文`}") && siteAdmin.includes("aria-label={`${label}英文`}"));
 for (const label of ["搜尋描述", "分享描述", "賽事（每行一項）", "AI 修改指令"]) {
@@ -105,17 +105,23 @@ console.log("\n== select 屬性與 label ==");
 const nativeSelects = all.flatMap(([f, s]) => tagsOf(s, "select").map((t) => [f, t]));
 check("原生 select 不硬加 autoComplete（無 autofill 語意）",
   nativeSelects.every(([, t]) => !t.includes("autoComplete")), `${nativeSelects.length} 個原生 select`);
-for (const label of ["主題色票", "卡片樣式", "動畫效果", "動畫觸發方式", "AI 供應商", "社群平台"]) {
+for (const label of ["主題色票", "卡片樣式", "動畫效果", "動畫觸發方式", "AI 供應商"]) {
   check(`select aria-label「${label}」`, all.some(([, s]) => s.includes(`aria-label="${label}"`)));
 }
+check("select aria-label「第 i 個社群平台」含序號",
+  all.some(([, s]) => s.includes("aria-label={`第 ${i + 1} 個社群平台`}")));
 check("CMS 自訂區塊版型 select aria-label 含序號",
   siteAdmin.includes("aria-label={`自訂區塊 ${i + 1} 版型`}"));
 const triggers = all.flatMap(([f, s]) => tagsOf(s, "SelectTrigger").map((t) => [f, t]));
 check("Radix SelectTrigger 皆有 aria-label 或 id（Label htmlFor 關聯）",
   triggers.every(([, t]) => t.includes("aria-label") || t.includes("id=")),
   `${triggers.length} 個 SelectTrigger`);
-for (const label of ["題目分類", "題目難度", "GitHub 分支", "白板類型"]) {
+for (const label of ["GitHub 分支", "白板類型"]) {
   check(`SelectTrigger aria-label「${label}」`, all.some(([, s]) => s.includes(`aria-label="${label}"`)));
+}
+// OJ 篩選名稱以目前選取值開頭（WCAG 2.5.3，見 test-label-in-name）。
+for (const label of ["依題目分類篩選", "依題目難度篩選"]) {
+  check(`SelectTrigger aria-label 含「${label}」`, all.some(([, s]) => s.includes(`，${label}\`}`)));
 }
 check("代為簽到 SelectTrigger id 與 Label htmlFor 關聯",
   read("src/pages/Attendance.tsx").includes('<Label htmlFor="proxy-member">')

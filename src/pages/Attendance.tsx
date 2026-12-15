@@ -94,7 +94,7 @@ export default function Attendance() {
       });
     } catch (err) {
       setCheckInBusy(false);
-      toast.error(err instanceof Error ? err.message : "簽到失敗");
+      toast.error(err instanceof Error ? err.message : "簽到失敗，請稍後再試");
       return;
     }
     setCheckInBusy(false);
@@ -111,7 +111,7 @@ export default function Attendance() {
     try {
       await apiPost(`/api/attendance/${encodeURIComponent(log.id)}/checkout`, {});
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "簽退失敗");
+      toast.error(err instanceof Error ? err.message : "簽退失敗，請稍後再試");
       return;
     } finally {
       setCheckOutBusy(false);
@@ -131,7 +131,7 @@ export default function Attendance() {
       });
     } catch (err) {
       setProxyBusy(false);
-      toast.error(err instanceof Error ? err.message : "代簽失敗");
+      toast.error(err instanceof Error ? err.message : "代簽失敗，請稍後再試");
       return;
     }
     setProxyBusy(false);
@@ -298,7 +298,7 @@ export default function Attendance() {
                     size="sm"
                     className="min-h-11 rounded-xl"
                     disabled={flagBusyId === log.id}
-                    aria-label={`${log.is_flagged ? "取消異常旗標" : "標記異常"}：${nameOf(log.profile_id)} ${formatDate(log.check_in_at, true)}`}
+                    aria-label={`${log.is_flagged ? "取消旗標" : "標記異常"}：${nameOf(log.profile_id)} ${formatDate(log.check_in_at, true)}`}
                     onClick={() => void toggleFlag(log)}
                   >
                     <Flag className="mr-2 h-4 w-4" />

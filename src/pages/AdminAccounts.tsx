@@ -42,6 +42,7 @@ import {
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
@@ -190,7 +191,7 @@ export default function AdminAccounts() {
       setRegenOpen(false);
       toast.success("已產生新金鑰，舊金鑰已失效");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "產生金鑰失敗");
+      toast.error(err instanceof Error ? err.message : "產生金鑰失敗，請稍後再試");
     } finally {
       setTeamKeyBusy(false);
     }
@@ -206,7 +207,7 @@ export default function AdminAccounts() {
       setCustomKey("");
       toast.success("已更新加入金鑰，舊金鑰已失效");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "更新金鑰失敗");
+      toast.error(err instanceof Error ? err.message : "更新金鑰失敗，請稍後再試");
     } finally {
       setTeamKeyBusy(false);
     }
@@ -388,26 +389,26 @@ export default function AdminAccounts() {
         <Card className="rounded-2xl">
           <CardHeader className="pb-2">
             <CardDescription>總會員數</CardDescription>
-            <CardTitle className="text-3xl">{users.length}</CardTitle>
+            <CardTitle as="p" className="text-3xl">{users.length}</CardTitle>
           </CardHeader>
         </Card>
         <Card className="rounded-2xl">
           <CardHeader className="pb-2">
             <CardDescription>管理員</CardDescription>
-            <CardTitle className="text-3xl">{adminCount}</CardTitle>
+            <CardTitle as="p" className="text-3xl">{adminCount}</CardTitle>
           </CardHeader>
         </Card>
         <Card className="rounded-2xl">
           <CardHeader className="pb-2">
             <CardDescription>已停用帳號</CardDescription>
-            <CardTitle className="text-3xl">{bannedCount}</CardTitle>
+            <CardTitle as="p" className="text-3xl">{bannedCount}</CardTitle>
           </CardHeader>
         </Card>
       </div>
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>會員清單</CardTitle>
+          <CardTitle as="h2">會員清單</CardTitle>
           <CardDescription>
             共 {users.length} 位會員{filteredUsers.length !== users.length ? `，篩選後 ${filteredUsers.length} 位` : ""}，可調整角色或停用帳號。
           </CardDescription>
@@ -441,6 +442,7 @@ export default function AdminAccounts() {
             </div>
           ) : (
             <Table>
+              <TableCaption className="sr-only">會員清單表</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">成員</TableHead>
@@ -493,7 +495,7 @@ export default function AdminAccounts() {
                           }
                           disabled={busy || isSelf}
                         >
-                          <SelectTrigger className="min-h-11 w-[110px] rounded-lg" aria-label={`調整角色：${u.name || u.email || "未命名"}`}>
+                          <SelectTrigger className="min-h-11 w-[110px] rounded-lg" aria-label={`${u.role === "admin" ? "管理員" : u.role === "officer" ? "幹部" : "社員"}，調整角色：${u.name || u.email || "未命名"}`}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -540,7 +542,6 @@ export default function AdminAccounts() {
                               variant="ghost"
                               size="sm"
                               disabled={busy || isSelf}
-                              aria-label={`恢復帳號：${u.name || u.email || "未命名"}`}
                               onClick={() =>
                                 void performAction("unban", u.id)
                               }
@@ -558,7 +559,6 @@ export default function AdminAccounts() {
                               variant="ghost"
                               size="sm"
                               disabled={busy || isSelf}
-                              aria-label={`停用帳號：${u.name || u.email || "未命名"}`}
                               onClick={() => void performAction("ban", u.id)}
                               className="min-h-11 rounded-lg text-destructive hover:text-destructive"
                             >
@@ -574,7 +574,6 @@ export default function AdminAccounts() {
                             variant="ghost"
                             size="sm"
                             disabled={busy}
-                            aria-label={`重設密碼：${u.name || u.email || "未命名"}`}
                             onClick={() => { setResetTarget(u); setResetPassword(""); }}
                             className="rounded-lg"
                           >
@@ -607,7 +606,7 @@ export default function AdminAccounts() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>團隊加入金鑰</CardTitle>
+          <CardTitle as="h2">團隊加入金鑰</CardTitle>
           <CardDescription>
             新會員註冊時輸入此金鑰即可直接啟用帳號，不需手動核准。把金鑰告訴要加入的隊員即可；
             重新產生或自訂後，舊金鑰立即失效。
@@ -642,11 +641,11 @@ export default function AdminAccounts() {
           <form onSubmit={saveCustomTeamKey} className="flex flex-col gap-3 sm:flex-row">
             <Input
               aria-label="自訂加入金鑰"
-              aria-description="10–64 個字，不能含空白"
               placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
               onChange={(e) => setCustomKey(e.target.value)}
-              className="flex-1 rounded-xl" autoComplete="off" />
+              className="flex-1 rounded-xl"
+            />
             <Button type="submit" aria-busy={teamKeyBusy} variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
               {teamKeyBusy ? "處理中…" : "改用自訂金鑰"}
             </Button>
@@ -656,8 +655,8 @@ export default function AdminAccounts() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>管理員授權代碼</CardTitle>
-          <CardDescription id="admin-code-hint">
+          <CardTitle as="h2">管理員授權代碼</CardTitle>
+          <CardDescription>
             社員在右上角選單輸入此代碼即可升級為管理員。代碼至少 12 個字，請用不易猜測的組合。{adminCodeSaved ? "（已更新）" : ""}
           </CardDescription>
         </CardHeader>
@@ -665,7 +664,6 @@ export default function AdminAccounts() {
           <form onSubmit={saveAdminCode} className="flex flex-col gap-3 sm:flex-row">
             <Input
               aria-label="新的管理員授權代碼"
-              aria-describedby="admin-code-hint"
               type="password"
               autoComplete="new-password"
               placeholder="設定新的授權代碼（至少 12 個字）"
@@ -682,7 +680,7 @@ export default function AdminAccounts() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>發送推播通知</CardTitle>
+          <CardTitle as="h2">發送推播通知</CardTitle>
           <CardDescription>
             向所有已開啟通知的成員發送即時推播。
           </CardDescription>

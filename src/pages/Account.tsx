@@ -160,7 +160,7 @@ export default function Account() {
   const passwordInvalid = passwordChangeErrorFieldId(passwordError);
 
   return (
-    <main id="main-content" tabIndex={-1} className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 outline-none">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
           <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與技能主線教學</h1>
@@ -195,7 +195,7 @@ export default function Account() {
         {profile && profile.approval_status && profile.approval_status !== "approved" ? (
           <Card className="rounded-2xl">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle as="h2" className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-primary" />
                 帳號尚未啟用
               </CardTitle>
@@ -226,7 +226,7 @@ export default function Account() {
           <>
             <Card className="rounded-2xl">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle as="h2" className="flex items-center gap-2">
                   <UserRound className="h-5 w-5 text-primary" />
                   已登入
                 </CardTitle>
@@ -253,7 +253,7 @@ export default function Account() {
             </Card>
             <Card className="rounded-2xl">
               <CardHeader>
-                <CardTitle>個人資料</CardTitle>
+                <CardTitle as="h2">個人資料</CardTitle>
                 <CardDescription>
                   顯示姓名會出現在排行榜、簽到與公告作者等地方；Email 是登入帳號，如需更換請聯絡管理者。
                 </CardDescription>
@@ -262,11 +262,11 @@ export default function Account() {
                 <form onSubmit={handleNameSubmit} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="account-display-name">姓名</Label>
-                    <Input id="account-display-name" required maxLength={100}
+                    <Input id="account-display-name" autoComplete="name" required maxLength={100}
                       {...fieldErrorProps(nameError, "account-name-error", "account-display-name", nameError ? "account-display-name" : null)}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      className="rounded-xl" autoComplete="name" />
+                      className="rounded-xl" />
                   </div>
                   {nameError && <p id="account-name-error" role="alert" className="text-sm text-destructive">{nameError}</p>}
                   <Button type="submit" aria-busy={savingName} className="w-full rounded-xl"
@@ -278,7 +278,7 @@ export default function Account() {
             </Card>
             <Card className="rounded-2xl">
               <CardHeader>
-                <CardTitle>學號與頭像</CardTitle>
+                <CardTitle as="h2">學號與頭像</CardTitle>
                 <CardDescription>
                   隊務用的學號與頭像網址，管理者可在帳號管理看到；留空表示清除。
                 </CardDescription>
@@ -288,23 +288,25 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-student-id">學號</Label>
                     <Input
-                      id="account-student-id"
+                      id="account-student-id" autoComplete="off"
                       {...fieldErrorProps(memberError, "account-member-error", "account-student-id", memberInvalid)}
                       placeholder="例如：110123"
                       value={studentId}
                       onChange={(e) => setStudentId(e.target.value)}
-                      className="rounded-xl" autoComplete="off" />
+                      className="rounded-xl"
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="account-avatar-url">頭像網址</Label>
                     <Input
-                      id="account-avatar-url"
+                      id="account-avatar-url" autoComplete="off" inputMode="url"
                       {...fieldErrorProps(memberError, "account-member-error", "account-avatar-url", memberInvalid)}
                       type="url"
                       placeholder="https://…"
                       value={avatarUrl}
                       onChange={(e) => setAvatarUrl(e.target.value)}
-                      className="rounded-xl" autoComplete="photo" />
+                      className="rounded-xl"
+                    />
                   </div>
                   {memberError && <p id="account-member-error" role="alert" className="text-sm text-destructive">{memberError}</p>}
                   <Button type="submit" aria-busy={savingMember} className="w-full rounded-xl" disabled={savingMember}>
@@ -315,7 +317,7 @@ export default function Account() {
             </Card>
             <Card className="rounded-2xl">
               <CardHeader>
-                <CardTitle>公開個人資料頁</CardTitle>
+                <CardTitle as="h2">公開個人資料頁</CardTitle>
                 <CardDescription>
                   設定出現在官網隊員區的公開資料（社群、照片、自介、分組、幹部職稱）。
                   預設不公開，你開啟後才會顯示，可隨時關閉。
@@ -330,7 +332,7 @@ export default function Account() {
             </Card>
             <Card className="rounded-2xl">
               <CardHeader>
-                <CardTitle>變更密碼</CardTitle>
+                <CardTitle as="h2">變更密碼</CardTitle>
                 <CardDescription>
                   需輸入目前密碼；變更後其他裝置會被登出，這台裝置保持登入。忘記目前密碼請聯絡管理者在後台重設。
                 </CardDescription>
@@ -373,7 +375,7 @@ export default function Account() {
         ) : (
           <Card className="rounded-2xl">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle as="h2" className="flex items-center gap-2">
                 {mode === "login" ? <LogIn className="h-5 w-5 text-primary" /> : <UserPlus className="h-5 w-5 text-primary" />}
                 {mode === "login" ? "登入" : "註冊新帳號"}
               </CardTitle>
@@ -448,6 +450,6 @@ export default function Account() {
           </>
         )}
       </div>
-    </main>
+    </div>
   );
 }

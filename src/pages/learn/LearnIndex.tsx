@@ -254,7 +254,7 @@ export default function LearnIndex() {
             );
           })}
         </div>
-        <TrackCertificateCard track={track} />
+        <TrackCertificateCard track={track} headingLevel={3} />
       </section>
     );
   };
@@ -292,7 +292,7 @@ export default function LearnIndex() {
         <label className="block text-sm font-medium">
           搜尋技能主線課程（標題、摘要、內容關鍵字；多個詞用空白分隔）
           <input
-            type="search" autoComplete="off"
+            type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="例如：PID、草圖約束、攻牙、陀螺儀"
@@ -393,7 +393,7 @@ export default function LearnIndex() {
           <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <CertificateCard />
+          <CertificateCard headingLevel={3} />
 
       {STAGES.map((stage) => {
             const lessons = getLessonsByStage(stage.id);

@@ -97,9 +97,9 @@ export default function Leaderboard() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="排行方式">
               {SORT_TABS.map((t) => (
-                <button type="button" key={t.id} role="tab" aria-selected={sortKey === t.id}
+                <button key={t.id} role="tab" aria-selected={sortKey === t.id}
                   onClick={() => { setSortKey(t.id); setVisible(30); }}
-                  className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${sortKey === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}>
+                  className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${sortKey === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}>
                   {t.label}
                 </button>
               ))}

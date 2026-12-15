@@ -1,6 +1,6 @@
 // 公開個人資料管理（幹部/管理員）：指導老師資料維護 + 隊員公開頁下架。
 import { useCallback, useEffect, useState } from "react";
-import { Globe, Plus, ShieldOff, Trash2 } from "lucide-react";
+import { ContactRound, Plus, ShieldOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import PublicProfileEditor from "@/components/PublicProfileEditor";
 import {
@@ -50,7 +50,7 @@ export default function PublicProfilesAdmin() {
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6 p-4 sm:p-6">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-black"><Globe className="h-6 w-6" />公開個人資料管理</h1>
+        <h1 className="flex items-center gap-2 text-2xl font-black"><ContactRound className="h-6 w-6" />公開個人資料管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           指導老師資料由幹部維護（老師不需帳號）；隊員公開頁由本人 opt-in，幹部可下架不當內容。
         </p>
@@ -58,7 +58,7 @@ export default function PublicProfilesAdmin() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>指導老師</CardTitle>
+          <CardTitle as="h2">指導老師</CardTitle>
           <CardDescription>開啟公開後出現在官網指導老師區。</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
@@ -73,7 +73,7 @@ export default function PublicProfilesAdmin() {
               <Button variant="ghost" size="sm" aria-label={`刪除指導老師：${m.name}`} onClick={async () => {
                 if (!window.confirm(`刪除指導老師「${m.name}」？`)) return;
                 await deleteMentor(m.id); toast.success("已刪除"); void load();
-              }}><Trash2 aria-hidden className="mr-1 h-4 w-4" />刪除</Button>
+              }}><Trash2 className="mr-1 h-4 w-4" />刪除</Button>
             </div>
           ))}
           {mentors.length === 0 && <EmptyState title="尚未建立指導老師資料" hint="按下方「新增指導老師」建立，開啟公開後會出現在官網指導老師區。" />}
@@ -105,7 +105,7 @@ export default function PublicProfilesAdmin() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>隊員公開頁、屆次與在隊狀態</CardTitle>
+          <CardTitle as="h2">隊員公開頁、屆次與在隊狀態</CardTitle>
           <CardDescription>
             目前在隊成員 {activeCount === null ? "—" : activeCount} 人（官網首頁統計自動計算、不可手填）。
             在隊狀態由幹部設定：畢業或離隊請切換為「不在隊」，官網人數即時更新；新加入隊員預設在隊。
@@ -126,7 +126,7 @@ export default function PublicProfilesAdmin() {
               <Button type="button" variant={m.isActiveMember ? "default" : "outline"} size="sm"
                 className="min-h-11 rounded-full px-4"
                 aria-pressed={m.isActiveMember}
-                aria-label={`${m.name} 在隊狀態，目前${m.isActiveMember ? "在隊" : "不在隊"}，點按切換`}
+                aria-label={`${m.isActiveMember ? "在隊中" : "不在隊"}：${m.name} 在隊狀態，點按切換`}
                 disabled={togglingId === m.profileId}
                 onClick={async () => {
                   const next = !m.isActiveMember;
@@ -161,7 +161,7 @@ export default function PublicProfilesAdmin() {
                     setYearDrafts((d) => ({ ...d, [m.profileId]: e.target.value }));
                     setYearErrors((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
                   }} />
-                <Button variant="outline" size="sm" onClick={async () => {
+                <Button variant="outline" size="sm" aria-label={`儲存屆次：${m.name}`} onClick={async () => {
                   const raw = (yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")).trim();
                   const invalid = enrollmentYearError(raw);
                   if (invalid) {
@@ -178,7 +178,7 @@ export default function PublicProfilesAdmin() {
                   } catch (err) {
                     setYearErrors((d) => ({ ...d, [m.profileId]: err instanceof Error ? err.message : "儲存失敗，請稍後再試" }));
                   }
-                }} aria-label={`儲存屆次：${m.name}`}>儲存屆次</Button>
+                }}>儲存屆次</Button>
                 </div>
                 {yearErrors[m.profileId] && (
                   <p id={`enrollment-year-error-${m.profileId}`} role="alert"
@@ -186,12 +186,12 @@ export default function PublicProfilesAdmin() {
                 )}
               </div>
               {m.isPublic && (
-                <Button variant="outline" size="sm" aria-label={`下架公開個人資料：${m.name}`} onClick={async () => {
+                <Button variant="outline" size="sm" aria-label={`下架公開頁：${m.name}`} onClick={async () => {
                   if (!window.confirm(`下架「${m.name}」的公開個人資料頁？`)) return;
                   await takedownMemberPage(m.profileId);
                   toast.success("已下架");
                   void load();
-                }}><ShieldOff aria-hidden className="mr-1 h-4 w-4" />下架</Button>
+                }}><ShieldOff className="mr-1 h-4 w-4" />下架</Button>
               )}
             </div>
           ))}

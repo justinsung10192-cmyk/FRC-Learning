@@ -1309,7 +1309,7 @@ export function QualityInspectionSim({ onPass, onAttempt }: SimProps) {
         />
       </label>
       <button type="button" className={simButtonClass} onClick={check}>
-        提交品檢結果
+        送出品檢結果
       </button>
       {feedback && <SimFeedback kind={feedback.kind} text={feedback.text} />}
       <p className="text-xs text-muted-foreground">

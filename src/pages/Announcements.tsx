@@ -92,7 +92,7 @@ export default function Announcements() {
       setDialogOpen(false);
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "儲存公告失敗");
+      toast.error(err instanceof Error ? err.message : "儲存公告失敗，請稍後再試");
     } finally {
       setSaving(false);
     }
@@ -259,17 +259,17 @@ export default function Announcements() {
                 onChange={(e) => setBody(e.target.value)} className="rounded-xl"
                 placeholder="公告內容…" />
             </div>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
               <Checkbox checked={pinned} onCheckedChange={(v) => setPinned(v === true)} />
               置頂顯示
             </label>
             {!editing && (
               <div className="space-y-2 rounded-xl bg-muted p-3 text-sm">
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2">
                   <Checkbox checked={syncDiscord} onCheckedChange={(v) => setSyncDiscord(v === true)} />
                   同步到 Discord 公告頻道
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2">
                   <Checkbox checked={syncPush} onCheckedChange={(v) => setSyncPush(v === true)} />
                   同時發手機推播（Web Push）給已訂閱成員
                 </label>

@@ -24,7 +24,11 @@ import {
   UserRound,
   Zap,
   Flag,
-  Megaphone as MegaphoneIcon,
+  HeartHandshake,
+  ListTodo,
+  BookOpenCheck,
+  ContactRound,
+  LayoutTemplate,
 } from "lucide-react";
 import {
   Sidebar,
@@ -52,8 +56,8 @@ const NAV_ITEMS = [
   { title: "加工主線", to: "/learn/machining", icon: Wrench },
   { title: "配電與氣動主線", to: "/learn/electrical", icon: Zap },
   { title: "比賽實務主線", to: "/learn/competition", icon: Flag },
-  { title: "公關行政主線", to: "/learn/outreach", icon: MegaphoneIcon },
-  { title: "課程作業", to: "/learn/assignments", icon: ClipboardList },
+  { title: "公關行政主線", to: "/learn/outreach", icon: HeartHandshake },
+  { title: "課程作業", to: "/learn/assignments", icon: ListTodo },
   { title: "AI 除錯", to: "/ai", icon: Sparkles },
   { title: "線上判題", to: "/oj", icon: TerminalSquare },
   { title: "簽到", to: "/attendance", icon: CalendarCheck },
@@ -114,7 +118,7 @@ export function AppSidebar() {
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <Bot className="h-5 w-5" />
                 </div>
-                <div className="flex flex-col text-left">
+                <div className="flex min-w-0 flex-col text-left">
                   <span className="truncate text-sm font-bold">{APP_NAME}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     社團管理與技能主線教學
@@ -143,7 +147,7 @@ export function AppSidebar() {
                     <item.icon aria-hidden />
                     <span>{item.title}</span>
                     {"badge" in item && item.badge === "unread" && unread > 0 && (
-                      <span aria-hidden className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
+                      <span aria-hidden className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
                         {unread > 99 ? "99+" : unread}
                       </span>
                     )}
@@ -176,7 +180,7 @@ export function AppSidebar() {
                   tooltip="教學管理"
                 >
                   <Link to="/admin/teaching" onClick={closeOnMobile} aria-current={isActive("/admin/teaching") ? "page" : undefined}>
-                    <GraduationCap />
+                    <BookOpenCheck />
                     <span>教學管理</span>
                   </Link>
                 </SidebarMenuButton>
@@ -188,7 +192,7 @@ export function AppSidebar() {
                   tooltip="公開資料管理"
                 >
                   <Link to="/admin/public-profiles" onClick={closeOnMobile} aria-current={isActive("/admin/public-profiles") ? "page" : undefined}>
-                    <Globe />
+                    <ContactRound />
                     <span>公開資料管理</span>
                   </Link>
                 </SidebarMenuButton>
@@ -200,7 +204,7 @@ export function AppSidebar() {
                   tooltip="官網內容管理"
                 >
                   <Link to="/admin/site-content" onClick={closeOnMobile} aria-current={isActive("/admin/site-content") ? "page" : undefined}>
-                    <Globe />
+                    <LayoutTemplate />
                     <span>官網內容管理</span>
                   </Link>
                 </SidebarMenuButton>

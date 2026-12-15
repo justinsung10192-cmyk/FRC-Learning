@@ -1,6 +1,6 @@
 // 模擬器共用 UI（2026-12-14）：外殼（標題/目標/通過狀態）、一次性 onPass、
 // 回饋訊息。所有模擬器手機可用：觸控目標 ≥ 40px、滑桿全寬、SVG 自適應寬度。
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import type { SimPassMetrics } from "./sim-logic";
 
 export function useSimPass(onPass: (metrics: SimPassMetrics) => void) {
@@ -19,6 +19,10 @@ export function useSimPass(onPass: (metrics: SimPassMetrics) => void) {
   return { passed, pass };
 }
 
+// 宿主標題層級（2026-12-16 WCAG 1.3.1）：預設 h3（直屬 h2 驗收區）；
+// 巢狀於 h3「配套模擬器」之下時由宿主以 Provider 指定 h4，避免同層巢狀。
+export const SimHeadingLevelContext = createContext<3 | 4>(3);
+
 export function SimShell({
   title,
   goal,
@@ -30,17 +34,18 @@ export function SimShell({
   passed: boolean;
   children: ReactNode;
 }) {
+  const Heading = useContext(SimHeadingLevelContext) === 4 ? "h4" : "h3";
   return (
     <section className="space-y-4 rounded-2xl border p-4">
       <div>
-        <h3 className="text-base font-bold">
+        <Heading className="text-base font-bold">
           {title}
           {passed && (
             <span className="ml-2 rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
               已通過 ✓
             </span>
           )}
-        </h3>
+        </Heading>
         <p className="mt-1 text-sm text-muted-foreground">
           <span className="font-medium text-foreground">任務目標：</span>
           {goal}

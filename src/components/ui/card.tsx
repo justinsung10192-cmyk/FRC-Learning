@@ -29,12 +29,15 @@ const CardHeader = React.forwardRef<
 ));
 CardHeader.displayName = "CardHeader";
 
+// 標題層級須配合頁面脈絡（WCAG 1.3.1/2.4.6）：預設 h3（位於 h2 區段下）；
+// 直接位於 h1 之下的卡片傳 as="h2"，純數字統計等非標題內容傳 as="p"，
+// 避免跳級或讓螢幕閱讀器標題導覽出現無意義項目。視覺由 className 決定，不受標籤影響。
 const CardTitle = React.forwardRef<
-  HTMLParagraphElement,
-  React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
-  <h3
-    ref={ref}
+  HTMLElement,
+  React.HTMLAttributes<HTMLHeadingElement> & { as?: "h2" | "h3" | "h4" | "p" }
+>(({ className, as: Tag = "h3", ...props }, ref) => (
+  <Tag
+    ref={ref as never}
     className={cn(
       "text-2xl font-semibold leading-none tracking-tight",
       className,

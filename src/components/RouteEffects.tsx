@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
-import { scrollDecision, titleForPath } from "@/lib/route-meta";
+import {
+  DETAIL_TITLE_EVENT,
+  getDetailTitle,
+  scrollDecision,
+  titleForPath,
+} from "@/lib/route-meta";
 
 // 換頁副作用（2026-12-15）：更新分頁標題、跨頁回頂部、前進/後退還原
 // 捲動位置、把鍵盤/螢幕閱讀器焦點移到主要內容，並以 aria-live 播報
@@ -12,8 +17,23 @@ export default function RouteEffects() {
   const scrollByKey = useRef(new Map<string, number>());
   const [announcement, setAnnouncement] = useState("");
 
+  // 動態頁登記詳細標題後（例如 OJ 題目非同步載入完成）即時更新分頁標題；
+  // 只套用與目前路徑相符的登記，避免離頁清理誤改新頁標題。
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
   useEffect(() => {
-    const title = titleForPath(location.pathname);
+    const onDetailTitle = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail;
+      if (path !== pathnameRef.current) return;
+      document.title = getDetailTitle(path) ?? titleForPath(path);
+    };
+    window.addEventListener(DETAIL_TITLE_EVENT, onDetailTitle);
+    return () => window.removeEventListener(DETAIL_TITLE_EVENT, onDetailTitle);
+  }, []);
+
+  useEffect(() => {
+    const title =
+      getDetailTitle(location.pathname) ?? titleForPath(location.pathname);
     // 官網首頁標題可由 CMS SEO 覆寫（OfficialSite 自己的 effect），
     // 這裡先設預設值，避免從平台頁返回時殘留平台標題。
     document.title = title;

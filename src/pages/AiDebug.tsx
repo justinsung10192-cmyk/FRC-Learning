@@ -135,7 +135,7 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           API 端點（OpenAI 相容）
-          <input type="url" autoComplete="off" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="例如：https://api.openai.com/v1/chat/completions" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <input type="url" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="例如：https://api.openai.com/v1/chat/completions" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           API Key（只存瀏覽器）
@@ -150,10 +150,10 @@ export default function AiDebug() {
         </label>
         <label className="block text-sm font-medium">
           模型名稱
-          <input type="text" autoComplete="off" value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如：gpt-4o-mini" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <input type="text" value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如：gpt-4o-mini" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={save} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <button type="button" onClick={save} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
             儲存到瀏覽器
           </button>
           <button type="button" onClick={clear} disabled={!hasKey} className="min-h-11 rounded-xl border px-4 py-2 text-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -178,7 +178,7 @@ export default function AiDebug() {
           問題描述
           <textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={submitShortcutHandler(() => void ask())} placeholder="例如：飛輪轉速一直上不去，應該怎麼檢查？" rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
         </label>
-        <button type="button" onClick={ask} disabled={thinking} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" onClick={ask} disabled={thinking} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
           {thinking ? "思考中…（最長 60 秒）" : "送出除錯請求"}
         </button>
         <span className="ml-2 text-xs text-muted-foreground">在程式碼或問題框內 {SUBMIT_SHORTCUT_HINT}。</span>

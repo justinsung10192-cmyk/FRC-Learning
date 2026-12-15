@@ -233,7 +233,7 @@ export default function Assignments() {
       });
     } catch (e) {
       setSaving(false);
-      toast.error(e instanceof Error ? e.message : "發布作業失敗");
+      toast.error(e instanceof Error ? e.message : "發布作業失敗，請稍後再試");
       return;
     }
     setSaving(false);
@@ -262,7 +262,7 @@ export default function Assignments() {
       await apiPost("/api/app-settings", { github_repo: trimmed });
     } catch (e) {
       setSettingsBusy(false);
-      toast.error(e instanceof Error ? e.message : "儲存設定失敗");
+      toast.error(e instanceof Error ? e.message : "儲存設定失敗，請稍後再試");
       return;
     }
     setSettingsBusy(false);
@@ -386,7 +386,7 @@ export default function Assignments() {
       for (const p of asArray<Profile>(membersRes, "members")) map[p.id] = p;
       setProfiles(map);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "讀取繳交失敗");
+      toast.error(e instanceof Error ? e.message : "讀取繳交失敗，請稍後再試");
     }
   }
 
@@ -399,7 +399,7 @@ export default function Assignments() {
         { feedback },
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "儲存回饋失敗");
+      toast.error(e instanceof Error ? e.message : "儲存回饋失敗，請稍後再試");
       return;
     }
     toast.success("回饋已儲存");
@@ -692,27 +692,27 @@ export default function Assignments() {
             </div>
             <div className="space-y-3 rounded-xl border p-4">
               <p className="text-sm font-medium">允許繳交格式</p>
-              <div className="flex items-center justify-between">
+              <label className="flex min-h-11 items-center justify-between">
                 <span className="text-sm">GitHub 分支</span>
                 <Switch
                   checked={form.allow_github}
                   onCheckedChange={(v) => setForm({ ...form, allow_github: v })}
                 />
-              </div>
-              <div className="flex items-center justify-between">
+              </label>
+              <label className="flex min-h-11 items-center justify-between">
                 <span className="text-sm">圖片（上傳檔案）</span>
                 <Switch
                   checked={form.allow_image}
                   onCheckedChange={(v) => setForm({ ...form, allow_image: v })}
                 />
-              </div>
-              <div className="flex items-center justify-between">
+              </label>
+              <label className="flex min-h-11 items-center justify-between">
                 <span className="text-sm">文字說明</span>
                 <Switch
                   checked={form.allow_text}
                   onCheckedChange={(v) => setForm({ ...form, allow_text: v })}
                 />
-              </div>
+              </label>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
@@ -830,7 +830,7 @@ export default function Assignments() {
                   className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary"
                 >
                   <Upload className="h-4 w-4" />
-                  <span className="max-w-full truncate">
+                  <span className="min-w-0 break-all">
                     {submitForm.image ? submitForm.image.name : "點擊選擇圖片"}
                   </span>
                 </label>
@@ -910,7 +910,7 @@ export default function Assignments() {
                         <p className="text-xs text-muted-foreground">{formatDate(s.submitted_at, true)}</p>
                         {isAdmin && (
                           <Button variant="ghost" size="sm" className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
-                            aria-label={`刪除 ${name} 的繳交`}
+                            aria-label={`刪除繳交：${name}`}
                             onClick={() => setDeleting({
                               label: `${name} 的這筆繳交`,
                               path: `/api/team/submissions/${encodeURIComponent(s.id)}`,
@@ -981,7 +981,7 @@ export default function Assignments() {
                               type="button"
                               variant="ghost"
                               size="sm"
-                              className="h-7 gap-1 rounded-lg px-2 text-xs"
+                              className="min-h-11 gap-1 rounded-lg px-2 text-xs"
                               onClick={() => void copyImageUrl(driveImageLink(url))}
                             >
                               <Copy className="h-3.5 w-3.5" />
@@ -1098,7 +1098,7 @@ export default function Assignments() {
                       }`}
                     >
                       <FileCode className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{file.path}</span>
+                      <span className="min-w-0 break-all">{file.path}</span>
                     </button>
                   ))
                 )}

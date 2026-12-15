@@ -127,14 +127,14 @@ export function SearchField({
           if (e.key === "Escape" && value) onChange("");
         }}
         placeholder={placeholder}
-        className="min-h-11 w-full rounded-xl border bg-background py-2 pl-9 pr-9 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="min-h-11 w-full rounded-xl border bg-background py-2 pl-9 pr-12 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       {value && (
         <button
           type="button"
           aria-label="清除搜尋"
           onClick={() => onChange("")}
-          className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           ×
         </button>
@@ -164,6 +164,7 @@ export function ShowMore({
       {shown < total && (
         <button
           type="button"
+          aria-label={`顯示更多${unit}`}
           onClick={onMore}
           className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >

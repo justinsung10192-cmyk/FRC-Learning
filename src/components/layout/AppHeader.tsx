@@ -51,14 +51,14 @@ export function AppHeader() {
       setCode("");
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "授權代碼錯誤");
+      toast.error(err instanceof Error ? err.message : "授權代碼錯誤，請確認代碼是否正確後再試");
     } finally {
       setCodeBusy(false);
     }
   }
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-20 flex min-h-16 print:hidden items-center gap-3 border-b bg-background/80 px-4 py-2 backdrop-blur sm:px-6">
       <SidebarTrigger />
       <div className="ml-auto flex items-center gap-2">
         <NotificationBell />

@@ -64,7 +64,7 @@ async function handleResponse<T>(res: Response, path: string): Promise<T> {
   const text = await res.text();
   if (!text.trim()) {
     if (res.ok) return {} as T;
-    throw new Error(`請求失敗（HTTP ${res.status}）`);
+    throw new Error(`請求失敗（HTTP ${res.status}），請稍後再試`);
   }
   let data: unknown;
   try {
@@ -76,7 +76,7 @@ async function handleResponse<T>(res: Response, path: string): Promise<T> {
   if (!res.ok || body.ok === false) {
     const code = body.error && /^[a-z_]+$/.test(body.error) ? body.error : null;
     handleAuthFailure(path, res.status, code);
-    throw new ApiError(body.message || body.error || `請求失敗（HTTP ${res.status}）`, res.status, code, data);
+    throw new ApiError(body.message || body.error || `請求失敗（HTTP ${res.status}），請稍後再試`, res.status, code, data);
   }
   return data as T;
 }

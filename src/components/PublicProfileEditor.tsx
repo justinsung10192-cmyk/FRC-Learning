@@ -40,7 +40,7 @@ export default function PublicProfileEditor({
     try {
       set({ photoData: await processPhotoFile(file) });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "照片處理失敗");
+      setError(err instanceof Error ? err.message : "照片處理失敗，請換一張照片再試");
     }
   }
 
@@ -85,7 +85,7 @@ export default function PublicProfileEditor({
         {showEnrollmentYear && (
           <div className="grid gap-1.5">
             <Label htmlFor={`${uid}-enrollment-year`}>入學年份（屆次，選填）</Label>
-            <Input id={`${uid}-enrollment-year`} type="number" inputMode="numeric" min={2015} max={2035} step={1}
+            <Input id={`${uid}-enrollment-year`} type="number" inputMode="numeric" autoComplete="off" min={2015} max={2035} step={1}
               aria-invalid={enrollmentErrorProps["aria-invalid"]}
               aria-describedby={enrollmentErrorProps["aria-describedby"]
                 ? `${enrollmentErrorProps["aria-describedby"]} ${uid}-enrollment-year-hint`
@@ -107,7 +107,7 @@ export default function PublicProfileEditor({
 
       <div className="grid gap-1.5">
         <Label>分組（可多選）</Label>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="分組（可多選）">
           {PUBLIC_GROUPS.map((g) => (
             <button key={g.key} type="button" onClick={() => toggleGroup(g.key)} aria-pressed={form.groups.includes(g.key)}
               className={`rounded-full px-4 py-2 text-sm font-bold transition-colors ${form.groups.includes(g.key)
@@ -126,11 +126,12 @@ export default function PublicProfileEditor({
 
       <div className="grid gap-2">
         <Label>社群媒體帳號（https 連結，最多 6 個）</Label>
+        <div className="grid gap-2" role="group" aria-label="社群媒體帳號">
         {form.socials.map((s, i) => (
           <div key={i} className="flex gap-2">
             <select value={s.platform} aria-label={`第 ${i + 1} 個社群平台`}
               onChange={(e) => set({ socials: form.socials.map((x, j) => j === i ? { ...x, platform: e.target.value } : x) })}
-              className="rounded-xl border bg-background px-2 py-2 text-sm">
+              className="min-h-11 rounded-xl border bg-background px-2 py-2 text-sm">
               {SOCIAL_PLATFORMS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
             </select>
             <Input type="url" autoComplete="off" value={s.url} placeholder="https://…" className="flex-1" aria-label={`第 ${i + 1} 個社群連結網址`}
@@ -147,6 +148,7 @@ export default function PublicProfileEditor({
             <Plus className="mr-1 h-4 w-4" />新增社群連結
           </Button>
         )}
+        </div>
       </div>
 
       <div className="flex items-center gap-4">

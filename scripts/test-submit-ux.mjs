@@ -80,7 +80,7 @@ check("官網頁首 logo 首屏不 lazy", /cms\.logoData[\s\S]{0,200}decoding="a
 check("官網列表圖 lazy", (official.match(/loading="lazy"/g) || []).length >= 5);
 const assignments = read("src/pages/Assignments.tsx");
 check("作業繳交縮圖 lazy", (assignments.match(/loading="lazy"/g) || []).length >= 2);
-check("課程圖片 alt：標題已在 DialogTitle 不重複、無標題有 fallback", read("src/pages/Courses.tsx").includes('alt={watching?.title ? "" : "課程圖片"}'));
+check("課程圖片 alt 有 fallback", read("src/pages/Courses.tsx").includes('alt={watching?.title || "課程圖片"}'));
 
 console.log("\n== 空狀態/錯誤重試一致化 ==");
 const retryWiring = [
@@ -93,7 +93,7 @@ const retryWiring = [
   ["src/pages/oj/OjProblem.tsx", "LoadError"],
   ["src/pages/admin/PublicProfilesAdmin.tsx", "LoadError"],
   ["src/pages/admin/TeachingAdmin.tsx", "onRetry={loadOverview}"],
-  ["src/pages/admin/TracksAdmin.tsx", "重新載入清單"],
+  ["src/pages/admin/TracksAdmin.tsx", "重新載入"],
 ];
 for (const [file, needle] of retryWiring) {
   check(`${file} 載入失敗可重試`, read(file).includes(needle));

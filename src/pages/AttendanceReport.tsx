@@ -107,9 +107,9 @@ export default function AttendanceReport() {
         </label>
         <div className="flex gap-2" role="tablist" aria-label="趨勢粒度">
           {([["week", "每週趨勢"], ["month", "每月趨勢"]] as const).map(([id, label]) => (
-            <button type="button" key={id} role="tab" aria-selected={granularity === id}
+            <button key={id} role="tab" aria-selected={granularity === id}
               onClick={() => setGranularity(id)}
-              className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${granularity === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
+              className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${granularity === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
               {label}
             </button>
           ))}
@@ -122,11 +122,11 @@ export default function AttendanceReport() {
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading || !!rangeError}
-          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button onClick={() => void load()} disabled={loading || !!rangeError}
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
           {loading ? "查詢中…" : "查詢"}
         </button>
-        <button type="button" onClick={exportCsv} disabled={!report}
+        <button onClick={exportCsv} disabled={!report}
           className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           匯出 CSV
         </button>
@@ -159,9 +159,9 @@ export default function AttendanceReport() {
             )}
             <div className="space-y-2">
               {report.trend.map((t) => (
-                <div key={t.bucket} className="flex items-center gap-3 text-sm">
+                <div key={t.bucket} className="flex flex-wrap items-center gap-3 text-sm">
                   <span className="w-28 shrink-0 font-mono">{t.bucket}</span>
-                  <div className="h-4 flex-1 overflow-hidden rounded bg-slate-200" role="img"
+                  <div className="h-4 min-w-[6rem] flex-1 overflow-hidden rounded bg-slate-200" role="img"
                     aria-label={`${t.bucket} 全隊出席率 ${t.teamRate == null ? "無資料" : `${t.teamRate}%`}`}>
                     <div className="h-full rounded bg-gradient-to-r from-blue-600 to-violet-600"
                       style={{ width: `${((t.teamRate || 0) / maxRate) * 100}%` }} />
@@ -174,7 +174,7 @@ export default function AttendanceReport() {
             </div>
           </section>
 
-          <section className="overflow-x-auto rounded-2xl border p-4">
+          <section className="rounded-2xl border p-4">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-bold">個人出席率</h2>
               <SearchField id="report-search" label="搜尋成員" placeholder="搜尋成員姓名"
@@ -188,6 +188,7 @@ export default function AttendanceReport() {
                 <option value="name">姓名</option>
               </select>
             </div>
+            <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] border-collapse text-sm">
               <caption className="sr-only">個人出席率，期間 {report.from} 到 {report.to}</caption>
               <thead>
@@ -222,6 +223,7 @@ export default function AttendanceReport() {
                 ))}
               </tbody>
             </table>
+            </div>
           </section>
         </>
       )}

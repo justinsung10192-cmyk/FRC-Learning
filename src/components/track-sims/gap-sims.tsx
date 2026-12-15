@@ -286,8 +286,8 @@ export function PicklistSim(props: SimProps) {
     else { setFeedback("再想：我方已能得分但 endgame 弱，候選的可靠性與互補性權重很高。"); props.onAttempt?.({ choice }); }
   };
   return <SimShell title="Pick List 互補選擇" goal="我方得分強、endgame 弱；依得分/可靠性/互補/防守選最佳夥伴。" passed={passed}>
-    <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="border p-2">隊伍</th><th className="border p-2">得分</th><th className="border p-2">可靠</th><th className="border p-2">互補</th><th className="border p-2">防守</th><th className="border p-2">選</th></tr></thead>
-      <tbody>{candidates.map((c) => <tr key={c.id}><td className="border p-2">{c.id}</td><td className="border p-2">{c.scoring}</td><td className="border p-2">{c.reliability}</td><td className="border p-2">{c.complement}</td><td className="border p-2">{c.defense}</td><td className="border p-2"><input aria-label={`選 ${c.id}`} type="radio" name="pick" checked={choice === c.id} onChange={() => setChoice(c.id)} className="h-5 w-5" /></td></tr>)}</tbody></table></div>
+    <div className="overflow-x-auto"><table className="w-full text-sm"><caption className="sr-only">候選隊伍得分、可靠性、互補性與防守比較</caption><thead><tr><th scope="col" className="border p-2">隊伍</th><th scope="col" className="border p-2">得分</th><th scope="col" className="border p-2">可靠</th><th scope="col" className="border p-2">互補</th><th scope="col" className="border p-2">防守</th><th scope="col" className="border p-2">選</th></tr></thead>
+      <tbody>{candidates.map((c) => <tr key={c.id}><th scope="row" className="border p-2 text-left font-normal">{c.id}</th><td className="border p-2">{c.scoring}</td><td className="border p-2">{c.reliability}</td><td className="border p-2">{c.complement}</td><td className="border p-2">{c.defense}</td><td className="border p-2"><input aria-label={`選 ${c.id}`} type="radio" name="pick" checked={choice === c.id} onChange={() => setChoice(c.id)} className="h-5 w-5" /></td></tr>)}</tbody></table></div>
     <button type="button" className={simButtonClass} onClick={submit}>送出判定</button><SimFeedback kind={passed ? "ok" : "warn"} text={feedback} />
   </SimShell>;
 }

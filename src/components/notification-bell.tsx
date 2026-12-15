@@ -54,7 +54,7 @@ export function NotificationBell() {
             <BellOff className="h-5 w-5" />
           )}
           {unread > 0 && (
-            <span aria-hidden className="absolute -right-0.5 -top-0.5 rounded-full bg-destructive px-1 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground">
+            <span aria-hidden className="absolute -right-0.5 -top-0.5 whitespace-nowrap rounded-full bg-destructive px-1 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground">
               {unread > 99 ? "99+" : unread}
             </span>
           )}

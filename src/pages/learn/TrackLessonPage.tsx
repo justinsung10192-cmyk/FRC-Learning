@@ -27,6 +27,7 @@ import {
   type TrackProgressRow,
 } from "@/lib/tracks-api";
 import { SIM_COMPONENTS, SIM_LABELS, isSimId } from "@/components/track-sims";
+import { SimHeadingLevelContext } from "@/components/track-sims/shared";
 import type { SimPassMetrics } from "@/components/track-sims/sim-logic";
 import {
   STL_CHECK_LIMITATIONS,
@@ -36,12 +37,26 @@ import {
 import { SignoffForm, SignoffStatusCard } from "./SignoffForm";
 import { LoadError } from "@/components/page-header";
 import { geometryNextSteps, quizGap } from "@/lib/track-model";
+import { detailTitle, setDetailTitle } from "@/lib/route-meta";
 import { nextRadioIndex, QUIZ_KEYBOARD_HINT } from "@/lib/quiz-keyboard";
 
 export default function TrackLessonPage() {
   const params = useParams<{ track: string; lessonId: string }>();
   const track = isTrackId(params.track) ? params.track : null;
   const lesson = track && params.lessonId ? getTrackLesson(track, params.lessonId) : null;
+
+  // 分頁標題帶課程名＋主線名（WCAG 2.4.2）。
+  useEffect(() => {
+    if (!track || !params.lessonId) return;
+    const path = `/learn/${track}/${params.lessonId}`;
+    setDetailTitle(
+      path,
+      lesson
+        ? detailTitle(lesson.title, TRACK_META[track].label)
+        : detailTitle("找不到這堂課", TRACK_META[track].label),
+    );
+    return () => setDetailTitle(path, null);
+  }, [track, params.lessonId, lesson?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [progress, setProgress] = useState<TrackProgressRow[]>([]);
   const [signoffs, setSignoffs] = useState<SignoffSubmission[]>([]);
@@ -242,7 +257,8 @@ export default function TrackLessonPage() {
     }
   };
 
-  const renderSims = (gating: boolean) => (
+  const renderSims = (gating: boolean, headingLevel: 3 | 4 = 3) => (
+    <SimHeadingLevelContext.Provider value={headingLevel}>
     <div className="space-y-4">
       {simIds.map((simId) => {
         if (!isSimId(simId)) {
@@ -269,6 +285,7 @@ export default function TrackLessonPage() {
         );
       })}
     </div>
+    </SimHeadingLevelContext.Provider>
   );
 
   const renderQuiz = (gating: boolean) => {
@@ -465,7 +482,8 @@ export default function TrackLessonPage() {
                   playsInline
                   poster={video.poster}
                   src={video.src}
-                  className="h-auto w-full max-w-full rounded-xl border bg-black" aria-label={video.title} />
+                  className="h-auto w-full max-w-full rounded-xl border bg-black"
+                />
                 <p className="text-xs text-muted-foreground">
                   本影片為 AI 生成示範，畫面與實際設備可能有差異；實際操作以幹部指導與隊內設備規定為準。
                 </p>
@@ -545,7 +563,7 @@ export default function TrackLessonPage() {
                 {simIds.length > 0 && (
                   <>
                     <h3 className="pt-2 text-base font-bold">配套模擬器（也要通過）</h3>
-                    {renderSims(true)}
+                    {renderSims(true, 4)}
                   </>
                 )}
               </>
@@ -680,7 +698,7 @@ export default function TrackLessonPage() {
             {lesson.acceptance !== "sim" && lesson.acceptance !== "quiz" && simIds.length > 0 && (
               <div className="space-y-3 border-t pt-4">
                 <h3 className="text-base font-bold">配套模擬器（通過記錄進度）</h3>
-                {renderSims(false)}
+                {renderSims(false, 4)}
               </div>
             )}
           </>
@@ -690,7 +708,7 @@ export default function TrackLessonPage() {
       <nav aria-label="課程上下課導覽" className="flex flex-wrap justify-between gap-2">
         {prevLesson ? (
           <Link to={`/learn/${track}/${prevLesson.id}`} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
-            ← 第 {prevLesson.number} 課：{prevLesson.title}
+            ← <span className="sr-only">上一課：</span>第 {prevLesson.number} 課：{prevLesson.title}
           </Link>
         ) : (
           <span />
@@ -700,7 +718,7 @@ export default function TrackLessonPage() {
             to={`/learn/${track}/${nextLesson.id}`}
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
           >
-            第 {nextLesson.number} 課：{nextLesson.title} →
+            <span className="sr-only">下一課：</span>第 {nextLesson.number} 課：{nextLesson.title} →
           </Link>
         )}
       </nav>

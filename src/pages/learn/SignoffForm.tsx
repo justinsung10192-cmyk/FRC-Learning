@@ -246,7 +246,7 @@ export function SignoffForm({
           className="mt-1 block w-full text-sm font-normal"
         />
       </label>
-      {file && <p className="text-xs text-muted-foreground">已選擇：{file.name}</p>}
+      {file && <p role="status" className="text-xs text-muted-foreground">已選擇：{file.name}</p>}
       <label className="block text-sm font-medium">
         或貼上檔案連結（選用，https）
         <input

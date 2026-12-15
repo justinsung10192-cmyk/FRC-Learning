@@ -13,6 +13,13 @@ import {
   Sparkles,
   StickyNote,
   Users,
+  Megaphone,
+  TerminalSquare,
+  Trophy,
+  Zap,
+  Flag,
+  HeartHandshake,
+  ListTodo,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,7 +31,7 @@ import type { Meeting } from "@/lib/types";
 const QUICK_LINKS = [
   { to: "/learn", title: "技能主線入口", desc: "六條技能主線", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
   { to: "/learn#programming-track", title: "程式主線", desc: "組裝機器人程式", icon: Bot, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
-  { to: "/learn/fusion", title: "繪圖主線", desc: "Fusion 建模設計", icon: DraftingCompass, className: "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300" },
+  { to: "/learn/fusion", title: "繪圖主線（Fusion）", desc: "Fusion 建模設計", icon: DraftingCompass, className: "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300" },
   { to: "/learn/machining", title: "加工主線", desc: "加工與安全實作", icon: Wrench, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
   { to: "/ai", title: "AI 除錯", desc: "程式除錯助手", icon: Sparkles, className: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" },
   { to: "/attendance", title: "簽到", desc: "記錄出勤", icon: CalendarCheck, className: "bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300" },
@@ -33,6 +40,14 @@ const QUICK_LINKS = [
   { to: "/brainstorming", title: "集思廣益", desc: "提案投票", icon: Lightbulb, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
   { to: "/assignments", title: "作業", desc: "繳交回饋", icon: ClipboardList, className: "bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300" },
   { to: "/whiteboards", title: "白板", desc: "協作便條", icon: StickyNote, className: "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300" },
+  // WCAG 2.4.5：補齊側欄有、首頁快速連結缺的頁面，讓主要功能不只靠側欄一種方式到達
+  { to: "/announcements", title: "站內公告", desc: "隊伍最新通知", icon: Megaphone, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
+  { to: "/learn/electrical", title: "配電與氣動主線", desc: "配電與氣動原理", icon: Zap, className: "bg-yellow-100 text-yellow-600 dark:bg-yellow-500/15 dark:text-yellow-300" },
+  { to: "/learn/competition", title: "比賽實務主線", desc: "規則與賽場實務", icon: Flag, className: "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300" },
+  { to: "/learn/outreach", title: "公關行政主線", desc: "公關與行政實務", icon: HeartHandshake, className: "bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300" },
+  { to: "/learn/assignments", title: "課程作業", desc: "主線課程作業", icon: ListTodo, className: "bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300" },
+  { to: "/oj", title: "線上判題", desc: "程式判題練習", icon: TerminalSquare, className: "bg-slate-200 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300" },
+  { to: "/leaderboard", title: "排行榜與徽章", desc: "學習排行榜", icon: Trophy, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
 ];
 
 export default function Index() {
@@ -191,7 +206,7 @@ export default function Index() {
                     className="flex min-h-11 items-center justify-between gap-2 rounded-xl border p-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{m.title}</p>
+                      <p className="break-words text-sm font-semibold">{m.title}</p>
                       <p className="text-xs text-muted-foreground">
                         {formatDate(m.meeting_date, true)}
                       </p>

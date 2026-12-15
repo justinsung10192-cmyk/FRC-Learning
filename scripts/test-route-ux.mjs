@@ -19,7 +19,7 @@ check("繪圖主線", titleForPath("/learn/fusion").startsWith("繪圖主線"));
 check("加工主線", titleForPath("/learn/machining").startsWith("加工主線"));
 check("課程作業不被誤判為程式課程", titleForPath("/learn/assignments").startsWith("課程作業"));
 check("程式課程", titleForPath("/learn/lesson-6").startsWith("程式主線課程"));
-check("主線課程", titleForPath("/learn/fusion/f3").startsWith("主線課程"));
+check("主線課程帶主線名", titleForPath("/learn/fusion/f3").startsWith("繪圖主線（Fusion）課程"));
 check("OJ 題目", titleForPath("/oj/oj-01").startsWith("線上判題題目"));
 check("官網內容管理", titleForPath("/admin/site-content").startsWith("官網內容管理"));
 check("尾斜線正規化", titleForPath("/dashboard/") === titleForPath("/dashboard"));

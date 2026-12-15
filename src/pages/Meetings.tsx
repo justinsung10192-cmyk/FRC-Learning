@@ -157,7 +157,7 @@ export default function Meetings() {
       }
     } catch (err) {
       setSaving(false);
-      toast.error(err instanceof Error ? err.message : "儲存失敗");
+      toast.error(err instanceof Error ? err.message : "儲存失敗，請稍後再試");
       return;
     }
     setSaving(false);
@@ -193,7 +193,7 @@ export default function Meetings() {
       await apiDelete(`/api/meetings/${encodeURIComponent(deleting.id)}`);
     } catch (err) {
       setDeleteBusy(false);
-      toast.error(err instanceof Error ? err.message : "刪除失敗");
+      toast.error(err instanceof Error ? err.message : "刪除失敗，請稍後再試");
       return;
     }
     setDeleteBusy(false);
@@ -306,7 +306,7 @@ export default function Meetings() {
                       onClick={() => setDeleting(meeting)}
                       aria-label={`刪除會議：${meeting.title}`}
                     >
-                      <Trash2 aria-hidden className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
@@ -480,7 +480,8 @@ export default function Meetings() {
                 placeholder="記錄會議重點與決議…"
                 value={form.content_markdown}
                 onChange={(e) => setForm({ ...form, content_markdown: e.target.value })}
-                className="rounded-xl" spellCheck={false} />
+                className="rounded-xl"
+              />
             </div>
 
             <div className="space-y-2">
@@ -502,10 +503,11 @@ export default function Meetings() {
                   新增待辦
                 </Button>
               </div>
-              <div className="space-y-2">
-                {actionItems.map((item, itemIdx) => (
+              <div className="space-y-2" role="group" aria-label="待辦事項">
+                {actionItems.map((item, itemIndex) => (
                   <div key={item.id} className="flex gap-2">
                     <Input
+                      aria-label={`第 ${itemIndex + 1} 項待辦內容`}
                       placeholder="待辦內容"
                       value={item.text}
                       onChange={(e) =>
@@ -516,6 +518,7 @@ export default function Meetings() {
                       className="flex-1 rounded-xl"
                     />
                     <Input
+                      aria-label={`第 ${itemIndex + 1} 項待辦負責人`}
                       placeholder="負責人"
                       value={item.assignee ?? ""}
                       onChange={(e) =>
@@ -535,9 +538,9 @@ export default function Meetings() {
                       onClick={() =>
                         setActionItems((prev) => prev.filter((a) => a.id !== item.id))
                       }
-                      aria-label={`移除待辦：${item.text || `第 ${itemIdx + 1} 項`}`}
+                      aria-label="移除待辦"
                     >
-                      <Trash2 aria-hidden className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
                 ))}

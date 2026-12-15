@@ -143,7 +143,8 @@ function dateLabel(iso: string | null): string {
   });
 }
 
-export function CertificateCard() {
+export function CertificateCard({ headingLevel = 2 }: { headingLevel?: 2 | 3 } = {}) {
+  const Heading = headingLevel === 3 ? "h3" : "h2";
   const [data, setData] = useState<CertificateData | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -153,7 +154,7 @@ export function CertificateCard() {
     let cancelled = false;
     fetchCertificate()
       .then((d) => { if (!cancelled) setData(d); })
-      .catch((err: Error) => { if (!cancelled) setError(err.message || "讀取證書狀態失敗。"); });
+      .catch((err: Error) => { if (!cancelled) setError(err.message || "讀取證書狀態失敗，請重新整理頁面再試。"); });
     return () => { cancelled = true; };
   }, []);
 
@@ -204,7 +205,7 @@ export function CertificateCard() {
 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
-      <h2 className="text-lg font-bold">🏆 課程完成證書</h2>
+      <Heading className="text-lg font-bold">🏆 課程完成證書</Heading>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {!data && !error && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">證書狀態載入中…</p>}
       {data && !data.eligible && (
@@ -237,10 +238,10 @@ export function CertificateCard() {
             aria-label={`${data.name} 的 FRC 7526 課程完成證書`}
           />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            <button onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
               下載 PNG
             </button>
-            <button type="button" onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+            <button onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
               分享證書
             </button>
           </div>
@@ -280,7 +281,8 @@ const TRACK_CERT_LINES: Record<TrackId, (total: number) => CertificateLines> = {
 };
 
 /** 繪圖/加工主線完成證書：全課通過（後端 track_progress 紀錄）才產生。 */
-export function TrackCertificateCard({ track }: { track: TrackId }) {
+export function TrackCertificateCard({ track, headingLevel = 2 }: { track: TrackId; headingLevel?: 2 | 3 }) {
+  const Heading = headingLevel === 3 ? "h3" : "h2";
   const { profile } = useProfile();
   const [state, setState] = useState<{
     passed: number;
@@ -312,7 +314,7 @@ export function TrackCertificateCard({ track }: { track: TrackId }) {
         setState({ ...completion, completedAt });
       })
       .catch((err: Error) => {
-        if (!cancelled) setError(err.message || "讀取證書狀態失敗。");
+        if (!cancelled) setError(err.message || "讀取證書狀態失敗，請重新整理頁面再試。");
       });
     return () => {
       cancelled = true;
@@ -373,9 +375,9 @@ export function TrackCertificateCard({ track }: { track: TrackId }) {
 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
-      <h2 className="text-lg font-bold">
+      <Heading className="text-lg font-bold">
         {meta.icon} {meta.label}完成證書
-      </h2>
+      </Heading>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {!state && !error && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">證書狀態載入中…</p>}
       {state && !state.complete && (

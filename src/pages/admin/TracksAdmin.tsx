@@ -9,6 +9,7 @@ import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery 
 import { NewWindowHint } from "@/components/external-link";
 import { formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RefreshCcw } from "lucide-react";
 import { LESSONS } from "@/data/robot-course";
 import {
   SIGNOFF_STATUS_LABEL,
@@ -136,8 +137,9 @@ export function SignoffReviewAdmin() {
         <button
           type="button"
           onClick={() => void load(status)}
-          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium"
+          className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2 text-sm font-medium"
         >
+          <RefreshCcw className="mr-2 h-4 w-4" aria-hidden />
           重新整理
         </button>
       </div>
@@ -173,7 +175,7 @@ export function SignoffReviewAdmin() {
             </button>
             {selected.size > 0 && !batchConfirm && (
               <button type="button" onClick={() => setBatchConfirm(true)}
-                className="min-h-11 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="min-h-11 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
                 批次核准已選 {selected.size} 件
               </button>
             )}
@@ -195,7 +197,7 @@ export function SignoffReviewAdmin() {
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/50 p-4">
           <p className="min-w-0 text-sm text-destructive">{error}</p>
           <button type="button" onClick={() => void load(status)}
-            className="min-h-11 shrink-0 rounded-xl border px-4 py-2 text-sm font-medium">重新載入清單</button>
+            className="min-h-11 shrink-0 rounded-xl border px-4 py-2 text-sm font-medium">重新載入</button>
         </div>
       )}
       {notice && <p role="status" className="text-sm font-medium text-green-700">{notice}</p>}
@@ -400,8 +402,9 @@ export function TracksOverviewAdmin() {
         <button
           type="button"
           onClick={() => void load()}
-          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium"
+          className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2 text-sm font-medium"
         >
+          <RefreshCcw className="mr-2 h-4 w-4" aria-hidden />
           重新整理
         </button>
       </div>
@@ -503,7 +506,7 @@ export default function TracksAdminPage() {
   }
   return (
     <div className="space-y-6">
-      <PageHeader title="技能主線簽核與總覽"
+      <PageHeader title="主線簽核與總覽"
         description="幹部簽核審核與六條技能主線全班進度。" />
       <SignoffReviewAdmin />
       <TracksOverviewAdmin />

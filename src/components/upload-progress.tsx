@@ -66,7 +66,7 @@ export function UploadProgressView({
     <div className="space-y-2 rounded-xl border bg-muted/40 p-3" aria-live="polite" aria-busy={busy}>
       <div className="flex items-center gap-2 text-sm">
         {busy && <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-primary" />}
-        <span className="min-w-0 flex-1 truncate font-medium">
+        <span className="min-w-0 flex-1 break-all font-medium">
           {fileName ? `${fileName} · ` : ""}
           {PHASE_LABEL[progress.phase]}
         </span>
@@ -76,7 +76,7 @@ export function UploadProgressView({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 shrink-0 rounded-lg px-2 text-destructive hover:text-destructive"
+            className="min-h-11 shrink-0 rounded-lg px-2 text-destructive hover:text-destructive"
             onClick={onCancel}
           >
             <X className="mr-1 h-3.5 w-3.5" />

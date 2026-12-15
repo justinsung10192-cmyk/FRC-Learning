@@ -48,7 +48,7 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
 export function JudgeResultPanel({ result }: { result: JudgeResultLike }) {
   return (
     <div className="mt-3 space-y-2 rounded-lg border p-3">
-      <p className="font-bold">
+      <p className="font-bold" role="status">
         <span className={result.verdict === "AC" ? "text-green-700" : "text-red-700"}>
           {VERDICT_LABEL[result.verdict] ?? result.verdict}
         </span>
@@ -227,7 +227,7 @@ export function SolutionUnlock({
           </span>
         )}
         {!solution && (
-          <button type="button"
+          <button
             onClick={load}
             disabled={loading || !unlocked}
             aria-busy={loading}

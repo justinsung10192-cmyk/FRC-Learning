@@ -49,7 +49,8 @@
 
     --sidebar-border: 220 13% 91%;
 
-    --sidebar-ring: 221 100% 70%;
+    /* 與 --ring 同理：70% 對側欄底(98%)對比僅 2.72:1，60% 為 3.97:1 */
+    --sidebar-ring: 221 100% 60%;
   }
 
   .dark {
@@ -102,11 +103,55 @@
     scroll-padding-top: 5rem;
   }
 
+  /* 焦點不被遮擋（WCAG 2.4.11，2026-12-16 盤點）：鍵盤 Tab/錨點/
+     scrollIntoView 把元素捲入視窗時，瀏覽器以 scroll-padding 計算
+     可視區；固定底欄（官網手機 CTA、CMS 儲存列、離線橫幅、toast）
+     與 CMS sticky 工具列若無補償，焦點元素會停在固定層底下。
+     用 :has() 只在該固定層存在時加大補償，正常版面/視覺不變；
+     規則由小到大排列，多層同時存在時取較大者（皆貼齊同一邊，
+     遮擋高度取最高一層）。CMS 工具列高度隨換行變動，由
+     SiteContentAdmin 量測寫入 --cms-scroll-pad-top，未量測前用
+     14rem 保守值。 */
+  html:has([data-offline-banner]) { scroll-padding-bottom: 5.5rem; }
+  html:has([data-sonner-toast]) { scroll-padding-bottom: 7rem; }
+  html:has([data-official-mobile-cta]) { scroll-padding-bottom: 7rem; }
+  html:has([data-cms-bottom-bar]) { scroll-padding-bottom: 8.5rem; }
+  html:has([data-cms-toolbar]) {
+    scroll-padding-top: var(--cms-scroll-pad-top, 14rem);
+  }
+
   body {
     @apply bg-background text-foreground;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+    /* 200%/400% 縮放 reflow（WCAG 1.4.10，2026-12-16 盤點）：
+       overflow-x: clip 是最後防線，擋絕對定位裝飾/水印溢出造成整頁
+       水平捲動；clip 不建立捲動容器，不像 hidden 會破壞 sticky
+       header/工具列。長 Email/URL/檔名等不可斷字串靠 overflow-wrap
+       繼承到內文與表格儲存格，必要時才斷行，正常排版不變。 */
+    overflow-x: clip;
+    overflow-wrap: break-word;
   }
+
+  /* 程式碼區塊維持原樣：pre 多半已有 overflow-x-auto 橫向捲動，
+     不可被上面的 overflow-wrap 強迫折行（inline code 仍可斷行）。 */
+  pre { overflow-wrap: normal; }
+
+  /* 媒體與表單控制項不得撐破容器：Tailwind preflight 只給 img/video
+     max-width，canvas/iframe/svg 與原生 select/input（依最長選項/
+     預設寬度決定固有寬度）沒有，320 CSS px 時會溢出。min-w-*
+     （模擬器示意圖）優先於 max-width，捲動容器行為不變。 */
+  img, video, canvas, iframe, svg { max-width: 100%; }
+  input, select, textarea { max-width: 100%; }
+
+  /* 文字間距覆寫（WCAG 1.4.12，2026-12-16 盤點）：使用者以書籤工具
+     套用 line-height 1.5／段距 2em／字距 0.12em／詞距 0.16em 時，
+     標籤變寬變高，flex 列裡的圖示預設 flex-shrink:1 會被壓扁變形。
+     只限互動元素/標籤內的圖示不收縮，文字改為換行（各元件高度已
+     改 min-h、移除 truncate/line-clamp 裁切）；正常模式圖示本來就
+     是固定尺寸，外觀不變。模擬器示意圖 svg 不在此列，維持可縮放。 */
+  button svg, a svg, label svg, [role="menuitem"] svg,
+  [role="tab"] svg, [role="radio"] svg { flex-shrink: 0; }
 
   /* 鍵盤操作焦點全站可見（滑鼠點擊不顯示，避免干擾）。
      自訂 <button>/<a>/可互動元素只要沒有 outline-none 就自動有焦點環；
@@ -116,12 +161,75 @@
     outline-offset: 2px;
   }
 
-  /* Windows 高對比模式：焦點環改用系統 Highlight 色，避免自訂色被強制配色吃掉 */
+  /* Windows 高對比（forced-colors）模式（2026-12-16 盤點）：
+     強制配色會移除 box-shadow/漸層/背景色，只靠這些傳達的狀態會消失：
+     - ui 元件 focus-visible:ring 是 box-shadow 且 outline-none 蓋掉全域環，
+       故焦點環必須 !important 才在高對比下看得見。
+     - 漸層文字 color:transparent + background-clip，背景被移除後整段隱形。
+     - checked/active/selected/pressed 多半只換背景色，強制後與未選相同。
+     - 進度條/滑桿填充、switch/checkbox 勾選同理。
+     一律改用系統色（Highlight/HighlightText/CanvasText/GrayText），
+     不用 forced-color-adjust none 硬保留品牌色，尊重使用者配色。 */
   @media (forced-colors: active) {
     :focus-visible {
-      outline: 2px solid Highlight;
+      outline: 2px solid Highlight !important;
       outline-offset: 2px;
     }
+    .official-gradient-text, .official-gradient-text-ink {
+      background-image: none !important;
+      color: CanvasText !important;
+      -webkit-text-fill-color: CanvasText;
+      animation: none;
+    }
+    .official-gradient-border {
+      background: Canvas !important;
+      border: 1px solid CanvasText;
+      animation: none;
+    }
+    .official-orb, .official-orb-slow, .official-hero-grid,
+    .official-glow::after, .official-tilt::after { display: none; }
+    .official-hud::before, .official-hud-r::after,
+    .official-hud-card::before, .official-hud-card::after { border-color: CanvasText; }
+    .official-timeline-node.is-lit { background: Highlight; box-shadow: none; }
+    /* 只靠背景色區分的選取狀態 */
+    [role="radio"][aria-checked="true"],
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    [data-highlighted] {
+      background: Highlight !important;
+      color: HighlightText !important;
+      border-color: Highlight !important;
+    }
+    [role="tab"][data-state="active"] {
+      outline: 2px solid CanvasText;
+      outline-offset: -2px;
+    }
+    [data-sidebar="menu-button"][data-active="true"] {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+    button[role="switch"] { border-color: CanvasText; }
+    button[role="switch"][data-state="checked"] { background: Highlight; }
+    button[role="switch"] > span { background: CanvasText; box-shadow: none; }
+    button[role="switch"][data-state="checked"] > span { background: HighlightText; }
+    button[role="checkbox"][data-state="checked"] {
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
+    }
+    [role="progressbar"] { border: 1px solid CanvasText; background: Canvas; }
+    [role="progressbar"] > div { background: Highlight; }
+    /* Radix Slider：track/range 無 role，以 thumb 的父層 :has 定位 */
+    div:has(> [role="slider"]) > span:first-child {
+      border: 1px solid CanvasText;
+      background: Canvas;
+    }
+    div:has(> [role="slider"]) > span:first-child > span { background: Highlight; }
+    [role="slider"] { background: Canvas; border-color: CanvasText; }
+    /* skeleton 底色被強制移除後只剩空白，補邊界表示載入中區塊 */
+    .animate-pulse { border: 1px solid GrayText; }
+    button:disabled, input:disabled, select:disabled, textarea:disabled,
+    [aria-disabled="true"] { color: GrayText; }
   }
 
   ::selection {
@@ -206,6 +314,96 @@
 /* 時間軸節點點亮 */
 .official-timeline-node { transition: background-color .35s ease, transform .35s ease, box-shadow .35s ease; }
 .official-timeline-node.is-lit { background: #2563eb; transform: scale(1.25); box-shadow: 0 0 0 5px rgb(37 99 235 / .18), 0 0 14px rgb(56 189 248 / .8); }
+/* 增加對比偏好（prefers-contrast: more，2026-12-16 盤點：原本全站無覆蓋）。
+   與 forced-colors 不同：這是使用者要求「同一配色但對比更強」
+   （macOS/iOS 增加對比等），不強制換系統色。
+   盤點真缺口（正常模式對比）：淺色 primary 白字僅 2.84:1（主按鈕/badge/
+   連結文字）、muted-foreground 在 muted 底 4.34:1（342 處輔助文字）、
+   border/input 1.23:1（卡片/表單邊界幾乎看不見）、destructive 3.76:1；
+   深色 border 1.37:1、destructive 文字 2.00:1、muted 底上的輔助文字 5.70:1。
+   作法：只在偏好開啟時覆寫 design token（全站 token 元件自動涵蓋），
+   正常模式呈現完全不變；少數硬編碼狀態色/連結色另以 utility 覆寫補齊，
+   放 @layer utilities 讓 dark: 變體（特異性較高）在深色模式仍優先。
+   已足夠不重做：官網漸層大字、頁尾 slate-400（深底約 7:1）、
+   裝飾 watermark（aria-hidden）、圖示色票的 dark: 變體。 */
+@media (prefers-contrast: more) {
+  @layer base {
+    :root {
+      /* 白字/白底皆 6.81:1（原 2.84:1） */
+      --primary: 221 100% 45%;
+      --sidebar-primary: 221 100% 45%;
+      --ring: 221 100% 40%;
+      --sidebar-ring: 221 100% 40%;
+      /* 白底 8.44:1、muted 底 6.32:1（原 4.75/4.34:1）；placeholder 共用此色 */
+      --muted-foreground: 215 25% 32%;
+      /* 邊界對白底 3.31:1（原 1.23:1），表單/卡片/分隔線/switch 未選軌道 */
+      --border: 214.3 31.8% 58%;
+      --input: 214.3 31.8% 52%;
+      --sidebar-border: 220 13% 58%;
+      /* 次要表面與白底拉開區分（原 96.1% 幾乎同色），前景仍為深色 */
+      --secondary: 210 40% 88%;
+      --muted: 210 40% 88%;
+      --accent: 210 40% 88%;
+      --sidebar-accent: 240 4.8% 88%;
+      /* 白字 6.06:1（原 3.76:1） */
+      --destructive: 0 84.2% 42%;
+    }
+    .dark {
+      --primary: 221 100% 78%;
+      --sidebar-primary: 221 100% 78%;
+      --ring: 221 100% 80%;
+      --sidebar-ring: 221 100% 80%;
+      /* 深底 12.73:1、muted 底 7.47:1（原 7.80/5.70:1） */
+      --muted-foreground: 215 25% 82%;
+      /* 邊界對深底 3.65:1（原 1.37:1） */
+      --border: 217.2 32.6% 45%;
+      --input: 217.2 32.6% 48%;
+      --sidebar-border: 240 5% 45%;
+      --secondary: 217.2 32.6% 24%;
+      --muted: 217.2 32.6% 24%;
+      --accent: 217.2 32.6% 24%;
+      --sidebar-accent: 240 4% 24%;
+      /* destructive 同時當文字（需亮）與按鈕底（需配深字）：
+         65% 對深底 6.14:1，前景改深色同為 6.14:1（原文字僅 2.00:1） */
+      --destructive: 0 70% 65%;
+      --destructive-foreground: 222.2 84% 4.9%;
+    }
+    /* 全域焦點環加粗（ui 元件 outline-none+ring 不受影響，ring 色已加深） */
+    :focus-visible { outline-width: 3px; }
+    /* placeholder 顏色已由 muted-foreground 加深；瀏覽器預設半透明再疊加會更淡 */
+    ::placeholder { opacity: 1; }
+  }
+  @layer utilities {
+    /* 硬編碼狀態/連結色（token 覆寫不到）：淺色加深、深色提亮 */
+    .text-red-600 { color: #991b1b; }
+    /* 無 dark: 變體的紅/綠文字在深底也要提亮（同色，覆寫順序不影響結果） */
+    .dark .text-red-600, .dark .dark\:text-red-400 { color: #fca5a5; }
+    .text-green-700 { color: #166534; }
+    .dark .text-green-700, .dark .dark\:text-green-400 { color: #86efac; }
+    .dark .text-emerald-600 { color: #6ee7b7; }
+    a.text-blue-600, a.text-blue-700 { color: #1e40af; }
+    .dark a.text-blue-600, .dark a.text-blue-700 { color: #7dd3fc; }
+    /* 圖示色票（淺色底）：600 級在 100 級底上偏淡，深色由 dark: 變體負責 */
+    .text-sky-600 { color: #075985; }
+    .text-amber-600 { color: #92400e; }
+    .text-emerald-600 { color: #065f46; }
+    .text-violet-600 { color: #5b21b6; }
+    .text-rose-600 { color: #9f1239; }
+    .text-cyan-600 { color: #155e75; }
+    .text-orange-600 { color: #9a3412; }
+    /* 綠色主按鈕白字：green-600 僅約 3.3:1、emerald-600 約 3.8:1。
+       只覆寫「綠底+白字」組合，進度條填充（無白字）不動。 */
+    .bg-green-600.text-white { background-color: #15803d; }
+    .bg-emerald-600.text-white { background-color: #047857; }
+    /* disabled 的 opacity-50（41 處）疊加後文字過淡；提高到 0.75 仍可辨識
+       為停用（游標/不可點狀態不變）。!important 蓋過 disabled:opacity-50。 */
+    :disabled, [aria-disabled="true"], [data-disabled] { opacity: 0.75 !important; }
+    /* skeleton 只剩底色時補邊界；分頁 active 不只靠底色區分 */
+    .animate-pulse { outline: 1px solid hsl(var(--border)); }
+    [role="tab"][data-state="active"] { outline: 1px solid hsl(var(--border)); }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   /* 全域降級（2026-12-15）：ui 元件 dialog/dropdown/select/tooltip/sheet
@@ -215,7 +413,11 @@
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    /* delay 也歸零：官網 hero/Reveal 有 inline animation/transitionDelay
+       錯開進場，只縮 duration 會讓內容在 delay 期間停在起始狀態。 */
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
   }
   /* 載入 spinner 例外：完全停轉會讓「載入中」看起來像當機；
@@ -234,10 +436,64 @@
   .official-card:hover, .official-tilt { transform: none; }
   .official-watermark { transform: none; }
   .official-timeline-node { transition: none; }
+  /* hover 位移/縮放（2026-12-16）：duration 近乎瞬間只會變成瞬間跳動，
+     減少動態使用者應完全不位移。逐一列全站實際用到的 Tailwind utility
+     （官網按鈕/卡片、作業圖片、白板卡片、首頁列、色票、箭頭圖示）；
+     不用全域 transform:none，避免破壞置中/Radix 定位等版面 transform。 */
+  .hover\:scale-105:hover, .hover\:scale-110:hover,
+  .hover\:scale-\[1\.03\]:hover,
+  .hover\:-translate-y-0\.5:hover, .hover\:-translate-y-1:hover,
+  .hover\:translate-x-1:hover,
+  .group:hover .group-hover\:translate-x-1 { transform: none !important; }
 }
 
 /* 手機輸入框字級至少 16px，避免 iOS Safari 聚焦時自動放大頁面；
    原生 input/textarea/select 多處寫 text-sm，故以全域規則覆蓋。 */
 @media (max-width: 767px) {
   input, textarea, select { font-size: 1rem !important; }
+}
+
+/* 列印樣式（2026-12-16 盤點：原本完全沒有）。
+   列印官網/教學/報表時：深色模式底色、未捲到的 reveal（opacity:0）、
+   漸層透明文字、sticky/fixed 導覽與裝飾動畫都會讓紙本缺字或重複出現。
+   只影響列印，不改螢幕呈現；canvas（證書/軌跡）點陣圖不受影響。 */
+@media print {
+  @page { margin: 15mm; }
+  html { scroll-behavior: auto; }
+  body { background: #fff !important; }
+  *, *::before, *::after {
+    background: transparent !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .official-gradient-text, .official-gradient-text-ink {
+    background-image: none !important;
+    -webkit-text-fill-color: #000;
+  }
+  .official-reveal, .official-hero-in {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .official-orb, .official-orb-slow, .official-hero-grid,
+  .official-marquee, .official-glow::after, .official-tilt::after,
+  nav, [data-sidebar="sidebar"], [data-sidebar="trigger"], [data-sidebar="rail"] {
+    display: none !important;
+  }
+  header { position: static !important; }
+  /* sticky 工具列/表頭列印時改回一般流，避免每頁重疊 */
+  [class*="sticky"] { position: static !important; }
+  a { text-decoration: underline; }
+  main a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+  input, textarea, select { border: 1px solid #999 !important; }
+  thead { display: table-header-group; }
+  tr, img, canvas, svg { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  p, li { orphans: 3; widows: 3; }
 }

@@ -9,6 +9,9 @@ const PLATFORM_SUFFIX = "｜FRC 7526 隊務與教學平台";
 const EXACT_TITLES: Record<string, string> = {
   "/": OFFICIAL_TITLE,
   "/account": `登入／註冊${PLATFORM_SUFFIX}`,
+  // /login、/register 會立刻轉址到 /account，先給正確標題避免閃現 404 標題。
+  "/login": `登入／註冊${PLATFORM_SUFFIX}`,
+  "/register": `登入／註冊${PLATFORM_SUFFIX}`,
   "/dashboard": `隊員首頁${PLATFORM_SUFFIX}`,
   "/announcements": `站內公告${PLATFORM_SUFFIX}`,
   "/notifications": `訊息匣${PLATFORM_SUFFIX}`,
@@ -23,14 +26,14 @@ const EXACT_TITLES: Record<string, string> = {
   "/oj": `線上判題${PLATFORM_SUFFIX}`,
   "/attendance": `簽到${PLATFORM_SUFFIX}`,
   "/leaderboard": `排行榜與徽章${PLATFORM_SUFFIX}`,
-  "/attendance-report": `出席報表${PLATFORM_SUFFIX}`,
+  "/attendance-report": `出席率報表${PLATFORM_SUFFIX}`,
   "/courses": `教材檔案${PLATFORM_SUFFIX}`,
   "/meetings": `集會${PLATFORM_SUFFIX}`,
   "/whiteboards": `白板${PLATFORM_SUFFIX}`,
   "/brainstorming": `集思廣益${PLATFORM_SUFFIX}`,
   "/assignments": `作業${PLATFORM_SUFFIX}`,
   "/admin": `帳號管理${PLATFORM_SUFFIX}`,
-  "/admin/tracks": `技能主線管理${PLATFORM_SUFFIX}`,
+  "/admin/tracks": `主線簽核與總覽${PLATFORM_SUFFIX}`,
   "/admin/teaching": `教學管理${PLATFORM_SUFFIX}`,
   "/admin/public-profiles": `公開資料管理${PLATFORM_SUFFIX}`,
   "/admin/site-content": `官網內容管理${PLATFORM_SUFFIX}`,
@@ -41,8 +44,19 @@ export function titleForPath(pathname: string): string {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const exact = EXACT_TITLES[path];
   if (exact) return exact;
-  if (/^\/learn\/(fusion|machining|electrical|competition|outreach)\/[^/]+$/.test(path)) {
-    return `主線課程${PLATFORM_SUFFIX}`;
+  const trackMatch = path.match(
+    /^\/learn\/(fusion|machining|electrical|competition|outreach)\/[^/]+$/,
+  );
+  if (trackMatch) {
+    // 標籤與 track-model 的 TRACK_META.label 一致（test-page-titles 比對防漂移）。
+    const trackLabel: Record<string, string> = {
+      fusion: "繪圖主線（Fusion）",
+      machining: "加工主線",
+      electrical: "配電與氣動主線",
+      competition: "比賽實務主線",
+      outreach: "公關行政主線",
+    };
+    return `${trackLabel[trackMatch[1]]}課程${PLATFORM_SUFFIX}`;
   }
   if (/^\/learn\/[^/]+$/.test(path)) return `程式主線課程${PLATFORM_SUFFIX}`;
   if (/^\/oj\/[^/]+$/.test(path)) return `線上判題題目${PLATFORM_SUFFIX}`;
@@ -74,4 +88,32 @@ export function scrollDecision(args: {
     return { kind: "restore", y: args.savedY };
   }
   return { kind: "top" };
+}
+
+/**
+ * 動態頁（課程/OJ 題目）標題：每堂課、每題都要有自己的分頁標題，
+ * 否則多分頁/歷史紀錄全叫同一個泛稱（WCAG 2.4.2）。
+ * 格式：{課程或題目標題}｜{所屬主線/線上判題}｜FRC 7526 隊務與教學平台。
+ */
+export function detailTitle(detail: string, section: string): string {
+  const d = detail.trim();
+  return d ? `${d}｜${section}${PLATFORM_SUFFIX}` : `${section}${PLATFORM_SUFFIX}`;
+}
+
+// 頁面把自己的詳細標題登記在這裡，RouteEffects 套用時優先取登記值。
+// 不能讓頁面直接寫 document.title：子元件 effect 先於父層 RouteEffects
+// 執行，換課時會被泛稱標題覆蓋回去。
+const detailTitles = new Map<string, string>();
+export const DETAIL_TITLE_EVENT = "frc:detail-title";
+
+export function setDetailTitle(pathname: string, title: string | null): void {
+  if (title) detailTitles.set(pathname, title);
+  else detailTitles.delete(pathname);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(DETAIL_TITLE_EVENT, { detail: pathname }));
+  }
+}
+
+export function getDetailTitle(pathname: string): string | null {
+  return detailTitles.get(pathname) ?? null;
 }

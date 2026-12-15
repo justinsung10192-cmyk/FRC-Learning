@@ -21,6 +21,7 @@ import { clearDraft, loadDraft, saveDraft } from "@/lib/code-draft";
 import { useProfile } from "@/context/ProfileContext";
 import { SUBMIT_SHORTCUT_HINT, isSubmitShortcut } from "@/lib/submit-shortcut";
 import { LoadError } from "@/components/page-header";
+import { detailTitle, setDetailTitle } from "@/lib/route-meta";
 
 interface OjProblem {
   id: string;
@@ -80,6 +81,14 @@ export default function OjProblemPage() {
   const [judging, setJudging] = useState(false);
   const [result, setResult] = useState<JudgeResult | null>(null);
   const [edited, setEdited] = useState(false);
+
+  // 分頁標題帶題目名（WCAG 2.4.2）；題目非同步載入後由登記事件更新。
+  useEffect(() => {
+    if (!problemId || !problem) return;
+    const path = `/oj/${problemId}`;
+    setDetailTitle(path, detailTitle(problem.title, "線上判題"));
+    return () => setDetailTitle(path, null);
+  }, [problemId, problem?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(() => {
     if (!problemId) return;
@@ -230,7 +239,7 @@ export default function OjProblemPage() {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">你的程式（Java，class 名稱固定 Main）</CardTitle>
+          <CardTitle as="h2" className="text-base">你的程式（Java，class 名稱固定 Main）</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <textarea
@@ -242,7 +251,7 @@ export default function OjProblemPage() {
             autoCorrect="off"
             autoComplete="off"
             aria-label="你的 Java 程式碼"
-            className="h-80 w-full rounded-md border bg-background p-3 font-mono text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
+            className="h-80 w-full rounded-md border bg-background p-3 font-mono text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <div className="flex items-center gap-3">
             <Button onClick={submit} disabled={judging}>
@@ -250,7 +259,7 @@ export default function OjProblemPage() {
                 ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> 判題中（約 5–15 秒）…</>
                 : <><Play className="mr-2 h-4 w-4" /> 送出判題</>}
             </Button>
-            <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
+            <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動儲存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
             <Button
               variant="outline"
               onClick={() => {
@@ -306,7 +315,7 @@ export default function OjProblemPage() {
       {history.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">我的送出紀錄</CardTitle>
+            <CardTitle as="h2" className="text-base">我的送出紀錄</CardTitle>
           </CardHeader>
           <CardContent className="space-y-1.5">
             {history.map((h) => (
@@ -317,7 +326,7 @@ export default function OjProblemPage() {
                   {new Date(h.created_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
                 </span>
                 <Button
-                  variant="ghost" size="sm" className="h-6 px-2 text-xs"
+                  variant="ghost" size="sm" className="min-h-11 px-2 text-xs"
                   onClick={() => updateCode(h.code)}
                 >
                   載入這份程式

@@ -43,6 +43,7 @@ import { SUBMIT_SHORTCUT_HINT, isSubmitShortcut } from "../../lib/submit-shortcu
 import { LoadError } from "../../components/page-header";
 import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
+import { detailTitle, setDetailTitle } from "../../lib/route-meta";
 
 const DETAIL_KINDS: Record<string, string> = {
   concept: "概念",
@@ -236,7 +237,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         );
       })}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button"
+        <button
           onClick={submit}
           className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
         >
@@ -248,7 +249,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
           </span>
         )}
         {submitted && (
-          <button type="button"
+          <button
             onClick={() => {
               setAnswers({});
               setSubmitted(false);
@@ -447,15 +448,15 @@ function JudgeProblemCard({
         <CodeEditor value={code} onChange={onCodeChange} onSubmit={() => void submit()} rows={12} label={`判題程式 ${problemId}`} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button"
+        <button
           onClick={submit}
           disabled={judging || !problem}
           className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {judging ? "判題中（約 5–15 秒）…" : "送出判題"}
         </button>
-        <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
-        <button type="button"
+        <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動儲存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
+        <button
           onClick={() => {
             if (window.confirm("還原範本會清掉這題目前的程式（草稿也會清除），確定嗎？")) {
               clearDraft(`judge:${problemId}`, profileId);
@@ -1039,12 +1040,10 @@ function SimTaskSection({
         width={640}
         height={360}
         className="w-full rounded-lg border bg-slate-900"
-        role="img"
-        aria-label="機器人模擬軌跡畫布"
       />
       {result && trajectory.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button"
+          <button
             onClick={() => {
               if (!playing && replayIndex >= trajectory.length - 1) {
                 setReplayIndex(0);
@@ -1088,24 +1087,24 @@ function SimTaskSection({
         onSubmit={() => void run()}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button"
+        <button
           onClick={run}
           disabled={running}
           className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {running ? "驗收中…" : "送出驗收"}
         </button>
-        <button type="button"
+        <button
           onClick={stop}
           disabled={!running}
           className="min-h-11 rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
         >
           停止
         </button>
-        <button type="button" onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
+        <button onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
           重置結果
         </button>
-        <button type="button"
+        <button
           onClick={() => {
             if (window.confirm("還原範本會清掉目前編輯的程式（草稿也會清除），確定嗎？")) {
               codeDirtyRef.current = true;
@@ -1118,7 +1117,7 @@ function SimTaskSection({
         >
           還原範本
         </button>
-        <span className="text-xs text-muted-foreground">編輯會自動保存草稿，重新整理不會消失。{SUBMIT_SHORTCUT_HINT}。</span>
+        <span className="text-xs text-muted-foreground">編輯會自動儲存草稿，重新整理不會消失。{SUBMIT_SHORTCUT_HINT}。</span>
         {!profileId && (
           <span className="text-xs text-amber-700">
             未登入可練習（瀏覽器備援），但驗收結果不會保存；請先建立帳號。
@@ -1189,7 +1188,7 @@ function SimTaskSection({
             </p>
           )}
           <details className="rounded-lg border bg-white/60 p-3 text-slate-700">
-            <summary className="flex min-h-11 cursor-pointer items-center font-medium">除錯面板</summary>
+            <summary className="cursor-pointer font-medium">除錯面板</summary>
             {result.compileError && (
               <div className="mt-2">
                 <p className="font-medium text-red-700">編譯錯誤</p>
@@ -1346,7 +1345,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
           </div>
         );
       })()}
-      <button type="button"
+      <button
         onClick={download}
         disabled={busy}
         className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
@@ -1364,6 +1363,19 @@ export default function LessonPage() {
   const { lessonId } = useParams<{ lessonId: string }>();
   const { profile } = useProfile();
   const lesson = lessonId ? getLesson(lessonId) : null;
+
+  // 分頁標題帶課程名（WCAG 2.4.2）；找不到課時也明示，不留泛稱。
+  useEffect(() => {
+    if (!lessonId) return;
+    const path = `/learn/${lessonId}`;
+    setDetailTitle(
+      path,
+      lesson
+        ? detailTitle(lesson.title, "程式主線")
+        : detailTitle("找不到這堂課", "程式主線"),
+    );
+    return () => setDetailTitle(path, null);
+  }, [lessonId, lesson?.title]); // eslint-disable-line react-hooks/exhaustive-deps
   const [record, setRecord] = useState<RobotCodeRecord | null>(null);
   const [recordLoaded, setRecordLoaded] = useState(false);
   const [passedNow, setPassedNow] = useState(false);
@@ -1496,10 +1508,11 @@ export default function LessonPage() {
               {d.headers && d.rows && (
                 <div className="mt-2 overflow-x-auto">
                   <table className="w-full border-collapse text-sm">
+                    <caption className="sr-only">{d.title}資料表</caption>
                     <thead>
                       <tr>
                         {d.headers.map((h, j) => (
-                          <th key={j} className="border px-2 py-1 text-left">
+                          <th key={j} scope="col" className="border px-2 py-1 text-left">
                             {h}
                           </th>
                         ))}
@@ -1558,7 +1571,7 @@ export default function LessonPage() {
       <nav aria-label="課程上下課導覽" className="flex flex-wrap items-center justify-between gap-2">
         {prev ? (
           <Link to={`/learn/${prev.id}`} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
-            ← 第 {prev.number} 課：{prev.title}
+            ← <span className="sr-only">上一課：</span>第 {prev.number} 課：{prev.title}
           </Link>
         ) : (
           <span />
@@ -1568,7 +1581,7 @@ export default function LessonPage() {
             to={`/learn/${next.id}`}
             className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
           >
-            第 {next.number} 課：{next.title} →
+            <span className="sr-only">下一課：</span>第 {next.number} 課：{next.title} →
           </Link>
         )}
       </nav>

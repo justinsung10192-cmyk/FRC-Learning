@@ -1,4 +1,5 @@
 import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
+import { prefersReducedMotion } from "@/lib/motion";
 // 繪圖（Fusion）概念模擬器第二批（2026-12-14）：草圖入門、特徵參數、
 // 軸配合、支架孔位、鈑金折彎、齒輪嚙合、三視圖、輸出格式、FRC 規範。
 // 誠實標示：瀏覽器概念模擬，不是真 Fusion；判定公式在 fusion-sim-logic2.ts
@@ -689,7 +690,8 @@ export function GearMeshSim({ onPass, onAttempt }: SimProps) {
   const [moduleMm, setModuleMm] = useState(2);
   const [z1, setZ1] = useState(16);
   const [z2, setZ2] = useState(40);
-  const [running, setRunning] = useState(true);
+  // 減少動態使用者預設暫停自動旋轉（仍可按「播放動畫」主動開啟）。
+  const [running, setRunning] = useState(() => !prefersReducedMotion());
   const [rot, setRot] = useState(0);
   const [attempts, setAttempts] = useState(0);
   const [message, setMessage] = useState<Msg>({

@@ -24,8 +24,9 @@ export default function OfflineBanner() {
   if (online) return null;
   return (
     <div
+      data-offline-banner
       role="alert"
-      className="fixed inset-x-0 bottom-0 z-[70] flex items-center justify-center gap-2 bg-amber-500 px-4 py-2.5 text-center text-sm font-bold text-amber-950 shadow-lg"
+      className="print:hidden fixed inset-x-0 bottom-0 z-[70] flex max-h-[50dvh] items-center justify-center gap-2 overflow-y-auto bg-amber-500 px-4 py-2.5 text-center text-sm font-bold text-amber-950 shadow-lg"
       style={{ paddingBottom: "calc(0.625rem + env(safe-area-inset-bottom))" }}
     >
       <WifiOff className="h-4 w-4 shrink-0" aria-hidden />
