@@ -279,7 +279,7 @@ export default function Meetings() {
                   onClick={() => setViewing(meeting)}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-bold">{meeting.title}</h3>
+                    <h2 className="font-bold">{meeting.title}</h2>
                     {meeting.category && <Badge variant="outline">{meeting.category}</Badge>}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">

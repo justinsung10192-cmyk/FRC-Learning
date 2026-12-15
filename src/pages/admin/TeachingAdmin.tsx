@@ -489,6 +489,7 @@ export default function TeachingAdmin() {
                     分數（0–100）
                     <input
                       type="number"
+                      inputMode="decimal"
                       min={0}
                       max={100}
                       value={g.score}
@@ -592,15 +593,15 @@ export default function TeachingAdmin() {
           </label>
           <label className="block text-sm font-medium">
             輪子直徑（公尺）
-            <input type="number" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" inputMode="decimal" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             齒輪比
-            <input type="number" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" inputMode="decimal" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             飛輪最高轉速（RPM）
-            <input type="number" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" inputMode="numeric" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
           <button type="button" onClick={saveSettings} disabled={busyKey === "settings"}
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -908,7 +909,7 @@ function RobotCourseAdmin() {
             <h3 className="font-bold">
               {selected.name} 的逐課明細（完成 {selected.completedLessons} / {totalLessons} 課）
             </h3>
-            <button
+            <button type="button"
               onClick={() => {
                 setSelected(null);
                 setDetail(null);

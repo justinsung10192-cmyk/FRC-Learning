@@ -581,7 +581,7 @@ export default function Assignments() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-bold">{assignment.title}</h3>
+                      <h2 className="font-bold">{assignment.title}</h2>
                       {submitted && (
                         <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                           已繳交

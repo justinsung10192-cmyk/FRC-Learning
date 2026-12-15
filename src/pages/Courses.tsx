@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
 import { EmptyState, LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
-import { NewWindowHint } from "@/components/external-link";
+import { EXTERNAL_REL, NewWindowHint } from "@/components/external-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -346,7 +346,7 @@ export default function Courses() {
                     )}
                   </div>
 
-                  <h3 className="font-bold leading-snug">{course.title}</h3>
+                  <h2 className="font-bold leading-snug">{course.title}</h2>
                   <p className="mt-2 line-clamp-2 flex-1 text-sm text-muted-foreground">
                     {course.description ?? "尚無課程說明"}
                   </p>
@@ -438,6 +438,7 @@ export default function Courses() {
                 <Input
                   id="course-duration"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   placeholder="例如：45"
                   value={form.duration_minutes}
@@ -512,8 +513,10 @@ export default function Courses() {
           {driveUrls && isVideo && (
             <iframe
               src={driveUrls.preview}
-              title={watching?.title}
+              title={`課程影片：${watching?.title ?? "未命名課程"}`}
+              loading="eager"
               allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
               className="aspect-video w-full rounded-2xl border bg-black"
             />
           )}
@@ -521,6 +524,8 @@ export default function Courses() {
             <img
               src={driveUrls.thumbnail}
               alt={watching?.title || "課程圖片"}
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
               className="aspect-video max-h-[60vh] w-full rounded-2xl border object-contain"
             />
@@ -528,7 +533,8 @@ export default function Courses() {
           {driveUrls && isPdf && (
             <iframe
               src={driveUrls.preview}
-              title={watching?.title}
+              title={`課程文件（PDF）：${watching?.title ?? "未命名課程"}`}
+              loading="eager"
               className="h-[60vh] w-full rounded-2xl border bg-muted"
             />
           )}
@@ -542,17 +548,12 @@ export default function Courses() {
             </div>
           )}
           {driveUrls && (
-            <a
-              href={driveUrls.download}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2"
-            >
-              <Button variant="outline" size="sm" className="rounded-xl">
-                <Download className="mr-2 h-4 w-4" />
+            <Button asChild variant="outline" size="sm" className="rounded-xl">
+              <a href={driveUrls.download} target="_blank" rel={EXTERNAL_REL}>
+                <Download className="mr-2 h-4 w-4" aria-hidden />
                 下載檔案<NewWindowHint />
-              </Button>
-            </a>
+              </a>
+            </Button>
           )}
         </DialogContent>
       </Dialog>

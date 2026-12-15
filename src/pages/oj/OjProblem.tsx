@@ -286,7 +286,7 @@ export default function OjProblemPage() {
         const nextId = idx >= 0 && idx < OJ_ORDER.length - 1 ? OJ_ORDER[idx + 1] : null;
         if (!prevId && !nextId) return null;
         return (
-          <nav className="flex flex-wrap items-center justify-between gap-2">
+          <nav aria-label="題目上下題導覽" className="flex flex-wrap items-center justify-between gap-2">
             {prevId ? (
               <Link to={`/oj/${prevId}`} className="rounded-xl border px-4 py-2 text-sm">
                 ← 上一題 {prevId}

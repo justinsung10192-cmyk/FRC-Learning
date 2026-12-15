@@ -688,7 +688,7 @@ export default function TrackLessonPage() {
         )}
       </section>
 
-      <nav className="flex flex-wrap justify-between gap-2">
+      <nav aria-label="課程上下課導覽" className="flex flex-wrap justify-between gap-2">
         {prevLesson ? (
           <Link to={`/learn/${track}/${prevLesson.id}`} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
             ← 第 {prevLesson.number} 課：{prevLesson.title}

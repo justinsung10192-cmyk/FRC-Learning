@@ -20,7 +20,7 @@ import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/publ
 import { countdownParts } from "@/lib/season";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
-import { NewWindowHint, isExternalHref } from "@/components/external-link";
+import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
 const FB_URL = "https://www.facebook.com/FRC7526";
@@ -38,7 +38,7 @@ const clamp = (v: unknown, min: number, max: number, fallback: number) => {
 };
 /** 外部連結屬性：只有 http(s) 才開新分頁，錨點/mailto 不加。 */
 const extProps = (href: string) =>
-  /^https:/i.test(href) ? { target: "_blank", rel: "noopener noreferrer" } as const : {};
+  isExternalHref(href) ? { target: "_blank", rel: EXTERNAL_REL } as const : {};
 /** 外部連結才附「另開新視窗」sr-only 提示（與 extProps 同條件）。 */
 const extHint = (href: string, lang: Lang) =>
   isExternalHref(href) ? <NewWindowHint en={lang === "en"} /> : null;
@@ -1253,6 +1253,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
   const group = t.groups[safeGroupIdx];
   const GroupIcon = GROUP_ICONS[safeGroupIdx % GROUP_ICONS.length];
   const season = t.seasons[safeSeasonIdx];
+  // CMS 預覽嵌入管理頁時，官網的 header/main/footer 改用 div，
+  // 避免與管理頁自身的 landmark 重複；公開頁維持語意標籤。
+  const HeaderTag = embedded ? "div" : "header";
+  const MainTag = embedded ? "div" : "main";
+  const FooterTag = embedded ? "div" : "footer";
 
   return (
     <div ref={rootRef} className="official-cms min-h-screen bg-background text-foreground"
@@ -1325,13 +1330,13 @@ export default function OfficialSite({ previewContent, previewLang }: {
             : L(lang, "無法載入草稿（需幹部/管理員登入），以下顯示已發布內容", "Could not load draft (officer/admin login required); showing published content")}
         </div>
       )}
-      <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>
-      <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
+      {!embedded && <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>}
+      <HeaderTag className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
           <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
             aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
             {cms.logoData
-              ? <img src={cms.logoData} alt="" width={40} height={40} decoding="async" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
+              ? <img src={cms.logoData} alt="" width={40} height={40} loading="eager" decoding="async" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
               : (
                 <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
                   <Bot className="h-6 w-6" />
@@ -1346,7 +1351,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             aria-label={L(lang, "官網導覽", "Official site navigation")}>
             {t.nav.map((item, i) => (
               <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
-                aria-current={activeNav === item.href ? "true" : undefined}
+                aria-current={activeNav === item.href ? "location" : undefined}
                 className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
                 {item.label}{extHint(item.href, lang)}
               </a>
@@ -1399,7 +1404,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <div className="grid gap-1">
               {t.nav.map((item, i) => (
                 <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)} onClick={() => setMenuOpen(false)}
-                  aria-current={activeNav === item.href ? "true" : undefined}
+                  aria-current={activeNav === item.href ? "location" : undefined}
                   className={`flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : ""}`}>{item.label}{extHint(item.href, lang)}</a>
               ))}
               {!profile && (
@@ -1409,9 +1414,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </div>
           </nav>
         )}
-      </header>
+      </HeaderTag>
 
-      <main id="top" tabIndex={-1} className="flex flex-col outline-none">
+      <MainTag id="top" tabIndex={-1} className="flex flex-col outline-none">
         {/* Hero */}
         <section id="hero" className={`relative overflow-hidden text-white ${cms.style?.heroDark ? "bg-slate-950" : "bg-slate-950"}`}>
           <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.14]"
@@ -2075,9 +2080,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
           </div>
         </section>
         <CmsExtraSections lang={lang} cms={cms} />
-      </main>
+      </MainTag>
 
-      <footer className={`border-t bg-slate-950 text-slate-300 ${!embedded && !approved ? "pb-24 lg:pb-0" : ""}`}>
+      <FooterTag className={`border-t bg-slate-950 text-slate-300 ${!embedded && !approved ? "pb-24 lg:pb-0" : ""}`}>
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
           <div>
             <div className="flex items-center gap-3">
@@ -2146,7 +2151,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <p>{t.footerNote}</p>
           </div>
         </div>
-      </footer>
+      </FooterTag>
 
       {!embedded && !approved && showMobileCta && !menuOpen && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 px-4 pt-3 backdrop-blur lg:hidden"

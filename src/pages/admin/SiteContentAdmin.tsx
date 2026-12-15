@@ -767,7 +767,7 @@ export default function SiteContentAdmin() {
         </nav>
 
         {/* 編輯區：一次只編一區 */}
-        <main className={`grid min-w-0 gap-6 ${mobileView === "preview" ? "hidden lg:grid" : ""}`}>
+        <div className={`grid min-w-0 gap-6 ${mobileView === "preview" ? "hidden lg:grid" : ""}`}>
           <h2 className="text-xl font-black">{currentNode.label}</h2>
 
       <>
@@ -1615,7 +1615,7 @@ export default function SiteContentAdmin() {
           </CardContent></Card>
       )}
 
-        </main>
+        </div>
 
         {/* 即時預覽 */}
         <aside aria-label="官網即時預覽"

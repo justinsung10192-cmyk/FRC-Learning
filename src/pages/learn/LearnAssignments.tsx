@@ -161,7 +161,7 @@ export default function LearnAssignments() {
             截止日期
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
-          <button onClick={createAssignment} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+          <button type="button" onClick={createAssignment} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
             建立作業
           </button>
         </section>
@@ -199,7 +199,7 @@ export default function LearnAssignments() {
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button onClick={() => submit(a.id)} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+                  <button type="button" onClick={() => submit(a.id)} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
                     繳交作業
                   </button>
                   <span className="text-xs text-muted-foreground">在繳交內容框內 {SUBMIT_SHORTCUT_HINT}。</span>

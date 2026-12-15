@@ -421,7 +421,7 @@ export default function Brainstorming() {
                           </div>
                         )}
                       </div>
-                      <h3 className="flex-1 font-bold leading-snug">{idea.title}</h3>
+                      <h2 className="flex-1 font-bold leading-snug">{idea.title}</h2>
                       <p className="mt-2 text-xs text-muted-foreground">
                         {formatDate(idea.created_at)}
                       </p>
@@ -522,7 +522,7 @@ export default function Brainstorming() {
                       }}
                     >
                       <div className="flex items-center gap-2">
-                        <h3 className="font-bold leading-snug">{thread.title}</h3>
+                        <h2 className="font-bold leading-snug">{thread.title}</h2>
                         <Badge variant="secondary" className="shrink-0">
                           管理員
                         </Badge>

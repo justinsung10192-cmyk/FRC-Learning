@@ -162,7 +162,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
-      <h3 className="text-lg font-bold">
+      <h2 className="text-lg font-bold">
         測驗（選做，不影響驗收完成）
         <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
           選做
@@ -172,7 +172,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
             測驗 {score}%
           </span>
         )}
-      </h3>
+      </h2>
       {quiz.map((q, qi) => {
         const chosen = answers[qi];
         return (
@@ -236,7 +236,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         );
       })}
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={submit}
           className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
         >
@@ -248,7 +248,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
           </span>
         )}
         {submitted && (
-          <button
+          <button type="button"
             onClick={() => {
               setAnswers({});
               setSubmitted(false);
@@ -390,10 +390,10 @@ function JudgeProblemCard({
   return (
     <div className="rounded-2xl border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-bold">
+        <h3 className="font-bold">
           題目 {index + 1}
           {problem ? `：${problem.title}` : ""}
-        </h4>
+        </h3>
         {problem && (
           <>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{problem.difficulty}</span>
@@ -447,7 +447,7 @@ function JudgeProblemCard({
         <CodeEditor value={code} onChange={onCodeChange} onSubmit={() => void submit()} rows={12} label={`判題程式 ${problemId}`} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={submit}
           disabled={judging || !problem}
           className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
@@ -455,7 +455,7 @@ function JudgeProblemCard({
           {judging ? "判題中（約 5–15 秒）…" : "送出判題"}
         </button>
         <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
-        <button
+        <button type="button"
           onClick={() => {
             if (window.confirm("還原範本會清掉這題目前的程式（草稿也會清除），確定嗎？")) {
               clearDraft(`judge:${problemId}`, profileId);
@@ -578,7 +578,7 @@ function JudgeSection({
   return (
     <section className="space-y-3">
       <div className="rounded-2xl border p-4">
-        <h3 className="text-lg font-bold">驗收任務：判題</h3>
+        <h2 className="text-lg font-bold">驗收任務：判題</h2>
         <p className="mt-1 text-sm">{lesson.taskIntro}</p>
         <p className="mt-2 text-sm font-medium">
           驗收條件：本課 {problemIds.length} 題全部 AC 即完成本課。目前已 AC {acCount} /{" "}
@@ -985,7 +985,7 @@ function SimTaskSection({
   return (
     <section className="space-y-3 rounded-2xl border p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-bold">驗收任務：寫子系統程式控制機器人</h3>
+        <h2 className="text-lg font-bold">驗收任務：寫子系統程式控制機器人</h2>
         {record?.passed && (
           <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
             已通過驗收
@@ -1042,7 +1042,7 @@ function SimTaskSection({
       />
       {result && trajectory.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <button type="button"
             onClick={() => {
               if (!playing && replayIndex >= trajectory.length - 1) {
                 setReplayIndex(0);
@@ -1086,24 +1086,24 @@ function SimTaskSection({
         onSubmit={() => void run()}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={run}
           disabled={running}
           className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {running ? "驗收中…" : "送出驗收"}
         </button>
-        <button
+        <button type="button"
           onClick={stop}
           disabled={!running}
           className="min-h-11 rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
         >
           停止
         </button>
-        <button onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
+        <button type="button" onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
           重置結果
         </button>
-        <button
+        <button type="button"
           onClick={() => {
             if (window.confirm("還原範本會清掉目前編輯的程式（草稿也會清除），確定嗎？")) {
               codeDirtyRef.current = true;
@@ -1187,7 +1187,7 @@ function SimTaskSection({
             </p>
           )}
           <details className="rounded-lg border bg-white/60 p-3 text-slate-700">
-            <summary className="cursor-pointer font-medium">除錯面板</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center font-medium">除錯面板</summary>
             {result.compileError && (
               <div className="mt-2">
                 <p className="font-medium text-red-700">編譯錯誤</p>
@@ -1297,7 +1297,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
-      <h3 className="text-lg font-bold">匯出你的完整 WPILib 專案</h3>
+      <h2 className="text-lg font-bold">匯出你的完整 WPILib 專案</h2>
       <p className="text-sm">
         把第 6–20 課通過驗收的子系統程式嵌入完整 WPILib 2026 專案
         （build.gradle、settings.gradle、vendordeps、Main / Robot /
@@ -1344,7 +1344,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
           </div>
         );
       })()}
-      <button
+      <button type="button"
         onClick={download}
         disabled={busy}
         className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
@@ -1470,12 +1470,12 @@ export default function LessonPage() {
         <section className="space-y-3">
           {lesson.details.map((d, i) => (
             <div key={i} className="rounded-2xl border p-4">
-              <h4 className="font-bold">
+              <h2 className="font-bold">
                 <span className="mr-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
                   {DETAIL_KINDS[d.kind] || d.kind}
                 </span>
                 {d.title}
-              </h4>
+              </h2>
               {d.body && <p className="mt-2 text-sm leading-relaxed">{d.body}</p>}
               {d.items && d.items.length > 0 &&
                 (d.kind === "steps" ? (
@@ -1539,7 +1539,7 @@ export default function LessonPage() {
         />
       ) : (
         <section className="space-y-3 rounded-2xl border p-4">
-          <h3 className="text-lg font-bold">驗收任務</h3>
+          <h2 className="text-lg font-bold">驗收任務</h2>
           <p className="text-sm">{lesson.taskIntro}</p>
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
             本課模擬任務準備中，敬請期待。先讀完上面的概念與測驗，任務開放後再回來驗收。
@@ -1553,7 +1553,7 @@ export default function LessonPage() {
 
       <QuizSection lesson={lesson} profileId={profile?.id || null} />
 
-      <nav className="flex flex-wrap items-center justify-between gap-2">
+      <nav aria-label="課程上下課導覽" className="flex flex-wrap items-center justify-between gap-2">
         {prev ? (
           <Link to={`/learn/${prev.id}`} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
             ← 第 {prev.number} 課：{prev.title}
