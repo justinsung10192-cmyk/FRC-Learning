@@ -29,6 +29,9 @@ import {
   BookOpenCheck,
   ContactRound,
   LayoutTemplate,
+  ChevronRight,
+  Briefcase,
+  type LucideIcon,
 } from "lucide-react";
 import {
   Sidebar,
@@ -37,8 +40,12 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
@@ -46,30 +53,83 @@ import { APP_NAME } from "@/lib/constants";
 import { useProfile } from "@/context/ProfileContext";
 import { fetchUnreadCount } from "@/lib/team-ops-api";
 
-const NAV_ITEMS = [
+type NavLeaf = {
+  title: string;
+  to: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  badge?: "unread";
+};
+type NavGroup = {
+  key: string;
+  title: string;
+  icon: LucideIcon;
+  // 有 to 的父節點：點文字進該頁，右側箭頭展開/收合子項；
+  // 無 to 的父節點：整列為展開/收合按鈕。
+  to?: string;
+  children: NavLeaf[];
+};
+type NavNode = NavLeaf | NavGroup;
+
+// 樹狀整理（最多兩層）：六主線收進「技能主線入口」之下，
+// 課程作業/AI 除錯/線上判題同屬學習，一併收進該分組；隊務另成一組。
+const NAV_ITEMS: NavNode[] = [
   { title: "隊員首頁", to: "/dashboard", icon: LayoutDashboard, exact: true },
   { title: "站內公告", to: "/announcements", icon: Megaphone },
   { title: "訊息匣", to: "/notifications", icon: Inbox, badge: "unread" as const },
-  { title: "技能主線入口", to: "/learn", icon: GraduationCap },
-  { title: "程式主線", to: "/learn#programming-track", icon: Bot },
-  { title: "繪圖主線（Fusion）", to: "/learn/fusion", icon: DraftingCompass },
-  { title: "加工主線", to: "/learn/machining", icon: Wrench },
-  { title: "配電與氣動主線", to: "/learn/electrical", icon: Zap },
-  { title: "比賽實務主線", to: "/learn/competition", icon: Flag },
-  { title: "公關行政主線", to: "/learn/outreach", icon: HeartHandshake },
-  { title: "課程作業", to: "/learn/assignments", icon: ListTodo },
-  { title: "AI 除錯", to: "/ai", icon: Sparkles },
-  { title: "線上判題", to: "/oj", icon: TerminalSquare },
-  { title: "簽到", to: "/attendance", icon: CalendarCheck },
-  { title: "排行榜與徽章", to: "/leaderboard", icon: Trophy },
-  { title: "教材檔案", to: "/courses", icon: BookOpen },
-  { title: "集會", to: "/meetings", icon: Users },
-  { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
-  { title: "作業", to: "/assignments", icon: ClipboardList },
-  { title: "白板", to: "/whiteboards", icon: StickyNote },
+  {
+    key: "tracks",
+    title: "技能主線入口",
+    to: "/learn",
+    icon: GraduationCap,
+    children: [
+      { title: "程式主線", to: "/learn#programming-track", icon: Bot },
+      { title: "繪圖主線（Fusion）", to: "/learn/fusion", icon: DraftingCompass },
+      { title: "加工主線", to: "/learn/machining", icon: Wrench },
+      { title: "配電與氣動主線", to: "/learn/electrical", icon: Zap },
+      { title: "比賽實務主線", to: "/learn/competition", icon: Flag },
+      { title: "公關行政主線", to: "/learn/outreach", icon: HeartHandshake },
+      { title: "課程作業", to: "/learn/assignments", icon: ListTodo },
+      { title: "AI 除錯", to: "/ai", icon: Sparkles },
+      { title: "線上判題", to: "/oj", icon: TerminalSquare },
+    ],
+  },
+  {
+    key: "team",
+    title: "隊務",
+    icon: Briefcase,
+    children: [
+      { title: "簽到", to: "/attendance", icon: CalendarCheck },
+      { title: "排行榜與徽章", to: "/leaderboard", icon: Trophy },
+      { title: "教材檔案", to: "/courses", icon: BookOpen },
+      { title: "集會", to: "/meetings", icon: Users },
+      { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
+      { title: "作業", to: "/assignments", icon: ClipboardList },
+      { title: "白板", to: "/whiteboards", icon: StickyNote },
+    ],
+  },
   { title: "個人資料與密碼", to: "/account", icon: UserRound },
   { title: "官方網站", to: "/", icon: Globe, exact: true },
 ];
+
+const NAV_GROUPS = NAV_ITEMS.filter(
+  (item): item is NavGroup => "children" in item,
+);
+const SIDEBAR_GROUPS_STORAGE_KEY = "frc-sidebar-open-groups";
+
+function loadOpenGroups(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, v]) => typeof v === "boolean"),
+    ) as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
 
 export function AppSidebar() {
   const { pathname } = useLocation();
@@ -87,7 +147,20 @@ export function AppSidebar() {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [pathname]);
   const { profile, canModerate } = useProfile();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state: sidebarState, setOpen: setSidebarOpen } = useSidebar();
+  // 樹狀分組展開狀態：記住使用者選擇（localStorage），預設收合。
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(loadOpenGroups);
+  const setGroupOpen = (key: string, open: boolean) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [key]: open };
+      try {
+        window.localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // 儲存失敗（無痕模式等）不影響本次操作。
+      }
+      return next;
+    });
+  };
   // 手機版點選選單後自動關閉側欄，不要遮住剛開啟的頁面。
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -107,6 +180,23 @@ export function AppSidebar() {
     if (to === "/admin") return pathname === "/admin";
     return pathname === to || pathname.startsWith(`${to}/`);
   };
+  const isGroupActive = (group: NavGroup) =>
+    (group.to ? isActive(group.to) : false) ||
+    group.children.some((child) => isActive(child.to, child.exact));
+  // 目前所在頁面屬於某分組時自動展開該分組（使用者仍可手動收合，
+  // 下次換頁進入該分組時會再自動展開）。
+  useEffect(() => {
+    for (const group of NAV_GROUPS) {
+      const hasActiveChild = group.children.some((child) =>
+        isActive(child.to, child.exact),
+      );
+      if (hasActiveChild && !openGroups[group.key]) {
+        setGroupOpen(group.key, true);
+      }
+    }
+    // 只在換頁時判斷，避免使用者手動收合後被同一頁面立刻展開。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   return (
     <Sidebar collapsible="icon">
@@ -133,28 +223,124 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupLabel>功能選單</SidebarGroupLabel>
           <SidebarMenu>
-            {NAV_ITEMS.map((item) => (
-              <SidebarMenuItem key={item.to}>
-                <SidebarMenuButton
-                  asChild
-                  isActive={isActive(item.to, item.exact)}
-                  tooltip={item.title}
-                >
-                  <Link to={item.to} onClick={closeOnMobile}
-                    aria-current={isActive(item.to, item.exact) ? "page" : undefined}
-                    aria-label={"badge" in item && item.badge === "unread" && unread > 0
-                      ? `${item.title}，${unread} 則未讀` : undefined}>
-                    <item.icon aria-hidden />
-                    <span>{item.title}</span>
-                    {"badge" in item && item.badge === "unread" && unread > 0 && (
-                      <span aria-hidden className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
-                        {unread > 99 ? "99+" : unread}
-                      </span>
-                    )}
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              if (!("children" in item)) {
+                const active = isActive(item.to, item.exact);
+                return (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
+                      <Link
+                        to={item.to}
+                        onClick={closeOnMobile}
+                        aria-current={active ? "page" : undefined}
+                        aria-label={
+                          item.badge === "unread" && unread > 0
+                            ? `${item.title}，${unread} 則未讀`
+                            : undefined
+                        }
+                      >
+                        <item.icon aria-hidden />
+                        <span>{item.title}</span>
+                        {item.badge === "unread" && unread > 0 && (
+                          <span aria-hidden className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
+                            {unread > 99 ? "99+" : unread}
+                          </span>
+                        )}
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              }
+              const group = item;
+              const open = openGroups[group.key] ?? false;
+              const subId = `sidebar-sub-${group.key}`;
+              const toggle = () => {
+                // 桌機圖示收合模式下子項不顯示，先展開側欄再展開分組。
+                if (!isMobile && sidebarState === "collapsed") {
+                  setSidebarOpen(true);
+                  setGroupOpen(group.key, true);
+                  return;
+                }
+                setGroupOpen(group.key, !open);
+              };
+              return (
+                <SidebarMenuItem key={group.key}>
+                  {group.to ? (
+                    <>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={isGroupActive(group)}
+                        tooltip={group.title}
+                      >
+                        <Link
+                          to={group.to}
+                          onClick={closeOnMobile}
+                          className="pr-9"
+                          aria-current={isActive(group.to) ? "page" : undefined}
+                        >
+                          <group.icon aria-hidden />
+                          <span>{group.title}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                      <SidebarMenuAction
+                        type="button"
+                        onClick={toggle}
+                        aria-expanded={open}
+                        aria-controls={subId}
+                        aria-label={`${open ? "收合" : "展開"}「${group.title}」子選單`}
+                        className="min-h-11 min-w-11"
+                      >
+                        <ChevronRight
+                          aria-hidden
+                          className={`transition-transform ${open ? "rotate-90" : ""}`}
+                        />
+                      </SidebarMenuAction>
+                    </>
+                  ) : (
+                    <SidebarMenuButton
+                      type="button"
+                      onClick={toggle}
+                      isActive={isGroupActive(group)}
+                      tooltip={group.title}
+                      aria-expanded={open}
+                      aria-controls={subId}
+                    >
+                      <group.icon aria-hidden />
+                      <span>{group.title}</span>
+                      <ChevronRight
+                        aria-hidden
+                        className={`ml-auto transition-transform ${open ? "rotate-90" : ""}`}
+                      />
+                    </SidebarMenuButton>
+                  )}
+                  {open && (
+                    <SidebarMenuSub id={subId}>
+                      {group.children.map((child) => {
+                        const active = isActive(child.to, child.exact);
+                        return (
+                          <SidebarMenuSubItem key={child.to}>
+                            <SidebarMenuSubButton
+                              asChild
+                              isActive={active}
+                              className="min-h-11"
+                            >
+                              <Link
+                                to={child.to}
+                                onClick={closeOnMobile}
+                                aria-current={active ? "page" : undefined}
+                              >
+                                <child.icon aria-hidden />
+                                <span>{child.title}</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        );
+                      })}
+                    </SidebarMenuSub>
+                  )}
+                </SidebarMenuItem>
+              );
+            })}
           </SidebarMenu>
         </SidebarGroup>
         {canModerate && (
