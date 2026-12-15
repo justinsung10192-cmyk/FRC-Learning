@@ -262,7 +262,7 @@ export default function Account() {
                 <form onSubmit={handleNameSubmit} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="account-display-name">姓名</Label>
-                    <Input id="account-display-name" required maxLength={100}
+                    <Input id="account-display-name" autoComplete="name" required maxLength={100}
                       {...fieldErrorProps(nameError, "account-name-error", "account-display-name", nameError ? "account-display-name" : null)}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
@@ -289,6 +289,7 @@ export default function Account() {
                     <Label htmlFor="account-student-id">學號</Label>
                     <Input
                       id="account-student-id"
+                      autoComplete="off"
                       {...fieldErrorProps(memberError, "account-member-error", "account-student-id", memberInvalid)}
                       placeholder="例如：110123"
                       value={studentId}
@@ -300,6 +301,7 @@ export default function Account() {
                     <Label htmlFor="account-avatar-url">頭像網址</Label>
                     <Input
                       id="account-avatar-url"
+                      autoComplete="photo"
                       {...fieldErrorProps(memberError, "account-member-error", "account-avatar-url", memberInvalid)}
                       type="url"
                       placeholder="https://…"

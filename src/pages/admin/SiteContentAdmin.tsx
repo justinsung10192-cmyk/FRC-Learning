@@ -630,7 +630,7 @@ export default function SiteContentAdmin() {
       {/* 常駐工具列：搜尋、常用操作、翻譯、變更清單 */}
       <div className="sticky top-0 z-30 grid gap-2 rounded-2xl border bg-background/95 p-3 shadow-sm backdrop-blur">
         <div className="relative">
-          <Input value={searchQ} aria-label="搜尋欄位或功能"
+          <Input type="search" autoComplete="off" value={searchQ} aria-label="搜尋欄位或功能"
             placeholder="搜尋要改的東西（例如：招募、頁尾、照片、倒數、金鑰）"
             className="min-h-11" onChange={(e) => setSearchQ(e.target.value)} />
           {searchResults.length > 0 && (
@@ -793,7 +793,7 @@ export default function SiteContentAdmin() {
                   const buttons = clone(content.hero.buttons); buttons[i].label = v;
                   set({ hero: { ...content.hero, buttons } }); }} />
                 <Label>按鈕連結（#區塊 或 https://）</Label>
-                <Input value={b.href} onChange={(e) => {
+                <Input inputMode="url" autoComplete="off" value={b.href} onChange={(e) => {
                   const buttons = clone(content.hero.buttons); buttons[i].href = e.target.value;
                   set({ hero: { ...content.hero, buttons } }); }} />
               </div>))}
@@ -816,7 +816,7 @@ export default function SiteContentAdmin() {
             ) : (
               <div key={i} className="grid gap-2 rounded-xl border p-3">
                 <Label>數字</Label>
-                <Input type="number" value={s.value} onChange={(e) => {
+                <Input type="number" inputMode="numeric" value={s.value} onChange={(e) => {
                   const stats = clone(content.stats); stats[i].value = Number(e.target.value) || 0; set({ stats }); }} />
                 <BiField label="單位" value={s.suffix} rows={1} onChange={(v) => {
                   const stats = clone(content.stats); stats[i].suffix = v; set({ stats }); }} />
@@ -883,7 +883,7 @@ export default function SiteContentAdmin() {
           <CardDescription>只顯示這個區塊的文字；英文預設收合，點「＋ 英文」展開，可手動改或自動翻譯。找不到欄位可用上方搜尋。</CardDescription></CardHeader>
           <CardContent className="grid gap-5">
             {tab === "all" && (
-              <Input value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
+              <Input type="search" autoComplete="off" value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
                 aria-label="搜尋文字欄位" className="min-h-11"
                 onChange={(e) => setTextSearch(e.target.value)} />
             )}
@@ -914,7 +914,7 @@ export default function SiteContentAdmin() {
                 <BiField label={`導覽 ${i + 1} 標籤`} value={n.label} rows={1} onChange={(v) => {
                   const nav = clone(content.nav); nav[i].label = v; set({ nav }); }} />
                 <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
-                  <Input value={n.href} onChange={(e) => {
+                  <Input inputMode="url" autoComplete="off" value={n.href} onChange={(e) => {
                     const nav = clone(content.nav); nav[i].href = e.target.value; set({ nav }); }} /></div>
                 <RowTools onUp={() => set({ nav: move(content.nav, i, -1) })}
                   onDown={() => set({ nav: move(content.nav, i, 1) })}
@@ -931,7 +931,7 @@ export default function SiteContentAdmin() {
           <CardContent className="grid gap-4">
             {(["email", "instagram", "facebook"] as const).map((k) => (
               <div key={k} className="grid gap-2"><Label>{k === "email" ? "聯絡信箱" : k}</Label>
-                <Input value={content.contact[k]} onChange={(e) =>
+                <Input type={k === "email" ? "email" : "url"} autoComplete="off" value={content.contact[k]} onChange={(e) =>
                   set({ contact: { ...content.contact, [k]: e.target.value } })} /></div>
             ))}
             <div className="grid gap-2"><Label>搜尋標題（SEO）</Label>
@@ -1120,7 +1120,7 @@ export default function SiteContentAdmin() {
                   <div key={j} className="grid gap-2 rounded-lg bg-muted/50 p-3">
                     <BiField label={`按鈕 ${j + 1}`} value={b.label} rows={1} onChange={(v) => {
                       const cs = clone(content.customSections); cs[i].buttons[j].label = v; set({ customSections: cs }); }} />
-                    <Input value={b.href} placeholder="https:// 或 #區塊" onChange={(e) => {
+                    <Input inputMode="url" autoComplete="off" value={b.href} placeholder="https:// 或 #區塊" onChange={(e) => {
                       const cs = clone(content.customSections); cs[i].buttons[j].href = e.target.value;
                       set({ customSections: cs }); }} />
                   </div>))}
@@ -1154,7 +1154,7 @@ export default function SiteContentAdmin() {
                     const next = clone(items); next[i].desc = v; update(next); }} />}
                   {cfg.href && (
                     <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
-                      <Input value={item.href} onChange={(e) => {
+                      <Input inputMode="url" autoComplete="off" value={item.href} onChange={(e) => {
                         const next = clone(items); next[i].href = e.target.value; update(next); }} /></div>
                   )}
                   {cfg.points && (
@@ -1352,7 +1352,7 @@ export default function SiteContentAdmin() {
             <div key={i} className="grid gap-3 rounded-xl border p-3">
               <Input value={m.title} placeholder="名稱" onChange={(e) => {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].title = e.target.value; set({ mediaLinks }); }} />
-              <Input value={m.url} placeholder="https://" onChange={(e) => {
+              <Input inputMode="url" autoComplete="off" value={m.url} placeholder="https://" onChange={(e) => {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].url = e.target.value; set({ mediaLinks }); }} />
               <BiField label="說明" value={m.desc} rows={1} onChange={(v) => {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].desc = v; set({ mediaLinks }); }} />
@@ -1435,13 +1435,13 @@ export default function SiteContentAdmin() {
                   ))}
                 </select></div>
               <div className="grid gap-2"><Label>模型（可選預設或自行填寫）</Label>
-                <Input value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} /></div>
+                <Input autoComplete="off" value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} /></div>
               {aiProvider === "custom" && (
                 <div className="grid gap-2"><Label>自訂端點網址（https 公開網址，例 https://api.example.com/v1）</Label>
-                  <Input value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} /></div>
+                  <Input type="url" autoComplete="off" value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} /></div>
               )}
               <div className="grid gap-2"><Label>我的 API 金鑰（加密保存、永不回傳顯示）</Label>
-                <Input type="password" value={aiKey}
+                <Input type="password" autoComplete="off" value={aiKey}
                   placeholder={aiConfigured ? "已設定（留空保留原金鑰，輸入新金鑰可更換）" : "貼上你自己的金鑰"}
                   onChange={(e) => setAiKey(e.target.value)} /></div>
               <div className="flex flex-wrap gap-2">

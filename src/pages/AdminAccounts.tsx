@@ -639,6 +639,7 @@ export default function AdminAccounts() {
           <form onSubmit={saveCustomTeamKey} className="flex flex-col gap-3 sm:flex-row">
             <Input
               aria-label="自訂加入金鑰"
+              autoComplete="off"
               placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
               onChange={(e) => setCustomKey(e.target.value)}

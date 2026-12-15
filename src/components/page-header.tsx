@@ -120,6 +120,7 @@ export function SearchField({
       <input
         id={id}
         type="search"
+        autoComplete="off"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {

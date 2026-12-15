@@ -438,6 +438,7 @@ export default function Courses() {
                 <Input
                   id="course-duration"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   placeholder="例如：45"
                   value={form.duration_minutes}
