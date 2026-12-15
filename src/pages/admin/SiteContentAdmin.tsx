@@ -426,6 +426,51 @@ export default function SiteContentAdmin() {
               onClick={() => set({ stats: [...content.stats, { value: 0, suffix: bi(""), label: bi("") }] })}>＋ 新增統計</Button>
           </CardContent></Card>
 
+
+        <Card><CardHeader><CardTitle className="text-lg">倒數設定</CardTitle>
+          <CardDescription>
+            設定官網倒數的目標日期與時間（Asia/Taipei 台北時間，精確到秒）。
+            未設定日期時官網顯示「日期公布後更新」，不會編造賽事日期；
+            到期後顯示下方到期文字，不會出現負數。改完一樣先存草稿、預覽、再發布。
+          </CardDescription></CardHeader>
+          <CardContent className="grid gap-4">
+            <label className="flex min-h-11 items-center justify-between gap-3 font-bold">
+              顯示倒數
+              <Switch checked={content.countdown.enabled} aria-label="顯示倒數"
+                onCheckedChange={(v) => set({ countdown: { ...content.countdown, enabled: v } })} />
+            </label>
+            <div className="grid gap-2">
+              <Label htmlFor="countdown-target">目標日期與時間（Asia/Taipei，可設定到秒）</Label>
+              <Input id="countdown-target" type="datetime-local" step={1} className="min-h-11"
+                value={content.countdown.targetAt ? content.countdown.targetAt.slice(0, 19) : ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  set({ countdown: { ...content.countdown,
+                    targetAt: v ? `${v.length === 16 ? `${v}:00` : v}+08:00` : null } });
+                }} />
+              <p className="text-sm text-muted-foreground">
+                {content.countdown.targetAt
+                  ? `目前目標：${content.countdown.targetAt.replace("T", " ").replace("+08:00", "")}（Asia/Taipei）`
+                  : "目前未設定目標日期，官網顯示「日期公布後更新」。"}
+              </p>
+              {content.countdown.targetAt && (
+                <Button type="button" variant="outline" className="min-h-11 w-fit rounded-full"
+                  onClick={() => set({ countdown: { ...content.countdown, targetAt: null } })}>
+                  清除日期（回到未設定）
+                </Button>)}
+            </div>
+            <BiField label="倒數標題" value={content.countdown.title} rows={1}
+              onChange={(v) => set({ countdown: { ...content.countdown, title: v },
+                texts: { ...content.texts, countdownTitle: v } })} />
+            <BiField label="倒數說明" value={content.countdown.desc}
+              onChange={(v) => set({ countdown: { ...content.countdown, desc: v },
+                texts: { ...content.texts, countdownDesc: v } })} />
+            <BiField label="到期標題（倒數結束後顯示）" value={content.countdown.expiredTitle} rows={1}
+              onChange={(v) => set({ countdown: { ...content.countdown, expiredTitle: v } })} />
+            <BiField label="到期說明（倒數結束後顯示）" value={content.countdown.expiredDesc}
+              onChange={(v) => set({ countdown: { ...content.countdown, expiredDesc: v } })} />
+          </CardContent></Card>
+
         <Card><CardHeader><CardTitle className="text-lg">各區塊文字（全部可編輯）</CardTitle>
           <CardDescription>官網每一處文字都在這裡，依區塊分組；可用搜尋找欄位。英文可手動改或按欄位旁「自動翻譯英文」。</CardDescription></CardHeader>
           <CardContent className="grid gap-5">
@@ -1074,6 +1119,7 @@ export default function SiteContentAdmin() {
             <p><b>交接：</b>畢業前請管理員在「版本與備份」匯出備份交給下一屆，並在帳號管理把新幹部設為管理員/幹部、更新加入金鑰。新幹部請自己申請並設定自己的 AI 金鑰，不要交接個人金鑰。內容備份檔不要公開分享。</p>
             <p><b>隱私原則：</b>官網不放學生電話、學號、名單；隊員公開頁由本人開啟才顯示。</p>
             <p><b>目前在隊成員：</b>首頁統計的人數自動計算、不可手填。在隊狀態由幹部在「公開個人資料管理」切換（畢業/離隊設為不在隊），新加入隊員預設在隊，官網人數即時更新。</p>
+            <p><b>倒數設定：</b>「內容」分頁「倒數設定」可設定目標日期與時間（Asia/Taipei，精確到秒）、標題說明、顯示開關與到期文字；未定日期就清除日期，官網會顯示「日期公布後更新」，不要編造賽事日期。也可以用 AI 助理下指令改倒數，一樣先成草稿、確認後發布。</p>
             <p><b>隊員屆次：</b>屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員在帳號頁自行設定，幹部可在「公開個人資料管理」代改或修正；官網隊員目錄依屆次由新到舊分組，未填者歸「未填屆次」，指導老師不顯示屆次。</p>
           </CardContent></Card>
       )}

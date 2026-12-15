@@ -231,5 +231,47 @@ check("降權後個人金鑰已刪除",
   !db.prepare("SELECT profile_id FROM officer_ai_settings WHERE profile_id='off2'").get());
 globalThis.fetch = realFetch;
 
+// ---- 倒數設定（2026-12-15）：幹部設定日期時間、AI 白名單、驗證 ----
+{
+  const cur = (await call("GET", "/api/public/site-content")).data.content;
+  const withCd = JSON.parse(JSON.stringify(cur));
+  withCd.countdown = { enabled: true, targetAt: "2027-01-09T09:00:00+08:00",
+    title: { zh: "南科模擬賽倒數", en: "STSP Simulation Countdown" },
+    desc: { zh: "說明", en: "Desc" },
+    expiredTitle: { zh: "比賽開始！", en: "It begins!" },
+    expiredDesc: { zh: "到期說明", en: "Expired desc" } };
+  r = await call("POST", "/api/admin/site-content/draft", { content: withCd }, H("off1"));
+  check("幹部可存倒數設定草稿", r.status === 200);
+  r = await call("GET", "/api/public/site-content");
+  check("倒數草稿不影響線上", !JSON.stringify(r.data).includes("南科模擬賽倒數"));
+  r = await call("POST", "/api/admin/site-content/publish", {}, H("off1"));
+  check("幹部可發布倒數設定", r.status === 200);
+  r = await call("GET", "/api/public/site-content");
+  check("發布後公開 API 帶倒數設定（Asia/Taipei 秒）",
+    r.data.content.countdown.targetAt === "2027-01-09T09:00:00+08:00" &&
+    r.data.content.countdown.expiredTitle.en === "It begins!");
+  for (const [name, cd] of [
+    ["擋倒數無時區日期", { enabled: true, targetAt: "2027-01-09T09:00:00" }],
+    ["擋倒數壞日期", { enabled: true, targetAt: "not-a-date+08:00" }],
+    ["擋倒數超範圍年份", { enabled: true, targetAt: "2200-01-09T09:00:00+08:00" }],
+    ["擋倒數系統欄位", { enabled: true, targetAt: null, role: "admin" }],
+    ["擋倒數開關非布林", { enabled: "yes", targetAt: null }],
+  ]) {
+    const bad = JSON.parse(JSON.stringify(withCd)); bad.countdown = cd;
+    r = await call("POST", "/api/admin/site-content/draft", { content: bad }, H("off1"));
+    check(name, r.status === 400);
+  }
+  // AI patch 白名單允許倒數（doc-apply 共用 applyAiPatch），只成草稿
+  r = await call("POST", "/api/admin/site-content/doc-apply",
+    { ops: [{ path: "countdown.targetAt", value: "2027-02-01T08:30:15+08:00", summary: "設定倒數日期" },
+            { path: "countdown.enabled", value: false, summary: "關閉倒數顯示" }] }, H("off1"));
+  check("AI patch 可改倒數設定成草稿", r.status === 200);
+  r = await call("GET", "/api/public/site-content");
+  check("AI 倒數草稿未發布不影響線上", r.data.content.countdown.targetAt === "2027-01-09T09:00:00+08:00");
+  r = await call("POST", "/api/admin/site-content/doc-apply",
+    { ops: [{ path: "countdown.targetAt", value: "2027-02-01", summary: "壞日期" }] }, H("off1"));
+  check("AI patch 倒數壞日期被擋", r.status === 400);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

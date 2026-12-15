@@ -42,8 +42,15 @@ export interface SiteAnimation {
   intensity: number;       // 0–1
   trigger: "scroll" | "load";
 }
+export interface SiteCountdown {
+  enabled: boolean;
+  /** 目標時刻 ISO（含 +08:00，Asia/Taipei）；null=未設定，不編造日期 */
+  targetAt: string | null;
+  title: Bi; desc: Bi; expiredTitle: Bi; expiredDesc: Bi;
+}
 export interface SiteContent {
   version: number;
+  countdown: SiteCountdown;
   theme: { accent: string };
   style: SiteStyle;
   animation: SiteAnimation;
@@ -149,7 +156,8 @@ export const TEXT_FIELDS: { key: string; label: string; group: string }[] = [
   { key: "robotDesc", label: "機構演進說明", group: "賽季歷程與成績" },
   { key: "countdownTitle", label: "2027 展望標題", group: "2027 展望與倒數" },
   { key: "countdownDesc", label: "2027 展望說明", group: "2027 展望與倒數" },
-  { key: "countdownNextLabel", label: "下一個隊伍日期標籤", group: "2027 展望與倒數" },
+  { key: "countdownNextLabel", label: "倒數目標標籤", group: "2027 展望與倒數" },
+  { key: "countdownTargetPrefix", label: "倒數目標日期前綴", group: "2027 展望與倒數" },
   { key: "countdownEmptyTitle", label: "無日期時標題", group: "2027 展望與倒數" },
   { key: "countdownEmptyDesc", label: "無日期時說明", group: "2027 展望與倒數" },
   { key: "unitDays", label: "倒數單位：天", group: "2027 展望與倒數" },
@@ -235,6 +243,13 @@ export const LIST_FIELDS: ListFieldCfg[] = [
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   version: 1,
+  countdown: {
+    enabled: true, targetAt: null,
+    title: bi("2027 展望", "2027 Outlook"),
+    desc: bi("2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "In 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed."),
+    expiredTitle: bi("時間到了！", "The time has come!"),
+    expiredDesc: bi("倒數已結束，最新消息請關注我們的社群。", "The countdown has ended. Follow our social channels for the latest updates."),
+  },
   activeMemberCount: null,
   theme: { accent: "blue-violet" },
   style: { accent: "blue-violet", heroDark: false, titleScale: 1, fontScale: 1, radius: 24, spacing: 1, cardStyle: "border", bgIntensity: 0.6 },
@@ -384,7 +399,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     groupLabel3: bi("公關行政", "PR & Administration"),
     countdownTitle: bi("2027 展望", "2027 Outlook"),
     countdownDesc: bi("2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "In 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed."),
-    countdownNextLabel: bi("下一個隊伍日期", "Next Team Date"),
+    countdownNextLabel: bi("倒數目標", "Countdown Target"),
+    countdownTargetPrefix: bi("目標時間", "Target"),
     countdownEmptyTitle: bi("南科模擬賽日期公布後更新", "Simulation dates will be posted once announced"),
     countdownEmptyDesc: bi("敬請關注我們的社群消息。", "Follow our social channels for updates."),
     unitDays: bi("天", "Days"),
@@ -614,6 +630,7 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     nav: c.nav?.length ? c.nav : base.nav,
     lists: { ...base.lists, ...(c.lists || {}) },
     hero: { ...base.hero, ...(c.hero || {}) },
+    countdown: { ...base.countdown, ...(c.countdown || {}) },
     contact: { ...base.contact, ...(c.contact || {}) },
     seo: { ...base.seo, ...(c.seo || {}) },
   };

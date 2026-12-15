@@ -15,9 +15,8 @@ import {
   Wrench, X,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
-import { fetchSeasonTeamEvents, type SeasonTeamEvent } from "@/lib/features-api";
 import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/public-profile-api";
-import { countdownParts, teamEventStartMs } from "@/lib/season";
+import { countdownParts } from "@/lib/season";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
 
@@ -532,29 +531,33 @@ function Watermark({ text, className = "" }: { text: string; className?: string 
 }
 
 
-/** 賽季倒數（2026-12-15 定案）：2027 僅參與南科模擬賽、完善教學與傳承，
- * 不指向官方 Regional；倒數只讀管理員設定的隊伍日期，未定不編日期。 */
+/** 倒數（2026-12-15）：由 CMS「倒數設定」驅動——幹部設定目標日期時間
+ * （Asia/Taipei）、標題/說明（雙語）、顯示開關、到期文字。
+ * 未設定日期不編造，顯示「日期公布後更新」；即時跳動精確到秒，到期不顯示負數。 */
 function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
   const T = (k: string, zh: string, en: string) => pick(cms.texts?.[k], lang) || L(lang, zh, en);
-  const [teamEvents, setTeamEvents] = useState<SeasonTeamEvent[]>([]);
+  const cd = cms.countdown;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    let cancelled = false;
-    fetchSeasonTeamEvents().then((evs) => { if (!cancelled) setTeamEvents(evs); });
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
   }, []);
-  const upcoming = teamEvents
-    .map((e) => ({ e, startMs: teamEventStartMs(e) }))
-    .filter((x) => x.startMs > now)
-    .sort((a, b) => a.startMs - b.startMs)[0];
-  const parts = upcoming ? countdownParts(upcoming.startMs, now) : null;
+  const targetMs = cd?.targetAt ? Date.parse(cd.targetAt) : NaN;
+  const hasTarget = Number.isFinite(targetMs);
+  const parts = hasTarget ? countdownParts(targetMs, now) : null;
+  const expired = !!parts?.past;
   const units = parts ? [
     { value: parts.days, label: T("unitDays", "天", "Days") },
     { value: parts.hours, label: T("unitHours", "小時", "Hours") },
     { value: parts.minutes, label: T("unitMinutes", "分鐘", "Minutes") },
     { value: parts.seconds, label: T("unitSeconds", "秒", "Seconds") },
   ] : [];
+  const targetLabel = hasTarget ? new Intl.DateTimeFormat(lang === "zh" ? "zh-TW" : "en-US", {
+    timeZone: "Asia/Taipei", year: "numeric", month: "numeric", day: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }).format(new Date(targetMs)) : "";
+  const title = pick(cd?.title, lang) || T("countdownTitle", "2027 展望", "2027 Outlook");
+  const desc = pick(cd?.desc, lang) || T("countdownDesc", "2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "For 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed.");
   return (
     <section id="season-calendar" className="relative scroll-mt-20 overflow-hidden bg-slate-950 py-20 text-white sm:py-24">
       <div aria-hidden className="official-orb absolute -left-24 top-0 h-80 w-80 rounded-full bg-blue-600/30 blur-3xl" />
@@ -564,30 +567,43 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300">
             <span className="font-mono text-sky-300/70">{"// "}</span>{T("eyebrowCountdown", "2027 Outlook", "2027 Outlook")}
           </p>
-          <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
-            {T("countdownTitle", "2027 展望", "2027 Outlook")}
-          </h2>
-          <p className="mt-3 leading-relaxed text-slate-300">
-            {T("countdownDesc", "2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "For 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed.")}
-          </p>
+          <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{title}</h2>
+          <p className="mt-3 leading-relaxed text-slate-300">{desc}</p>
         </Reveal>
-        {upcoming && parts ? (
+        {cd?.enabled && (hasTarget && parts ? (
           <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl">
             <div className="official-gradient-border rounded-3xl bg-slate-900/80 p-6 text-center backdrop-blur sm:p-8" style={{ ["--gb-bg" as string]: "rgb(15 23 42)" }}>
-              <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium">
+              <p className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium">
                 <CalendarClock className="h-4 w-4 text-sky-300" />
-                {T("countdownNextLabel", "下一個隊伍日期", "Next Team Date")}：{lang === "zh" ? upcoming.e.titleZh : (upcoming.e.titleEn || upcoming.e.titleZh)}
+                {T("countdownNextLabel", "倒數目標", "Countdown Target")}：{title}
+                <span className="text-sky-200">{T("countdownTargetPrefix", "目標時間", "Target")} {targetLabel}（Asia/Taipei）</span>
               </p>
-              <div className="mt-6 grid grid-cols-4 gap-3" role="timer">
-                {units.map((u) => (
-                  <div key={u.label} className="rounded-2xl border border-white/15 bg-white/[0.06] px-2 py-4">
-                    <p className="font-mono text-3xl font-black tabular-nums tracking-tight sm:text-5xl">
-                      {String(u.value).padStart(2, "0")}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
+              {expired ? (
+                <div className="mt-6" role="timer" aria-label={pick(cd.expiredTitle, lang)}>
+                  <p className="text-3xl font-black sm:text-4xl">{pick(cd.expiredTitle, lang) || L(lang, "時間到了！", "The time has come!")}</p>
+                  <p className="mt-2 text-slate-300">{pick(cd.expiredDesc, lang)}</p>
+                  <div className="mt-6 grid grid-cols-4 gap-3" aria-hidden>
+                    {units.map((u) => (
+                      <div key={u.label} className="rounded-2xl border border-white/15 bg-white/[0.06] px-2 py-4">
+                        <p className="font-mono text-3xl font-black tabular-nums tracking-tight sm:text-5xl">00</p>
+                        <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <div className="mt-6 grid grid-cols-4 gap-2 sm:gap-3" role="timer"
+                  aria-label={`${parts.days} ${units[0].label} ${parts.hours} ${units[1].label} ${parts.minutes} ${units[2].label} ${parts.seconds} ${units[3].label}`}>
+                  {units.map((u) => (
+                    <div key={u.label} className="rounded-2xl border border-white/15 bg-white/[0.06] px-1 py-4 sm:px-2">
+                      <p className="font-mono text-2xl font-black tabular-nums tracking-tight sm:text-5xl">
+                        {String(u.value).padStart(2, "0")}
+                      </p>
+                      <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </Reveal>
         ) : (
@@ -600,7 +616,7 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               </p>
             </div>
           </Reveal>
-        )}
+        ))}
       </div>
     </section>
   );

@@ -1986,7 +1986,7 @@ export default {
 // 權限鎖死：此模組只能讀寫 site_content_versions（內容/造型/動畫）。
 // AI 路徑只接受白名單 path 的 patch、schema 驗證後產生草稿，永遠不發布；
 // 碰不到帳號/權限/加入金鑰/個資/成績/部署/任何金鑰（金鑰僅管理員設定、永不回傳）。
-const SITE_CONTENT_KEYS = ["version","theme","style","animation","sections","hero","stats","texts","nav","lists",
+const SITE_CONTENT_KEYS = ["version","countdown","theme","style","animation","sections","hero","stats","texts","nav","lists",
   "history","groups","seasons","outreach","sponsors","faqs","news","photos","mediaLinks",
   "contact","seo","logoData","customSections"];
 const SITE_SECTION_IDS = ["hero","visitor","about","culture","teams","seasons","outreach",
@@ -2049,6 +2049,22 @@ function validateSiteContent(c){
     }
     if(autoCount>1) return "目前在隊成員統計只能有一項";
   }
+  if(c.countdown!==undefined){
+    const cd=c.countdown;
+    if(!isPlainObject(cd)) return "倒數設定不正確";
+    for(const k of Object.keys(cd)) if(!["enabled","targetAt","title","desc","expiredTitle","expiredDesc"].includes(k)) return "倒數設定不正確";
+    if(cd.enabled!==undefined&&typeof cd.enabled!=="boolean") return "倒數顯示開關不正確";
+    if(cd.targetAt!==undefined&&cd.targetAt!==null){
+      if(typeof cd.targetAt!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.test(cd.targetAt))
+        return "倒數目標時間格式不正確（需含時區，如 2027-01-09T09:00:00+08:00）";
+      const ms=Date.parse(cd.targetAt);
+      if(!Number.isFinite(ms)||ms<Date.parse("2020-01-01T00:00:00+08:00")||ms>Date.parse("2100-12-31T23:59:59+08:00"))
+        return "倒數目標時間超出允許範圍";
+    }
+    for(const k of ["title","desc","expiredTitle","expiredDesc"])
+      if(cd[k]!==undefined&&(!isPlainObject(cd[k])||typeof cd[k].zh!=="string"||typeof (cd[k].en??"")!=="string"))
+        return "倒數文字格式不正確";
+  }
   if(c.sections!==undefined){
     if(!Array.isArray(c.sections)||c.sections.length>SITE_SECTION_IDS.length) return "區塊設定不正確";
     for(const s of c.sections) if(!isPlainObject(s)||!SITE_SECTION_IDS.includes(s.id)||typeof s.visible!=="boolean") return "區塊設定不正確";
@@ -2076,7 +2092,7 @@ async function saveSiteVersion(env,caller,content,status,note){
   return id;
 }
 // AI patch 白名單 path：只允許內容/造型/動畫欄位。
-const AI_PATH_RE=/^(style|animation|theme|hero|texts|nav|lists|stats|sections|history|groups|seasons|outreach|sponsors|faqs|news|mediaLinks|contact|seo|customSections)(\.[a-zA-Z0-9_-]+|\[\d+\])*$/;
+const AI_PATH_RE=/^(countdown|style|animation|theme|hero|texts|nav|lists|stats|sections|history|groups|seasons|outreach|sponsors|faqs|news|mediaLinks|contact|seo|customSections)(\.[a-zA-Z0-9_-]+|\[\d+\])*$/;
 function applyAiPatch(content,patch){
   if(!Array.isArray(patch)||patch.length===0||patch.length>60) return {error:"AI 變更格式不正確"};
   const next=JSON.parse(JSON.stringify(content));
@@ -2261,12 +2277,13 @@ async function aiGenerate(env, caller, opts) {
 async function geminiSitePatch(env,caller,instruction,current){
   const prompt=[
     "你是 FRC 7526 官網的介面助理。幹部指令如下，請只輸出 JSON：{\"patch\":[{\"path\":\"...\",\"value\":...,\"summary\":\"中文變更摘要\"}]}。",
-    "path 白名單根欄位：style,animation,theme,hero,texts,nav,lists,stats,sections,history,groups,seasons,outreach,sponsors,faqs,news,mediaLinks,contact,seo,customSections。",
+    "path 白名單根欄位：countdown,style,animation,theme,hero,texts,nav,lists,stats,sections,history,groups,seasons,outreach,sponsors,faqs,news,mediaLinks,contact,seo,customSections。",
     "style: accent(blue-violet|deep-blue|sky|emerald|rose|amber),heroDark(bool),titleScale(0.8-1.4),fontScale(0.9-1.15),radius(0-32),spacing(0.8-1.3),cardStyle(plain|border|glow|glass),bgIntensity(0-1)。",
     "animation: effect(fade|slide|glow|float|none),speed(0.5-2),intensity(0-1),trigger(scroll|load)。",
+    "countdown 倒數設定：enabled(bool 顯示開關)、targetAt(目標時刻 ISO 含 +08:00 如 2027-01-09T09:00:00+08:00，未定用 null 不要編造日期)、title/desc/expiredTitle/expiredDesc(雙語)。",
     "雙語文字格式 {\"zh\":\"...\",\"en\":\"...\"}；新增消息加到 news 陣列尾端（path 用 news[索引]，項目 {id,title:{zh,en},body:{zh,en},photoData:null,pinned:false,date:\"YYYY-MM-DD\"}）。",
     "禁止 HTML/CSS/JS、禁止改帳號/權限/金鑰/個資。不要編造未提供的事實；日期未知就用今天日期字串由幹部再改。",
-    "目前內容（節錄）："+JSON.stringify({style:current.style,animation:current.animation,hero:current.hero,texts:current.texts,news:(current.news||[]).slice(-3),sections:current.sections}).slice(0,6000),
+    "目前內容（節錄）："+JSON.stringify({countdown:current.countdown,style:current.style,animation:current.animation,hero:current.hero,texts:current.texts,news:(current.news||[]).slice(-3),sections:current.sections}).slice(0,6000),
     "幹部指令："+instruction,
   ].join("\n");
   const ai = await aiGenerate(env, caller, { prompt, temperature: 0.2, timeoutMs: 45000, json: true });
