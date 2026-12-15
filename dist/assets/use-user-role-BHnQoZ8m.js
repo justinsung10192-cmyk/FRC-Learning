@@ -1,0 +1,1 @@
+import{pt as e}from"./index-4ukl4M3n.js";function t(){let{profile:t,isAdmin:n,canModerate:r}=e();return{role:t?.role===`admin`?`admin`:t?.teamRole===`officer`?`officer`:`member`,isAdmin:n,isOfficer:t?.teamRole===`officer`,canModerate:r}}export{t};
