@@ -8,6 +8,9 @@ import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { apiPost } from "@/lib/api";
 import { changeMyPassword, updateMyName } from "@/lib/team-ops-api";
+import {
+  authErrorFieldId, fieldErrorProps, memberErrorFieldId, passwordChangeErrorFieldId,
+} from "@/lib/form-errors";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -148,6 +151,12 @@ export default function Account() {
     }
   }
 
+  // 表單錯誤 ↔ 欄位關聯（aria-invalid/aria-describedby）：依文案判定出錯欄位，
+  // 判定不出時只靠錯誤訊息本身的 role="alert"，不硬掛欄位。
+  const authInvalid = authErrorFieldId(error);
+  const memberInvalid = memberErrorFieldId(memberError);
+  const passwordInvalid = passwordChangeErrorFieldId(passwordError);
+
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-md space-y-4">
@@ -160,8 +169,8 @@ export default function Account() {
         {loading && !profile ? (
           <Card className="rounded-2xl">
             <CardContent className="flex flex-col items-center gap-3 p-8">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              <p className="text-sm text-muted-foreground">確認登入狀態中…</p>
+              <div aria-hidden="true" className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              <p role="status" className="text-sm text-muted-foreground">確認登入狀態中…</p>
             </CardContent>
           </Card>
         ) : (
@@ -252,11 +261,12 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-display-name">姓名</Label>
                     <Input id="account-display-name" required maxLength={100}
+                      {...fieldErrorProps(nameError, "account-name-error", "account-display-name", nameError ? "account-display-name" : null)}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       className="rounded-xl" />
                   </div>
-                  {nameError && <p role="alert" className="text-sm text-destructive">{nameError}</p>}
+                  {nameError && <p id="account-name-error" role="alert" className="text-sm text-destructive">{nameError}</p>}
                   <Button type="submit" className="w-full rounded-xl"
                     disabled={savingName || !displayName.trim() || displayName.trim() === (profile.name ?? "")}>
                     {savingName ? "儲存中…" : "儲存姓名"}
@@ -277,6 +287,7 @@ export default function Account() {
                     <Label htmlFor="account-student-id">學號</Label>
                     <Input
                       id="account-student-id"
+                      {...fieldErrorProps(memberError, "account-member-error", "account-student-id", memberInvalid)}
                       placeholder="例如：110123"
                       value={studentId}
                       onChange={(e) => setStudentId(e.target.value)}
@@ -287,6 +298,7 @@ export default function Account() {
                     <Label htmlFor="account-avatar-url">頭像網址</Label>
                     <Input
                       id="account-avatar-url"
+                      {...fieldErrorProps(memberError, "account-member-error", "account-avatar-url", memberInvalid)}
                       type="url"
                       placeholder="https://…"
                       value={avatarUrl}
@@ -294,7 +306,7 @@ export default function Account() {
                       className="rounded-xl"
                     />
                   </div>
-                  {memberError && <p role="alert" className="text-sm text-destructive">{memberError}</p>}
+                  {memberError && <p id="account-member-error" role="alert" className="text-sm text-destructive">{memberError}</p>}
                   <Button type="submit" className="w-full rounded-xl" disabled={savingMember}>
                     {savingMember ? "儲存中…" : "儲存學號與頭像"}
                   </Button>
@@ -328,6 +340,7 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-current-password">目前密碼</Label>
                     <Input id="account-current-password" type="password" required
+                      {...fieldErrorProps(passwordError, "account-password-change-error", "account-current-password", passwordInvalid)}
                       autoComplete="current-password" value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
                       className="rounded-xl" />
@@ -335,6 +348,7 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-new-password">新密碼（至少 8 個字）</Label>
                     <Input id="account-new-password" type="password" required
+                      {...fieldErrorProps(passwordError, "account-password-change-error", "account-new-password", passwordInvalid)}
                       autoComplete="new-password" value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className="rounded-xl" />
@@ -342,11 +356,12 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-new-password2">再次輸入新密碼</Label>
                     <Input id="account-new-password2" type="password" required
+                      {...fieldErrorProps(passwordError, "account-password-change-error", "account-new-password2", passwordInvalid)}
                       autoComplete="new-password" value={newPassword2}
                       onChange={(e) => setNewPassword2(e.target.value)}
                       className="rounded-xl" />
                   </div>
-                  {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
+                  {passwordError && <p id="account-password-change-error" role="alert" className="text-sm text-destructive">{passwordError}</p>}
                   <Button type="submit" className="w-full rounded-xl"
                     disabled={savingPassword || !currentPassword || !newPassword || !newPassword2}>
                     {savingPassword ? "變更中…" : "變更密碼"}
@@ -373,13 +388,15 @@ export default function Account() {
                 {mode === "register" && (
                   <div className="space-y-2">
                     <Label htmlFor="account-name">姓名</Label>
-                    <Input id="account-name" autoComplete="name" placeholder="例如：王小明" value={name}
+                    <Input id="account-name" autoComplete="name"
+                      {...fieldErrorProps(error, "account-auth-error", "account-name", authInvalid)} placeholder="例如：王小明" value={name}
                       onChange={(e) => setName(e.target.value)} className="rounded-xl" />
                   </div>
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="account-email">Email</Label>
                   <Input id="account-email" type="email" autoComplete="email" required
+                    {...fieldErrorProps(error, "account-auth-error", "account-email", authInvalid)}
                     autoFocus={mode === "login" && typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
                     placeholder="例如：name@example.com" value={email}
                     onChange={(e) => setEmail(e.target.value)} className="rounded-xl" />
@@ -387,6 +404,7 @@ export default function Account() {
                 <div className="space-y-2">
                   <Label htmlFor="account-password">{mode === "login" ? "密碼" : "設定密碼（至少 8 個字）"}</Label>
                   <Input id="account-password" type="password" required
+                    {...fieldErrorProps(error, "account-auth-error", "account-password", authInvalid)}
                     autoComplete={mode === "login" ? "current-password" : "new-password"}
                     value={password} onChange={(e) => setPassword(e.target.value)} className="rounded-xl" />
                 </div>
@@ -394,17 +412,19 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-password2">再次輸入密碼</Label>
                     <Input id="account-password2" type="password" required autoComplete="new-password"
+                      {...fieldErrorProps(error, "account-auth-error", "account-password2", authInvalid)}
                       value={password2} onChange={(e) => setPassword2(e.target.value)} className="rounded-xl" />
                   </div>
                 )}
                 {mode === "register" && (
                   <div className="space-y-2">
                     <Label htmlFor="account-team-key">加入金鑰（必填，向管理者取得）</Label>
-                    <Input id="account-team-key" required placeholder="輸入團隊加入金鑰" value={teamKey}
+                    <Input id="account-team-key" required
+                      {...fieldErrorProps(error, "account-auth-error", "account-team-key", authInvalid)} placeholder="輸入團隊加入金鑰" value={teamKey}
                       onChange={(e) => setTeamKey(e.target.value)} className="rounded-xl" autoComplete="off" />
                   </div>
                 )}
-                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                {error && <p id="account-auth-error" role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="w-full rounded-xl" disabled={busy}>
                   <LogIn className="mr-2 h-4 w-4" />
                   {busy ? "處理中…" : mode === "login" ? "登入" : "完成註冊"}

@@ -208,6 +208,25 @@
 .official-timeline-node.is-lit { background: #2563eb; transform: scale(1.25); box-shadow: 0 0 0 5px rgb(37 99 235 / .18), 0 0 14px rgb(56 189 248 / .8); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  /* 全域降級（2026-12-15）：ui 元件 dialog/dropdown/select/tooltip/sheet
+     進出場動畫與全站 transition 一律近乎瞬間完成，不再滑動/縮放。
+     用 0.01ms 而非 none：保留 animation/transition 結束事件，
+     Radix 依賴動畫結束卸載的元件才不會卡住。 */
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* 載入 spinner 例外：完全停轉會讓「載入中」看起來像當機；
+     改為大幅放慢（2.4s/圈）保留狀態感知，旋轉幅度不變但速度降為 1/2.4，
+     且多數 spinner 旁本來就有「載入中…」文字。 */
+  .animate-spin {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+  /* skeleton 脈衝停在靜態底色，不停在半透明幀。 */
+  .animate-pulse { animation: none !important; }
   .official-orb,.official-orb-slow,.official-float,.official-hero-grid,.official-gradient-text,
   .official-gradient-text-ink,.official-marquee,.official-gradient-border,.official-glow::after { animation: none; }
   .official-hero-in { opacity: 1; animation: none; }

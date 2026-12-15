@@ -4,6 +4,7 @@ import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useM
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { processPhotoFile } from "@/lib/public-profile-api";
+import { scrollBehavior } from "@/lib/motion";
 import {
   DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi, mergeSiteContent,
   type Bi, type ListItem, type SiteContent,
@@ -550,12 +551,12 @@ export default function SiteContentAdmin() {
 
   const goNode = useCallback((id: string, fieldKey?: string) => {
     setTab(id); setMobileView("edit"); setSearchQ("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
     if (fieldKey) {
       window.setTimeout(() => {
         const el = document.querySelector(`[data-field="${fieldKey}"]`);
         if (el) {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
           el.classList.add("ring-2", "ring-primary", "rounded-xl");
           window.setTimeout(() => el.classList.remove("ring-2", "ring-primary", "rounded-xl"), 2500);
         }
@@ -570,8 +571,8 @@ export default function SiteContentAdmin() {
     if (!node?.anchor || !box) return;
     const t = window.setTimeout(() => {
       const el = box.querySelector(`#${CSS.escape(node.anchor!)}`);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-      else box.scrollTo({ top: 0, behavior: "smooth" });
+      if (el) el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      else box.scrollTo({ top: 0, behavior: scrollBehavior() });
     }, 250);
     return () => window.clearTimeout(t);
   }, [tab, mobileView, previewWidth]);
