@@ -273,5 +273,25 @@ globalThis.fetch = realFetch;
   check("AI patch 倒數壞日期被擋", r.status === 400);
 }
 
+// ---- 造型模板色票（2026-12-15）----
+{
+  const cur = (await call("GET", "/api/public/site-content")).data.content;
+  for (const accent of ["violet-esports","orange-campus","mono","red-black","ocean","sakura"]) {
+    const c = JSON.parse(JSON.stringify(cur));
+    c.style = { ...c.style, accent }; c.theme = { accent };
+    r = await call("POST", "/api/admin/site-content/draft", { content: c }, H("off1"));
+    check(`模板色票 ${accent} 可存草稿`, r.status === 200);
+  }
+  const bad = JSON.parse(JSON.stringify(cur));
+  bad.style = { ...bad.style, accent: "neon-unknown" };
+  r = await call("POST", "/api/admin/site-content/draft", { content: bad }, H("off1"));
+  check("擋未知色票", r.status === 400);
+  r = await call("POST", "/api/admin/site-content/doc-apply",
+    { ops: [{ path: "style.accent", value: "violet-esports", summary: "換成電競風" },
+            { path: "style.cardStyle", value: "glow", summary: "發光卡片" },
+            { path: "animation.effect", value: "glow", summary: "發光動畫" }] }, H("off1"));
+  check("AI patch 可套用電競模板成草稿", r.status === 200);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

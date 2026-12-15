@@ -1991,7 +1991,7 @@ const SITE_CONTENT_KEYS = ["version","countdown","theme","style","animation","se
   "contact","seo","logoData","customSections"];
 const SITE_SECTION_IDS = ["hero","visitor","about","culture","teams","seasons","outreach",
   "season-calendar","sponsors","members","join","faq","media","platform","news","photos"];
-const SITE_ACCENTS = ["blue-violet","deep-blue","sky","emerald","rose","amber"];
+const SITE_ACCENTS = ["blue-violet","deep-blue","sky","emerald","rose","amber","violet-esports","orange-campus","mono","red-black","ocean","sakura"];
 const AI_DAILY_LIMIT = 30;
 
 function isPlainObject(v){return v&&typeof v==="object"&&!Array.isArray(v);}
@@ -2278,7 +2278,8 @@ async function geminiSitePatch(env,caller,instruction,current){
   const prompt=[
     "你是 FRC 7526 官網的介面助理。幹部指令如下，請只輸出 JSON：{\"patch\":[{\"path\":\"...\",\"value\":...,\"summary\":\"中文變更摘要\"}]}。",
     "path 白名單根欄位：countdown,style,animation,theme,hero,texts,nav,lists,stats,sections,history,groups,seasons,outreach,sponsors,faqs,news,mediaLinks,contact,seo,customSections。",
-    "style: accent(blue-violet|deep-blue|sky|emerald|rose|amber),heroDark(bool),titleScale(0.8-1.4),fontScale(0.9-1.15),radius(0-32),spacing(0.8-1.3),cardStyle(plain|border|glow|glass),bgIntensity(0-1)。",
+    "style: accent(blue-violet|deep-blue|sky|emerald|rose|amber|violet-esports|orange-campus|mono|red-black|ocean|sakura),heroDark(bool),titleScale(0.8-1.4),fontScale(0.9-1.15),radius(0-32),spacing(0.8-1.3),cardStyle(plain|border|glow|glass),bgIntensity(0-1)。",
+    "造型模板（幹部說換成某風格時整套套用 style+animation）：深藍科技 accent=deep-blue,heroDark=true,cardStyle=glow,radius=16,bgIntensity=0.8,animation glow；翠綠活力 emerald,glass,24,0.6,float；紫色電競 violet-esports,heroDark=true,glow,12,0.9,glow speed1.3；暖橙校園 orange-campus,border,28,0.5,fade；黑白極簡 mono,heroDark=true,plain,8,0.15,fade speed0.7；紅黑競賽 red-black,heroDark=true,glow,10,0.85,slide speed1.4；海洋藍 ocean,heroDark=true,glass,24,0.7,float；櫻花粉 sakura,glass,32,0.55,float speed0.7；藍紫經典 blue-violet,border,24,0.6,fade；天空晴朗 sky,border,20,0.65,slide；玫瑰舞台 rose,heroDark=true,glow,18,0.75,glow；琥珀夕陽 amber,glass,22,0.6,fade。",
     "animation: effect(fade|slide|glow|float|none),speed(0.5-2),intensity(0-1),trigger(scroll|load)。",
     "countdown 倒數設定：enabled(bool 顯示開關)、targetAt(目標時刻 ISO 含 +08:00 如 2027-01-09T09:00:00+08:00，未定用 null 不要編造日期)、title/desc/expiredTitle/expiredDesc(雙語)。",
     "雙語文字格式 {\"zh\":\"...\",\"en\":\"...\"}；新增消息加到 news 陣列尾端（path 用 news[索引]，項目 {id,title:{zh,en},body:{zh,en},photoData:null,pinned:false,date:\"YYYY-MM-DD\"}）。",

@@ -1060,6 +1060,22 @@ export default function OfficialSite() {
         .official-cms[data-accent="rose"] .official-gradient-text{background-image:linear-gradient(90deg,#fb7185,#e11d48,#9333ea)}
         .official-cms[data-accent="amber"] .official-gradient-text{background-image:linear-gradient(90deg,#fbbf24,#f59e0b,#ea580c)}
         .official-cms[data-accent="sky"] .official-gradient-text{background-image:linear-gradient(90deg,#7dd3fc,#38bdf8,#2563eb)}
+        .official-cms[data-accent="violet-esports"] .official-gradient-text{background-image:linear-gradient(90deg,#e9d5ff,#c084fc,#9333ea)}
+        .official-cms[data-accent="orange-campus"] .official-gradient-text{background-image:linear-gradient(90deg,#fdba74,#f97316,#c2410c)}
+        .official-cms[data-accent="mono"] .official-gradient-text{background-image:linear-gradient(90deg,#f9fafb,#9ca3af,#374151)}
+        .official-cms[data-accent="red-black"] .official-gradient-text{background-image:linear-gradient(90deg,#fca5a5,#ef4444,#991b1b)}
+        .official-cms[data-accent="ocean"] .official-gradient-text{background-image:linear-gradient(90deg,#67e8f9,#0891b2,#075985)}
+        .official-cms[data-accent="sakura"] .official-gradient-text{background-image:linear-gradient(90deg,#fbcfe8,#f472b6,#db2777)}
+        .official-cms[data-accent="violet-esports"] .official-orb{background-color:rgb(147 51 234/.45)}
+        .official-cms[data-accent="orange-campus"] .official-orb{background-color:rgb(249 115 22/.4)}
+        .official-cms[data-accent="mono"] .official-orb{background-color:rgb(107 114 128/.35)}
+        .official-cms[data-accent="red-black"] .official-orb{background-color:rgb(220 38 38/.45)}
+        .official-cms[data-accent="ocean"] .official-orb{background-color:rgb(8 145 178/.45)}
+        .official-cms[data-accent="sakura"] .official-orb{background-color:rgb(244 114 182/.4)}
+        .official-cms[data-accent="emerald"] .official-orb{background-color:rgb(5 150 105/.4)}
+        .official-cms[data-accent="amber"] .official-orb{background-color:rgb(217 119 6/.4)}
+        .official-cms[data-accent="rose"] .official-orb{background-color:rgb(225 29 72/.4)}
+        .official-cms[data-accent="sky"] .official-orb{background-color:rgb(2 132 199/.4)}
       `}</style>
       <div ref={progressRef} aria-hidden
         className="fixed left-0 top-0 z-50 h-1 w-full origin-left bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600"

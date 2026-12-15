@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import {
-  DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, TEXT_FIELDS, bi, mergeSiteContent,
+  DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi, mergeSiteContent,
   type Bi, type ListItem, type SiteContent,
 } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
@@ -536,12 +536,65 @@ export default function SiteContentAdmin() {
         <Card><CardHeader><CardTitle className="text-lg">造型與動畫</CardTitle>
           <CardDescription>只能選預設選項與範圍內數值，不會把版面改壞。</CardDescription></CardHeader>
           <CardContent className="grid gap-5">
+
+            <div className="grid gap-3">
+              <div>
+                <p className="font-black">一鍵造型模板</p>
+                <p className="text-sm text-muted-foreground">
+                  點「套用」整套換上（主題色、Hero、卡片、圓角、背景、動畫），先進草稿，
+                  預覽確認後發布；套用後下方每個項目仍可微調。也可以用 AI 助理說「換成電競風」。
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {STYLE_TEMPLATES.map((tpl) => {
+                  const active = content.style.accent === tpl.style.accent
+                    && content.style.cardStyle === tpl.style.cardStyle
+                    && content.style.radius === tpl.style.radius;
+                  return (
+                    <div key={tpl.id} className={`grid gap-2 rounded-2xl border p-3 ${active ? "border-primary ring-2 ring-primary/40" : ""}`}>
+                      <div aria-hidden className="relative h-20 overflow-hidden rounded-xl"
+                        style={{ background: `linear-gradient(135deg, ${tpl.swatches[2]}, ${tpl.swatches[1]})`,
+                          borderRadius: Math.min(tpl.style.radius, 24) }}>
+                        <div className="absolute left-3 top-3 h-3 w-24 rounded-full"
+                          style={{ background: `linear-gradient(90deg, ${tpl.swatches[0]}, ${tpl.swatches[1]})` }} />
+                        <div className="absolute bottom-3 left-3 right-3 flex gap-2">
+                          {[0, 1, 2].map((i) => (
+                            <div key={i} className="h-8 flex-1 border border-white/40 bg-white/20"
+                              style={{ borderRadius: Math.min(tpl.style.radius, 16),
+                                boxShadow: tpl.style.cardStyle === "glow" ? `0 0 12px ${tpl.swatches[0]}` : undefined }} />
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {tpl.swatches.map((c) => (
+                          <span key={c} aria-hidden className="h-4 w-4 rounded-full border" style={{ background: c }} />
+                        ))}
+                        <p className="font-black">{tpl.name}{active ? "（使用中）" : ""}</p>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{tpl.desc}</p>
+                      <Button type="button" variant={active ? "secondary" : "outline"}
+                        className="min-h-11 rounded-full" aria-label={`套用${tpl.name}模板`}
+                        onClick={() => {
+                          set({ style: { ...tpl.style }, animation: { ...tpl.animation },
+                            theme: { accent: tpl.style.accent } });
+                          toast.success(`已套用「${tpl.name}」模板到草稿，請按「預覽草稿」檢查後發布`);
+                        }}>
+                        套用{tpl.name}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid gap-2"><Label>主題色票</Label>
               <select className="min-h-11 rounded-md border bg-background px-3" value={content.style.accent}
                 onChange={(e) => set({ style: { ...content.style, accent: e.target.value },
                   theme: { accent: e.target.value } })}>
                 {[["blue-violet", "藍紫（預設）"], ["deep-blue", "深藍科技"], ["sky", "天空藍"],
-                  ["emerald", "翠綠"], ["rose", "玫瑰紅"], ["amber", "琥珀橘"]].map(([v, l]) =>
+                  ["emerald", "翠綠"], ["rose", "玫瑰紅"], ["amber", "琥珀橘"],
+                  ["violet-esports", "紫色電競"], ["orange-campus", "暖橙校園"], ["mono", "黑白極簡"],
+                  ["red-black", "紅黑競賽"], ["ocean", "海洋藍"], ["sakura", "櫻花粉"]].map(([v, l]) =>
                   <option key={v} value={v}>{l}</option>)}
               </select></div>
             <label className="flex min-h-11 items-center justify-between gap-3">深色科技風 Hero
@@ -1119,6 +1172,7 @@ export default function SiteContentAdmin() {
             <p><b>交接：</b>畢業前請管理員在「版本與備份」匯出備份交給下一屆，並在帳號管理把新幹部設為管理員/幹部、更新加入金鑰。新幹部請自己申請並設定自己的 AI 金鑰，不要交接個人金鑰。內容備份檔不要公開分享。</p>
             <p><b>隱私原則：</b>官網不放學生電話、學號、名單；隊員公開頁由本人開啟才顯示。</p>
             <p><b>目前在隊成員：</b>首頁統計的人數自動計算、不可手填。在隊狀態由幹部在「公開個人資料管理」切換（畢業/離隊設為不在隊），新加入隊員預設在隊，官網人數即時更新。</p>
+            <p><b>造型模板：</b>「造型與動畫」分頁有 12 套一鍵模板（深藍科技、紫色電競、櫻花粉等），點套用先進草稿，預覽後發布，套用後仍可微調；也可以用 AI 助理說「換成電競風」。</p>
             <p><b>倒數設定：</b>「內容」分頁「倒數設定」可設定目標日期與時間（Asia/Taipei，精確到秒）、標題說明、顯示開關與到期文字；未定日期就清除日期，官網會顯示「日期公布後更新」，不要編造賽事日期。也可以用 AI 助理下指令改倒數，一樣先成草稿、確認後發布。</p>
             <p><b>隊員屆次：</b>屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員在帳號頁自行設定，幹部可在「公開個人資料管理」代改或修正；官網隊員目錄依屆次由新到舊分組，未填者歸「未填屆次」，指導老師不顯示屆次。</p>
           </CardContent></Card>

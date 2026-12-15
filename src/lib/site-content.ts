@@ -84,6 +84,62 @@ export interface SiteContent {
   customSections: CustomSection[];
 }
 
+export interface StyleTemplate {
+  id: string; name: string; desc: string; swatches: [string, string, string];
+  style: SiteStyle; animation: SiteAnimation;
+}
+/** 一鍵造型模板（2026-12-15）：套用到草稿後仍可微調個別項目。 */
+export const STYLE_TEMPLATES: StyleTemplate[] = [
+  { id: "deep-blue-tech", name: "深藍科技", desc: "深色 Hero＋發光卡片，科技感十足",
+    swatches: ["#38bdf8", "#2563eb", "#0f172a"],
+    style: { accent: "deep-blue", heroDark: true, titleScale: 1.1, fontScale: 1, radius: 16, spacing: 1, cardStyle: "glow", bgIntensity: 0.8 },
+    animation: { effect: "glow", speed: 1, intensity: 0.8, trigger: "scroll" } },
+  { id: "emerald-vitality", name: "翠綠活力", desc: "清新綠意＋玻璃卡片，青春有朝氣",
+    swatches: ["#34d399", "#059669", "#ecfdf5"],
+    style: { accent: "emerald", heroDark: false, titleScale: 1, fontScale: 1, radius: 24, spacing: 1.05, cardStyle: "glass", bgIntensity: 0.6 },
+    animation: { effect: "float", speed: 0.9, intensity: 0.6, trigger: "scroll" } },
+  { id: "violet-esports", name: "紫色電競", desc: "霓虹紫＋強發光，電競賽場氛圍",
+    swatches: ["#c084fc", "#9333ea", "#1e1b4b"],
+    style: { accent: "violet-esports", heroDark: true, titleScale: 1.15, fontScale: 1, radius: 12, spacing: 0.95, cardStyle: "glow", bgIntensity: 0.9 },
+    animation: { effect: "glow", speed: 1.3, intensity: 1, trigger: "load" } },
+  { id: "orange-campus", name: "暖橙校園", desc: "溫暖橙色＋大圓角，親切校園風",
+    swatches: ["#fdba74", "#ea580c", "#fff7ed"],
+    style: { accent: "orange-campus", heroDark: false, titleScale: 1, fontScale: 1.02, radius: 28, spacing: 1.1, cardStyle: "border", bgIntensity: 0.5 },
+    animation: { effect: "fade", speed: 0.9, intensity: 0.5, trigger: "scroll" } },
+  { id: "mono-minimal", name: "黑白極簡", desc: "黑白灰階＋小圓角，乾淨俐落",
+    swatches: ["#e5e7eb", "#374151", "#111827"],
+    style: { accent: "mono", heroDark: true, titleScale: 1.05, fontScale: 1, radius: 8, spacing: 1.1, cardStyle: "plain", bgIntensity: 0.15 },
+    animation: { effect: "fade", speed: 0.7, intensity: 0.3, trigger: "scroll" } },
+  { id: "red-black-race", name: "紅黑競賽", desc: "紅黑對比＋滑入動畫，競速張力",
+    swatches: ["#f87171", "#dc2626", "#0a0a0a"],
+    style: { accent: "red-black", heroDark: true, titleScale: 1.15, fontScale: 1, radius: 10, spacing: 0.95, cardStyle: "glow", bgIntensity: 0.85 },
+    animation: { effect: "slide", speed: 1.4, intensity: 0.9, trigger: "load" } },
+  { id: "ocean-blue", name: "海洋藍", desc: "深海藍綠＋浮動動畫，沉穩流動",
+    swatches: ["#22d3ee", "#0369a1", "#082f49"],
+    style: { accent: "ocean", heroDark: true, titleScale: 1.05, fontScale: 1, radius: 24, spacing: 1.05, cardStyle: "glass", bgIntensity: 0.7 },
+    animation: { effect: "float", speed: 0.8, intensity: 0.7, trigger: "scroll" } },
+  { id: "sakura-pink", name: "櫻花粉", desc: "柔和粉色＋超大圓角，溫柔可愛",
+    swatches: ["#f9a8d4", "#ec4899", "#fdf2f8"],
+    style: { accent: "sakura", heroDark: false, titleScale: 1, fontScale: 1.02, radius: 32, spacing: 1.1, cardStyle: "glass", bgIntensity: 0.55 },
+    animation: { effect: "float", speed: 0.7, intensity: 0.5, trigger: "scroll" } },
+  { id: "blue-violet-classic", name: "藍紫經典", desc: "7526 經典藍紫，均衡大方",
+    swatches: ["#60a5fa", "#7c3aed", "#1e3a8a"],
+    style: { accent: "blue-violet", heroDark: false, titleScale: 1, fontScale: 1, radius: 24, spacing: 1, cardStyle: "border", bgIntensity: 0.6 },
+    animation: { effect: "fade", speed: 1, intensity: 0.6, trigger: "scroll" } },
+  { id: "sky-bright", name: "天空晴朗", desc: "明亮天空藍，開闊清爽",
+    swatches: ["#7dd3fc", "#0284c7", "#f0f9ff"],
+    style: { accent: "sky", heroDark: false, titleScale: 1.05, fontScale: 1, radius: 20, spacing: 1.05, cardStyle: "border", bgIntensity: 0.65 },
+    animation: { effect: "slide", speed: 1, intensity: 0.6, trigger: "scroll" } },
+  { id: "rose-stage", name: "玫瑰舞台", desc: "玫瑰紅紫，舞台焦點感",
+    swatches: ["#fb7185", "#e11d48", "#4c0519"],
+    style: { accent: "rose", heroDark: true, titleScale: 1.1, fontScale: 1, radius: 18, spacing: 1, cardStyle: "glow", bgIntensity: 0.75 },
+    animation: { effect: "glow", speed: 1.1, intensity: 0.8, trigger: "scroll" } },
+  { id: "amber-sunset", name: "琥珀夕陽", desc: "金黃琥珀，溫暖夕陽色調",
+    swatches: ["#fbbf24", "#d97706", "#451a03"],
+    style: { accent: "amber", heroDark: false, titleScale: 1, fontScale: 1, radius: 22, spacing: 1.05, cardStyle: "glass", bgIntensity: 0.6 },
+    animation: { effect: "fade", speed: 0.85, intensity: 0.55, trigger: "scroll" } },
+];
+
 export const SECTION_LABELS: Record<string, string> = {
   hero: "主視覺 Hero", visitor: "訪客分流卡", about: "關於我們", culture: "隊伍理念",
   teams: "組別介紹", seasons: "賽季歷程", outreach: "推廣活動", "season-calendar": "2027 展望/倒數",
