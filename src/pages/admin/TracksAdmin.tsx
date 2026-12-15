@@ -1,5 +1,5 @@
 // 繪圖/加工主線管理（2026-12-14）：待簽核清單（核准/退回＋評語）、
-// 三主線全班總覽。權限 moderator（admin/officer，後端 requireModerator 驗證）；
+// 技能主線全班總覽。權限 moderator（admin/officer，後端 requireModerator 驗證）；
 // 教學管理分頁（admin）與 /admin/tracks（幹部）共用這兩個區塊。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -336,6 +336,9 @@ export function TracksOverviewAdmin() {
 
   const fusionTotal = getTrackLessons("fusion").length;
   const machiningTotal = getTrackLessons("machining").length;
+  const electricalTotal = getTrackLessons("electrical").length;
+  const competitionTotal = getTrackLessons("competition").length;
+  const outreachTotal = getTrackLessons("outreach").length;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -345,7 +348,7 @@ export function TracksOverviewAdmin() {
       setMembers(data.members);
       setPendingSignoffs(data.pendingSignoffs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "讀取三主線總覽失敗。");
+      setError(err instanceof Error ? err.message : "讀取技能主線總覽失敗。");
     } finally {
       setLoading(false);
     }
@@ -362,8 +365,8 @@ export function TracksOverviewAdmin() {
       ? a.name.localeCompare(b.name, "zh-Hant")
       : sort === "pending"
         ? (b.pendingSignoffs ?? 0) - (a.pendingSignoffs ?? 0)
-        : ((b.programmingPassed ?? 0) + b.fusionPassed + b.machiningPassed)
-          - ((a.programmingPassed ?? 0) + a.fusionPassed + a.machiningPassed)),
+        : ((b.programmingPassed ?? 0) + b.fusionPassed + b.machiningPassed + b.electricalPassed + b.competitionPassed + b.outreachPassed)
+          - ((a.programmingPassed ?? 0) + a.fusionPassed + a.machiningPassed + a.electricalPassed + a.competitionPassed + a.outreachPassed)),
   [members, query, sort]);
 
   const totals = useMemo(
@@ -371,6 +374,9 @@ export function TracksOverviewAdmin() {
       programming: members.reduce((sum, m) => sum + (m.programmingPassed ?? 0), 0),
       fusion: members.reduce((sum, m) => sum + m.fusionPassed, 0),
       machining: members.reduce((sum, m) => sum + m.machiningPassed, 0),
+      electrical: members.reduce((sum, m) => sum + m.electricalPassed, 0),
+      competition: members.reduce((sum, m) => sum + m.competitionPassed, 0),
+      outreach: members.reduce((sum, m) => sum + m.outreachPassed, 0),
     }),
     [members],
   );
@@ -390,7 +396,7 @@ export function TracksOverviewAdmin() {
   return (
     <section className="space-y-4 rounded-2xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">三主線全班總覽</h2>
+        <h2 className="text-lg font-bold">技能主線全班總覽</h2>
         <button
           type="button"
           onClick={() => void load()}
@@ -400,8 +406,8 @@ export function TracksOverviewAdmin() {
         </button>
       </div>
       <p className="text-sm text-muted-foreground">
-        程式 {LESSONS.length} 課／繪圖 {fusionTotal} 課／加工 {machiningTotal} 課；
-        全班累計通過：程式 {totals.programming}、繪圖 {totals.fusion}、加工 {totals.machining} 課次；
+        程式 {LESSONS.length} 課／繪圖 {fusionTotal} 課／加工 {machiningTotal} 課／配電氣動 {electricalTotal} 課／比賽實務 {competitionTotal} 課／公關行政 {outreachTotal} 課；
+        全班累計通過：程式 {totals.programming}、繪圖 {totals.fusion}、加工 {totals.machining}、配電氣動 {totals.electrical}、比賽實務 {totals.competition}、公關行政 {totals.outreach} 課次；
         待簽核共 {pendingSignoffs} 件。
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -411,17 +417,17 @@ export function TracksOverviewAdmin() {
         <select id="tracks-sort" value={sort}
           onChange={(e) => setSort(e.target.value as typeof sort)}
           className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <option value="total">三主線完成最多</option>
+          <option value="total">技能主線完成最多</option>
           <option value="pending">待簽核最多</option>
           <option value="name">姓名</option>
         </select>
       </div>
       {error && <LoadError message={error} onRetry={() => void load()} />}
-      {loading && <Skeleton className="h-64 w-full rounded-2xl" aria-label="三主線總覽載入中" />}
+      {loading && <Skeleton className="h-64 w-full rounded-2xl" aria-label="技能主線總覽載入中" />}
       {!loading && !error && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] border-collapse text-sm">
-            <caption className="sr-only">三主線全班總覽</caption>
+          <table className="w-full min-w-[1040px] border-collapse text-sm">
+            <caption className="sr-only">技能主線全班總覽</caption>
             <thead>
               <tr>
                 <th scope="col" className="border px-2 py-2 text-left">姓名</th>
@@ -429,13 +435,16 @@ export function TracksOverviewAdmin() {
                 <th scope="col" className="border px-2 py-2 text-left">程式主線</th>
                 <th scope="col" className="border px-2 py-2 text-left">繪圖主線</th>
                 <th scope="col" className="border px-2 py-2 text-left">加工主線</th>
+                <th scope="col" className="border px-2 py-2 text-left">配電氣動</th>
+                <th scope="col" className="border px-2 py-2 text-left">比賽實務</th>
+                <th scope="col" className="border px-2 py-2 text-left">公關行政</th>
                 <th scope="col" className="border px-2 py-2 text-left">待簽核</th>
               </tr>
             </thead>
             <tbody>
               {visibleMembers.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="border px-2 py-3">
+                  <td colSpan={9} className="border px-2 py-3">
                     {query ? "沒有符合搜尋的學員，清除搜尋可看全部。" : "尚無學員資料。"}
                   </td>
                 </tr>
@@ -456,6 +465,15 @@ export function TracksOverviewAdmin() {
                   </td>
                   <td className="border px-2 py-1">
                     {progressCell(member.machiningPassed, member.machiningTotal ?? machiningTotal)}
+                  </td>
+                  <td className="border px-2 py-1">
+                    {progressCell(member.electricalPassed, member.electricalTotal ?? electricalTotal)}
+                  </td>
+                  <td className="border px-2 py-1">
+                    {progressCell(member.competitionPassed, member.competitionTotal ?? competitionTotal)}
+                  </td>
+                  <td className="border px-2 py-1">
+                    {progressCell(member.outreachPassed, member.outreachTotal ?? outreachTotal)}
                   </td>
                   <td className="border px-2 py-1">
                     {member.pendingSignoffs == null ? "—" : member.pendingSignoffs}
@@ -485,8 +503,8 @@ export default function TracksAdminPage() {
   }
   return (
     <div className="space-y-6">
-      <PageHeader title="📐🛠️ 繪圖/加工主線簽核與總覽"
-        description="幹部簽核審核與三主線（程式/繪圖/加工）全班進度。" />
+      <PageHeader title="技能主線簽核與總覽"
+        description="幹部簽核審核與六條技能主線全班進度。" />
       <SignoffReviewAdmin />
       <TracksOverviewAdmin />
     </div>

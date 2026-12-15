@@ -41,6 +41,13 @@ export interface GeometrySpec {
   note: string;
 }
 
+export interface TrackLessonVideo {
+  /** 影片檔 URL（AI 生成示範影片） */
+  src: string;
+  title: string;
+  poster?: string;
+}
+
 export interface TrackLesson {
   id: string;
   number: number;
@@ -57,6 +64,8 @@ export interface TrackLesson {
   /** true 時 quiz 必須全對才通過（安全課） */
   mustPassAll?: boolean;
   geometrySpec?: GeometrySpec;
+  /** AI 生成示範影片清單（課程頁內容區渲染，preload="none" 懶載入） */
+  videos?: TrackLessonVideo[];
 }
 
 export const FUSION_LESSONS: TrackLesson[] = [

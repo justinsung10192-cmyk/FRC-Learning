@@ -34,6 +34,11 @@ import {
   latestSignoffFor,
   lessonSimIds,
 } from "../src/lib/track-model.ts";
+import {
+  scenarioResult, sequenceResult, breakerChoiceSafe, canChainValid,
+  pneumaticPressuresSafe, cylinderForceLbf, cylinderMeetsLoad,
+  bestPick, criticalPathDays, GAP_SIM_IDS,
+} from "../src/components/track-sims/gap-sim-logic.ts";
 
 let passed = 0;
 let failed = 0;
@@ -117,7 +122,7 @@ console.log("\n== 拉伸/旋轉/干涉 ==");
   // 孔 22 / 軸 20 → 間隙 1.0，無干涉但偏移 0.8 未對中
   const loose = interferenceCheck(0.8, 0, 22, 20);
   check("無干涉但未對中不通過", !loose.interfering && !loose.passed && !loose.centered);
-  check("simId 白名單", SIM_IDS.length === 26 && isSimId("caliper") && !isSimId("nope"));
+  check("simId 白名單", SIM_IDS.length === 50 && isSimId("caliper") && isSimId("unit-conversion") && isSimId("forming-process") && !isSimId("nope"));
 }
 
 console.log("\n== 測驗判定與安全鎖定 ==");
@@ -143,6 +148,9 @@ console.log("\n== 測驗判定與安全鎖定 ==");
   check("安全課本身不鎖", !isLessonLocked("machining", lessons[0], lessons, new Set()));
   check("安全通過 → 解鎖", !isLessonLocked("machining", lessons[2], lessons, new Set(["machining-1"])));
   check("fusion 不鎖", !isLessonLocked("fusion", lessons[1], lessons, new Set()));
+  const elec = [{ id: "electrical-1", number: 1 }, { id: "electrical-2", number: 2 }];
+  check("配電安全課辨識與鎖定", isSafetyLesson("electrical", elec[0], elec) && isLessonLocked("electrical", elec[1], elec, new Set()));
+  check("配電安全通過解鎖", !isLessonLocked("electrical", elec[1], elec, new Set(["electrical-1"])));
 }
 
 console.log("\n== 回應正規化 ==");
@@ -223,6 +231,20 @@ console.log("\n== 回應正規化 ==");
     new Set(["a", "c", "zzz"]),
   );
   check("完成度只算課程內", completion.passed === 2 && completion.total === 3 && !completion.complete);
+}
+
+console.log("\n== 缺口主線模擬邏輯 ==");
+{
+  check("gap sim 共 22 個", GAP_SIM_IDS.length === 22);
+  check("情境全對通過、錯一題不通過", scenarioResult({a:"1",b:"2"},{a:"1",b:"2"}).passed && !scenarioResult({a:"1",b:"0"},{a:"1",b:"2"}).passed);
+  check("順序正確通過、顛倒不通過", sequenceResult(["a","b"],["a","b"]).passed && !sequenceResult(["b","a"],["a","b"]).passed);
+  check("斷路器保護線徑", breakerChoiceSafe(30, 40, 40) && !breakerChoiceSafe(30, 50, 40) && !breakerChoiceSafe(45, 40, 60));
+  check("CAN 唯一 ID/菊鏈/雙終端", canChainValid({deviceIds:[1,2,3],topology:"daisy-chain",terminations:2,yellowGreenSwapped:false}) && !canChainValid({deviceIds:[1,1],topology:"daisy-chain",terminations:2,yellowGreenSwapped:false}) && !canChainValid({deviceIds:[1,2],topology:"star",terminations:2,yellowGreenSwapped:false}) && !canChainValid({deviceIds:[1,2],topology:"daisy-chain",terminations:1,yellowGreenSwapped:false}));
+  check("氣壓 120/60/125 安全邊界", pneumaticPressuresSafe(120,60,125) && !pneumaticPressuresSafe(121,60,125) && !pneumaticPressuresSafe(120,61,125) && !pneumaticPressuresSafe(120,60,130));
+  check("氣缸力 F=PA", Math.abs(cylinderForceLbf(1.5,60)-106.03)<0.1, String(cylinderForceLbf(1.5,60)));
+  check("氣缸安全係數", cylinderMeetsLoad(1.5,60,70,1.5) && !cylinderMeetsLoad(1.5,60,80,1.5));
+  check("pick list 綜合最佳", bestPick([{id:"a",scoring:90,reliability:90,complement:90,defense:90},{id:"b",scoring:100,reliability:40,complement:40,defense:40}])?.id === "a");
+  check("關鍵路徑取較長平行分支", criticalPathDays([{id:"a",days:2,dependsOn:[]},{id:"b",days:3,dependsOn:["a"]},{id:"c",days:5,dependsOn:["b"]},{id:"d",days:2,dependsOn:["a"]}]) === 10);
 }
 
 console.log(`\n結果：${passed} 通過，${failed} 失敗`);

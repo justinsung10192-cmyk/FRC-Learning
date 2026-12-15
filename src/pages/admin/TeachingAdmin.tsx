@@ -65,7 +65,7 @@ const TABS: Array<{ id: Tab; label: string; adminOnly?: boolean }> = [
   { id: "overview", label: "總覽" },
   { id: "robot", label: "程式主線明細" },
   { id: "signoffs", label: "主線簽核" },
-  { id: "tracks", label: "三主線總覽" },
+  { id: "tracks", label: "技能主線總覽" },
   { id: "badges", label: "徽章總覽" },
   { id: "season", label: "賽季日曆", adminOnly: true },
   { id: "assignments", label: "出作業" },
@@ -158,7 +158,7 @@ export default function TeachingAdmin() {
       <div className="space-y-4">
         <PageHeader title="教學管理" />
         <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
-          只有管理員或幹部可以進入教學管理。一般學員請從三主線入口繼續課程。
+          只有管理員或幹部可以進入教學管理。一般學員請從技能主線入口繼續課程。
         </p>
       </div>
     );
@@ -489,7 +489,6 @@ export default function TeachingAdmin() {
                     分數（0–100）
                     <input
                       type="number"
-                      inputMode="decimal"
                       min={0}
                       max={100}
                       value={g.score}
@@ -593,15 +592,15 @@ export default function TeachingAdmin() {
           </label>
           <label className="block text-sm font-medium">
             輪子直徑（公尺）
-            <input type="number" inputMode="decimal" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             齒輪比
-            <input type="number" inputMode="decimal" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             飛輪最高轉速（RPM）
-            <input type="number" inputMode="numeric" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
           <button type="button" onClick={saveSettings} disabled={busyKey === "settings"}
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -909,7 +908,7 @@ function RobotCourseAdmin() {
             <h3 className="font-bold">
               {selected.name} 的逐課明細（完成 {selected.completedLessons} / {totalLessons} 課）
             </h3>
-            <button type="button"
+            <button
               onClick={() => {
                 setSelected(null);
                 setDetail(null);

@@ -15,6 +15,9 @@ export interface LeaderboardEntry {
   /** 繪圖/加工主線完成課數（2026-12-14 後端擴充，舊回應可能缺省）。 */
   fusionPassed?: number;
   machiningPassed?: number;
+  electricalPassed?: number;
+  competitionPassed?: number;
+  outreachPassed?: number;
   ojAc: number;
   attendanceDays: number;
   checkins: number;

@@ -41,16 +41,12 @@ export interface ButtonProps
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, type, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
-        // 原生 button 預設 type="submit"，放進表單會誤觸送出；預設改為
-        // "button"，送出鈕須明示 type="submit"。asChild 渲染的是子元素
-        // （多為連結），不傳 type 避免屬性落到 <a> 上。
-        type={asChild ? undefined : (type ?? "button")}
         {...props}
       />
     );

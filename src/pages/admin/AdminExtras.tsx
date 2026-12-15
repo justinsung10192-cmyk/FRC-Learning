@@ -33,7 +33,7 @@ export function BadgesAdmin() {
     <section className="space-y-3 rounded-2xl border p-4">
       <h2 className="text-lg font-bold">全班徽章總覽</h2>
       <p className="text-sm text-muted-foreground">
-        依三主線完成課數（程式/繪圖/加工）、判題 AC 與出席天數即時判定；{data?.scoring || ""}
+        依技能主線完成課數、判題 AC 與出席天數即時判定；{data?.scoring || ""}
       </p>
       <SearchField id="badges-search" label="搜尋學員" placeholder="搜尋學員姓名"
         value={query} onChange={setQuery} />
@@ -41,7 +41,7 @@ export function BadgesAdmin() {
       {!data && !error && <Skeleton className="h-64 w-full rounded-2xl" aria-label="徽章總覽載入中" />}
       {data && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-sm">
+          <table className="w-full min-w-[960px] border-collapse text-sm">
             <caption className="sr-only">全班徽章總覽，依綜合分排序</caption>
             <thead>
               <tr>
@@ -50,6 +50,9 @@ export function BadgesAdmin() {
                 <th scope="col" className="border px-2 py-2 text-left">程式</th>
                 <th scope="col" className="border px-2 py-2 text-left">繪圖</th>
                 <th scope="col" className="border px-2 py-2 text-left">加工</th>
+                <th scope="col" className="border px-2 py-2 text-left">配電氣動</th>
+                <th scope="col" className="border px-2 py-2 text-left">比賽實務</th>
+                <th scope="col" className="border px-2 py-2 text-left">公關行政</th>
                 <th scope="col" className="border px-2 py-2 text-left">判題 AC</th>
                 <th scope="col" className="border px-2 py-2 text-left">出席天數</th>
                 <th scope="col" className="border px-2 py-2 text-left">徽章（{data.badgeDefs.length} 種）</th>
@@ -57,7 +60,7 @@ export function BadgesAdmin() {
             </thead>
             <tbody>
               {entries.length === 0 && (
-                <tr><td colSpan={8} className="border px-2 py-3">
+                <tr><td colSpan={11} className="border px-2 py-3">
                   {query ? "沒有符合搜尋的學員，清除搜尋可看全部。" : "尚無學員資料。"}
                 </td></tr>
               )}
@@ -68,6 +71,9 @@ export function BadgesAdmin() {
                   <td className="border px-2 py-1">{e.completedLessons} / {e.totalLessons}</td>
                   <td className="border px-2 py-1">{e.fusionPassed ?? 0}</td>
                   <td className="border px-2 py-1">{e.machiningPassed ?? 0}</td>
+                  <td className="border px-2 py-1">{e.electricalPassed ?? 0}</td>
+                  <td className="border px-2 py-1">{e.competitionPassed ?? 0}</td>
+                  <td className="border px-2 py-1">{e.outreachPassed ?? 0}</td>
                   <td className="border px-2 py-1">{e.ojAc}</td>
                   <td className="border px-2 py-1">{e.attendanceDays}</td>
                   <td className="border px-2 py-1">

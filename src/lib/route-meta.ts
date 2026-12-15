@@ -12,9 +12,12 @@ const EXACT_TITLES: Record<string, string> = {
   "/dashboard": `隊員首頁${PLATFORM_SUFFIX}`,
   "/announcements": `站內公告${PLATFORM_SUFFIX}`,
   "/notifications": `訊息匣${PLATFORM_SUFFIX}`,
-  "/learn": `三主線入口${PLATFORM_SUFFIX}`,
+  "/learn": `技能主線入口${PLATFORM_SUFFIX}`,
   "/learn/fusion": `繪圖主線（Fusion）${PLATFORM_SUFFIX}`,
   "/learn/machining": `加工主線${PLATFORM_SUFFIX}`,
+  "/learn/electrical": `配電與氣動主線${PLATFORM_SUFFIX}`,
+  "/learn/competition": `比賽實務主線${PLATFORM_SUFFIX}`,
+  "/learn/outreach": `公關行政主線${PLATFORM_SUFFIX}`,
   "/learn/assignments": `課程作業${PLATFORM_SUFFIX}`,
   "/ai": `AI 除錯${PLATFORM_SUFFIX}`,
   "/oj": `線上判題${PLATFORM_SUFFIX}`,
@@ -27,7 +30,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/brainstorming": `集思廣益${PLATFORM_SUFFIX}`,
   "/assignments": `作業${PLATFORM_SUFFIX}`,
   "/admin": `帳號管理${PLATFORM_SUFFIX}`,
-  "/admin/tracks": `三主線管理${PLATFORM_SUFFIX}`,
+  "/admin/tracks": `技能主線管理${PLATFORM_SUFFIX}`,
   "/admin/teaching": `教學管理${PLATFORM_SUFFIX}`,
   "/admin/public-profiles": `公開資料管理${PLATFORM_SUFFIX}`,
   "/admin/site-content": `官網內容管理${PLATFORM_SUFFIX}`,
@@ -38,7 +41,7 @@ export function titleForPath(pathname: string): string {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const exact = EXACT_TITLES[path];
   if (exact) return exact;
-  if (/^\/learn\/(fusion|machining)\/[^/]+$/.test(path)) {
+  if (/^\/learn\/(fusion|machining|electrical|competition|outreach)\/[^/]+$/.test(path)) {
     return `主線課程${PLATFORM_SUFFIX}`;
   }
   if (/^\/learn\/[^/]+$/.test(path)) return `程式主線課程${PLATFORM_SUFFIX}`;

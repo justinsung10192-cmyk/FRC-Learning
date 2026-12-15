@@ -47,7 +47,7 @@ export interface MyTracksProgress {
   programming: { completedLessons: number; totalLessons: number } | null;
 }
 
-/** GET /api/tracks/progress — 自己三主線進度。 */
+/** GET /api/tracks/progress — 自己技能主線進度。 */
 export async function fetchMyTracksProgress(): Promise<MyTracksProgress> {
   const data = await apiGet<{
     records?: unknown;
@@ -143,7 +143,7 @@ export async function reviewSignoff(
   return normalizeSignoff(data.submission);
 }
 
-/** GET /api/admin/tracks-overview — 全班三主線進度（moderator）。 */
+/** GET /api/admin/tracks-overview — 全班技能主線進度（moderator）。 */
 export async function fetchTracksOverview(): Promise<{
   members: TrackOverviewMember[];
   pendingSignoffs: number;

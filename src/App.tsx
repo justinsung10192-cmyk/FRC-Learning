@@ -78,6 +78,9 @@ const App = () => (
                 <Route path="/learn" element={<LearnIndex />} />
                 <Route path="/learn/fusion" element={<TrackIndex track="fusion" />} />
                 <Route path="/learn/machining" element={<TrackIndex track="machining" />} />
+                <Route path="/learn/electrical" element={<TrackIndex track="electrical" />} />
+                <Route path="/learn/competition" element={<TrackIndex track="competition" />} />
+                <Route path="/learn/outreach" element={<TrackIndex track="outreach" />} />
                 <Route path="/learn/:track/:lessonId" element={<TrackLessonPage />} />
                 <Route path="/learn/:lessonId" element={<LessonPage />} />
                 <Route path="/learn/assignments" element={<LearnAssignments />} />
@@ -92,7 +95,7 @@ const App = () => (
                 <Route path="/whiteboards" element={<Whiteboards />} />
                 <Route path="/brainstorming" element={<Brainstorming />} />
                 <Route path="/assignments" element={<Assignments />} />
-                {/* 簽核審核/三主線總覽限 moderator（admin/officer），頁面內檢查 canModerate，
+                {/* 簽核審核/技能主線總覽限 moderator（admin/officer），頁面內檢查 canModerate，
                     後端 requireModerator 再驗一次；不放在 adminOnly 底下，幹部才進得來。 */}
                 <Route path="/admin/tracks" element={<TracksAdminPage />} />
                 {/* 教學管理限 moderator（幹部可進；賽季/帳號/環境設定分頁在頁面內限管理員） */}

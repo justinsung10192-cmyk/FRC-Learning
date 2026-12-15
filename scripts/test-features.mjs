@@ -156,7 +156,7 @@ console.log("\n== 排行榜與徽章 ==");
     b.badges.includes("stage-foundation") && b.badges.includes("lessons-5") &&
     b.badges.includes("oj-1") && !b.badges.includes("perfect-attendance") &&
     !b.badges.includes("stage-drivetrain"));
-  check("badgeDefs 齊全（5 階段+4 課程+4 OJ+4 出席+全勤+繪圖3+加工3=24）", r.data.badgeDefs.length === 24,
+  check("badgeDefs 齊全（5 階段+4 課程+4 OJ+4 出席+全勤+五技能主線各3=33）", r.data.badgeDefs.length === 33,
     `n=${r.data.badgeDefs.length}`);
   check("totalActivityDays=5", r.data.totalActivityDays === 5);
 }

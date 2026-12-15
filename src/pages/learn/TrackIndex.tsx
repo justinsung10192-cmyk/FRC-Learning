@@ -88,7 +88,7 @@ export default function TrackIndex({ track }: { track: TrackId }) {
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div className="space-y-2">
         <Link to="/learn" className="text-sm text-blue-600 underline">
-          ← 三主線入口
+          ← 技能主線入口
         </Link>
         <h1 className="text-2xl font-bold">
           {meta.icon} {meta.label}
@@ -96,9 +96,15 @@ export default function TrackIndex({ track }: { track: TrackId }) {
         <p className="text-sm text-muted-foreground">{meta.description}</p>
         <p className="text-sm text-muted-foreground">
           驗收方式誠實標示：概念模擬（瀏覽器互動判定）／幾何驗證（STL 包絡尺寸與體積）／
-          幹部簽核（上傳後人工核准）。真 Fusion 與真機台無法在瀏覽器跑，不假裝。
+          幹部簽核（上傳後人工核准）。真 Fusion、真機台、真配電與真駕駛無法在瀏覽器取代，不假裝。
         </p>
       </div>
+
+      {track === "machining" && (
+        <p className="rounded-xl border border-blue-300 bg-blue-50 p-3 text-sm dark:bg-blue-950">
+          本課程僅教原理，不含機具操作；實際操作依隊內訓練與指導。
+        </p>
+      )}
 
       {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
       {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">進度載入中…</p>}
@@ -116,10 +122,10 @@ export default function TrackIndex({ track }: { track: TrackId }) {
             style={{ width: `${completion.pct}%` }}
           />
         </div>
-        {track === "machining" && !safetyPassed && safety && (
+        {(track === "machining" || track === "electrical") && !safetyPassed && safety && (
           <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm dark:bg-red-950">
             🔒 安全第一課尚未通過，後續課程驗收鎖定中。先完成第 {safety.number} 課「{safety.title}」
-            （測驗全對＋危害辨識模擬）。
+            （測驗全對＋安全模擬）。
           </p>
         )}
         {continueLesson ? (
@@ -145,7 +151,6 @@ export default function TrackIndex({ track }: { track: TrackId }) {
         搜尋本主線課程（標題/關鍵字）
         <input
           type="search"
-          autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="例如：草圖、干涉、攻牙、量測"

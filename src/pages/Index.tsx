@@ -22,7 +22,7 @@ import { formatDate } from "@/lib/format";
 import type { Meeting } from "@/lib/types";
 
 const QUICK_LINKS = [
-  { to: "/learn", title: "三主線入口", desc: "程式／繪圖／加工", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+  { to: "/learn", title: "技能主線入口", desc: "六條技能主線", icon: GraduationCap, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
   { to: "/learn#programming-track", title: "程式主線", desc: "組裝機器人程式", icon: Bot, className: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
   { to: "/learn/fusion", title: "繪圖主線", desc: "Fusion 建模設計", icon: DraftingCompass, className: "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300" },
   { to: "/learn/machining", title: "加工主線", desc: "加工與安全實作", icon: Wrench, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },

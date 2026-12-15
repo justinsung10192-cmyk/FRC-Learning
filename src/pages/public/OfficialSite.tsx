@@ -20,7 +20,7 @@ import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/publ
 import { countdownParts } from "@/lib/season";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
-import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
+import { NewWindowHint, isExternalHref } from "@/components/external-link";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
 const FB_URL = "https://www.facebook.com/FRC7526";
@@ -38,7 +38,7 @@ const clamp = (v: unknown, min: number, max: number, fallback: number) => {
 };
 /** 外部連結屬性：只有 http(s) 才開新分頁，錨點/mailto 不加。 */
 const extProps = (href: string) =>
-  isExternalHref(href) ? { target: "_blank", rel: EXTERNAL_REL } as const : {};
+  /^https:/i.test(href) ? { target: "_blank", rel: "noopener noreferrer" } as const : {};
 /** 外部連結才附「另開新視窗」sr-only 提示（與 extProps 同條件）。 */
 const extHint = (href: string, lang: Lang) =>
   isExternalHref(href) ? <NewWindowHint en={lang === "en"} /> : null;
@@ -366,8 +366,8 @@ function content(lang: Lang) {
     skillsLabel: L(lang, "會學到的技能", "Skills you will learn"),
     fitLabel: L(lang, "適合對象", "Who it suits"),
     skillTitle: L(lang, "技能樹：從入門到賽季實戰", "Skill Tree: From Basics to the Field"),
-    skillDesc: L(lang, "教學平台三主線（程式、繪圖、加工）配合 SOP 文件與學長姐帶練進行知識傳承，新成員沿著三個階段逐步成長。",
-      "The three learning tracks — programming, CAD, and machining — are passed down through SOP documents and senior-led practice, in three stages."),
+    skillDesc: L(lang, "教學平台技能主線（程式、繪圖、加工）配合 SOP 文件與學長姐帶練進行知識傳承，新成員沿著三個階段逐步成長。",
+      "The six learning tracks — programming, CAD, machining, electrical & pneumatics, competition practice, and outreach/administration — are passed down through SOP documents and senior-led practice, in three stages."),
     skillStages: [
       { stage: "LV.1", title: L(lang, "入門", "Foundations"),
         points: [L(lang, "基礎課程與工具安全", "Core lessons & tool safety"), L(lang, "跟著學長姐實作練習", "Guided hands-on practice"), L(lang, "認識賽制與隊伍分工", "Game format & team roles")] },
@@ -492,7 +492,7 @@ function content(lang: Lang) {
     faqTitle: L(lang, "常見問題", "FAQ"),
     faqs: [
       { q: L(lang, "沒有基礎可以加入嗎？", "Can I join with no experience?"),
-        a: L(lang, "可以。教學平台有程式、繪圖、加工三主線課程，學長姐也會帶練，從基礎學起，並以 SOP 文件輔助傳承。",
+        a: L(lang, "可以。教學平台有程式、繪圖、加工技能主線課程，學長姐也會帶練，從基礎學起，並以 SOP 文件輔助傳承。",
           "Yes. Our learning platform has programming, CAD, and machining tracks, and senior members mentor newcomers from the basics up, supported by SOP documents.") },
       { q: L(lang, "機器人用什麼程式語言？", "What programming language does the robot use?"),
         a: L(lang, "機器人程式使用 Java，教學平台的程式主線也是 Java，從基礎邏輯一路練到 WPILib 概念；沒有基礎也能從平台課程開始學。",
@@ -513,7 +513,7 @@ function content(lang: Lang) {
         a: L(lang, "寫信到 frc7526@gmail.com，或透過 Instagram 私訊 @kskgfrc_7526、Facebook 粉專聯繫我們。不論經費、物資或技術指導，我們都非常感謝。",
           "Email frc7526@gmail.com, or message @kskgfrc_7526 on Instagram or our Facebook page. Financial, material, or technical support is all deeply appreciated.") },
       { q: L(lang, "隊員平台是什麼？外人可以進去嗎？", "What is the member platform? Can the public access it?"),
-        a: L(lang, "隊員平台整合程式、繪圖、加工三主線教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
+        a: L(lang, "隊員平台整合程式、繪圖、加工技能主線教學、線上判題與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
           "The member platform hosts our programming courses, online judge, and team management for members only; new accounts require a team join key. All public information is on this site.") },
     ],
     visitorTitle: L(lang, "你想從哪裡開始？", "Where Would You Like to Start?"),
@@ -1331,7 +1331,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
             aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
             {cms.logoData
-              ? <img src={cms.logoData} alt="" width={40} height={40} loading="eager" decoding="async" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
+              ? <img src={cms.logoData} alt="" width={40} height={40} decoding="async" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
               : (
                 <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
                   <Bot className="h-6 w-6" />
@@ -1346,7 +1346,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             aria-label={L(lang, "官網導覽", "Official site navigation")}>
             {t.nav.map((item, i) => (
               <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
-                aria-current={activeNav === item.href ? "location" : undefined}
+                aria-current={activeNav === item.href ? "true" : undefined}
                 className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
                 {item.label}{extHint(item.href, lang)}
               </a>
@@ -1399,7 +1399,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <div className="grid gap-1">
               {t.nav.map((item, i) => (
                 <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)} onClick={() => setMenuOpen(false)}
-                  aria-current={activeNav === item.href ? "location" : undefined}
+                  aria-current={activeNav === item.href ? "true" : undefined}
                   className={`flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : ""}`}>{item.label}{extHint(item.href, lang)}</a>
               ))}
               {!profile && (

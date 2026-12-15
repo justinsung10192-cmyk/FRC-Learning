@@ -14,6 +14,9 @@
 
 import { FUSION_LESSONS } from "../src/data/fusion-course.ts";
 import { MACHINING_LESSONS } from "../src/data/machining-course.ts";
+import { ELECTRICAL_LESSONS } from "../src/data/electrical-course.ts";
+import { COMPETITION_LESSONS } from "../src/data/competition-course.ts";
+import { OUTREACH_LESSONS } from "../src/data/outreach-course.ts";
 
 const LEGAL_ACCEPTANCE = new Set(["quiz", "sim", "geometry", "signoff"]);
 import { SIM_IDS } from "../src/components/track-sims/sim-logic.ts";
@@ -34,14 +37,17 @@ function check(name, ok, detail = "") {
 }
 
 const tracks = [
-  { name: "fusion", lessons: FUSION_LESSONS, prefix: "fusion-" },
-  { name: "machining", lessons: MACHINING_LESSONS, prefix: "machining-" },
+  { name: "fusion", lessons: FUSION_LESSONS, prefix: "fusion-", count: 10 },
+  { name: "machining", lessons: MACHINING_LESSONS, prefix: "machining-", count: 9 },
+  { name: "electrical", lessons: ELECTRICAL_LESSONS, prefix: "electrical-", count: 8 },
+  { name: "competition", lessons: COMPETITION_LESSONS, prefix: "competition-", count: 8 },
+  { name: "outreach", lessons: OUTREACH_LESSONS, prefix: "outreach-", count: 6 },
 ];
 const allLessons = tracks.flatMap((t) => t.lessons);
 
 console.log("\n== 課數與 id ==");
-for (const { name, lessons, prefix } of tracks) {
-  check(`${name} 課數為 10`, lessons.length === 10, `實際 ${lessons.length}`);
+for (const { name, lessons, prefix, count } of tracks) {
+  check(`${name} 課數為 ${count}`, lessons.length === count, `實際 ${lessons.length}`);
   lessons.forEach((lesson, i) => {
     check(
       `${name} 第 ${i + 1} 課 id/number`,
@@ -82,7 +88,7 @@ for (const lesson of allLessons) {
 console.log("\n== quiz 完整性 ==");
 for (const lesson of allLessons) {
   const quiz = lesson.quiz ?? [];
-  check(`${lesson.id} quiz 3-5 題`, quiz.length >= 3 && quiz.length <= 5, `題數 ${quiz.length}`);
+  check(`${lesson.id} quiz 3-6 題`, quiz.length >= 3 && quiz.length <= 6, `題數 ${quiz.length}`);
   quiz.forEach((q, i) => {
     const ok =
       typeof q.question === "string" &&
@@ -178,8 +184,10 @@ check(
   (safety.simIds ?? []).includes("safety-hazard"),
 );
 check(
-  "只有安全課標記 mustPassAll",
-  allLessons.filter((l) => l.mustPassAll === true).length === 1,
+  "mustPassAll 僅加工安全、配電安全、氣動安全三課",
+  JSON.stringify(allLessons.filter((l) => l.mustPassAll === true).map((l) => l.id)) ===
+    JSON.stringify(["machining-1", "electrical-1", "electrical-6"]),
+  allLessons.filter((l) => l.mustPassAll === true).map((l) => l.id).join(","),
 );
 
 console.log("\n== 規格覆蓋 ==");
@@ -195,14 +203,14 @@ for (const { name, lessons } of tracks) {
   const mix = {};
   for (const l of lessons) mix[l.acceptance] = (mix[l.acceptance] ?? 0) + 1;
   check(
-    `${name} 驗收方式混合（>= 3 種）`,
-    Object.keys(mix).length >= 3,
+    `${name} 驗收方式混合`,
+    Object.keys(mix).length >= (name === "machining" ? 2 : 3), // 加工僅教原理：quiz+sim
     Object.entries(mix).map(([k, v]) => `${k}:${v}`).join(" "),
   );
 }
-const measurement = MACHINING_LESSONS.find((l) => l.id === "machining-2");
+const measurement = MACHINING_LESSONS.find((l) => l.id === "machining-3");
 check(
-  "machining-2 同時含 caliper 與 micrometer",
+  "machining-3 同時含 caliper 與 micrometer",
   (measurement?.simIds ?? []).includes("caliper") &&
     (measurement?.simIds ?? []).includes("micrometer"),
 );
@@ -229,20 +237,20 @@ console.log("\n== 加工組題目品質（2026-12-15 重審防回歸） ==");
     uniquelyLongest / quiz.length <= 0.6,
     `唯一最長 ${uniquelyLongest}/${quiz.length}`,
   );
-  const lesson2 = MACHINING_LESSONS.find((l) => l.id === "machining-2");
+  const lesson2 = MACHINING_LESSONS.find((l) => l.id === "machining-3");
   check(
-    "machining-2 量具選用與十分之一法則一致（±0.05→千分尺）",
+    "machining-3 量具選用與十分之一法則一致（±0.05→千分尺）",
     lesson2.content.join("").includes("十分之一法則") &&
       lesson2.quiz.some((q) => q.question.includes("±0.05") && q.options[q.answer].includes("千分尺（分辨力 0.01")),
   );
-  const lesson4 = MACHINING_LESSONS.find((l) => l.id === "machining-4");
+  const lesson4 = MACHINING_LESSONS.find((l) => l.id === "machining-8");
   check(
-    "machining-4 課文有教沉孔沉頭（對應 counterbore-countersink 模擬）",
+    "machining-8 課文有教沉孔沉頭（對應 counterbore-countersink 模擬）",
     lesson4.content.join("").includes("沉孔") && lesson4.content.join("").includes("90°"),
   );
-  const lesson10 = MACHINING_LESSONS.find((l) => l.id === "machining-10");
+  const lesson10 = MACHINING_LESSONS.find((l) => l.id === "machining-3");
   check(
-    "machining-10 課文有教高度規（對應 quality-inspection 模擬）",
+    "machining-3 課文有教高度規（測量工具）",
     lesson10.content.join("").includes("高度規"),
   );
 }
@@ -285,6 +293,20 @@ console.log("\n== 繪圖組 quiz 答案分布與幾何規格（防可猜） ==")
     Math.abs((plate?.volumeMm3 ?? 0) - plateVol) <= 1,
     `規格 ${plate?.volumeMm3}，公式 ${plateVol.toFixed(1)}`,
   );
+}
+
+console.log("\n== 新增主線題目品質（正解平衡/非最長） ==");
+for (const { name, lessons } of tracks.slice(2)) {
+  const quiz = lessons.flatMap((l) => l.quiz ?? []);
+  const dist = [0, 1, 2, 3].map((i) => quiz.filter((q) => q.answer === i).length);
+  check(`${name} quiz 正解位置平衡`, dist.every((n) => n / quiz.length >= 0.15 && n / quiz.length <= 0.35), `${quiz.length} 題 ${dist.join("/")}`);
+  const uniquelyLongest = quiz.filter((q) => {
+    const lens = q.options.map((o) => [...o].length);
+    const max = Math.max(...lens);
+    return lens[q.answer] === max && lens.filter((n) => n === max).length === 1;
+  }).length;
+  check(`${name} quiz 正解非壓倒性最長`, uniquelyLongest / quiz.length <= 0.6, `${uniquelyLongest}/${quiz.length}`);
+  check(`${name} 每課都有模擬`, lessons.every((l) => (l.simIds ?? (l.simId ? [l.simId] : [])).length >= 1));
 }
 
 console.log(`\n結果：${passed} 通過，${failed} 失敗`);

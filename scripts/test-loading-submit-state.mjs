@@ -112,13 +112,8 @@ check("官網首屏 logo 不 lazy（eager 預設）、有固定尺寸",
   /cms\.logoData[\s\S]{0,200}width=\{40\} height=\{40\}/.test(official)
   && !/cms\.logoData[\s\S]{0,200}loading="lazy"/.test(official));
 check("官網非首屏圖 lazy", (official.match(/loading="lazy"/g) || []).length >= 5);
-// 2026-12-15 20:18 輪精緻化：官網仍無 fetchPriority（首屏無真圖、logo 為 CMS 資料）；
-// 僅使用者主動開啟的對話框主圖（作業放大/預覽、課程圖片）fetchPriority="high"，細節見 test-image-loading。
-check("官網無 fetchPriority 硬加（首屏無真圖、logo 為 CMS 資料）",
-  !official.includes("fetchPriority"));
-check("fetchPriority 僅對話框主圖 high（共 3 處）",
-  all.reduce((n, [, s]) => n + (s.match(/fetchPriority="high"/g) || []).length, 0) === 3
-  && !all.some(([, s]) => s.includes('fetchPriority="low"')));
+check("全站無 fetchPriority 硬加（首屏無真圖、logo 為 CMS 資料）",
+  !all.some(([, s]) => s.includes("fetchPriority")));
 
 console.log("\n== 文案/驗證未動（抽查）==");
 check("登入驗證文案不變", read("src/pages/Account.tsx").includes('throw new Error("請輸入姓名")'));

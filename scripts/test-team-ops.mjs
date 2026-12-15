@@ -202,7 +202,7 @@ check("改密碼收到安全通知",
 
 console.log("\n== 簽核/回饋/推播同步進訊息匣 ==");
 const signoff = await call("POST", "/api/tracks/signoff",
-  { track: "machining", lessonId: "machining-3", content: "完成加工" }, stu.token);
+  { track: "fusion", lessonId: "fusion-8", content: "完成加工" }, stu.token);
 check("學員提交簽核", signoff.status === 201 || signoff.status === 200);
 const officerInbox2 = await call("GET", "/api/notifications", undefined, officer.token);
 check("幹部訊息匣收到簽核提交通知",

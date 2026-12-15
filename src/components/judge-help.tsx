@@ -227,7 +227,7 @@ export function SolutionUnlock({
           </span>
         )}
         {!solution && (
-          <button type="button"
+          <button
             onClick={load}
             disabled={loading || !unlocked}
             aria-busy={loading}

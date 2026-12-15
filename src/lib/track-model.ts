@@ -4,7 +4,8 @@
 // 在此正規化，前端其餘部分只看正規化後的形狀。本檔不 import 任何瀏覽器或
 // API 模組，方便 scripts/test-track-sims.mjs 直接以 node 測試。
 
-export type TrackId = "fusion" | "machining";
+export const TRACK_IDS = ["fusion", "machining", "electrical", "competition", "outreach"] as const;
+export type TrackId = (typeof TRACK_IDS)[number];
 export type AcceptanceKind = "quiz" | "sim" | "geometry" | "signoff";
 export type ProgressStatus = "passed" | "attempted";
 export type SignoffStatus = "pending" | "approved" | "rejected";
@@ -27,6 +28,13 @@ export interface GeometrySpec {
   note?: string;
 }
 
+export interface TrackLessonVideo {
+  /** 影片檔 URL（AI 生成示範影片） */
+  src: string;
+  title: string;
+  poster?: string;
+}
+
 export interface TrackLesson {
   id: string;
   number: number;
@@ -44,6 +52,8 @@ export interface TrackLesson {
   /** true 時 quiz 必須全對才通過（加工安全課）。 */
   mustPassAll?: boolean;
   geometrySpec?: GeometrySpec;
+  /** AI 生成示範影片清單（課程頁內容區渲染，preload="none" 懶載入） */
+  videos?: TrackLessonVideo[];
 }
 
 /** 課程需要通過的模擬器清單（simIds 優先，否則 simId）。 */
@@ -90,6 +100,12 @@ export interface TrackOverviewMember {
   fusionTotal: number | null;
   machiningPassed: number;
   machiningTotal: number | null;
+  electricalPassed: number;
+  electricalTotal: number | null;
+  competitionPassed: number;
+  competitionTotal: number | null;
+  outreachPassed: number;
+  outreachTotal: number | null;
   pendingSignoffs: number | null;
 }
 
@@ -113,6 +129,30 @@ export const TRACK_META: Record<
       "安全第一：第一課安全測驗必須全對才能進後續課程。量測、手工具、鑽孔攻牙、切割、車床、銑床、材料與品質檢查，實作課由幹部簽核。",
     icon: "🛠️",
   },
+  electrical: {
+    id: "electrical",
+    label: "配電與氣動主線",
+    shortLabel: "配電",
+    description:
+      "控制系統、電源分配、CAN、感測器與氣動安全；第一課電氣安全必過，壓接與故障排除由幹部實作簽核。",
+    icon: "⚡",
+  },
+  competition: {
+    id: "competition",
+    label: "比賽實務主線",
+    shortLabel: "比賽",
+    description:
+      "規則判讀、檢錄、Drive Team、Pit、Scouting、策略與聯盟選擇；真駕駛與現場演練仍須實地簽核。",
+    icon: "🏁",
+  },
+  outreach: {
+    id: "outreach",
+    label: "公關行政主線",
+    shortLabel: "公關",
+    description:
+      "專案運作、贊助關係、媒體授權、推廣成效、獎項證據與活動物流，對應公關行政組培訓。",
+    icon: "📣",
+  },
 };
 
 export const ACCEPTANCE_LABEL: Record<AcceptanceKind, string> = {
@@ -129,7 +169,7 @@ export const SIGNOFF_STATUS_LABEL: Record<SignoffStatus, string> = {
 };
 
 export function isTrackId(value: unknown): value is TrackId {
-  return value === "fusion" || value === "machining";
+  return typeof value === "string" && (TRACK_IDS as readonly string[]).includes(value);
 }
 
 // ---------- 後端回應正規化（容錯 camelCase / snake_case / 包裝 key） ----------
@@ -257,7 +297,7 @@ function trackCounts(
 }
 
 /**
- * 全班三主線總覽正規化。支援兩種後端形狀：
+ * 全班技能主線總覽正規化。支援兩種後端形狀：
  * 1) 每位學員一列，含各主線完成數（fusionPassed / fusion:{passed,total} 等）。
  * 2) 扁平進度列（profile_id + track + lesson_id + status），前端自行彙總。
  */
@@ -288,14 +328,19 @@ export function normalizeOverview(data: unknown): TrackOverviewMember[] {
           fusionTotal: null,
           machiningPassed: 0,
           machiningTotal: null,
+          electricalPassed: 0,
+          electricalTotal: null,
+          competitionPassed: 0,
+          competitionTotal: null,
+          outreachPassed: 0,
+          outreachTotal: null,
           pendingSignoffs: null,
         };
         byProfile.set(key, member);
       }
       const progress = normalizeProgressRow(row);
       if (progress?.status === "passed") {
-        if (progress.track === "fusion") member.fusionPassed += 1;
-        else member.machiningPassed += 1;
+        member[`${progress.track}Passed`] += 1;
       }
     }
     return [...byProfile.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
@@ -308,6 +353,9 @@ export function normalizeOverview(data: unknown): TrackOverviewMember[] {
       if (!name) return null;
       const fusion = trackCounts(r, "fusion");
       const machining = trackCounts(r, "machining");
+      const electrical = trackCounts(r, "electrical");
+      const competition = trackCounts(r, "competition");
+      const outreach = trackCounts(r, "outreach");
       const programmingNested = asRecord(pick(r, ["programming", "robot"]));
       return {
         profileId: pickString(r, ["profileId", "profile_id", "id"]),
@@ -331,6 +379,12 @@ export function normalizeOverview(data: unknown): TrackOverviewMember[] {
         fusionTotal: fusion.total,
         machiningPassed: machining.passed,
         machiningTotal: machining.total,
+        electricalPassed: electrical.passed,
+        electricalTotal: electrical.total,
+        competitionPassed: competition.passed,
+        competitionTotal: competition.total,
+        outreachPassed: outreach.passed,
+        outreachTotal: outreach.total,
         pendingSignoffs: pickNumber(r, ["pendingSignoffs", "pending_signoffs", "pendingCount"]),
       };
     })
@@ -362,20 +416,20 @@ export function progressByLesson(
   return map;
 }
 
-/** 加工安全課 = machining 第一課（number 最小者）。 */
+/** 安全門檻課 = machining/electrical 第一課（number 最小者）。 */
 export function safetyLesson(lessons: TrackLesson[]): TrackLesson | null {
   if (lessons.length === 0) return null;
   return [...lessons].sort((a, b) => a.number - b.number)[0];
 }
 
 export function isSafetyLesson(track: TrackId, lesson: TrackLesson, lessons: TrackLesson[]): boolean {
-  if (track !== "machining") return false;
+  if (track !== "machining" && track !== "electrical") return false;
   const first = safetyLesson(lessons);
   return first !== null && first.id === lesson.id;
 }
 
 /**
- * 鎖定規則（TRACKS_SPEC）：加工安全第一課必過（測驗全對）才能進後續課。
+ * 鎖定規則：加工/配電安全第一課必過（測驗全對）才能進後續課。
  * 其餘課程不強制順序（建議照順序學），避免把已會的學員擋在門外。
  */
 export function isLessonLocked(
@@ -384,7 +438,7 @@ export function isLessonLocked(
   lessons: TrackLesson[],
   passedIds: Set<string>,
 ): boolean {
-  if (track !== "machining") return false;
+  if (track !== "machining" && track !== "electrical") return false;
   const first = safetyLesson(lessons);
   if (!first || first.id === lesson.id) return false;
   return !passedIds.has(first.id);

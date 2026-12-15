@@ -1,5 +1,5 @@
-// 課程總覽（三主線入口，2026-12-14 擴充）：程式（實戰主線 20 課）/ 繪圖
-// （Fusion）/ 加工 三張入口卡與各自進度，下方保留程式主線「我的機器人」
+// 課程總覽（技能主線入口）：程式（實戰主線 20 課）/ 繪圖
+// （Fusion）/ 加工 / 配電氣動 / 比賽實務 / 公關行政 入口卡與各自進度，下方保留程式主線「我的機器人」
 // 累積進度與 5 階段 20 課卡片。程式進度以 robot-code 驗收紀錄為準，
 // 繪圖/加工進度以 /api/tracks/progress 為準。
 import { useEffect, useMemo, useState } from "react";
@@ -13,7 +13,7 @@ import { CertificateCard, TrackCertificateCard } from "../../components/certific
 import { LoadError } from "../../components/page-header";
 import { getTrackLessons } from "../../lib/track-courses";
 import { pickContinueLesson, searchLessons } from "../../lib/teaching";
-import { isLessonLocked } from "../../lib/track-model";
+import { TRACK_IDS, isLessonLocked } from "../../lib/track-model";
 import {
   ACCEPTANCE_LABEL,
   TRACK_META,
@@ -78,7 +78,7 @@ export default function LearnIndex() {
     LESSONS.find((l) => !isPassed(l.id)) ||
     null;
 
-  // 跨三主線「繼續上次」：各主線挑續學候選，優先最近有活動且未通過者。
+  // 跨技能主線「繼續上次」：各主線挑續學候選，優先最近有活動且未通過者。
   const continueAcross = (() => {
     type Entry = { href: string; label: string; reason: string; updatedAt: string };
     const entries: Entry[] = [];
@@ -100,7 +100,7 @@ export default function LearnIndex() {
         updatedAt: "",
       });
     }
-    for (const track of ["fusion", "machining"] as TrackId[]) {
+    for (const track of TRACK_IDS) {
       const lessons = getTrackLessons(track);
       const passed = passedLessonIds(trackProgress, track);
       const rows = new Map(
@@ -140,7 +140,7 @@ export default function LearnIndex() {
         keywords: `${l.taskIntro} ${l.content.join(" ")} ${l.details.map((d) => `${d.title} ${(d.items || []).join(" ")}`).join(" ")}`,
         passed: isPassed(l.id),
       })),
-      ...(["fusion", "machining"] as TrackId[]).flatMap((track) =>
+      ...TRACK_IDS.flatMap((track) =>
         getTrackLessons(track).map((l) => ({
           id: `${track}-${l.id}`,
           key: `${track}-${l.id}`,
@@ -209,7 +209,7 @@ export default function LearnIndex() {
     );
   };
 
-  // 繪圖/加工與程式同等呈現：各自完整課表卡片、進度與證書（非附屬入口）。
+  // 各技能主線與程式同等呈現：各自完整課表卡片、進度與證書（非附屬入口）。
   const trackDetailSection = (track: TrackId) => {
     const lessons = getTrackLessons(track);
     const passed = passedLessonIds(trackProgress, track);
@@ -262,17 +262,18 @@ export default function LearnIndex() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4">
       <div>
-        <h1 className="text-2xl font-bold">三主線學習入口</h1>
+        <h1 className="text-2xl font-bold">技能主線學習入口</h1>
         <p className="text-sm text-muted-foreground">
-          程式、繪圖（Fusion）、加工是同層級的三條主線，同站學習、進度/排行榜/徽章/證書同等計算，沒有哪一組是附屬。
-          繪圖與加工驗收以概念模擬、STL 幾何驗證與幹部簽核為主，加工安全第一課必過。
+          程式、繪圖（Fusion）、加工、配電與氣動、比賽實務、公關行政是同層級技能主線，
+          同站學習、進度/排行榜/徽章/證書同等計算，沒有哪一組是附屬。加工與配電安全第一課必過；
+          真機台、真配電、真駕駛與現場演練由幹部實作簽核，網站不假裝取代。
         </p>
       </div>
 
       {continueAcross.length > 0 && (
         <section className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50 p-4">
           <h2 className="text-lg font-bold">▶ 繼續上次</h2>
-          <div className="grid gap-2 md:grid-cols-3">
+          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
             {continueAcross.map((entry) => (
               <Link
                 key={entry.href}
@@ -289,10 +290,9 @@ export default function LearnIndex() {
 
       <section className="space-y-2">
         <label className="block text-sm font-medium">
-          搜尋三主線課程（標題、摘要、內容關鍵字；多個詞用空白分隔）
+          搜尋技能主線課程（標題、摘要、內容關鍵字；多個詞用空白分隔）
           <input
             type="search"
-            autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="例如：PID、草圖約束、攻牙、陀螺儀"
@@ -332,7 +332,7 @@ export default function LearnIndex() {
         )}
       </section>
 
-      <section className="grid gap-4 md:grid-cols-3" aria-label="三主線入口">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="技能主線入口">
         <article className="space-y-2 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">🤖 程式主線（實戰主線）</h2>
           <p className="text-sm text-muted-foreground">
@@ -359,8 +359,7 @@ export default function LearnIndex() {
             {doneCount > 0 ? "繼續" : "開始"}程式主線 ↓
           </a>
         </article>
-        {trackCard("fusion")}
-        {trackCard("machining")}
+        {TRACK_IDS.map((track) => trackCard(track))}
       </section>
 
       {!query.trim() && (<>
@@ -531,8 +530,7 @@ export default function LearnIndex() {
         );
       })}
 
-      {trackDetailSection("fusion")}
-      {trackDetailSection("machining")}
+      {TRACK_IDS.map((track) => trackDetailSection(track))}
       </>)}
     </div>
   );

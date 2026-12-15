@@ -1459,7 +1459,16 @@ const BADGE_DEFS = [
   { id: "fusion-10", label: "繪圖十課", icon: "🏗️", description: "完成繪圖（Fusion）主線 10 課" },
   { id: "machining-1", label: "加工起步", icon: "🔩", description: "完成加工主線 1 課" },
   { id: "machining-5", label: "加工進階", icon: "🛠️", description: "完成加工主線 5 課" },
-  { id: "machining-10", label: "加工十課", icon: "⚙️", description: "完成加工主線 10 課" },
+  { id: "machining-9", label: "加工完成", icon: "⚙️", description: "完成加工主線全部 9 課" },
+  { id: "electrical-1", label: "配電起步", icon: "⚡", description: "完成配電與氣動主線 1 課" },
+  { id: "electrical-4", label: "配電進階", icon: "🔌", description: "完成配電與氣動主線 4 課" },
+  { id: "electrical-8", label: "配電氣動完成", icon: "💨", description: "完成配電與氣動主線 8 課" },
+  { id: "competition-1", label: "比賽起步", icon: "🏁", description: "完成比賽實務主線 1 課" },
+  { id: "competition-4", label: "比賽進階", icon: "🧭", description: "完成比賽實務主線 4 課" },
+  { id: "competition-8", label: "比賽實務完成", icon: "🏆", description: "完成比賽實務主線 8 課" },
+  { id: "outreach-1", label: "公關起步", icon: "📣", description: "完成公關行政主線 1 課" },
+  { id: "outreach-3", label: "公關進階", icon: "🤝", description: "完成公關行政主線 3 課" },
+  { id: "outreach-6", label: "公關行政完成", icon: "🌟", description: "完成公關行政主線 6 課" },
 ];
 
 function computeBadges(stats, totalActivityDays) {
@@ -1472,14 +1481,17 @@ function computeBadges(stats, totalActivityDays) {
   for (const n of [5, 10, 20, 30]) if (stats.attendanceDays >= n) earned.add(`attend-${n}`);
   if (totalActivityDays >= 5 && stats.attendanceDays >= totalActivityDays) earned.add("perfect-attendance");
   for (const n of [1, 5, 10]) if ((stats.fusionPassed || 0) >= n) earned.add(`fusion-${n}`);
-  for (const n of [1, 5, 10]) if ((stats.machiningPassed || 0) >= n) earned.add(`machining-${n}`);
+  for (const n of [1, 5, 9]) if ((stats.machiningPassed || 0) >= n) earned.add(`machining-${n}`);
+  for (const n of [1, 4, 8]) if ((stats.electricalPassed || 0) >= n) earned.add(`electrical-${n}`);
+  for (const n of [1, 4, 8]) if ((stats.competitionPassed || 0) >= n) earned.add(`competition-${n}`);
+  for (const n of [1, 3, 6]) if ((stats.outreachPassed || 0) >= n) earned.add(`outreach-${n}`);
   return BADGE_DEFS.filter((b) => earned.has(b.id)).map((b) => b.id);
 }
 
 // 全員統計（排行榜/徽章共用）：只回姓名與統計，不含 email/學號/profileId。
-// 計分：綜合分 = 三主線完成課數×10 + 判題 AC 題數×5 + 出席天數×2（介面註明）；
+// 計分：綜合分 = 技能主線完成課數×10 + 判題 AC 題數×5 + 出席天數×2（介面註明）；
 // completedLessons 維持程式主線完成數（前端既有欄位），繪圖/加工另回
-// fusionPassed / machiningPassed 並同權重計入綜合分。
+// 各技能主線完成數並同權重計入綜合分。
 // 出席天數 = 台北日期 distinct 簽到天數；ojAc 只計 /oj 30 題（排除 lesson-/rb-）。
 let leaderboardCache = null; // { at, entries(with _pid), totalActivityDays }
 let ojStatsCache = null; // { at, rows } OJ 全班統計快取
@@ -1542,7 +1554,7 @@ async function computeLeaderboard(env, callerId) {
   for (const r of trackRows.results) {
     // 只計白名單內的真實課程，忽略歷史/異常的假 lesson_id 列。
     if (!isValidTrackLesson(r.track, r.lesson_id)) continue;
-    if (!trackBy.has(r.profile_id)) trackBy.set(r.profile_id, { fusion: 0, machining: 0 });
+    if (!trackBy.has(r.profile_id)) trackBy.set(r.profile_id, { fusion: 0, machining: 0, electrical: 0, competition: 0, outreach: 0 });
     trackBy.get(r.profile_id)[r.track] += 1;
   }
   const entries = profiles.results.map((p) => {
@@ -1550,18 +1562,21 @@ async function computeLeaderboard(env, callerId) {
     const completedLessons = passedLessonIds.size;
     const fusionPassed = trackBy.get(p.id)?.fusion || 0;
     const machiningPassed = trackBy.get(p.id)?.machining || 0;
+    const electricalPassed = trackBy.get(p.id)?.electrical || 0;
+    const competitionPassed = trackBy.get(p.id)?.competition || 0;
+    const outreachPassed = trackBy.get(p.id)?.outreach || 0;
     const ojAc = ojBy.get(p.id) || 0;
     const attendanceDays = attendBy.get(p.id)?.days || 0;
     const checkins = attendBy.get(p.id)?.checkins || 0;
-    const score = (completedLessons + fusionPassed + machiningPassed) * 10 + ojAc * 5 + attendanceDays * 2;
+    const score = (completedLessons + fusionPassed + machiningPassed + electricalPassed + competitionPassed + outreachPassed) * 10 + ojAc * 5 + attendanceDays * 2;
     const badges = computeBadges(
-      { passedLessonIds, completedLessons, ojAc, attendanceDays, fusionPassed, machiningPassed },
+      { passedLessonIds, completedLessons, ojAc, attendanceDays, fusionPassed, machiningPassed, electricalPassed, competitionPassed, outreachPassed },
       totalActivityDays);
     return {
       _pid: p.id,
       name: p.name, isMe: p.id === callerId,
       completedLessons, totalLessons: ROBOT_LESSON_IDS.length,
-      fusionPassed, machiningPassed,
+      fusionPassed, machiningPassed, electricalPassed, competitionPassed, outreachPassed,
       ojAc, attendanceDays, checkins, score, badges, badgeCount: badges.length,
     };
   });
@@ -1804,8 +1819,8 @@ async function attendanceReport(env, from, to, granularity) {
 // 核准時同步寫 track_progress passed。通知沿用既有管道：Web Push（sendPushToSubs，
 // 依 profile_id 篩訂閱）+ Discord 公告頻道（postDiscordAnnouncement）；
 // 通知任何失敗只記錄、不擋提交/審核主流程。
-const TRACKS = ["fusion", "machining"];
-const TRACK_LABELS = { fusion: "繪圖（Fusion）", machining: "加工" };
+const TRACKS = ["fusion", "machining", "electrical", "competition", "outreach"];
+const TRACK_LABELS = { fusion: "繪圖（Fusion）", machining: "加工", electrical: "配電與氣動", competition: "比賽實務", outreach: "公關行政" };
 const TRACK_LESSON_ID_MAX = 64;
 const TRACK_METRICS_MAX_CHARS = 4000;
 const SIGNOFF_CONTENT_MAX = 5000;
@@ -1816,23 +1831,32 @@ const SIGNOFF_COMMENT_MAX = 2000;
 // lessonId 白名單（2026-12-14 bug 修復）：只接受內容檔實際存在的 10+10 課。
 // 舊版只驗 "<track>-" 前綴，學員可用 API 灌入任意假課（fusion-xxx）刷
 // 排行榜分數/徽章並讓完成數超過總課數。課程增減時須同步此清單與
-// src/data/fusion-course.ts、src/data/machining-course.ts。
+// src/data/*-course.ts。
 const TRACK_LESSON_IDS = {
   fusion: Array.from({ length: 10 }, (_, i) => `fusion-${i + 1}`),
-  machining: Array.from({ length: 10 }, (_, i) => `machining-${i + 1}`),
+  machining: Array.from({ length: 9 }, (_, i) => `machining-${i + 1}`), // 2026-12-15 依指定順序重構為 9 課
+  electrical: Array.from({ length: 8 }, (_, i) => `electrical-${i + 1}`),
+  competition: Array.from({ length: 8 }, (_, i) => `competition-${i + 1}`),
+  outreach: Array.from({ length: 6 }, (_, i) => `outreach-${i + 1}`),
 };
 // 簽核課（acceptance="signoff"）：只能由幹部核准寫入 passed，
 // 學員不可用 PUT /api/tracks/progress passed=true 自行繞過簽核，
 // 也不可對非簽核課提交簽核。與內容檔 acceptance 欄位同步。
 const TRACK_SIGNOFF_LESSON_IDS = {
   fusion: ["fusion-8", "fusion-9"],
-  machining: ["machining-3", "machining-5", "machining-6", "machining-7", "machining-9", "machining-10"],
+  machining: [], // 加工主線僅教原理、無操作簽核（2026-12-15）
+  electrical: ["electrical-3", "electrical-8"],
+  competition: ["competition-4", "competition-8"],
+  outreach: ["outreach-2", "outreach-5"],
 };
 // 可提交簽核的課程 = 簽核課 + geometry 課的幹部簽核備援（fusion-4/5，
 // 前端 TrackLessonPage 在幾何判定爭議時提供備援表單）。
 const TRACK_SIGNOFF_ALLOWED_IDS = {
   fusion: [...TRACK_SIGNOFF_LESSON_IDS.fusion, "fusion-4", "fusion-5"],
   machining: [...TRACK_SIGNOFF_LESSON_IDS.machining],
+  electrical: [...TRACK_SIGNOFF_LESSON_IDS.electrical],
+  competition: [...TRACK_SIGNOFF_LESSON_IDS.competition],
+  outreach: [...TRACK_SIGNOFF_LESSON_IDS.outreach],
 };
 function isValidTrackLesson(track, lessonId) {
   return TRACKS.includes(track) &&
@@ -4488,11 +4512,11 @@ async function handleFetch(request, env) {
     }, 200, request);
   }
 
-  // ---- 繪圖（Fusion）/ 加工主線進度與幹部簽核（TRACKS_SPEC.md）----
+  // ---- 技能主線進度與幹部簽核 ----
   // 學員只能讀寫自己（caller.id 綁定，不接受傳入 profileId）；
-  // 待簽核清單/審核/三主線總覽限 admin 或 officer（requireModerator）。
+  // 待簽核清單/審核/技能主線總覽限 admin 或 officer（requireModerator）。
 
-  // 自己三主線進度：records 為 fusion/machining 逐課紀錄；
+  // 自己技能主線進度：records 為各主線逐課紀錄；
   // 程式主線只回彙總（逐課 code 紀錄走 GET /api/robot-code）。
   if (request.method === "GET" && path === "/api/tracks/progress") {
     const { caller, error } = await requireCaller(request, env);
@@ -4748,7 +4772,7 @@ async function handleFetch(request, env) {
     }, 200, request);
   }
 
-  // 全班三主線總覽（moderator）：程式（robot_code）+ 繪圖/加工（track_progress）
+  // 全班技能主線總覽（moderator）：程式（robot_code）+ 其他技能主線（track_progress）
   // 完成數與逐課 id、待簽核數、最後活動。名單慣例同 robot-overview（全部帳號）。
   if (request.method === "GET" && path === "/api/admin/tracks-overview") {
     const { error } = await requireModerator(request, env);
@@ -4808,6 +4832,9 @@ async function handleFetch(request, env) {
         },
         fusion: trackSummary.fusion,
         machining: trackSummary.machining,
+        electrical: trackSummary.electrical,
+        competition: trackSummary.competition,
+        outreach: trackSummary.outreach,
         pendingSignoffs: pending,
         lastActivity,
       };
@@ -5018,7 +5045,7 @@ async function handleFetch(request, env) {
     return jsonResponse({
       ok: true, entries, me, totalActivityDays,
       badgeDefs: BADGE_DEFS,
-      scoring: "綜合分 = 三主線完成課數（程式+繪圖+加工）×10 + 判題 AC 題數×5 + 出席天數×2",
+      scoring: "綜合分 = 技能主線完成課數（程式+繪圖+加工+配電氣動+比賽實務+公關行政）×10 + 判題 AC 題數×5 + 出席天數×2",
     }, 200, request);
   }
 

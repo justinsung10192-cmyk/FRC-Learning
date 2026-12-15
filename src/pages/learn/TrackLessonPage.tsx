@@ -177,10 +177,10 @@ export default function TrackLessonPage() {
       <div className="mx-auto max-w-4xl space-y-4 p-4">
         <h1 className="text-2xl font-bold">找不到這堂課</h1>
         <p className="text-sm text-muted-foreground">
-          主線限繪圖（fusion）/ 加工（machining），課程 id 須存在於課表中。
+          主線或課程 id 不存在於課表中。
         </p>
         <Link to="/learn" className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-          回到三主線入口
+          回到技能主線入口
         </Link>
       </div>
     );
@@ -409,7 +409,7 @@ export default function TrackLessonPage() {
           )}
           {isSafety && (
             <span className="rounded-full bg-red-100 px-2 py-0.5 font-bold text-red-800">
-              安全必過課：測驗全對＋危害辨識都過才能進後續課程
+              安全必過課：測驗全對＋安全模擬都過才能進後續課程
             </span>
           )}
         </div>
@@ -449,6 +449,31 @@ export default function TrackLessonPage() {
             {paragraph}
           </p>
         ))}
+        {lesson.videos && lesson.videos.length > 0 && (
+          <div className="space-y-4 pt-2">
+            {lesson.videos.map((video) => (
+              <figure key={video.src} className="space-y-2">
+                <figcaption className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  {video.title}
+                  <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800 dark:bg-violet-950 dark:text-violet-200">
+                    AI 生成示範影片
+                  </span>
+                </figcaption>
+                <video
+                  controls
+                  preload="none"
+                  playsInline
+                  poster={video.poster}
+                  src={video.src}
+                  className="h-auto w-full max-w-full rounded-xl border bg-black"
+                />
+                <p className="text-xs text-muted-foreground">
+                  本影片為 AI 生成示範，畫面與實際設備可能有差異；實際操作以幹部指導與隊內設備規定為準。
+                </p>
+              </figure>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50 p-4 dark:bg-blue-950">
@@ -501,7 +526,7 @@ export default function TrackLessonPage() {
           <div className="space-y-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
             <p className="font-bold">🔒 本課驗收已鎖定</p>
             <p>
-              加工安全第一課必須先通過（測驗全對＋危害辨識模擬），才能進行後續課程驗收。
+              本主線安全第一課必須先通過（測驗全對＋安全模擬），才能進行後續課程驗收。
               上方內容可以先預覽，但請先完成安全課。
             </p>
             {safety && (

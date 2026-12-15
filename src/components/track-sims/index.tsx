@@ -31,6 +31,14 @@ import {
   ProcessPlanningSim,
   QualityInspectionSim,
 } from "./machining-sims2";
+import { FormingProcessSim, UnitConversionSim } from "./machining-sims3";
+import {
+  AwardEvidenceSim, BreakerWireSim, CanChainSim, ConnectorCheckSim, CylinderForceSim,
+  DriveReviewSim, EventPlanSim, FaultTreeSim, ImpactMetricsSim, InspectionCheckSim,
+  MatchCallSim, MatchPlanSim, MediaCheckSim, PicklistSim, PitTriageSim,
+  PneumaticPressureSim, PowerPathSim, ProjectPlanSim, RuleTriageSim, ScoutDataSim,
+  SensorSignalSim, SponsorPitchSim,
+} from "./gap-sims";
 
 export const SIM_COMPONENTS: Record<SimId, ComponentType<SimProps>> = {
   caliper: CaliperSim,
@@ -59,6 +67,30 @@ export const SIM_COMPONENTS: Record<SimId, ComponentType<SimProps>> = {
   "milling-direction": MillingDirectionSim,
   "process-planning": ProcessPlanningSim,
   "quality-inspection": QualityInspectionSim,
+  "power-path": PowerPathSim,
+  "breaker-wire": BreakerWireSim,
+  "connector-check": ConnectorCheckSim,
+  "can-chain": CanChainSim,
+  "sensor-signal": SensorSignalSim,
+  "pneumatic-pressure": PneumaticPressureSim,
+  "cylinder-force": CylinderForceSim,
+  "fault-tree": FaultTreeSim,
+  "rule-triage": RuleTriageSim,
+  "inspection-check": InspectionCheckSim,
+  "match-call": MatchCallSim,
+  "pit-triage": PitTriageSim,
+  "scout-data": ScoutDataSim,
+  "match-plan": MatchPlanSim,
+  "picklist": PicklistSim,
+  "drive-review": DriveReviewSim,
+  "project-plan": ProjectPlanSim,
+  "sponsor-pitch": SponsorPitchSim,
+  "media-check": MediaCheckSim,
+  "impact-metrics": ImpactMetricsSim,
+  "award-evidence": AwardEvidenceSim,
+  "event-plan": EventPlanSim,
+  "unit-conversion": UnitConversionSim,
+  "forming-process": FormingProcessSim,
 };
 
 export const SIM_LABELS: Record<SimId, string> = {
@@ -88,6 +120,30 @@ export const SIM_LABELS: Record<SimId, string> = {
   "milling-direction": "銑床順逆銑與夾持",
   "process-planning": "依圖排工序",
   "quality-inspection": "品檢判定與高度規",
+  "power-path": "電源路徑排序",
+  "breaker-wire": "斷路器、線徑與壓降",
+  "connector-check": "壓接與線束檢查",
+  "can-chain": "CAN 串鏈診斷",
+  "sensor-signal": "感測器介面配對",
+  "pneumatic-pressure": "氣壓安全設定",
+  "cylinder-force": "氣缸推力選型",
+  "fault-tree": "配電故障分段排查",
+  "rule-triage": "規則來源判讀",
+  "inspection-check": "檢錄自查",
+  "match-call": "賽前溝通順序",
+  "pit-triage": "Pit 故障分流",
+  "scout-data": "Scouting 資料品質",
+  "match-plan": "單場策略決策",
+  "picklist": "Pick List 互補選擇",
+  "drive-review": "駕駛檢討與迭代",
+  "project-plan": "專案關鍵路徑",
+  "sponsor-pitch": "贊助提案檢查",
+  "media-check": "媒體發布檢查",
+  "impact-metrics": "推廣成效量測",
+  "award-evidence": "獎項證據鏈",
+  "event-plan": "活動行政流程",
+  "unit-conversion": "度量衡：英制與公制換算",
+  "forming-process": "成形原理：選對製造方式",
 };
 
 export type { SimId, SimProps } from "./sim-logic";

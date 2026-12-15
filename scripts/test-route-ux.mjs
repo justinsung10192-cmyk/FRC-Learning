@@ -14,7 +14,7 @@ function check(name, ok, detail = "") {
 console.log("\n== 分頁標題 ==");
 check("官網首頁用官方標題", titleForPath("/") === OFFICIAL_TITLE);
 check("登入頁", titleForPath("/account").startsWith("登入／註冊"));
-check("三主線入口", titleForPath("/learn").startsWith("三主線入口"));
+check("技能主線入口", titleForPath("/learn").startsWith("技能主線入口"));
 check("繪圖主線", titleForPath("/learn/fusion").startsWith("繪圖主線"));
 check("加工主線", titleForPath("/learn/machining").startsWith("加工主線"));
 check("課程作業不被誤判為程式課程", titleForPath("/learn/assignments").startsWith("課程作業"));

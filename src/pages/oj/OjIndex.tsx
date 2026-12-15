@@ -70,7 +70,7 @@ export default function OjIndex() {
       />
       <div className="flex flex-wrap gap-3">
         <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className="w-52" aria-label="題目分類"><SelectValue placeholder="全部分類" /></SelectTrigger>
+          <SelectTrigger className="w-52"><SelectValue placeholder="全部分類" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部分類</SelectItem>
             {Object.entries(OJ_CATEGORIES).map(([key, label]) => (
@@ -79,7 +79,7 @@ export default function OjIndex() {
           </SelectContent>
         </Select>
         <Select value={difficulty} onValueChange={setDifficulty}>
-          <SelectTrigger className="w-36" aria-label="題目難度"><SelectValue placeholder="全部難度" /></SelectTrigger>
+          <SelectTrigger className="w-36"><SelectValue placeholder="全部難度" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部難度</SelectItem>
             <SelectItem value="簡單">簡單</SelectItem>

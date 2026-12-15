@@ -476,7 +476,6 @@ export default function Meetings() {
               </div>
               <Textarea
                 id="meeting-content"
-                spellCheck={false}
                 rows={5}
                 placeholder="記錄會議重點與決議…"
                 value={form.content_markdown}

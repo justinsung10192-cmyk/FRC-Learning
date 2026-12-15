@@ -1,18 +1,18 @@
-# 繪圖組（Fusion）與加工組主線契約規格（2026-12-14）
+# 技能主線契約規格（2026-12-14；2026-12-15 擴充）
 
-同站三條主線：程式（現有）/ 繪圖 fusion / 加工 machining。
+同站六條主線：程式 / 繪圖 fusion / 加工 machining / 配電氣動 electrical / 比賽實務 competition / 公關行政 outreach。
 驗收方式明示：概念模擬（瀏覽器互動判定）/ 幾何驗證（STL 解析）/ 幹部簽核（上傳+核准）。
-真 Fusion 無法在瀏覽器跑，不假裝；加工安全第一課必過（測驗全對）才能進下一課。
+真 Fusion、真配線／氣路、真駕駛無法在瀏覽器取代；加工與配電安全第一課必過（測驗全對）才能進後續課，氣動安全課亦全對。
 
 ## 資料模型（D1 migration additive）
 - track_progress(profile_id, track, lesson_id, status, attempts, metrics, updated_at,
   PK(profile_id,track,lesson_id))；status: passed/attempted
 - signoff_submissions(id, profile_id, track, lesson_id, content, file_url, file_name,
   status pending/approved/rejected, reviewer_id, comment, created_at, reviewed_at)
-- 排行榜/徽章/證書/管理總覽涵蓋三主線（features 既有邏輯擴充）。
+- 排行榜/徽章/證書/管理總覽涵蓋技能主線（features 既有邏輯擴充）。
 
 ## API（Worker，requireCaller；簽核審核 requireModerator）
-- GET /api/tracks/progress -> 自己三主線進度
+- GET /api/tracks/progress -> 自己技能主線進度
 - PUT /api/tracks/progress {track, lessonId, passed, metrics} 記錄嘗試（passed 不倒退）
 - POST /api/tracks/signoff {track, lessonId, content, fileUrl?, fileName?} 提交待簽核
   （同課已有 pending 則更新該筆）；通知幹部（Web Push + Discord 公告頻道彙總，沿用既有管道，失敗不擋提交）
@@ -20,10 +20,10 @@
 - GET /api/admin/signoffs?status=pending -> 待簽核清單（moderator）
 - POST /api/admin/signoffs/:id/review {decision: approved|rejected, comment}
   核准同時寫 track_progress passed；通知學員（推播，失敗不擋）
-- GET /api/admin/tracks-overview -> 全班三主線進度（moderator）
-- lessonId 白名單：fusion-* 與 machining-* 前綴 + 長度限制（內容檔定義後同步清單於 worker）。
+- GET /api/admin/tracks-overview -> 全班技能主線進度（moderator）
+- lessonId 白名單：fusion 1–10、machining 1–10、electrical 1–8、competition 1–8、outreach 1–6；migration 0019 放寬 DB track CHECK 並保留既有資料。
 
-## 課程內容形狀（src/data/fusion-course.ts、machining-course.ts）
+## 課程內容形狀（src/data/*-course.ts）
 export interface TrackLesson { id, number, title, summary, content: string[],
   task: string, acceptance: "quiz"|"sim"|"geometry"|"signoff",
   quiz?: {question, options[], answer, explanation}[],
@@ -49,7 +49,7 @@ export interface TrackLesson { id, number, title, summary, content: string[],
 伺服器模式幾何驗證列未來選項，介面以簽核備援。
 
 ## 前端路由
-- /learn 三主線入口；/learn/fusion、/learn/machining 課表；/learn/:track/:lessonId 課程頁
+- /learn 技能主線入口；/learn/fusion、/learn/machining、/learn/electrical、/learn/competition、/learn/outreach 課表；/learn/:track/:lessonId 課程頁
   （內容、任務、驗收區依 acceptance 呈現：quiz/sim/geometry 上傳 STL/signoff 提交表單+檔案上傳走既有 Drive 上傳元件）
-- 管理後台：待簽核清單（核准/退回+評語）、三主線總覽
+- 管理後台：待簽核清單（核准/退回+評語）、技能主線總覽
 - 排行榜/徽章/證書涵蓋新主線（證書依主線）

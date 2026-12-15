@@ -237,10 +237,10 @@ export function CertificateCard() {
             aria-label={`${data.name} 的 FRC 7526 課程完成證書`}
           />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            <button onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
               下載 PNG
             </button>
-            <button type="button" onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+            <button onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
               分享證書
             </button>
           </div>
@@ -261,6 +261,21 @@ const TRACK_CERT_LINES: Record<TrackId, (total: number) => CertificateLines> = {
     headline: `完成加工主線全部 ${total} 課`,
     sublineZh: "安全、量測、鑽孔攻牙、車銑加工與品質檢查",
     sublineEn: "Completed the Machining Track",
+  }),
+  electrical: (total) => ({
+    headline: `完成配電與氣動主線全部 ${total} 課`,
+    sublineZh: "控制系統、電源、CAN、感測器與氣動安全",
+    sublineEn: "Completed the Electrical & Pneumatics Track",
+  }),
+  competition: (total) => ({
+    headline: `完成比賽實務主線全部 ${total} 課`,
+    sublineZh: "規則、檢錄、Pit、Scouting、策略與聯盟選擇",
+    sublineEn: "Completed the Competition Practice Track",
+  }),
+  outreach: (total) => ({
+    headline: `完成公關行政主線全部 ${total} 課`,
+    sublineZh: "專案、贊助、媒體、推廣、獎項與活動物流",
+    sublineEn: "Completed the Outreach & Administration Track",
   }),
 };
 

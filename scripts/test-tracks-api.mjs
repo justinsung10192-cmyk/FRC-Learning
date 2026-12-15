@@ -1,7 +1,7 @@
 // 繪圖/加工主線後端測試（任務 F）：track_progress 進度讀寫（passed 不倒退）、
 // 幹部簽核全流程（提交→待審→核准寫進度 passed；退回附評語；重複提交更新 pending）、
 // 權限 401/403 與只能讀自己、通知（幹部推播+Discord／學員推播）失敗不擋、
-// 三主線總覽、排行榜/徽章納入三主線完成數。
+// 技能主線總覽、排行榜/徽章納入技能主線完成數。
 // 用 node:sqlite 模擬 D1（全部 migrations 含 0009），mock fetch 攔截 Discord 與
 // Web Push，不連正式環境。用法：node scripts/test-tracks-api.mjs
 import { DatabaseSync } from "node:sqlite";
@@ -142,9 +142,9 @@ console.log("\n== 進度驗證與讀寫 ==");
   }
 
   const empty = await call("GET", "/api/tracks/progress", undefined, "u1");
-  check("初始進度為空、三主線彙總齊全",
+  check("初始進度為空、技能主線彙總齊全",
     empty.status === 200 && empty.data.records.length === 0 &&
-    empty.data.summary.fusion.passed === 0 && empty.data.summary.machining.passed === 0 &&
+    empty.data.summary.fusion.passed === 0 && empty.data.summary.machining.passed === 0 && empty.data.summary.electrical.passed === 0 && empty.data.summary.competition.passed === 0 && empty.data.summary.outreach.passed === 0 &&
     empty.data.programming.completedLessons === 0 &&
     empty.data.programming.totalLessons === 20 &&
     empty.data.programming.currentLessonId === "java-1");
@@ -248,7 +248,7 @@ console.log("\n== 待簽核清單與審核權限 ==");
     { decision: "approved" }, "u1");
   check("學員審核 403", studentReview.status === 403);
   const studentOverview = await call("GET", "/api/admin/tracks-overview", undefined, "u1");
-  check("學員讀三主線總覽 403", studentOverview.status === 403);
+  check("學員讀技能主線總覽 403", studentOverview.status === 403);
 
   const list = await call("GET", "/api/admin/signoffs?status=pending", undefined, "o1");
   check("幹部待簽核清單含該筆、附學員姓名、pendingCount=1",
@@ -301,9 +301,9 @@ console.log("\n== 審核核准 → 進度 passed ==");
 console.log("\n== 退回附評語 → 重新提交 → 核准 ==");
 {
   const sub = await call("POST", "/api/tracks/signoff",
-    { track: "machining", lessonId: "machining-3", content: "車削練習照片。" }, "u1");
+    { track: "fusion", lessonId: "fusion-9", content: "工程圖截圖。" }, "u1");
   const latheId = sub.data.submission.id;
-  check("加工簽核提交 201", sub.status === 201 && sub.data.submission.status === "pending");
+  check("繪圖簽核提交 201", sub.status === 201 && sub.data.submission.status === "pending");
 
   const noComment = await call("POST", `/api/admin/signoffs/${latheId}/review`,
     { decision: "rejected" }, "o1");
@@ -315,12 +315,12 @@ console.log("\n== 退回附評語 → 重新提交 → 核准 ==");
     rejected.status === 200 && rejected.data.submission.status === "rejected" &&
     rejected.data.submission.comment === "照片看不清刻度，請補拍。");
   const prog = await call("GET", "/api/tracks/progress", undefined, "u1");
-  check("退回不寫 passed（machining passed 仍 0）",
-    prog.data.summary.machining.passed === 0 &&
-    !prog.data.records.some((r) => r.lessonId === "machining-3" && r.passed));
+  check("退回不寫 passed（fusion passed 仍 2）",
+    prog.data.summary.fusion.passed === 2 &&
+    !prog.data.records.some((r) => r.lessonId === "fusion-9" && r.passed));
 
   const resub = await call("POST", "/api/tracks/signoff",
-    { track: "machining", lessonId: "machining-3", content: "補拍刻度特寫。" }, "u1");
+    { track: "fusion", lessonId: "fusion-9", content: "補拍刻度特寫。" }, "u1");
   check("退回後重新提交為新一筆 pending（201、新 id）",
     resub.status === 201 && resub.data.updated === false &&
     resub.data.submission.id !== latheId && resub.data.submission.status === "pending");
@@ -331,7 +331,7 @@ console.log("\n== 退回附評語 → 重新提交 → 核准 ==");
     approve.data.submission.status === "approved" &&
     approve.data.submission.reviewerId === "a1");
   const prog2 = await call("GET", "/api/tracks/progress", undefined, "u1");
-  check("machining 進度 passed=1", prog2.data.summary.machining.passed === 1);
+  check("fusion 進度 passed=3", prog2.data.summary.fusion.passed === 3);
 
   const rejectedList = await call("GET", "/api/admin/signoffs?status=rejected", undefined, "o1");
   check("?status=rejected 只回退回紀錄",
@@ -360,38 +360,37 @@ console.log("\n== 通知失敗不擋提交/審核 ==");
     prog.data.records.some((r) => r.lessonId === "fusion-9" && r.passed));
 }
 
-console.log("\n== 三主線總覽 ==");
+console.log("\n== 技能主線總覽 ==");
 {
   // 留一筆 pending 驗證總覽待簽核數。
   await call("POST", "/api/tracks/signoff",
-    { track: "machining", lessonId: "machining-5", content: "鑽孔練習。" }, "u2");
+    { track: "fusion", lessonId: "fusion-8", content: "工程圖練習。" }, "u2");
   for (const [label, pid] of [["officer", "o1"], ["admin", "a1"]]) {
     const ov = await call("GET", "/api/admin/tracks-overview", undefined, pid);
     const u1 = ov.data?.students?.find((s) => s.profileId === "u1");
     const u2 = ov.data?.students?.find((s) => s.profileId === "u2");
-    check(`${label} 總覽：u1 程式1/繪圖2/加工1、u2 待簽核1、總待簽核1`,
+    check(`${label} 總覽：u1 程式1/繪圖3、u2 待簽核1、總待簽核1`,
       ov.status === 200 && ov.data.programmingTotalLessons === 20 &&
-      u1?.programming.completedLessons === 1 && u1?.fusion.passed === 2 &&
-      u1?.machining.passed === 1 && u1?.pendingSignoffs === 0 &&
+      u1?.programming.completedLessons === 1 && u1?.fusion.passed === 3 && u1?.pendingSignoffs === 0 &&
       u2?.pendingSignoffs === 1 && ov.data.pendingSignoffs === 1 &&
       typeof u1?.lastActivity === "string",
       JSON.stringify({ u1, pending: ov.data?.pendingSignoffs }));
   }
 }
 
-console.log("\n== 排行榜/徽章納入三主線 ==");
+console.log("\n== 排行榜/徽章納入技能主線 ==");
 {
   const lb = await call("GET", "/api/leaderboard", undefined, "u1");
   const me = lb.data?.me;
-  // u1：程式1 + 繪圖2 + 加工1 = 4 課 ×10 = 40（無 OJ/出席）。
-  check("u1 fusionPassed=2、machiningPassed=1、綜合分含三主線 =40",
-    lb.status === 200 && me?.fusionPassed === 2 && me?.machiningPassed === 1 &&
+  // u1：程式1 + 繪圖3 = 4 課 ×10 = 40（加工僅原理、無簽核）（無 OJ/出席）。
+  check("u1 fusionPassed=3、machiningPassed=0、綜合分含技能主線 =40",
+    lb.status === 200 && me?.fusionPassed === 3 && me?.machiningPassed === 0 &&
     me?.completedLessons === 1 && me?.score === 40, JSON.stringify(me));
-  check("徽章含 fusion-1/machining-1、未含 fusion-5",
-    me?.badges.includes("fusion-1") && me?.badges.includes("machining-1") &&
+  check("徽章含 fusion-1、未含 fusion-5",
+    me?.badges.includes("fusion-1") &&
     !me?.badges.includes("fusion-5"));
-  check("badgeDefs 24 個（原 18 + 繪圖/加工各 3）、scoring 註明三主線",
-    lb.data.badgeDefs.length === 24 && lb.data.scoring.includes("三主線"),
+  check("badgeDefs 33 個（原 24 + 新增三主線各 3）、scoring 註明技能主線",
+    lb.data.badgeDefs.length === 33 && lb.data.scoring.includes("技能主線"),
     `n=${lb.data.badgeDefs.length}`);
 }
 

@@ -509,7 +509,6 @@ export default function Whiteboards() {
                   )}
                 </div>
                 <textarea
-                  aria-label="便條內容"
                   value={note.text}
                   placeholder="輸入內容…"
                   disabled={!canEdit}
@@ -649,7 +648,7 @@ export default function Whiteboards() {
                   setForm({ ...form, board_type: v as "personal" | "shared" })
                 }
               >
-                <SelectTrigger className="rounded-xl" aria-label="白板類型">
+                <SelectTrigger className="rounded-xl">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
