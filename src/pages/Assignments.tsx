@@ -784,7 +784,7 @@ export default function Assignments() {
                       value={submitForm.branch || undefined}
                       onValueChange={(v) => setSubmitForm({ ...submitForm, branch: v })}
                     >
-                      <SelectTrigger className="w-full rounded-xl">
+                      <SelectTrigger className="w-full rounded-xl" aria-label="GitHub 分支">
                         <SelectValue
                           placeholder={branchesLoading ? "載入分支中…" : "選擇分支"}
                         />
