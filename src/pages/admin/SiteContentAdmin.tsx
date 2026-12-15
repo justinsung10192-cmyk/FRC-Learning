@@ -1,6 +1,6 @@
 // 官網內容管理（幹部可編輯發布、管理員回復/備份）：內容/造型/動畫/區塊/
 // 自訂區塊/AI 介面助理/文件辨識/版本/維護說明。介面全中文、不用寫程式。
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { processPhotoFile } from "@/lib/public-profile-api";
@@ -15,7 +15,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
-interface VersionMeta { id: string; status: string; note: string; created_at: string; published_at: string | null }
+interface VersionMeta { id: string; status: string; note: string; created_at: string; published_at: string | null;
+  created_by_name?: string | null; summary?: string }
+const OfficialSitePreview = lazy(() => import("@/pages/public/OfficialSite"));
 interface DocOp { path: string; value: unknown; summary: string; source: string; confidence: string }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -24,37 +26,47 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : "操作失敗�
 /** 自動翻譯（單欄）：由 SiteContentAdmin 提供；沒金鑰時後端回中文說明。 */
 const TranslateCtx = createContext<((zh: string) => Promise<string>) | null>(null);
 
-function BiField({ label, value, onChange, rows = 2 }: {
-  label: string; value: Bi; onChange: (v: Bi) => void; rows?: number;
+function BiField({ label, value, onChange, rows = 2, anchor }: {
+  label: string; value: Bi; onChange: (v: Bi) => void; rows?: number; anchor?: string;
 }) {
   const translate = useContext(TranslateCtx);
   const [translating, setTranslating] = useState(false);
+  const [showEn, setShowEn] = useState(!!(value?.en || "").trim());
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2" data-field={anchor}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Label>{label}</Label>
-        {translate && (
-          <Button type="button" variant="outline" size="sm" className="min-h-9 rounded-full"
-            disabled={translating || !(value?.zh || "").trim()}
-            onClick={async () => {
-              if ((value?.en || "").trim() &&
-                  !window.confirm(`「${label}」英文已有內容，自動翻譯會覆蓋目前英文，確定？`)) return;
-              setTranslating(true);
-              try {
-                const en = await translate(value.zh);
-                onChange({ zh: value.zh, en });
-                toast.success(`「${label}」已自動翻譯，請檢查後儲存草稿`);
-              } catch (err) { toast.error(errMsg(err)); }
-              finally { setTranslating(false); }
-            }}>
-            {translating ? "翻譯中…" : "自動翻譯英文"}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="ghost" size="sm" className="min-h-11 rounded-full"
+            aria-expanded={showEn} onClick={() => setShowEn((v) => !v)}>
+            {showEn ? "收合英文" : (value?.en || "").trim() ? "英文（已填）" : "＋ 英文"}
           </Button>
-        )}
+          {translate && (
+            <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full"
+              disabled={translating || !(value?.zh || "").trim()}
+              onClick={async () => {
+                if ((value?.en || "").trim() &&
+                    !window.confirm(`「${label}」英文已有內容，自動翻譯會覆蓋目前英文，確定？`)) return;
+                setTranslating(true);
+                try {
+                  const en = await translate(value.zh);
+                  onChange({ zh: value.zh, en }); setShowEn(true);
+                  toast.success(`「${label}」已自動翻譯，請檢查後儲存草稿`);
+                } catch (err) { toast.error(errMsg(err)); }
+                finally { setTranslating(false); }
+              }}>
+              {translating ? "翻譯中…" : "自動翻譯英文"}
+            </Button>
+          )}
+        </div>
       </div>
       <Textarea rows={rows} value={value?.zh || ""} placeholder="中文（必填）"
         onChange={(e) => onChange({ zh: e.target.value, en: value?.en || "" })} />
-      <Textarea rows={rows} value={value?.en || ""} placeholder="English（未填自動顯示中文）"
-        onChange={(e) => onChange({ zh: value?.zh || "", en: e.target.value })} />
+      {showEn && (
+        <Textarea rows={rows} value={value?.en || ""} placeholder="English（未填自動顯示中文）"
+          aria-label={`${label}英文`}
+          onChange={(e) => onChange({ zh: value?.zh || "", en: e.target.value })} />
+      )}
     </div>
   );
 }
@@ -71,7 +83,7 @@ function PhotoField({ label, value, onChange }: {
           <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
             onChange={async (e) => {
               const f = e.target.files?.[0]; if (!f) return;
-              try { onChange(await processPhotoFile(f)); } catch (err) { toast.error(errMsg(err)); }
+              try { onChange(await processPhotoFile(f)); toast.success(`「${label}」上傳成功，記得儲存草稿後發布`); } catch (err) { toast.error(errMsg(err)); }
             }} />
         </label>
         {value && <Button type="button" variant="outline" className="min-h-11 rounded-full" onClick={() => onChange(null)}>移除</Button>}
@@ -83,7 +95,10 @@ function ListShell({ title, children, onAdd, addLabel }: {
   title: string; children: React.ReactNode; onAdd: () => void; addLabel: string;
 }) {
   return (
-    <Card><CardHeader><CardTitle className="text-lg">{title}</CardTitle></CardHeader>
+    <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="text-lg">{title}</CardTitle>
+        <Button type="button" variant="outline" className="min-h-11 rounded-full" onClick={onAdd}>＋ {addLabel}</Button>
+      </CardHeader>
       <CardContent className="grid gap-4">{children}
         <Button type="button" variant="outline" className="min-h-11 rounded-full" onClick={onAdd}>＋ {addLabel}</Button>
       </CardContent></Card>
@@ -97,9 +112,9 @@ const move = <T,>(arr: T[], i: number, d: number): T[] => {
 function RowTools({ onUp, onDown, onDelete }: { onUp: () => void; onDown: () => void; onDelete?: () => void }) {
   return (
     <div className="flex gap-2">
-      <Button type="button" size="sm" variant="outline" className="min-h-10" onClick={onUp}>↑ 上移</Button>
-      <Button type="button" size="sm" variant="outline" className="min-h-10" onClick={onDown}>↓ 下移</Button>
-      {onDelete && <Button type="button" size="sm" variant="destructive" className="min-h-10" onClick={onDelete}>刪除</Button>}
+      <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onUp}>↑ 上移</Button>
+      <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onDown}>↓ 下移</Button>
+      {onDelete && <Button type="button" size="sm" variant="destructive" className="min-h-11" onClick={onDelete}>刪除</Button>}
     </div>
   );
 }
@@ -167,12 +182,145 @@ const pathLabel = (path: (string | number)[]) => {
   return path.join(" › ");
 };
 
+
+/* ---------- B 方案：官網區塊樹 ---------- */
+interface EditorNode { id: string; label: string; anchor?: string; group?: string }
+const EDITOR_NODES: EditorNode[] = [
+  { id: "hero", label: "主視覺與統計", anchor: "hero", group: "官網區塊" },
+  { id: "visitor", label: "訪客分流", anchor: "visitor", group: "官網區塊" },
+  { id: "about", label: "關於我們", anchor: "about", group: "官網區塊" },
+  { id: "culture", label: "隊伍理念", anchor: "culture", group: "官網區塊" },
+  { id: "teams", label: "組別與技能樹", anchor: "teams", group: "官網區塊" },
+  { id: "seasons", label: "賽季歷程", anchor: "seasons", group: "官網區塊" },
+  { id: "countdown", label: "2027 展望與倒數", anchor: "season-calendar", group: "官網區塊" },
+  { id: "outreach", label: "推廣活動", anchor: "outreach", group: "官網區塊" },
+  { id: "sponsors", label: "贊助我們", anchor: "sponsors", group: "官網區塊" },
+  { id: "members", label: "隊員與指導老師", anchor: "members", group: "官網區塊" },
+  { id: "join", label: "加入我們（招募）", anchor: "join", group: "官網區塊" },
+  { id: "faq", label: "常見問題", anchor: "faq", group: "官網區塊" },
+  { id: "media", label: "媒體紀錄", anchor: "media", group: "官網區塊" },
+  { id: "platform", label: "隊員平台入口", anchor: "platform", group: "官網區塊" },
+  { id: "news", label: "最新消息", anchor: "news", group: "官網區塊" },
+  { id: "photos", label: "照片牆", anchor: "photos", group: "官網區塊" },
+  { id: "footer", label: "頁首、頁尾與聯絡", group: "官網區塊" },
+  { id: "style", label: "造型模板與動畫", group: "工具" },
+  { id: "sections", label: "區塊開關與自訂", group: "工具" },
+  { id: "ai", label: "AI 助理與我的金鑰", group: "工具" },
+  { id: "doc", label: "文件辨識", group: "工具" },
+  { id: "versions", label: "版本與備份", group: "工具" },
+  { id: "all", label: "全部文字欄位", group: "工具" },
+  { id: "guide", label: "維護說明", group: "工具" },
+];
+const GROUP_NODE: Record<string, string> = {
+  "頁首與導覽": "footer", "主視覺 Hero": "hero", "訪客分流": "visitor",
+  "關於我們": "about", "隊伍理念": "culture", "組別介紹": "teams", "技能樹": "teams",
+  "賽季歷程與成績": "seasons", "2027 展望與倒數": "countdown", "推廣活動": "outreach",
+  "贊助我們": "sponsors", "隊員與指導老師": "members", "加入我們": "join",
+  "常見問題": "faq", "媒體紀錄": "media", "隊員平台入口": "platform",
+  "最新消息與照片牆": "news", "頁尾": "footer",
+};
+const KEY_NODE: Record<string, string> = {
+  eyebrowVisitor: "visitor", eyebrowAbout: "about", watermarkAbout: "about",
+  eyebrowCulture: "culture", watermarkCulture: "culture",
+  eyebrowTeams: "teams", watermarkTeams: "teams", eyebrowSkill: "teams",
+  eyebrowSeasons: "seasons", watermarkSeasons: "seasons", eyebrowCountdown: "countdown",
+  eyebrowOutreach: "outreach", watermarkOutreach: "outreach",
+  eyebrowSponsors: "sponsors", watermarkSponsor: "sponsors",
+  eyebrowMembers: "members", watermarkMembers: "members",
+  eyebrowJoin: "join", watermarkJoin: "join", eyebrowFaq: "faq", watermarkFaq: "faq",
+  eyebrowMedia: "media", watermarkMedia: "media", eyebrowNews: "news",
+  eyebrowPhotos: "photos", photosTitle: "photos", platformEyebrow: "platform",
+};
+const textFieldNode = (f: { key: string; group: string }) =>
+  KEY_NODE[f.key] || GROUP_NODE[f.group] || "all";
+
+/* ---------- 變更清單（與已發布版比對） ---------- */
+const TOP_LABELS: Record<string, string> = {
+  hero: "主視覺", stats: "統計數字", countdown: "倒數設定", texts: "區塊文字",
+  nav: "導覽列", lists: "卡片清單", news: "最新消息", photos: "照片牆",
+  sponsors: "贊助牆", seasons: "賽季歷程", history: "歷史沿革", groups: "組別介紹",
+  outreach: "推廣活動", faqs: "常見問題", mediaLinks: "媒體連結", contact: "聯絡方式",
+  seo: "分享設定", logoData: "Logo", style: "造型", animation: "動畫", theme: "主題色",
+  sections: "區塊開關排序", customSections: "自訂區塊",
+};
+const LEAF_LABELS: Record<string, string> = {
+  zh: "中文", en: "英文", title: "標題", desc: "說明", label: "標籤", badge: "徽章",
+  title1: "主標題第一行", title2: "主標題第二行", slogan: "口號", href: "連結",
+  value: "數字", suffix: "單位", enabled: "顯示開關", targetAt: "目標日期時間",
+  expiredTitle: "到期標題", expiredDesc: "到期說明", imageData: "圖片", photoData: "照片",
+  logoData: "Logo", accent: "主題色", heroDark: "深色 Hero", titleScale: "標題大小",
+  fontScale: "字級", radius: "圓角", spacing: "間距", bgIntensity: "背景強度",
+  cardStyle: "卡片樣式", effect: "動畫效果", speed: "動畫速度", intensity: "動畫強度",
+  trigger: "動畫觸發", visible: "顯示", pinned: "置頂", date: "日期", body: "內文",
+  caption: "照片說明", name: "名稱", year: "年份", events: "賽事", work: "工作內容",
+  skills: "技能標籤", fit: "適合對象", q: "問題", a: "回答", url: "網址",
+  email: "聯絡信箱", instagram: "Instagram", facebook: "Facebook", tag: "標籤",
+  points: "要點", text: "內容", type: "版型", cards: "卡片", buttons: "按鈕",
+};
+interface ChangeEntry { path: (string | number)[]; label: string }
+function changeLabel(path: (string | number)[]): string {
+  if (path[0] === "texts" && typeof path[1] === "string") {
+    const f = TEXT_FIELDS.find((x) => x.key === path[1]);
+    if (f) return `${f.group}・${f.label}${path[2] ? `（${LEAF_LABELS[String(path[2])] || path[2]}）` : ""}`;
+  }
+  if (path[0] === "lists" && typeof path[1] === "string") {
+    const f = LIST_FIELDS.find((x) => x.key === path[1]);
+    if (f) return `${f.group}・${f.label}${typeof path[2] === "number" ? ` 第 ${path[2] + 1} 項` : ""}` +
+      (path[3] ? `・${LEAF_LABELS[String(path[3])] || path[3]}` : "") +
+      (path[4] ? `（${LEAF_LABELS[String(path[4])] || path[4]}）` : "");
+  }
+  return path.map((k, i) => i === 0 ? (TOP_LABELS[String(k)] || String(k))
+    : typeof k === "number" ? `第 ${k + 1} 項` : (LEAF_LABELS[String(k)] || String(k))).join("・");
+}
+function diffContent(a: unknown, b: unknown, path: (string | number)[], out: ChangeEntry[]) {
+  if (out.length >= 200) return;
+  if (JSON.stringify(a) === JSON.stringify(b)) return;
+  const aObj = a && typeof a === "object", bObj = b && typeof b === "object";
+  if (!aObj || !bObj || Array.isArray(a) !== Array.isArray(b)) {
+    out.push({ path, label: changeLabel(path) }); return;
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) { out.push({ path, label: `${changeLabel(path)}（項目數量 ${a.length} → ${b.length}）` }); return; }
+    a.forEach((v, i) => diffContent(v, b[i], [...path, i], out));
+    return;
+  }
+  const keys = new Set([...Object.keys(a as object), ...Object.keys(b as object)]);
+  for (const k of keys) {
+    if (k === "activeMemberCount") continue;
+    diffContent((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], [...path, k], out);
+  }
+}
+const docPathLabel = (path: string) => {
+  const parts = path.split(".");
+  if (parts[0] === "texts" && parts[1]) {
+    const f = TEXT_FIELDS.find((x) => x.key === parts[1]);
+    if (f) return `${f.group}・${f.label}`;
+  }
+  if (parts[0] === "lists" && parts[1]) {
+    const f = LIST_FIELDS.find((x) => x.key === parts[1]);
+    if (f) return `${f.group}・${f.label}`;
+  }
+  return changeLabel(parts.map((x) => /^\d+$/.test(x) ? Number(x) : x));
+};
+const readableValue = (v: unknown): string => {
+  if (isBiNode(v)) return v.en.trim() ? `${v.zh}（英文：${v.en}）` : v.zh;
+  if (typeof v === "string") return v.length > 200 ? `${v.slice(0, 200)}…` : v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return `共 ${v.length} 項：${v.map(readableValue).join("；").slice(0, 200)}`;
+  if (v && typeof v === "object") {
+    return Object.entries(v as Record<string, unknown>)
+      .filter(([k]) => !/data$/i.test(k))
+      .map(([k, val]) => `${LEAF_LABELS[k] || k}：${readableValue(val)}`).join("；").slice(0, 300);
+  }
+  return "";
+};
+
 export default function SiteContentAdmin() {
   const [content, setContent] = useState<SiteContent>(clone(DEFAULT_SITE_CONTENT));
   const [versions, setVersions] = useState<VersionMeta[]>([]);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [tab, setTab] = useState("content");
+  const [tab, setTab] = useState("hero");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiInstruction, setAiInstruction] = useState("");
@@ -199,19 +347,36 @@ export default function SiteContentAdmin() {
     try {
       const d = await apiGet<{ published: SiteContent | null; draft: SiteContent | null;
         versions: VersionMeta[]; aiConfigured: boolean; isAdmin: boolean }>("/api/admin/site-content");
-      const loaded = clone(mergeSiteContent(d.draft || d.published || DEFAULT_SITE_CONTENT));
-      delete loaded.activeMemberCount; // 自動計算值不進草稿
-      // 舊版「3 組」統計改為目前在隊成員自動項（不可手填）
-      loaded.stats = (loaded.stats || []).map((x) =>
-        x.auto === "activeMembers" || (x.suffix?.zh || "").trim() === "組"
-          || (x.label?.zh || "").includes("程式配電／加工繪圖")
-          ? { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" as const }
-          : x);
-      if (!loaded.stats.some((x) => x.auto === "activeMembers")) {
-        loaded.stats = [...loaded.stats,
-          { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" as const }];
-      }
+      const normalize = (raw: SiteContent | null) => {
+        const loaded = clone(mergeSiteContent(raw || DEFAULT_SITE_CONTENT));
+        delete loaded.activeMemberCount; // 自動計算值不進草稿
+        loaded.stats = (loaded.stats || []).map((x) =>
+          x.auto === "activeMembers" || (x.suffix?.zh || "").trim() === "組"
+            || (x.label?.zh || "").includes("程式配電／加工繪圖")
+            ? { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" as const }
+            : x);
+        if (!loaded.stats.some((x) => x.auto === "activeMembers")) {
+          loaded.stats = [...loaded.stats,
+            { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" as const }];
+        }
+        return loaded;
+      };
+      const loaded = normalize(d.draft || d.published);
       setContent(loaded);
+      setPublishedSnap(normalize(d.published));
+      setSavedSnap(loaded);
+      if (firstLoadRef.current) {
+        firstLoadRef.current = false;
+        try {
+          const rawAuto = localStorage.getItem("frc.cmsAutosave");
+          if (rawAuto) {
+            const auto = JSON.parse(rawAuto) as { content: SiteContent };
+            if (auto.content && JSON.stringify(auto.content) !== JSON.stringify(loaded)) {
+              setAutosaveRestore(normalize(auto.content));
+            }
+          }
+        } catch { /* 暫存損壞就忽略 */ }
+      }
       setVersions(d.versions || []); setAiConfigured(!!d.aiConfigured); setIsAdmin(!!d.isAdmin);
       try {
         const a = await apiGet<{ aiSettings: {
@@ -237,6 +402,7 @@ export default function SiteContentAdmin() {
   };
   const saveDraft = () => run(async () => {
     await apiPost("/api/admin/site-content/draft", { content });
+    setSavedSnap(clone(content));
     toast.success("草稿已儲存（尚未發布，官網不受影響）"); await load();
   });
   // 預覽草稿：先存草稿，再開官網草稿預覽（訪客看不到未發布內容）。
@@ -251,6 +417,7 @@ export default function SiteContentAdmin() {
   const publish = () => run(async () => {
     if (!window.confirm("確定發布目前內容到官網？發布後訪客立刻看得到。")) return;
     await apiPost("/api/admin/site-content/publish", { content });
+    setPublishedSnap(clone(content)); setSavedSnap(clone(content));
     toast.success("已發布到官網"); await load();
   });
   const set = (patch: Partial<SiteContent>) => setContent((c) => ({ ...c, ...patch }));
@@ -302,74 +469,281 @@ export default function SiteContentAdmin() {
     toast.success(`已套用 ${applied} 項譯文到編輯內容，請按「儲存草稿」→「預覽草稿」檢查後再發布`);
   };
 
+
+  /* ---------- B 方案：狀態、變更清單、未儲存保護、搜尋 ---------- */
+  const [publishedSnap, setPublishedSnap] = useState<SiteContent | null>(null);
+  const [savedSnap, setSavedSnap] = useState<SiteContent | null>(null);
+  const [showChanges, setShowChanges] = useState(false);
+  const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
+  const [previewWidth, setPreviewWidth] = useState<"desktop" | "mobile">(
+    () => (typeof window !== "undefined" && window.innerWidth < 768 ? "mobile" : "desktop"));
+  const [previewLang, setPreviewLang] = useState<"zh" | "en">("zh");
+  const [searchQ, setSearchQ] = useState("");
+  const [autosaveRestore, setAutosaveRestore] = useState<SiteContent | null>(null);
+  const previewScrollRef = useRef<HTMLDivElement>(null);
+  const firstLoadRef = useRef(true);
+
+  const changes = useMemo<ChangeEntry[]>(() => {
+    if (!publishedSnap) return [];
+    const out: ChangeEntry[] = [];
+    diffContent(publishedSnap, content, [], out);
+    return out;
+  }, [publishedSnap, content]);
+  const dirty = !!savedSnap && JSON.stringify(savedSnap) !== JSON.stringify(content);
+
+  // 自動暫存：改了還沒存草稿就先存在本機瀏覽器，重新整理/當機可救回。
+  useEffect(() => {
+    if (!savedSnap) return;
+    try {
+      if (dirty) localStorage.setItem("frc.cmsAutosave",
+        JSON.stringify({ content, at: new Date().toISOString() }));
+      else localStorage.removeItem("frc.cmsAutosave");
+    } catch { /* 暫存失敗不擋編輯 */ }
+  }, [content, dirty, savedSnap]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const revertChange = (entry: ChangeEntry) => {
+    if (!publishedSnap) return;
+    const next = clone(content) as unknown as Record<string, unknown>;
+    let src: unknown = publishedSnap;
+    for (const k of entry.path) src = (src as Record<string, unknown>)?.[k as string];
+    let cur: Record<string, unknown> = next;
+    for (const k of entry.path.slice(0, -1)) cur = cur[k as string] as Record<string, unknown>;
+    const last = entry.path[entry.path.length - 1];
+    if (src === undefined) delete cur[last as string];
+    else cur[last as string] = clone(src);
+    setContent(next as unknown as SiteContent);
+    toast.success(`已還原「${entry.label}」為已發布內容`);
+  };
+
+  const goNode = useCallback((id: string, fieldKey?: string) => {
+    setTab(id); setMobileView("edit"); setSearchQ("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (fieldKey) {
+      window.setTimeout(() => {
+        const el = document.querySelector(`[data-field="${fieldKey}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("ring-2", "ring-primary", "rounded-xl");
+          window.setTimeout(() => el.classList.remove("ring-2", "ring-primary", "rounded-xl"), 2500);
+        }
+      }, 150);
+    }
+  }, []);
+
+  // 預覽自動捲到目前編輯區塊
+  useEffect(() => {
+    const node = EDITOR_NODES.find((n) => n.id === tab);
+    const box = previewScrollRef.current;
+    if (!node?.anchor || !box) return;
+    const t = window.setTimeout(() => {
+      const el = box.querySelector(`#${CSS.escape(node.anchor!)}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      else box.scrollTo({ top: 0, behavior: "smooth" });
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [tab, mobileView, previewWidth]);
+
+  const searchIndex = useMemo(() => {
+    const items: { label: string; node: string; fieldKey?: string; keywords: string }[] = [];
+    for (const n of EDITOR_NODES) items.push({ label: n.label, node: n.id, keywords: n.label });
+    for (const f of TEXT_FIELDS) items.push({
+      label: `${f.group}・${f.label}`, node: textFieldNode(f), fieldKey: f.key,
+      keywords: `${f.group}${f.label}` });
+    for (const f of LIST_FIELDS) items.push({
+      label: `${f.group}・${f.label}`, node: GROUP_NODE[f.group] || "all",
+      keywords: `${f.group}${f.label}` });
+    items.push(
+      { label: "招募狀態與說明", node: "join", fieldKey: "joinDesc", keywords: "招募加入說明會" },
+      { label: "新增消息", node: "news", keywords: "消息公告新聞" },
+      { label: "換照片／照片牆", node: "photos", keywords: "照片圖片上傳" },
+      { label: "造型模板", node: "style", keywords: "模板造型顏色主題電競櫻花" },
+      { label: "倒數日期設定", node: "countdown", keywords: "倒數日期時間秒" },
+      { label: "我的 AI 金鑰", node: "ai", keywords: "金鑰api供應商deepseekgemini" },
+      { label: "贊助夥伴牆", node: "sponsors", keywords: "贊助廠商logo感謝牆" },
+      { label: "聯絡信箱與社群連結", node: "footer", keywords: "信箱emailigfb聯絡" },
+    );
+    return items;
+  }, []);
+  const searchResults = searchQ.trim()
+    ? searchIndex.filter((x) => x.keywords.toLowerCase().includes(searchQ.trim().toLowerCase())
+        || x.label.includes(searchQ.trim())).slice(0, 12)
+    : [];
+
   if (error) return <p className="p-6 font-medium text-destructive">{error}（此頁限幹部/管理員）</p>;
-  const tabs = [["content", "內容"], ["style", "造型與動畫"], ["sections", "區塊與自訂"],
-    ["lists", "卡片/清單/消息"], ["ai", "AI 助理"], ["doc", "文件辨識"],
-    ["versions", "版本與備份"], ["guide", "維護說明"]] as const;
+  const currentNode = EDITOR_NODES.find((n) => n.id === tab) || EDITOR_NODES[0];
+  const statusText = dirty ? "有未儲存的修改"
+    : changes.length ? `草稿已儲存，${changes.length} 項變更尚未發布`
+    : "已發布版本，無待發布變更";
 
   return (
     <TranslateCtx.Provider value={translateOne}>
-    <div className="mx-auto grid w-full max-w-4xl gap-6 p-4 pb-28 sm:p-6">
-      <div>
-        <h1 className="text-2xl font-black">官網內容管理</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          改完先按「儲存草稿」→「預覽草稿」確認（訪客看不到草稿）→「發布到官網」才會上官網。改錯可在「版本與備份」一鍵回復。
-        </p>
+    <div className="mx-auto grid w-full max-w-[1600px] gap-4 p-3 pb-36 sm:p-4 [&_button]:[min-height:44px] [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-black">官網內容管理</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            左邊選官網區塊、只改一區，右邊即時預覽。改完儲存草稿，確認後發布；改錯可在「版本與備份」回復。
+          </p>
+        </div>
+        <span aria-live="polite" className={`rounded-full px-3 py-2 text-sm font-bold ${
+          dirty ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100"
+            : changes.length ? "bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-100"
+            : "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100"}`}>
+          {statusText}
+        </span>
       </div>
-      <nav className="flex flex-wrap gap-2" aria-label="內容管理分頁">
-        {tabs.map(([id, label]) => (
-          <Button key={id} type="button" variant={tab === id ? "default" : "outline"}
-            className="min-h-11 rounded-full" onClick={() => setTab(id)}>{label}</Button>
-        ))}
-      </nav>
 
-      <Card><CardHeader><CardTitle className="text-lg">英文自動翻譯</CardTitle>
-        <CardDescription>
-          英文欄位可手動編輯，也可自動翻譯：每個欄位有「自動翻譯英文」按鈕。
-          一鍵翻譯只補空白英文，不覆蓋手動填寫的內容；譯文先顯示對照，勾選確認後才套用到草稿，不直接發布。
-          {aiConfigured ? "" : "（你尚未設定自己的 AI 金鑰：請到「AI 助理」分頁「我的 AI 設定」填入你自己的金鑰，人工編輯不受影響）"}
-        </CardDescription></CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" className="min-h-11 rounded-full" disabled={busy}
-              onClick={() => translateAll(false)}>
-              一鍵翻譯未填英文（{missingEn.length} 項）
-            </Button>
-            <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy}
-              onClick={() => translateAll(true)}>
-              重新翻譯全部英文（含已填，需確認）
-            </Button>
-          </div>
-          {pendingTr && (
-            <div className="grid gap-3 rounded-2xl border bg-muted/30 p-4">
-              <p className="font-bold">譯文對照（{pendingTr.length} 項）——勾選要套用的項目</p>
-              <div className="grid max-h-96 gap-3 overflow-y-auto pr-1">
-                {pendingTr.map((row, i) => (
-                  <label key={i} className="grid cursor-pointer gap-1 rounded-xl border bg-background p-3 text-sm">
-                    <span className="flex items-center gap-2 font-bold">
-                      <input type="checkbox" className="h-5 w-5" checked={row.checked}
-                        onChange={(e) => setPendingTr((rows) => rows?.map((r, j) =>
-                          j === i ? { ...r, checked: e.target.checked } : r) ?? null)} />
-                      {pathLabel(row.path)}
-                    </span>
-                    <span>中文：{row.zh}</span>
-                    {row.oldEn.trim() && <span className="text-muted-foreground">目前英文：{row.oldEn}</span>}
-                    <span>新譯文：{row.newEn}</span>
-                  </label>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" className="min-h-11 rounded-full" onClick={applyTranslations}>
-                  套用勾選譯文到草稿
-                </Button>
-                <Button type="button" variant="outline" className="min-h-11 rounded-full"
-                  onClick={() => setPendingTr(null)}>取消</Button>
-              </div>
+      {/* 常駐工具列：搜尋、常用操作、翻譯、變更清單 */}
+      <div className="sticky top-0 z-30 grid gap-2 rounded-2xl border bg-background/95 p-3 shadow-sm backdrop-blur">
+        <div className="relative">
+          <Input value={searchQ} aria-label="搜尋欄位或功能"
+            placeholder="搜尋要改的東西（例如：招募、頁尾、照片、倒數、金鑰）"
+            className="min-h-11" onChange={(e) => setSearchQ(e.target.value)} />
+          {searchResults.length > 0 && (
+            <div className="absolute inset-x-0 top-full z-40 mt-1 grid max-h-80 overflow-y-auto rounded-xl border bg-background shadow-lg">
+              {searchResults.map((r, i) => (
+                <button key={i} type="button"
+                  className="min-h-11 px-4 py-2 text-left text-sm font-medium hover:bg-muted"
+                  onClick={() => goNode(r.node, r.fieldKey)}>{r.label}</button>
+              ))}
             </div>
           )}
-        </CardContent></Card>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" className="rounded-full"
+            onClick={() => goNode("join", "joinDesc")}>改招募狀態</Button>
+          <Button type="button" variant="outline" className="rounded-full" onClick={() => {
+            set({ news: [{ id: `n${Date.now()}`, title: bi(""), body: bi(""), photoData: null,
+              pinned: false, date: new Date().toISOString().slice(0, 10) }, ...content.news] });
+            goNode("news");
+          }}>＋ 新增消息</Button>
+          <Button type="button" variant="outline" className="rounded-full"
+            onClick={() => goNode("photos")}>換照片</Button>
+          <Button type="button" variant="outline" className="rounded-full"
+            onClick={() => goNode("style")}>套造型模板</Button>
+          <Button type="button" variant="outline" className="rounded-full"
+            onClick={() => goNode("countdown")}>設倒數</Button>
+          <Button type="button" variant="outline" className="rounded-full" disabled={busy}
+            onClick={() => translateAll(false)}>
+            一鍵翻譯未填英文（{missingEn.length} 項）
+          </Button>
+          <Button type="button" variant="ghost" className="rounded-full" disabled={busy}
+            onClick={() => translateAll(true)}>重翻全部英文</Button>
+          <Button type="button" variant={showChanges ? "default" : "outline"}
+            className="rounded-full" aria-expanded={showChanges}
+            onClick={() => setShowChanges((v) => !v)}>
+            變更清單（{changes.length}）
+          </Button>
+        </div>
+        {!aiConfigured && (
+          <p className="text-sm text-muted-foreground">
+            你尚未設定自己的 AI 金鑰，自動翻譯／AI 助理／文件辨識停用中（人工編輯不受影響）。
+            <button type="button" className="ml-1 min-h-11 font-bold underline"
+              onClick={() => goNode("ai")}>去設定我的金鑰</button>
+          </p>
+        )}
+      </div>
 
-      {tab === "content" && (<div className="grid gap-6">
+      {autosaveRestore && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-500/10 dark:text-amber-100">
+          <span className="flex-1 font-bold">偵測到上次未儲存的自動暫存，要救回嗎？</span>
+          <Button type="button" className="rounded-full" onClick={() => {
+            setContent(autosaveRestore); setAutosaveRestore(null);
+            toast.success("已救回自動暫存，請檢查後儲存草稿");
+          }}>救回暫存</Button>
+          <Button type="button" variant="outline" className="rounded-full" onClick={() => {
+            setAutosaveRestore(null);
+            try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
+          }}>不用了</Button>
+        </div>
+      )}
+
+      {showChanges && (
+        <Card><CardHeader><CardTitle className="text-lg">變更清單（與已發布版比對）</CardTitle>
+          <CardDescription>發布前先看改了哪幾項；不想要的項目可逐項還原為已發布內容。</CardDescription></CardHeader>
+          <CardContent className="grid gap-2">
+            {changes.length === 0 && <p className="text-sm text-muted-foreground">目前沒有待發布變更。</p>}
+            {changes.map((c, i) => (
+              <div key={i} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-1 text-sm">
+                <span className="flex-1 font-medium">{c.label}</span>
+                <Button type="button" size="sm" variant="outline" className="rounded-full"
+                  onClick={() => revertChange(c)}>還原此項</Button>
+              </div>
+            ))}
+          </CardContent></Card>
+      )}
+
+      {pendingTr && (
+        <div className="grid gap-3 rounded-2xl border bg-muted/30 p-4">
+          <p className="font-bold">譯文對照（{pendingTr.length} 項）——勾選要套用的項目（先進草稿，不直接發布）</p>
+          <div className="grid max-h-96 gap-3 overflow-y-auto pr-1">
+            {pendingTr.map((row, i) => (
+              <label key={i} className="grid cursor-pointer gap-1 rounded-xl border bg-background p-3 text-sm">
+                <span className="flex items-center gap-2 font-bold">
+                  <input type="checkbox" className="h-5 w-5" checked={row.checked}
+                    onChange={(e) => setPendingTr((rows) => rows?.map((r, j) =>
+                      j === i ? { ...r, checked: e.target.checked } : r) ?? null)} />
+                  {pathLabel(row.path)}
+                </span>
+                <span>中文：{row.zh}</span>
+                {row.oldEn.trim() && <span className="text-muted-foreground">目前英文：{row.oldEn}</span>}
+                <span>新譯文：{row.newEn}</span>
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="rounded-full" onClick={applyTranslations}>
+              套用勾選譯文到草稿
+            </Button>
+            <Button type="button" variant="outline" className="rounded-full"
+              onClick={() => setPendingTr(null)}>取消</Button>
+          </div>
+        </div>
+      )}
+
+      {/* 手機：區塊下拉 + 編輯/預覽切換 */}
+      <div className="grid gap-2 lg:hidden">
+        <Label htmlFor="node-select">選擇要編輯的官網區塊</Label>
+        <select id="node-select" className="min-h-11 w-full rounded-md border bg-background px-3"
+          value={tab} onChange={(e) => goNode(e.target.value)}>
+          {EDITOR_NODES.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+        </select>
+        <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="編輯或預覽">
+          <Button type="button" variant={mobileView === "edit" ? "default" : "outline"}
+            className="rounded-full" onClick={() => setMobileView("edit")}>編輯</Button>
+          <Button type="button" variant={mobileView === "preview" ? "default" : "outline"}
+            className="rounded-full" onClick={() => setMobileView("preview")}>即時預覽</Button>
+        </div>
+      </div>
+
+      <div className="grid items-start gap-4 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_minmax(340px,440px)]">
+        {/* 區塊樹（桌面） */}
+        <nav aria-label="官網區塊" className="sticky top-36 hidden max-h-[calc(100vh-160px)] overflow-y-auto rounded-2xl border p-2 lg:block">
+          {["官網區塊", "工具"].map((g) => (
+            <div key={g} className="mb-2">
+              <p className="px-2 py-1 text-xs font-black tracking-wider text-muted-foreground">{g}</p>
+              {EDITOR_NODES.filter((n) => n.group === g).map((n) => (
+                <button key={n.id} type="button" aria-current={tab === n.id ? "page" : undefined}
+                  className={`flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-bold ${
+                    tab === n.id ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+                  onClick={() => goNode(n.id)}>{n.label}</button>
+              ))}
+            </div>
+          ))}
+        </nav>
+
+        {/* 編輯區：一次只編一區 */}
+        <main className={`grid min-w-0 gap-6 ${mobileView === "preview" ? "hidden lg:grid" : ""}`}>
+          <h2 className="text-xl font-black">{currentNode.label}</h2>
+
+      <>
+        {tab === "hero" && (
         <Card><CardHeader><CardTitle className="text-lg">主視覺 Hero</CardTitle>
           <CardDescription>首頁最上方的大標題區。</CardDescription></CardHeader>
           <CardContent className="grid gap-4">
@@ -396,7 +770,9 @@ export default function SiteContentAdmin() {
                   set({ hero: { ...content.hero, buttons } }); }} />
               </div>))}
           </CardContent></Card>
+        )}
 
+        {tab === "hero" && (
         <Card><CardHeader><CardTitle className="text-lg">統計數字</CardTitle>
           <CardDescription>「目前在隊成員」由系統依幹部設定的在隊狀態自動計算、不可手填（在「公開個人資料管理」切換在隊/不在隊）；其餘統計可自由編輯。</CardDescription></CardHeader>
           <CardContent className="grid gap-4">
@@ -425,8 +801,10 @@ export default function SiteContentAdmin() {
             <Button type="button" variant="outline" className="min-h-11 rounded-full"
               onClick={() => set({ stats: [...content.stats, { value: 0, suffix: bi(""), label: bi("") }] })}>＋ 新增統計</Button>
           </CardContent></Card>
+        )}
 
 
+        {tab === "countdown" && (
         <Card><CardHeader><CardTitle className="text-lg">倒數設定</CardTitle>
           <CardDescription>
             設定官網倒數的目標日期與時間（Asia/Taipei 台北時間，精確到秒）。
@@ -470,28 +848,36 @@ export default function SiteContentAdmin() {
             <BiField label="到期說明（倒數結束後顯示）" value={content.countdown.expiredDesc}
               onChange={(v) => set({ countdown: { ...content.countdown, expiredDesc: v } })} />
           </CardContent></Card>
+        )}
 
-        <Card><CardHeader><CardTitle className="text-lg">各區塊文字（全部可編輯）</CardTitle>
-          <CardDescription>官網每一處文字都在這裡，依區塊分組；可用搜尋找欄位。英文可手動改或按欄位旁「自動翻譯英文」。</CardDescription></CardHeader>
+        {tab === "all" || TEXT_FIELDS.some((f) => textFieldNode(f) === tab) && (
+        <Card><CardHeader><CardTitle className="text-lg">{tab === "all" ? "全部文字欄位" : `${currentNode.label}・文字`}</CardTitle>
+          <CardDescription>只顯示這個區塊的文字；英文預設收合，點「＋ 英文」展開，可手動改或自動翻譯。找不到欄位可用上方搜尋。</CardDescription></CardHeader>
           <CardContent className="grid gap-5">
-            <Input value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
-              aria-label="搜尋文字欄位" onChange={(e) => setTextSearch(e.target.value)} />
+            {tab === "all" && (
+              <Input value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
+                aria-label="搜尋文字欄位" className="min-h-11"
+                onChange={(e) => setTextSearch(e.target.value)} />
+            )}
             {[...new Set(TEXT_FIELDS.map((f) => f.group))].map((group) => {
               const fields = TEXT_FIELDS.filter((f) => f.group === group &&
-                (!textSearch.trim() || f.label.includes(textSearch.trim()) || group.includes(textSearch.trim())));
+                (tab === "all" || textFieldNode(f) === tab) &&
+                (tab !== "all" || !textSearch.trim() || f.label.includes(textSearch.trim()) || group.includes(textSearch.trim())));
               if (!fields.length) return null;
               return (
                 <div key={group} className="grid gap-4 rounded-2xl border p-4">
                   <h3 className="font-black">{group}</h3>
                   {fields.map((f) => (
-                    <BiField key={f.key} label={f.label} value={content.texts[f.key] || bi("")}
+                    <BiField key={f.key} label={f.label} anchor={f.key} value={content.texts[f.key] || bi("")}
                       onChange={(v) => set({ texts: { ...content.texts, [f.key]: v } })} />
                   ))}
                 </div>
               );
             })}
           </CardContent></Card>
+        )}
 
+        {tab === "footer" && (
         <Card><CardHeader><CardTitle className="text-lg">導覽列</CardTitle>
           <CardDescription>頁首與頁尾共用同一組導覽；標籤雙語、連結可改（#區塊 或 https://），可排序增刪。</CardDescription></CardHeader>
           <CardContent className="grid gap-4">
@@ -510,7 +896,9 @@ export default function SiteContentAdmin() {
               onClick={() => set({ nav: [...(content.nav || []), { href: "#about", label: bi("") }] })}>
               ＋ 新增導覽項目</Button>
           </CardContent></Card>
+        )}
 
+        {tab === "footer" && (
         <Card><CardHeader><CardTitle className="text-lg">聯絡方式與分享設定</CardTitle></CardHeader>
           <CardContent className="grid gap-4">
             {(["email", "instagram", "facebook"] as const).map((k) => (
@@ -530,7 +918,8 @@ export default function SiteContentAdmin() {
               onChange={(v) => set({ seo: { ...content.seo, imageData: v } })} />
             <PhotoField label="Logo" value={content.logoData} onChange={(v) => set({ logoData: v })} />
           </CardContent></Card>
-      </div>)}
+        )}
+      </>
 
       {tab === "style" && (
         <Card><CardHeader><CardTitle className="text-lg">造型與動畫</CardTitle>
@@ -644,9 +1033,9 @@ export default function SiteContentAdmin() {
                 <Switch checked={s.visible} aria-label={`${SECTION_LABELS[s.id]}顯示`}
                   onCheckedChange={(v) => { const sections = clone(content.sections);
                     sections[i].visible = v; set({ sections }); }} />
-                <Button type="button" size="sm" variant="outline" className="min-h-10"
+                <Button type="button" size="sm" variant="outline" className="min-h-11"
                   onClick={() => set({ sections: move(content.sections, i, -1) })}>↑</Button>
-                <Button type="button" size="sm" variant="outline" className="min-h-10"
+                <Button type="button" size="sm" variant="outline" className="min-h-11"
                   onClick={() => set({ sections: move(content.sections, i, 1) })}>↓</Button>
               </div>))}
           </CardContent></Card>
@@ -718,8 +1107,8 @@ export default function SiteContentAdmin() {
         </ListShell>
       </div>)}
 
-      {tab === "lists" && (<div className="grid gap-6">
-        {LIST_FIELDS.map((cfg) => {
+      <>
+        {LIST_FIELDS.filter((cfg) => GROUP_NODE[cfg.group] === tab).map((cfg) => {
           const items = content.lists?.[cfg.key] || [];
           const update = (next: ListItem[]) =>
             set({ lists: { ...content.lists, [cfg.key]: next } });
@@ -771,6 +1160,7 @@ export default function SiteContentAdmin() {
           );
         })}
 
+        {tab === "news" && (
         <ListShell title="最新消息" addLabel="新增消息" onAdd={() => set({
           news: [{ id: `n${Date.now()}`, title: bi(""), body: bi(""), photoData: null,
             pinned: false, date: new Date().toISOString().slice(0, 10) }, ...content.news] })}>
@@ -794,7 +1184,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ news: content.news.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "photos" && (
         <ListShell title="照片牆" addLabel="新增照片" onAdd={() => set({
           photos: [...content.photos, { photoData: "", caption: bi("") }] })}>
           {content.photos.map((ph, i) => (
@@ -808,7 +1200,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ photos: content.photos.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "sponsors" && (
         <ListShell title="贊助夥伴牆" addLabel="新增廠商" onAdd={() => set({
           sponsors: [...content.sponsors, { name: "", logoData: null }] })}>
           {content.sponsors.map((s, i) => (
@@ -823,7 +1217,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ sponsors: content.sponsors.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "seasons" && (
         <ListShell title="賽季歷程" addLabel="新增賽季" onAdd={() => set({
           seasons: [...content.seasons, { year: "", title: bi(""), events: [], desc: bi("") }] })}>
           {content.seasons.map((s, i) => (
@@ -844,7 +1240,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ seasons: content.seasons.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "about" && (
         <ListShell title="歷史沿革" addLabel="新增沿革" onAdd={() => set({
           history: [...content.history, { year: "", text: bi("") }] })}>
           {content.history.map((h, i) => (
@@ -858,7 +1256,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ history: content.history.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "teams" && (
         <ListShell title="組別介紹" addLabel="新增組別" onAdd={() => set({
           groups: [...content.groups, { title: bi(""), desc: bi(""), work: bi(""), skills: [], fit: bi("") }] })}>
           {content.groups.map((g, i) => (
@@ -881,7 +1281,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ groups: content.groups.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "outreach" && (
         <ListShell title="推廣活動" addLabel="新增推廣" onAdd={() => set({
           outreach: [...content.outreach, { tag: bi(""), title: bi(""), desc: bi("") }] })}>
           {content.outreach.map((o, i) => (
@@ -897,7 +1299,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ outreach: content.outreach.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "faq" && (
         <ListShell title="常見問題 FAQ" addLabel="新增問答" onAdd={() => set({
           faqs: [...content.faqs, { q: bi(""), a: bi("") }] })}>
           {content.faqs.map((f, i) => (
@@ -911,7 +1315,9 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ faqs: content.faqs.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
+        )}
 
+        {tab === "media" && (
         <ListShell title="媒體連結" addLabel="新增連結" onAdd={() => set({
           mediaLinks: [...content.mediaLinks, { title: "", url: "https://", desc: bi("") }] })}>
           {content.mediaLinks.map((m, i) => (
@@ -927,10 +1333,11 @@ export default function SiteContentAdmin() {
                 onDelete={() => set({ mediaLinks: content.mediaLinks.filter((_, j) => j !== i) })} />
             </div>))}
         </ListShell>
-      </div>)}
+        )}
+      </>
 
       {tab === "ai" && (
-        <Card><CardHeader><CardTitle className="text-lg">AI 介面助理</CardTitle>
+        <Card className="min-w-0 overflow-hidden"><CardHeader><CardTitle className="text-lg">AI 介面助理</CardTitle>
           <CardDescription>
             用中文下指令，AI 只會產生「草稿」並列出變更摘要；你確認後按發布才上官網。
             AI 只能改內容、造型、動畫，碰不到帳號、權限、加入金鑰、個資與部署。
@@ -949,7 +1356,7 @@ export default function SiteContentAdmin() {
               {["首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點",
                 "新增一則南科模擬賽消息，中英版",
                 "把招募說明改成歡迎跨校高中生私訊詢問"].map((ex) => (
-                <Button key={ex} type="button" variant="outline" className="min-h-11 rounded-full"
+                <Button key={ex} type="button" variant="outline" className="h-auto min-h-11 whitespace-normal rounded-full text-left"
                   onClick={() => setAiInstruction(ex)}>{ex}</Button>))}
             </div>
             <Button type="button" className="min-h-12 rounded-full" disabled={busy || !aiConfigured}
@@ -967,7 +1374,7 @@ export default function SiteContentAdmin() {
                   {aiSummary.map((s, i) => <li key={i}>{s}</li>)}
                 </ul>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  草稿已載入編輯區，可切到其他分頁檢查；確認無誤按下方「發布到官網」，不要就按「版本與備份」回復或重新載入。</p>
+                  草稿已載入編輯區，可在左邊切換區塊檢查、右邊即時預覽；確認無誤按下方「發布到官網」，不要就按「版本與備份」回復或重新載入。</p>
               </div>)}
             <div className="grid gap-3 rounded-xl border p-4">
               <p className="font-black">我的 AI 設定（各幹部自備金鑰）</p>
@@ -1042,7 +1449,7 @@ export default function SiteContentAdmin() {
               辨識結果若疑似含個資會自動排除並警示。檔案上限 8MB，預設辨識後不保存。
             </p>
             {!aiConfigured && <p className="text-sm font-bold text-destructive">
-              你尚未設定自己的 AI 金鑰，文件辨識停用。請先到「AI 助理」分頁「我的 AI 設定」填入你自己的金鑰。</p>}
+              你尚未設定自己的 AI 金鑰，文件辨識停用。請先到「AI 助理與我的金鑰」區塊「我的 AI 設定」填入你自己的金鑰。</p>}
             <label className="flex min-h-11 items-center justify-between gap-3">
               辨識後保留檔案（不勾選＝不保存）
               <Switch checked={keepFile} onCheckedChange={setKeepFile} /></label>
@@ -1072,7 +1479,7 @@ export default function SiteContentAdmin() {
               <div className="rounded-xl border border-destructive/40 p-4 text-sm">
                 <p className="font-black text-destructive">已自動排除（不會帶入草稿）</p>
                 <ul className="mt-1 list-disc pl-5">
-                  {docExcluded.map((x, i) => <li key={i}>{x.path}：{x.reason}</li>)}
+                  {docExcluded.map((x, i) => <li key={i}>{docPathLabel(x.path)}：{x.reason}</li>)}
                 </ul></div>)}
             {docNotes.length > 0 && (
               <div className="rounded-xl border p-4 text-sm">
@@ -1085,10 +1492,10 @@ export default function SiteContentAdmin() {
                 <span className="text-sm">
                   <span className="font-black">{op.summary}</span>
                   <span className="block text-muted-foreground">
-                    來源：{op.source}｜信心：{op.confidence === "low" ? "低（請核對數字/日期）" : "高"}｜欄位：{op.path}
+                    來源：{op.source}｜信心：{op.confidence === "low" ? "低（請核對數字/日期）" : "高"}｜將更新：{docPathLabel(op.path)}
                   </span>
-                  <span className="mt-1 block break-all text-xs text-muted-foreground">
-                    {JSON.stringify(op.value).slice(0, 300)}</span>
+                  <span className="mt-1 block break-words text-sm">
+                    內容：{readableValue(op.value)}</span>
                 </span>
               </label>))}
             {docOps.length > 0 && (
@@ -1107,7 +1514,7 @@ export default function SiteContentAdmin() {
             {docFiles.map((f) => (
               <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm">
                 <span className="flex-1">{f.file_name}（{f.created_at.slice(0, 10)}）</span>
-                <Button type="button" size="sm" variant="destructive" className="min-h-10"
+                <Button type="button" size="sm" variant="destructive" className="min-h-11"
                   onClick={() => run(async () => {
                     await apiDelete(`/api/admin/site-content/doc-files/${f.id}`);
                     setDocFiles(docFiles.filter((x) => x.id !== f.id));
@@ -1118,7 +1525,7 @@ export default function SiteContentAdmin() {
 
       {tab === "versions" && (
         <Card><CardHeader><CardTitle className="text-lg">版本紀錄與備份</CardTitle>
-          <CardDescription>每次發布/草稿都留版本；回復與匯出/匯入僅管理員。</CardDescription></CardHeader>
+          <CardDescription>每次發布/草稿都留版本，幹部可直接回復（出事不用等管理員）；匯出/匯入備份僅管理員。</CardDescription></CardHeader>
           <CardContent className="grid gap-3">
             {versions.length === 0 && <p className="text-sm text-muted-foreground">尚無版本紀錄。</p>}
             {versions.map((v) => (
@@ -1126,9 +1533,11 @@ export default function SiteContentAdmin() {
                 <span className="flex-1">
                   <b>{v.status === "published" ? "已發布" : v.status === "draft" ? "草稿" : "歷史版本"}</b>
                   {" "}{v.note}｜{new Date(v.created_at).toLocaleString("zh-TW")}
+                  {v.created_by_name && <span className="block text-muted-foreground">修改者：{v.created_by_name}</span>}
+                  {v.summary && <span className="block text-muted-foreground">{v.summary}</span>}
                 </span>
-                {isAdmin && v.status !== "published" && (
-                  <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={busy}
+                {v.status !== "published" && (
+                  <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy}
                     onClick={() => run(async () => {
                       if (!window.confirm("確定回復到這個版本並立即發布？")) return;
                       await apiPost("/api/admin/site-content/restore", { versionId: v.id });
@@ -1162,30 +1571,69 @@ export default function SiteContentAdmin() {
       {tab === "guide" && (
         <Card><CardHeader><CardTitle className="text-lg">維護說明（給後代幹部）</CardTitle></CardHeader>
           <CardContent className="grid gap-3 text-sm leading-relaxed">
-            <p><b>更新官網三步驟：</b>登入 → 左側「官網內容管理」→ 改內容 →「儲存草稿」→「預覽草稿」檢查 →「發布到官網」。發布前訪客看不到草稿。</p>
-            <p><b>常用操作：</b>改招募狀態在「內容」分頁的「招募狀態與說明」；加消息在「消息/贊助/FAQ」→ 最新消息；換照片在照片牆或消息照片上傳。英文欄位可留空，自動顯示中文。</p>
-            <p><b>改錯了怎麼辦：</b>「版本與備份」找到上一版，按「回復此版」（管理員）即可一鍵還原。</p>
-            <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。AI 金鑰各幹部自備：到「AI 助理」分頁「我的 AI 設定」選供應商（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/自訂端點）填自己的金鑰，可先按測試連線；沒設定自己的金鑰時 AI 功能停用，人工管理不受影響。管理員不提供共用金鑰，你的金鑰別人看不到也用不了。</p>
+            <p><b>更新官網：</b>登入 → 左側「官網內容管理」→ 左邊選官網區塊（手機用上方下拉）→ 只改一區，右邊即時預覽 →「儲存草稿」→ 確認變更清單 →「發布到官網」。發布前訪客看不到草稿；改到一半重新整理有自動暫存可救回。</p>
+            <p><b>常用操作：</b>上方工具列有「改招募狀態」「新增消息」「換照片」「套造型模板」「設倒數」捷徑；找不到欄位用上方搜尋（例如搜「頁尾」）。英文欄位預設收合、點「＋ 英文」展開，留空自動顯示中文。</p>
+            <p><b>改錯了怎麼辦：</b>發布前先看「變更清單」，可逐項還原；已發布改錯到「版本與備份」找上一版（有修改者與變更摘要），幹部即可按「回復此版」一鍵還原。</p>
+            <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。AI 金鑰各幹部自備：到「AI 助理與我的金鑰」區塊「我的 AI 設定」選供應商（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/自訂端點）填自己的金鑰，可先按測試連線；沒設定自己的金鑰時 AI 功能停用，人工管理不受影響。管理員不提供共用金鑰，你的金鑰別人看不到也用不了。</p>
             <p><b>文件辨識：</b>「文件辨識」上傳贊助企劃、賽季資料等 PDF/Word/簡報/Excel/圖片，AI 擷取後逐項勾選才成草稿。文件會送 AI 服務辨識，勿傳個資與內部機密；數字日期請對照來源頁碼核對。</p>
-            <p><b>英文自動翻譯：</b>每個雙語欄位旁有「自動翻譯英文」；上方「一鍵翻譯未填英文」只補空白、不覆蓋手動英文。譯文先顯示對照，勾選確認後套用到草稿，再預覽發布。英文也可隨時手動修改。</p>
-            <p><b>全部文字可編輯：</b>官網每一處文字（導覽、按鈕、標籤、卡片、頁尾等）都在「內容」分頁各區塊文字（可搜尋）與「卡片/清單/消息」分頁。唯一例外：目前在隊成員數自動計算（幹部在公開個人資料管理設定在隊狀態），以及登入/錯誤訊息等系統文字。</p>
+            <p><b>英文自動翻譯：</b>上方工具列「一鍵翻譯未填英文」只補空白、不覆蓋手動英文；每個欄位展開英文後也有「自動翻譯英文」。譯文先顯示對照，勾選確認後套用到草稿，再發布。英文也可隨時手動修改。</p>
+            <p><b>全部文字可編輯：</b>官網每一處文字都在對應區塊裡（導覽與頁尾在「頁首、頁尾與聯絡」），冷門欄位用上方搜尋或「全部文字欄位」。唯一例外：目前在隊成員數自動計算，以及登入/錯誤訊息等系統文字。</p>
             <p><b>交接：</b>畢業前請管理員在「版本與備份」匯出備份交給下一屆，並在帳號管理把新幹部設為管理員/幹部、更新加入金鑰。新幹部請自己申請並設定自己的 AI 金鑰，不要交接個人金鑰。內容備份檔不要公開分享。</p>
             <p><b>隱私原則：</b>官網不放學生電話、學號、名單；隊員公開頁由本人開啟才顯示。</p>
             <p><b>目前在隊成員：</b>首頁統計的人數自動計算、不可手填。在隊狀態由幹部在「公開個人資料管理」切換（畢業/離隊設為不在隊），新加入隊員預設在隊，官網人數即時更新。</p>
-            <p><b>造型模板：</b>「造型與動畫」分頁有 12 套一鍵模板（深藍科技、紫色電競、櫻花粉等），點套用先進草稿，預覽後發布，套用後仍可微調；也可以用 AI 助理說「換成電競風」。</p>
-            <p><b>倒數設定：</b>「內容」分頁「倒數設定」可設定目標日期與時間（Asia/Taipei，精確到秒）、標題說明、顯示開關與到期文字；未定日期就清除日期，官網會顯示「日期公布後更新」，不要編造賽事日期。也可以用 AI 助理下指令改倒數，一樣先成草稿、確認後發布。</p>
+            <p><b>造型模板：</b>「造型模板與動畫」有 12 套一鍵模板（深藍科技、紫色電競、櫻花粉等），點套用先進草稿，預覽後發布，套用後仍可微調；也可以用 AI 助理說「換成電競風」。</p>
+            <p><b>倒數設定：</b>「2027 展望與倒數」可設定目標日期與時間（Asia/Taipei，精確到秒）、標題說明、顯示開關與到期文字；未定日期就清除日期，官網會顯示「日期公布後更新」，不要編造賽事日期。也可以用 AI 助理下指令改倒數，一樣先成草稿、確認後發布。</p>
             <p><b>隊員屆次：</b>屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員在帳號頁自行設定，幹部可在「公開個人資料管理」代改或修正；官網隊員目錄依屆次由新到舊分組，未填者歸「未填屆次」，指導老師不顯示屆次。</p>
           </CardContent></Card>
       )}
 
+        </main>
+
+        {/* 即時預覽 */}
+        <aside aria-label="官網即時預覽"
+          className={`min-w-0 lg:col-span-2 xl:col-span-1 ${mobileView === "edit" ? "hidden lg:block" : ""}`}>
+          <div className="sticky top-36 grid gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="flex-1 font-black">即時預覽（草稿，未發布）</p>
+              <Button type="button" size="sm" variant={previewWidth === "desktop" ? "default" : "outline"}
+                className="rounded-full" onClick={() => setPreviewWidth("desktop")}>電腦版</Button>
+              <Button type="button" size="sm" variant={previewWidth === "mobile" ? "default" : "outline"}
+                className="rounded-full" onClick={() => setPreviewWidth("mobile")}>手機版</Button>
+              <Button type="button" size="sm" variant="outline" className="rounded-full"
+                onClick={() => setPreviewLang((v) => v === "zh" ? "en" : "zh")}>
+                {previewLang === "zh" ? "看英文版" : "看中文版"}
+              </Button>
+            </div>
+            <div ref={previewScrollRef}
+              className="h-[70vh] overflow-y-auto overflow-x-hidden rounded-2xl border bg-background shadow-sm xl:h-[calc(100vh-220px)]">
+              <div style={previewWidth === "desktop"
+                ? { width: 1100, zoom: 0.4 } as React.CSSProperties
+                : { width: 390, maxWidth: "100%", margin: "0 auto" }}>
+                <Suspense fallback={<p className="p-6 text-sm">預覽載入中…</p>}>
+                  <OfficialSitePreview previewContent={content} previewLang={previewLang} />
+                </Suspense>
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              編輯內容、造型、模板、倒數會即時反映在這裡；訪客看到的仍是已發布版。
+            </p>
+          </div>
+        </aside>
+      </div>
+
       <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl flex-wrap gap-2">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2">
+          <span className="hidden text-sm font-bold sm:block">{statusText}</span>
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
-            disabled={busy} onClick={saveDraft}>儲存草稿</Button>
+            disabled={busy || !dirty} onClick={saveDraft}>
+            {dirty ? "儲存草稿（有未儲存修改）" : "草稿已儲存"}
+          </Button>
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
-            disabled={busy} onClick={previewDraft}>預覽草稿</Button>
+            disabled={busy} onClick={previewDraft}>全螢幕預覽草稿</Button>
           <Button type="button" className="min-h-12 flex-1 rounded-full"
-            disabled={busy} onClick={publish}>發布到官網</Button>
+            disabled={busy || changes.length === 0} onClick={publish}>
+            {changes.length ? `發布到官網（${changes.length} 項變更）` : "無變更可發布"}
+          </Button>
         </div>
       </div>
     </div>

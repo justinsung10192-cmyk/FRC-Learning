@@ -824,12 +824,16 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
   </>);
 }
 
-export default function OfficialSite() {
+export default function OfficialSite({ previewContent, previewLang }: {
+  previewContent?: SiteContent; previewLang?: Lang;
+} = {}) {
+  const embedded = !!previewContent;
   const { profile } = useProfile();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [lang, setLang] = useState<Lang>(() => {
+  const [langState, setLang] = useState<Lang>(() => {
     try { return localStorage.getItem("frc.siteLang") === "en" ? "en" : "zh"; } catch { return "zh"; }
   });
+  const lang = previewLang || langState;
   const [groupIdx, setGroupIdx] = useState(0);
   const [seasonIdx, setSeasonIdx] = useState(5); // 預設 2026 賽季
   const [sponsorIdx, setSponsorIdx] = useState(0);
@@ -839,10 +843,12 @@ export default function OfficialSite() {
   const progressRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
-  const [cms, setCms] = useState<SiteContent>(DEFAULT_SITE_CONTENT);
+  const [cmsState, setCms] = useState<SiteContent>(DEFAULT_SITE_CONTENT);
+  const cms = previewContent || cmsState;
   // 草稿預覽模式（/?preview=draft）：幹部登入後預覽未發布草稿，訪客看不到。
   const [previewState, setPreviewState] = useState<"off" | "draft" | "denied">("off");
   useEffect(() => {
+    if (embedded) return;
     let c = false;
     const wantDraft = new URLSearchParams(window.location.search).get("preview") === "draft";
     (async () => {
@@ -858,6 +864,7 @@ export default function OfficialSite() {
     return () => { c = true; };
   }, []);
   useEffect(() => {
+    if (embedded) return;
     if (cms.seo?.title) document.title = cms.seo.title;
     const setMeta = (sel: string, val?: string) => { const el = document.querySelector(sel); if (el && val) el.setAttribute("content", val); };
     setMeta('meta[name="description"]', cms.seo?.description);
@@ -867,7 +874,7 @@ export default function OfficialSite() {
   // 直達錨點（例如 /#members）：內容非同步載入後再捲到目標區塊。
   const hashScrolledRef = useRef(false);
   useEffect(() => {
-    if (hashScrolledRef.current || !window.location.hash) return;
+    if (embedded || hashScrolledRef.current || !window.location.hash) return;
     const el = document.querySelector(window.location.hash);
     if (el) {
       hashScrolledRef.current = true;
@@ -877,7 +884,9 @@ export default function OfficialSite() {
   // 區塊開關/排序（CMS 設定驅動，版面骨架不動）
   useEffect(() => {
     (cms.sections || []).forEach((sec, i) => {
-      const el = document.getElementById(sec.id);
+      const el = embedded
+        ? rootRef.current?.querySelector<HTMLElement>(`#${CSS.escape(sec.id)}`)
+        : document.getElementById(sec.id);
       if (el) { el.style.order = String(i); el.style.display = sec.visible ? "" : "none"; }
     });
   }, [cms]);

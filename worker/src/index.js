@@ -2080,6 +2080,24 @@ function validateSiteContent(c){
   if(c.contact&&c.contact.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.contact.email)) return "聯絡信箱格式不正確";
   return null;
 }
+
+// 版本列摘要：與前一版比對頂層區塊，幹部看得出哪版改了什麼；不回傳 content_json。
+const SITE_TOP_LABELS={hero:"主視覺",stats:"統計",countdown:"倒數",texts:"區塊文字",nav:"導覽",lists:"卡片清單",news:"最新消息",photos:"照片牆",sponsors:"贊助牆",seasons:"賽季歷程",history:"歷史沿革",groups:"組別介紹",outreach:"推廣活動",faqs:"常見問題",mediaLinks:"媒體連結",contact:"聯絡方式",seo:"分享設定",logoData:"Logo",style:"造型",animation:"動畫",theme:"主題色",sections:"區塊開關排序",customSections:"自訂區塊"};
+function summarizeSiteVersions(rows){
+  return (rows||[]).map((r,i)=>{
+    const cur=parseJsonText(r.content_json,null);
+    const prev=rows[i+1]?parseJsonText(rows[i+1].content_json,null):null;
+    let summary="";
+    if(cur&&prev){
+      const keys=new Set([...Object.keys(cur),...Object.keys(prev)]);
+      const changed=[...keys].filter(k=>JSON.stringify(cur[k])!==JSON.stringify(prev[k]))
+        .map(k=>SITE_TOP_LABELS[k]||k);
+      summary=changed.length?`修改：${changed.join("、")}`:"與前一版相同";
+    } else if(cur) summary="最早版本";
+    const {content_json,...rest}=r;
+    return {...rest,summary};
+  });
+}
 async function siteContentRow(env,status){
   return env.DB.prepare("SELECT * FROM site_content_versions WHERE status=? ORDER BY created_at DESC LIMIT 1").bind(status).first();
 }
@@ -2695,21 +2713,21 @@ async function handleFetch(request, env) {
       activeMemberCount: await countActiveMembers(env) }, 200, request);
   }
   if (path.startsWith("/api/admin/site-content")) {
-    const isAdminOnly = path.endsWith("/restore") || path.endsWith("/export") ||
-      path.endsWith("/import");
+    // 回復版本幹部可做（出事不用等管理員）；匯出/匯入備份仍限管理員。
+    const isAdminOnly = path.endsWith("/export") || path.endsWith("/import");
     const { caller, error } = isAdminOnly ? await requireAdmin(request, env)
       : await requireModerator(request, env);
     if (error) return error;
     if (request.method === "GET" && path === "/api/admin/site-content") {
       const [pub, draft, versions] = await Promise.all([
         siteContentRow(env, "published"), siteContentRow(env, "draft"),
-        env.DB.prepare("SELECT id,status,note,created_by,created_at,published_at FROM site_content_versions ORDER BY created_at DESC LIMIT 30").all(),
+        env.DB.prepare("SELECT v.id,v.status,v.note,v.created_by,v.created_at,v.published_at,v.content_json,p.name AS created_by_name FROM site_content_versions v LEFT JOIN profiles p ON p.id=v.created_by ORDER BY v.created_at DESC LIMIT 30").all(),
       ]);
       const ownAi = await getOfficerAiSettings(env, caller.id);
       return jsonResponse({ ok: true,
         published: pub ? parseJsonText(pub.content_json, null) : null,
         draft: draft ? parseJsonText(draft.content_json, null) : null,
-        versions: versions.results, aiConfigured: !!ownAi,
+        versions: summarizeSiteVersions(versions.results), aiConfigured: !!ownAi,
         activeMemberCount: await countActiveMembers(env),
         isAdmin: caller.role === "admin" }, 200, request);
     }

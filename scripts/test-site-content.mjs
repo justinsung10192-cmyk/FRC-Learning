@@ -84,7 +84,7 @@ check("發布後造型/動畫/內容生效", r.data.content.style.accent === "de
 const versions = (await call("GET", "/api/admin/site-content", undefined, H("admin1"))).data.versions;
 const seed = versions.find((v) => v.note.includes("種子"));
 r = await call("POST", "/api/admin/site-content/restore", { versionId: seed.id }, H("off1"));
-check("幹部不能回復版本（限管理員）", r.status === 403);
+check("幹部可回復版本（出事不用等管理員）", r.status === 200);
 r = await call("POST", "/api/admin/site-content/restore", { versionId: seed.id }, H("admin1"));
 check("管理員一鍵回復", r.status === 200);
 r = await call("GET", "/api/public/site-content");
