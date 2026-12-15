@@ -512,8 +512,10 @@ export default function Courses() {
           {driveUrls && isVideo && (
             <iframe
               src={driveUrls.preview}
-              title={watching?.title}
+              title={`課程影片：${watching?.title ?? "未命名課程"}`}
+              loading="eager"
               allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
               className="aspect-video w-full rounded-2xl border bg-black"
             />
           )}
@@ -530,7 +532,8 @@ export default function Courses() {
           {driveUrls && isPdf && (
             <iframe
               src={driveUrls.preview}
-              title={watching?.title}
+              title={`課程文件（PDF）：${watching?.title ?? "未命名課程"}`}
+              loading="eager"
               className="h-[60vh] w-full rounded-2xl border bg-muted"
             />
           )}

@@ -18,6 +18,23 @@ export default {
       },
     },
     extend: {
+      // 系統字型堆疊（無外部 webfont、零載入負擔）：拉丁字用系統 UI 字，
+      // 繁中明示 PingFang TC / 微軟正黑體 / Noto Sans TC 優先，避免落到簡中字型。
+      fontFamily: {
+        sans: [
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          '"Segoe UI"',
+          "Roboto",
+          '"PingFang TC"',
+          '"Microsoft JhengHei"',
+          '"Noto Sans TC"',
+          '"Helvetica Neue"',
+          "Arial",
+          "sans-serif",
+        ],
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
