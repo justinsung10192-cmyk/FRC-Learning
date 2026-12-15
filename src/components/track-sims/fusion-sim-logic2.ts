@@ -45,8 +45,8 @@ export function sketchBasicsPassed(
 
 // ---------- feature-fillet（fusion-3 圓角/抽殼/陣列） ----------
 // 圓角半徑上限：相鄰兩邊長的一半（幾何限制，超過會自交失敗）。
-// 抽殼（Shell）壁厚必須小於零件最小厚度的一半（兩面抽殼概念簡化），
-// 且大於 0。陣列（Pattern）：孔陣列總跨距 = (數量-1)×間距，
+// 抽殼（Shell）壁厚本題以目標區間 1.5–2.5 mm 判定（強度/重量取捨）；
+// shellWallValid 僅檢查幾何上抽得出來（壁厚小於板厚），不是通則上限。陣列（Pattern）：孔陣列總跨距 = (數量-1)×間距，
 // 兩端孔心加邊距不得超出板長。
 
 export function filletRadiusValid(radiusMm: number, edgeLengthMm: number): boolean {
@@ -54,7 +54,7 @@ export function filletRadiusValid(radiusMm: number, edgeLengthMm: number): boole
 }
 
 export function shellWallValid(wallMm: number, partThicknessMm: number): boolean {
-  return wallMm > 0 && wallMm < partThicknessMm / 2 - EPS;
+  return wallMm > 0 && wallMm < partThicknessMm - EPS;
 }
 
 export function patternSpanMm(count: number, spacingMm: number): number {
@@ -97,8 +97,10 @@ export function featureFilletPassed(input: {
 
 // ---------- shaft-fit（fusion-4 軸與軸承/軸套配合） ----------
 // 配合分類（ISO 286 概念）：孔徑 − 軸徑 = 直徑間隙。
-// >0 間隙配合（Clearance）、<0 干涉配合（Interference）、
-// 接近 0 的小範圍屬過渡（Transition）教學簡化以 ±0.01 mm 為界。
+// 名義間隙 >0 間隙配合（Clearance）、<0 干涉配合（Interference）；
+// 接近 0（±0.01 mm 內）教學簡化稱過渡（Transition）——實際分類看
+// 孔與軸公差帶是否重疊，名義值接近 0 時成品可能微緊也可能微鬆，
+// 不可直接報干涉。
 // 滑動軸套教學目標：直徑間隙 0.03–0.20 mm（能滑動調整又不晃，
 // 實際公差依加工能力與用途，依隊內設備調整）。
 

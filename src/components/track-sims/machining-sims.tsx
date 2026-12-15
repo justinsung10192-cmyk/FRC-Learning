@@ -217,7 +217,7 @@ export function SafetyHazardSim({ onPass, onAttempt }: SimProps) {
   const [attempts, setAttempts] = useState(0);
   const [message, setMessage] = useState<{ kind: "ok" | "warn" | "error" | "info"; text: string }>({
     kind: "info",
-    text: "點出畫面中所有危險點。點到安全設施算一次誤判，誤判超過 3 次要重來。",
+    text: "點出畫面中所有危險點。點到安全設施算一次誤判，誤判超過 1 次要重來。",
   });
 
   const totalHazards = HAZARD_SPOTS.filter((s) => s.hazard).length;
@@ -243,7 +243,7 @@ export function SafetyHazardSim({ onPass, onAttempt }: SimProps) {
         onAttempt?.({ sim: "safety-hazard", mistakes });
         setMessage({
           kind: "error",
-          text: `危險點找齊了，但誤判 ${mistakes} 次超過 3 次。看完下方說明後按「重新開始」再試一次。`,
+          text: `危險點找齊了，但誤判 ${mistakes} 次超過 1 次。看完下方說明後按「重新開始」再試一次。`,
         });
       } else {
         setMessage({ kind: "ok", text: `找到危險：${spot.label}。${spot.explanation}` });
@@ -253,7 +253,7 @@ export function SafetyHazardSim({ onPass, onAttempt }: SimProps) {
       setMistakes(nextMistakes);
       setMessage({
         kind: "warn",
-        text: `這不是危險點：${spot.label}。${spot.explanation}（誤判 ${nextMistakes} / 3）`,
+        text: `這不是危險點：${spot.label}。${spot.explanation}（誤判 ${nextMistakes} / 1）`,
       });
     }
   };
@@ -261,7 +261,7 @@ export function SafetyHazardSim({ onPass, onAttempt }: SimProps) {
   return (
     <SimShell
       title="⚠️ 加工區找危險"
-      goal={`找出全部 ${totalHazards} 個危險點，誤判不超過 3 次。`}
+      goal={`找出全部 ${totalHazards} 個危險點，誤判不超過 1 次。`}
       passed={passed}
     >
       <div className="relative overflow-hidden rounded-xl border bg-slate-100 dark:bg-slate-900">
@@ -327,8 +327,8 @@ export function SafetyHazardSim({ onPass, onAttempt }: SimProps) {
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="font-medium">已找到 {found.size} / {totalHazards}</span>
-        <span className={mistakes > 3 ? "font-bold text-red-600" : "text-muted-foreground"}>
-          誤判 {mistakes} / 3
+        <span className={mistakes > 1 ? "font-bold text-red-600" : "text-muted-foreground"}>
+          誤判 {mistakes} / 1
         </span>
         <button type="button" className={simSecondaryButtonClass} onClick={reset}>
           重新開始
@@ -356,23 +356,23 @@ const MATERIAL_ITEMS = [
   { id: "stainless", label: "不鏽鋼 304 鑽孔/銑削", hint: "易加工硬化" },
   { id: "acrylic", label: "壓克力板切割/銑削", hint: "怕熱、會熔" },
   { id: "mild-steel", label: "低碳鋼鑽孔", hint: "一般結構鋼" },
-  { id: "wood", label: "木材鋸切", hint: "纖維材料" },
+  { id: "polycarbonate", label: "聚碳酸酯（PC）板鑽孔/切割", hint: "韌、耐衝擊" },
 ] as const;
 
 const TOOL_OPTIONS = [
   { id: "carbide-coolant-fast", label: "碳化鎢刀具＋切削液防黏刀，中高速切削" },
-  { id: "carbide-slow-feed", label: "碳化鎢刀具＋切削液，低速、大進給，避免停留摩擦造成加工硬化" },
-  { id: "single-flute-slow", label: "單刃銑刀、低轉速、排屑順暢，避免摩擦生熱熔化黏刀" },
+  { id: "carbide-steady-feed", label: "碳化鎢刀具＋切削液，低切削速度、穩定足夠的每轉進給，避免停留摩擦造成加工硬化" },
+  { id: "single-flute-fast", label: "單刃銑刀、較高轉速配快進給、大排屑空間，熱隨切屑帶走，避免摩擦熔化黏刀" },
   { id: "hss-oil", label: "HSS 鑽頭＋切削油，中速鑽孔、適時退屑" },
-  { id: "wood-blade", label: "木工鋸片/木工刀具，高速、低壓推送，戴耳罩與護目鏡" },
+  { id: "pc-supported", label: "銳利刀具＋背板支撐，溫和轉速與進給，避免熔融與孔邊崩裂" },
 ] as const;
 
 const MATERIAL_ANSWER_KEY: Record<string, string> = {
   alu: "carbide-coolant-fast",
-  stainless: "carbide-slow-feed",
-  acrylic: "single-flute-slow",
+  stainless: "carbide-steady-feed",
+  acrylic: "single-flute-fast",
   "mild-steel": "hss-oil",
-  wood: "wood-blade",
+  polycarbonate: "pc-supported",
 };
 
 export function MaterialToolSim({ onPass, onAttempt }: SimProps) {
@@ -434,7 +434,7 @@ export function MaterialToolSim({ onPass, onAttempt }: SimProps) {
       {checked && !Object.values(checked).every(Boolean) && (
         <SimFeedback
           kind="warn"
-          text="還有配錯的。想想材料特性：怕熱的要低速排屑、易硬化的不能讓刀具在原地摩擦、軟金屬要防黏刀。"
+          text="還有配錯的。想想材料特性：壓克力怕摩擦熱要大排屑快帶走熱、PC 要支撐防崩裂、易硬化的不能讓刀具在原地摩擦、軟金屬要防黏刀。"
         />
       )}
       <p className="text-xs text-muted-foreground">

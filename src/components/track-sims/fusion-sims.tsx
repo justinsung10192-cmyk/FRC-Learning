@@ -70,7 +70,7 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
     if (sketchTaskPassed(constraints, width, height, SKETCH_TARGET.width, SKETCH_TARGET.height)) {
       setMessage({
         kind: "ok",
-        text: `全約束完成：${SKETCH_TARGET.width}×${SKETCH_TARGET.height} mm，DOF = 0。之後改尺寸，形狀會被尺寸驅動而不會亂跑。`,
+        text: `全約束完成：${SKETCH_TARGET.width}×${SKETCH_TARGET.height} mm，DOF = 0，線條變黑（Fusion 中綠色是 Fix 鎖定、不是全約束）。之後改尺寸，形狀會被尺寸驅動而不會亂跑。`,
       });
       pass({ sim: "sketch-constraint", widthMm: width, heightMm: height, attempts: attempts + 1 });
       return;
@@ -98,18 +98,18 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
           <line x1={cx} y1={16} x2={cx} y2={284} stroke="#94a3b8" strokeDasharray="5 5" />
           <circle cx={cx} cy={cy} r={4} fill="#dc2626" />
           <text x={cx + 9} y={cy - 8} fontSize={11} fill="#dc2626">原點</text>
-          {/* 矩形：未全約束藍色、全約束綠色（比照 Fusion 線條變色概念） */}
+          {/* 矩形：未全約束藍色、全約束黑色（Fusion 慣例：全約束變黑，綠色是 Fix 鎖定） */}
           <rect
             x={cx - rectW / 2}
             y={cy - rectH / 2}
             width={rectW}
             height={rectH}
-            fill={fullyConstrained ? "rgba(22,163,74,0.14)" : "rgba(37,99,235,0.10)"}
-            stroke={fullyConstrained ? "#16a34a" : "#2563eb"}
+            fill={fullyConstrained ? "rgba(17,24,39,0.08)" : "rgba(37,99,235,0.10)"}
+            stroke={fullyConstrained ? "#111827" : "#2563eb"}
             strokeWidth={2.5}
           />
           {constraints.symmetricAboutOrigin && (
-            <g stroke="#16a34a" strokeWidth={1.6}>
+            <g stroke="#374151" strokeWidth={1.6}>
               <line x1={cx - rectW / 2} y1={cy} x2={cx + rectW / 2} y2={cy} strokeDasharray="3 4" />
               <line x1={cx} y1={cy - rectH / 2} x2={cx} y2={cy + rectH / 2} strokeDasharray="3 4" />
             </g>
@@ -126,7 +126,7 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
               <text x={cx + rectW / 2 + 32} y={cy + 4}>{height} mm</text>
             </g>
           )}
-          <text x={36} y={40} fontSize={15} fontWeight={800} fill={fullyConstrained ? "#16a34a" : "#b45309"}>
+          <text x={36} y={40} fontSize={15} fontWeight={800} fill={fullyConstrained ? "#111827" : "#b45309"}>
             DOF = {dof}{fullyConstrained ? "（全約束）" : ""}
           </text>
         </svg>
@@ -146,7 +146,7 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
               }
               className={`min-h-11 rounded-xl border px-3 py-2 text-sm ${
                 active
-                  ? "border-green-600 bg-green-50 font-bold text-green-800 dark:bg-green-950 dark:text-green-200"
+                  ? "border-slate-900 bg-slate-100 font-bold text-slate-900 dark:border-slate-100 dark:bg-slate-800 dark:text-slate-100"
                   : ""
               }`}
             >

@@ -121,7 +121,7 @@ export function hazardResult(
   foundCount: number,
   totalHazards: number,
   mistakes: number,
-  maxMistakes = 3,
+  maxMistakes = 1,
 ): { complete: boolean; passed: boolean } {
   const complete = foundCount >= totalHazards;
   return { complete, passed: complete && mistakes <= maxMistakes };
@@ -146,7 +146,7 @@ export function matchingResult(
 // ---------- 草圖約束（sketch-constraint） ----------
 // 概念簡化模型（非 Fusion 求解器）：矩形草圖自由度 DOF 起始 6
 // （位置 x/y、寬、高、旋轉、形狀歪斜各計入的教學簡化），
-// 每種約束扣減對應 DOF，DOF=0 即全約束（Fusion 中線條變綠/黑）。
+// 每種約束扣減對應 DOF，DOF=0 即全約束（Fusion 中線條變黑；綠色是 Fix 鎖定）。
 // 寬高尺寸另外必須等於任務目標才算達成（尺寸驅動）。
 
 export interface SketchConstraints {

@@ -1,6 +1,7 @@
 // 機器人課程參考解與典型錯誤程式（僅供測試，勿 import 進前端 bundle）。
-// 每課：ROBOT_REFERENCE[lessonId] 必須通過驗收，ROBOT_WRONG[lessonId]
-// 是典型錯誤（符號反、不停、漏常數、沒正規化、缺 I 項）必須不通過。
+// 每課：ROBOT_REFERENCE[lessonId] 與 ROBOT_ALTERNATIVE[lessonId]（不同增益/策略）
+// 必須通過驗收，ROBOT_WRONG[lessonId] 是典型錯誤（符號反、不停、漏常數、
+// 沒正規化、缺 I 項）必須不通過。
 // 課 6-20 全部條目齊全。
 
 export const ROBOT_REFERENCE = {
@@ -87,12 +88,17 @@ double calculate(double position, double target, double velocity) {
   return 0;
 }`
 ,
-  // 課 11 進球：intake 全程開啟，drive 依球距比例減速接近。
+  // 課 11 進球：intake 開啟、drive 依球距比例減速接近，吸到球就停。
   "ir-3": `
 double intakePower = 0;
 double drivePower = 0;
 
 double calculate(double ballDistance, double hasBall) {
+  if (hasBall > 0.5) {
+    intakePower = 0;
+    drivePower = 0;
+    return 0;
+  }
   intakePower = 0.8;
   double d = ballDistance * 0.55;
   if (d > 0.65) d = 0.65;
@@ -672,4 +678,329 @@ export const ROBOT_WRONG_DESCRIPTIONS = {
   "wpilib-1": "自動不撿球",
   "git-2": "按鈕邏輯寫反",
   "ir-4": "只寫自動、手動全停"
+};
+
+// 替代解（僅供測試）：與參考解用不同增益/策略，驗證驗收容差不是只認單一答案。
+// 每課都必須通過；若某課只有參考解的精確增益能過，代表容差太窄。
+export const ROBOT_ALTERNATIVE = {
+  // 課 6：純 P（無速度煞車項）、較低增益與上限。
+  "wpilib-2": `
+double leftPower = 0;
+double rightPower = 0;
+double calculate(double distanceToTarget, double speed) {
+  double power = distanceToTarget * 0.4;
+  if (power > 0.6) power = 0.6;
+  if (power < -0.6) power = -0.6;
+  leftPower = power;
+  rightPower = power;
+  return 0;
+}`,
+  // 課 7：較大死區、轉向打折、混控後用 clamp 而非等比例縮放。
+  "wpilib-3": `
+double leftPower = 0;
+double rightPower = 0;
+double calculate(double joyY, double joyX, double distance, double headingError) {
+  double y = joyY;
+  double x = joyX * 0.8;
+  if (Math.abs(y) < 0.1) y = 0;
+  if (Math.abs(x) < 0.1) x = 0;
+  double left = y + x;
+  double right = y - x;
+  if (left > 1) left = 1;
+  if (left < -1) left = -1;
+  if (right > 1) right = 1;
+  if (right < -1) right = -1;
+  leftPower = left;
+  rightPower = right;
+  return 0;
+}`,
+  // 課 8：不同增益/上限的比例控制。
+  "sensors-1": `
+double power = 0;
+double calculate(double encoderTicks, double targetMeters) {
+  double traveled = encoderTicks * Math.PI * 0.1524 / (2048 * 8.45);
+  double p = (targetMeters - traveled) * 0.45;
+  if (p > 0.55) p = 0.55;
+  if (p < -0.55) p = -0.55;
+  power = p;
+  return 0;
+}`,
+  // 課 9：用取餘公式正規化、較溫和增益。
+  "sensors-3": `
+double turn = 0;
+double calculate(double gyroDeg, double targetDeg) {
+  double error = ((targetDeg - gyroDeg + 540) % 360) - 180;
+  double t = error * 0.02;
+  if (t > 0.5) t = 0.5;
+  if (t < -0.5) t = -0.5;
+  turn = t;
+  return 0;
+}`,
+  // 課 10：另一組 PID 增益與積分夾限。
+  "sensors-2": `
+double integral = 0;
+double power = 0;
+double calculate(double position, double target, double velocity) {
+  double error = target - position;
+  integral = integral + error * 0.02;
+  if (integral > 0.8) integral = 0.8;
+  if (integral < -0.8) integral = -0.8;
+  double p = 0.5 * error + 0.1 * integral - 0.08 * velocity;
+  if (p > 1) p = 1;
+  if (p < -1) p = -1;
+  power = p;
+  return 0;
+}`,
+  // 課 11：較慢接近、吸到球就停（參考解全程開著）。
+  "ir-3": `
+double intakePower = 0;
+double drivePower = 0;
+double calculate(double ballDistance, double hasBall) {
+  if (hasBall > 0.5) {
+    intakePower = 0;
+    drivePower = 0;
+    return 0;
+  }
+  intakePower = 0.6;
+  double d = ballDistance * 0.4;
+  if (d > 0.5) d = 0.5;
+  if (d < -0.3) d = -0.3;
+  drivePower = d;
+  return 0;
+}`,
+  // 課 12：較低功率，indexer 也看 incoming 預轉。
+  "command-1": `
+double indexerPower = 0;
+double intakePower = 0;
+double calculate(double sensorA, double ballsStored, double incoming) {
+  if (sensorA > 0.5 || incoming > 0.5) {
+    indexerPower = 0.6;
+  } else {
+    indexerPower = 0;
+  }
+  if (ballsStored < 5) {
+    intakePower = 0.6;
+  } else {
+    intakePower = 0;
+  }
+  return 0;
+}`,
+  // 課 13：球到入口時 intake 不停、indexer 同時送走。
+  "command-2": `
+double intakePower = 0;
+double indexerPower = 0;
+double calculate(double hasBallAtIntake, double ballsStored, double sensorA) {
+  if (ballsStored >= 5) {
+    intakePower = 0;
+    indexerPower = 0;
+  } else if (hasBallAtIntake > 0.5) {
+    intakePower = 0.5;
+    indexerPower = 0.8;
+  } else {
+    intakePower = 0.8;
+    indexerPower = 0;
+  }
+  return 0;
+}`,
+  // 課 14：前饋 + 較強 P、不用 I 項。
+  "ir-1": `
+double voltage = 0;
+double calculate(double targetRpm, double currentRpm) {
+  double error = targetRpm - currentRpm;
+  double v = targetRpm / 473 + error * 0.006;
+  if (v > 12) v = 12;
+  if (v < 0) v = 0;
+  voltage = v;
+  return 0;
+}`,
+  // 課 15：feed 門檻放寬到 80 RPM（命中容差 100 內）。
+  "command-3": `
+double voltage = 0;
+double feed = 0;
+double calculate(double targetRpm, double currentRpm, double ballsRemaining) {
+  double error = targetRpm - currentRpm;
+  double v = targetRpm / 473 + error * 0.005;
+  if (v > 12) v = 12;
+  if (v < 0) v = 0;
+  voltage = v;
+  if (Math.abs(error) <= 80 && ballsRemaining > 0) {
+    feed = 1;
+  } else {
+    feed = 0;
+  }
+  return 0;
+}`,
+  // 課 16：較慢瞄準增益、feed 門檻 |tx| < 0.9。
+  "sensors-4": `
+double turn = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double ty, double currentRpm) {
+  double t = tx * 0.025;
+  if (t > 0.45) t = 0.45;
+  if (t < -0.45) t = -0.45;
+  turn = t;
+  double error = 3500 - currentRpm;
+  double v = 3500 / 473 + error * 0.005;
+  if (v > 12) v = 12;
+  if (v < 0) v = 0;
+  voltage = v;
+  if (Math.abs(tx) < 0.9 && Math.abs(error) <= 80) {
+    feed = 1;
+  } else {
+    feed = 0;
+  }
+  return 0;
+}`,
+  // 課 17：不同瞄準/飛輪增益與 feed 門檻。
+  "ir-2": `
+double turn = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double distanceM, double currentRpm, double tx) {
+  double targetRpm = 2200 + 400 * distanceM;
+  double t = tx * 0.03;
+  if (t > 0.5) t = 0.5;
+  if (t < -0.5) t = -0.5;
+  turn = t;
+  double error = targetRpm - currentRpm;
+  double v = targetRpm / 473 + error * 0.005;
+  if (v > 12) v = 12;
+  if (v < 0) v = 0;
+  voltage = v;
+  if (Math.abs(tx) < 0.9 && Math.abs(error) <= 80) {
+    feed = 1;
+  } else {
+    feed = 0;
+  }
+  return 0;
+}`,
+  // 課 18：較慢開車增益、feed 門檻 80。
+  "wpilib-1": `
+double throttle = 0;
+double turn = 0;
+double intakePower = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double distance, double headingError, double waypointIndex,
+                 double ballsStored, double currentRpm) {
+  double error = 3500 - currentRpm;
+  double v = 3500 / 473 + error * 0.005;
+  if (v > 12) v = 12;
+  if (v < 0) v = 0;
+  voltage = v;
+  feed = 0;
+  intakePower = 0;
+  if (waypointIndex == 0 || waypointIndex == 2) {
+    double th = distance * 0.35;
+    if (th > 0.65) th = 0.65;
+    if (th < 0) th = 0;
+    if (Math.abs(headingError) > 20 && th > 0.12) th = 0.12;
+    throttle = th;
+    double t = headingError * 0.015;
+    if (t > 0.5) t = 0.5;
+    if (t < -0.5) t = -0.5;
+    turn = t;
+    if (waypointIndex == 2) intakePower = 0.7;
+  } else if (waypointIndex == 1) {
+    throttle = 0;
+    turn = 0;
+    if (Math.abs(error) <= 80 && ballsStored > 0) feed = 1;
+  } else {
+    throttle = 0;
+    turn = 0;
+  }
+  return 0;
+}`,
+  // 課 19：不同增益與 feed 門檻的狀態機。
+  "git-2": `
+double state = 0;
+double intakePower = 0;
+double indexerPower = 0;
+double voltage = 0;
+double feed = 0;
+double turn = 0;
+double calculate(double buttonIntake, double buttonShoot, double hasBall,
+                 double currentRpm, double tx) {
+  if (state == 0 && buttonIntake > 0.5) state = 1;
+  if (state == 1 && hasBall > 0.5) state = 2;
+  if (state == 2 && buttonShoot > 0.5) state = 3;
+  intakePower = 0;
+  indexerPower = 0;
+  voltage = 0;
+  feed = 0;
+  turn = 0;
+  if (state == 1) {
+    intakePower = 0.7;
+    indexerPower = 0.7;
+  } else if (state == 3) {
+    double t = tx * 0.03;
+    if (t > 0.5) t = 0.5;
+    if (t < -0.5) t = -0.5;
+    turn = t;
+    double error = 3500 - currentRpm;
+    double v = 3500 / 473 + error * 0.005;
+    if (v > 12) v = 12;
+    if (v < 0) v = 0;
+    voltage = v;
+    if (Math.abs(tx) < 0.9 && Math.abs(error) <= 80 && hasBall > 0.5) feed = 1;
+  }
+  return 0;
+}`,
+  // 課 20：不同增益與 feed 門檻的完整比賽邏輯。
+  "ir-4": `
+double shootLatch = 0;
+double lastWaypoint = -1;
+double throttle = 0;
+double turn = 0;
+double intakePower = 0;
+double indexerPower = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double phase, double distance, double headingError,
+                 double waypointIndex, double ballsStored, double currentRpm,
+                 double tx, double buttonShoot) {
+  if (waypointIndex != lastWaypoint) {
+    shootLatch = 0;
+    lastWaypoint = waypointIndex;
+  }
+  if (buttonShoot > 0.5) shootLatch = 1;
+  double error = 3500 - currentRpm;
+  double v = 3500 / 473 + error * 0.005;
+  if (v > 12) v = 12;
+  if (v < 0) v = 0;
+  voltage = v;
+  feed = 0;
+  intakePower = 0;
+  indexerPower = 0;
+  if (waypointIndex == 0 || waypointIndex == 2 || waypointIndex == 4) {
+    double th = distance * 0.35;
+    if (th > 0.65) th = 0.65;
+    if (th < 0) th = 0;
+    if (Math.abs(headingError) > 20 && th > 0.12) th = 0.12;
+    throttle = th;
+    double t = headingError * 0.015;
+    if (t > 0.5) t = 0.5;
+    if (t < -0.5) t = -0.5;
+    turn = t;
+    if (waypointIndex == 2 || waypointIndex == 4) {
+      intakePower = 0.7;
+      indexerPower = 0.7;
+    }
+  } else if (waypointIndex == 1 || waypointIndex == 3 || waypointIndex == 5) {
+    throttle = 0;
+    double t = tx * 0.03;
+    if (t > 0.5) t = 0.5;
+    if (t < -0.5) t = -0.5;
+    turn = t;
+    if ((waypointIndex == 1 || shootLatch > 0.5) &&
+        Math.abs(tx) < 0.9 && Math.abs(error) <= 80 && ballsStored > 0) {
+      feed = 1;
+    }
+  } else {
+    throttle = 0;
+    turn = 0;
+  }
+  return 0;
+}`
 };

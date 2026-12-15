@@ -97,9 +97,9 @@ console.log("\n== 階段一題庫形狀 ==");
       byLesson[l]?.length >= 2 && byLesson[l].length <= 3 &&
       byLesson[l].every((id, i) => id === `rb-${l}-${i + 1}`)),
     JSON.stringify(byLesson));
-  check("每題 2 範例、5-8 隱藏測資、含參考解",
+  check("每題 2 範例、至少 5 隱藏測資、含參考解",
     ROBOT_PROBLEMS.every((p) => p.samples.length === 2 &&
-      p.tests.length >= 5 && p.tests.length <= 8 &&
+      p.tests.length >= 5 &&
       typeof p.solution === "string" && p.solution.includes("public class Main") &&
       p.statement && p.inputSpec && p.outputSpec));
 }

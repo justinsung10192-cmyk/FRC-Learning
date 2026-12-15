@@ -280,7 +280,7 @@ export function FeatureFilletSim({ onPass, onAttempt }: SimProps) {
     if (fillet < 4) problems.push(`圓角 R${fillet} 太小，尖角還在（目標 R4–8）`);
     if (fillet > 8) problems.push(`圓角 R${fillet} 太大，會吃掉孔位區（目標 R4–8）`);
     if (wall < 1.5) problems.push(`壁厚 ${wall} mm 太薄，抽殼後強度不足（目標 1.5–2.5）`);
-    if (wall > 2.5) problems.push(`壁厚 ${wall} mm 太厚（板厚 6 mm，抽殼壁厚需 <3，目標 1.5–2.5）`);
+    if (wall > 2.5) problems.push(`壁厚 ${wall} mm 超出本題目標區間 1.5–2.5 mm`);
     if (count < 4) problems.push(`陣列只有 ${count} 孔（需 ≥4）`);
     if (!fits) problems.push(`陣列跨距 ${span} mm + 兩端邊距 24 mm 超出板長 100 mm`);
     setMessage({ kind: "warn", text: problems.join("；") + "。" });
@@ -345,7 +345,7 @@ export function FeatureFilletSim({ onPass, onAttempt }: SimProps) {
       </button>
       <SimFeedback kind={message.kind} text={message.text} />
       <p className="text-xs text-muted-foreground">
-        概念預覽（非 Fusion 渲染）。圓角上限受相鄰邊長限制；抽殼壁厚須小於板厚一半。嘗試次數：{attempts}
+        概念預覽（非 Fusion 渲染）。圓角上限受相鄰邊長限制；本題抽殼壁厚目標區間 1.5–2.5 mm（強度與重量取捨，實際零件依用途定）。嘗試次數：{attempts}
       </p>
     </SimShell>
   );
@@ -388,7 +388,7 @@ export function ShaftFitSim({ onPass, onAttempt }: SimProps) {
     ) {
       setMessage({
         kind: "ok",
-        text: `間隙配合成立：內孔 Ø${bore.toFixed(2)}、直徑間隙 ${clearance.toFixed(2)} mm、長 ${length} mm，體積約 ${Math.round(volume).toLocaleString()} mm³（對照 STL 驗證規格 23,207）。`,
+        text: `間隙配合成立：內孔 Ø${bore.toFixed(2)}、直徑間隙 ${clearance.toFixed(2)} mm、長 ${length} mm，體積約 ${Math.round(volume).toLocaleString()} mm³（對照 STL 驗證規格 23,127（內孔 Ø12.8 時））。`,
       });
       pass({ sim: "shaft-fit", boreMm: bore, clearanceMm: Math.round(clearance * 100) / 100, attempts: attempts + 1 });
       return;
@@ -396,8 +396,10 @@ export function ShaftFitSim({ onPass, onAttempt }: SimProps) {
     setAttempts((a) => a + 1);
     onAttempt?.({ sim: "shaft-fit", fitKind: kind });
     const problems: string[] = [];
-    if (clearance <= 0)
-      problems.push(`內孔 Ø${bore.toFixed(2)} ≤ 軸徑，干涉配合，軸套壓不進去也滑不動`);
+    if (kind === "interference")
+      problems.push(`內孔 Ø${bore.toFixed(2)} 明顯小於軸徑，干涉配合，軸套壓不進去也滑不動`);
+    else if (kind === "transition")
+      problems.push(`間隙 ${clearance.toFixed(2)} mm 接近 0，屬過渡配合（實際成品可能微緊也可能微鬆），不符合滑配目標 0.03–0.20`);
     else if (clearance < 0.03)
       problems.push(`間隙只有 ${clearance.toFixed(2)} mm，加工誤差就可能卡死（目標 0.03–0.20）`);
     else if (clearance > 0.2)
@@ -422,8 +424,8 @@ export function ShaftFitSim({ onPass, onAttempt }: SimProps) {
             cx={200}
             cy={150}
             r={shaftR}
-            fill={clearance <= 0 ? "rgba(220,38,38,0.45)" : "rgba(59,130,246,0.4)"}
-            stroke={clearance <= 0 ? "#dc2626" : "#2563eb"}
+            fill={kind === "interference" ? "rgba(220,38,38,0.45)" : kind === "transition" ? "rgba(245,158,11,0.45)" : "rgba(59,130,246,0.4)"}
+            stroke={kind === "interference" ? "#dc2626" : kind === "transition" ? "#d97706" : "#2563eb"}
             strokeWidth={2}
           />
           <text x={200} y={154} textAnchor="middle" fontSize={12} fontWeight={700} fill="#1e3a8a">
@@ -442,7 +444,7 @@ export function ShaftFitSim({ onPass, onAttempt }: SimProps) {
             <text x={360} y={180}>體積 ≈ {Math.round(volume).toLocaleString()} mm³</text>
           </g>
           <text x={360} y={225} fontSize={15} fontWeight={800} fill={ok ? "#16a34a" : "#b45309"}>
-            {ok ? "✓ 滑配間隙在目標區間" : clearance <= 0 ? "⚠ 干涉：裝不進去" : "間隙不在 0.03–0.20 區間"}
+            {ok ? "✓ 滑配間隙在目標區間" : kind === "interference" ? "⚠ 干涉：裝不進去" : kind === "transition" ? "過渡配合：間隙≈0，不符滑配目標" : "間隙不在 0.03–0.20 區間"}
           </text>
         </svg>
       </div>
@@ -856,11 +858,23 @@ export function DrawingViewsSim({ onPass, onAttempt }: SimProps) {
     }
     setAttempts((a) => a + 1);
     onAttempt?.({ sim: "drawing-views", correct: r.correct });
+    // 漸進提示：第一次只給方向、第二次給概念、第三次起才給具體對應
+    if (attempts === 0) {
+      setMessage({ kind: "warn", text: `答對 ${r.correct}/${r.total}。先想：每張圖是從哪個方向看零件？哪個輪廓最能表達 L 形特徵？孔註記可拆成數量、符號、加工方式三部分。` });
+      return;
+    }
     const hints: string[] = [];
-    if (!r.perItem.front) hints.push("主視圖應選最能表達形狀的 L 形輪廓");
-    if (!r.perItem.top) hints.push("上視圖從上往下看：底板是長矩形、立牆只剩一條邊");
-    if (!r.perItem.side) hints.push("側視圖從側面看：立牆與底板都變窄矩形");
-    if (!r.perItem.holeNote) hints.push("「4× Ø6.5 THRU」：4× 是數量、Ø 是直徑、THRU 是通孔");
+    if (attempts === 1) {
+      if (!r.perItem.front) hints.push("主視圖選最能表達零件形狀特徵的那張");
+      if (!r.perItem.top) hints.push("上視圖想像從正上方往下投影，立牆會變成什麼");
+      if (!r.perItem.side) hints.push("側視圖想像從側面投影，兩個面各剩多寬");
+      if (!r.perItem.holeNote) hints.push("孔註記依序讀：數量、直徑符號、是否貫穿");
+    } else {
+      if (!r.perItem.front) hints.push("主視圖應選最能表達形狀的 L 形輪廓");
+      if (!r.perItem.top) hints.push("上視圖從上往下看：底板是長矩形、立牆只剩一條邊");
+      if (!r.perItem.side) hints.push("側視圖從側面看：立牆與底板都變窄矩形");
+      if (!r.perItem.holeNote) hints.push("「4× Ø6.5 THRU」：4× 是數量、Ø 是直徑、THRU 是通孔");
+    }
     setMessage({ kind: "warn", text: `答對 ${r.correct}/${r.total}。` + hints.join("；") + "。" });
   };
 
@@ -938,11 +952,23 @@ export function ExportFormatSim({ onPass, onAttempt }: SimProps) {
     }
     setAttempts((a) => a + 1);
     onAttempt?.({ sim: "export-format", correct: r.correct });
+    // 漸進提示：第一次只給方向、第二次給概念、第三次起才給具體對應
+    if (attempts === 0) {
+      setMessage({ kind: "warn", text: `答對 ${r.correct}/${r.total}。先分清每種交付要的是 2D 輪廓、精確 3D 實體還是三角網格；單位題先算量測值與預期值的比例倍數。` });
+      return;
+    }
     const hints: string[] = [];
-    if (!r.perItem["laser-cut"]) hints.push("雷射切割讀 2D 輪廓（材料厚度另外寫交付訊息）");
-    if (!r.perItem["cnc-3d"]) hints.push("CNC 加工要精確曲面，三角網格會切出小平面");
-    if (!r.perItem["print-3d"]) hints.push("3D 列印切片軟體讀三角網格");
-    if (!r.perItem["unit-error"]) hints.push(`量到 ${measured}、預期 ${expected}，比例 ${(measured / expected).toFixed(1)} 倍想想 25.4`);
+    if (attempts === 1) {
+      if (!r.perItem["laser-cut"]) hints.push("雷射切割機讀的是平面輪廓");
+      if (!r.perItem["cnc-3d"]) hints.push("CNC 加工要精確曲面，三角網格會切出小平面");
+      if (!r.perItem["print-3d"]) hints.push("3D 列印切片軟體讀三角網格");
+      if (!r.perItem["unit-error"]) hints.push("比例倍數接近哪個常見單位換算常數");
+    } else {
+      if (!r.perItem["laser-cut"]) hints.push("雷射切割讀 2D 輪廓（材料厚度另外寫交付訊息）");
+      if (!r.perItem["cnc-3d"]) hints.push("CNC 加工要精確曲面，三角網格會切出小平面");
+      if (!r.perItem["print-3d"]) hints.push("3D 列印切片軟體讀三角網格");
+      if (!r.perItem["unit-error"]) hints.push(`量到 ${measured}、預期 ${expected}，比例 ${(measured / expected).toFixed(1)} 倍想想 25.4`);
+    }
     setMessage({ kind: "warn", text: `答對 ${r.correct}/${r.total}。` + hints.join("；") + "。" });
   };
 

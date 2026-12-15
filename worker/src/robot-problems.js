@@ -15,9 +15,9 @@ export const ROBOT_PROBLEMS = [
    "型別",
    "double"
   ],
-  "statement": "馬達控制器接受 -1.0 到 1.0 的輸出值（power），但駕駛習慣用百分比思考。請讀入整數百分比 percent 與電池電壓 batteryVoltage（double），把百分比換算成 power（percent 除以 100.0），再算出實際送到馬達的電壓 power * batteryVoltage。注意 percent 是整數，相除時要讓結果是小數，不要用整數除法。",
+  "statement": "馬達控制器接受 -1.0 到 1.0 的輸出值（power），但駕駛習慣用百分比思考。請讀入整數百分比 percent 與電池電壓 batteryVoltage（double），把百分比換算成 power（percent 除以 100.0），再估算送到馬達的電壓 power * batteryVoltage（忽略線路壓降的估算值）。注意 percent 是整數，相除時要讓結果是小數，不要用整數除法。",
   "inputSpec": "一行兩個數，以空白分隔：整數 percent 與小數 batteryVoltage。",
-  "outputSpec": "共兩行：第一行 power，第二行實際電壓，皆固定顯示小數點後兩位。",
+  "outputSpec": "共兩行：第一行 power，第二行估算電壓，皆固定顯示小數點後兩位。",
   "constraints": "-100 ≤ percent ≤ 100；9.0 ≤ batteryVoltage ≤ 13.0",
   "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        int percent = sc.nextInt();\n        double batteryVoltage = sc.nextDouble();\n        double power = percent / 100.0;\n        double motorVoltage = power * batteryVoltage;\n        System.out.printf(Locale.US, \"%.2f%n\", power);\n        System.out.printf(Locale.US, \"%.2f%n\", motorVoltage);\n    }\n}\n",
   "samples": [
@@ -58,6 +58,18 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "5 9.6\n",
     "output": "0.05\n0.48\n"
+   },
+   {
+    "input": "33 12.5\n",
+    "output": "0.33\n4.13\n"
+   },
+   {
+    "input": "-1 9.0\n",
+    "output": "-0.01\n-0.09\n"
+   },
+   {
+    "input": "99 13.0\n",
+    "output": "0.99\n12.87\n"
    }
   ],
   "floatTolerance": null
@@ -116,6 +128,14 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "100\n",
     "output": "254.00\n2.5400\n"
+   },
+   {
+    "input": "200\n",
+    "output": "508.00\n5.0800\n"
+   },
+   {
+    "input": "7.5\n",
+    "output": "19.05\n0.1905\n"
    }
   ],
   "floatTolerance": null
@@ -170,6 +190,14 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "5 10\n",
     "output": "0.50\n0\n5\n"
+   },
+   {
+    "input": "100000 1000\n",
+    "output": "100.00\n100\n0\n"
+   },
+   {
+    "input": "1 3\n",
+    "output": "0.33\n0\n1\n"
    }
   ],
   "floatTolerance": null
@@ -227,6 +255,14 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "13.0\n",
     "output": "READY\n"
+   },
+   {
+    "input": "0\n",
+    "output": "CHARGE\n"
+   },
+   {
+    "input": "15\n",
+    "output": "READY\n"
    }
   ],
   "floatTolerance": null
@@ -242,10 +278,10 @@ export const ROBOT_PROBLEMS = [
    "累加",
    "計數"
   ],
-  "statement": "練習時射了 n 球，每球得分依序記錄（0 分表示沒進）。請用迴圈讀入每一球的分數，統計總分、進球數（得分大於 0）與沒進球數。",
+  "statement": "練習時射了 n 球，每球得分依序記錄（0 分沒進；進球依位置給分，下層 1 分、外圈 2 分、內圈 3 分，自動階段加倍最高 6 分）。請用迴圈讀入每一球的分數，統計總分、進球數（得分大於 0）與沒進球數。",
   "inputSpec": "第一行整數 n；第二行 n 個整數，以空白分隔，為每球得分。",
   "outputSpec": "共三行：總分、進球數、沒進球數。",
-  "constraints": "1 ≤ n ≤ 100；每球得分 0 到 10",
+  "constraints": "1 ≤ n ≤ 100；每球得分 0 到 6",
   "solution": "import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        int n = sc.nextInt();\n        int total = 0;\n        int hits = 0;\n        int misses = 0;\n        for (int i = 0; i < n; i++) {\n            int score = sc.nextInt();\n            total += score;\n            if (score > 0) {\n                hits++;\n            } else {\n                misses++;\n            }\n        }\n        System.out.println(total);\n        System.out.println(hits);\n        System.out.println(misses);\n    }\n}\n",
   "samples": [
    {
@@ -281,6 +317,10 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "10\n1 0 1 0 1 0 1 0 1 0\n",
     "output": "5\n5\n5\n"
+   },
+   {
+    "input": "7\n6 4 0 3 2 1 0\n",
+    "output": "16\n5\n2\n"
    }
   ],
   "floatTolerance": null
@@ -296,11 +336,11 @@ export const ROBOT_PROBLEMS = [
    "絕對值",
    "死區"
   ],
-  "statement": "搖桿放開時常有小偏移，所以程式要加死區（deadband）：讀入搖桿值 x（double），若絕對值小於 0.08，視為 0；接著把值限制在 -1.0 到 1.0 之間（超過就取邊界值），最後印出處理後的值。",
+  "statement": "搖桿放開時常有小偏移，所以程式要加死區（deadband）：讀入搖桿值 x（double），若絕對值小於 0.08，視為 0；接著把值限制在 -1.0 到 1.0 之間（超過就取邊界值），最後印出處理後的值。（本題是簡化版死區：只把小值歸零、不重新縮放；課 7 的 WPILib MathUtil.applyDeadband 還會把死區外的範圍重新縮放回 0 到 1。）",
   "inputSpec": "一行一個小數 x。",
-  "outputSpec": "一行：處理後的值，固定顯示小數點後兩位（0 要印 0.00，不要印 -0.00）。",
+  "outputSpec": "一行：處理後的值，固定顯示小數點後兩位（四捨五入後為 0 時印 0.00，不要印 -0.00）。",
   "constraints": "-2 ≤ x ≤ 2",
-  "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        double x = sc.nextDouble();\n        if (Math.abs(x) < 0.08) {\n            x = 0.0;\n        }\n        if (x > 1.0) {\n            x = 1.0;\n        } else if (x < -1.0) {\n            x = -1.0;\n        }\n        if (x == 0.0) {\n            x = 0.0;\n        }\n        System.out.printf(Locale.US, \"%.2f%n\", x);\n    }\n}\n",
+  "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        double x = sc.nextDouble();\n        if (Math.abs(x) < 0.08) {\n            x = 0.0;\n        }\n        if (x > 1.0) {\n            x = 1.0;\n        } else if (x < -1.0) {\n            x = -1.0;\n        }\n        if (Math.abs(x) < 0.005) {\n            x = 0.0;\n        }\n        System.out.printf(Locale.US, \"%.2f%n\", x);\n    }\n}\n",
   "samples": [
    {
     "input": "0.05\n",
@@ -339,6 +379,14 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "-0.08\n",
     "output": "-0.08\n"
+   },
+   {
+    "input": "-0.001\n",
+    "output": "0.00\n"
+   },
+   {
+    "input": "0.999\n",
+    "output": "1.00\n"
    }
   ],
   "floatTolerance": null
@@ -354,11 +402,11 @@ export const ROBOT_PROBLEMS = [
    "物件",
    "建構子"
   ],
-  "statement": "請定義一個 Motor 類別，欄位包含 name（String）與 powerPercent（int），建構子接收這兩個值，並有一個 direction() 方法：powerPercent 大於 0 回傳 \"FORWARD\"、小於 0 回傳 \"REVERSE\"、等於 0 回傳 \"STOP\"。主程式讀入馬達名稱與輸出百分比，建立 Motor 物件後印出它的狀態與方向。",
+  "statement": "請定義一個 Motor 類別（與 Main 寫在同一個檔案，只有 Main 是 public）：private 欄位 name（String）與 powerPercent（int），建構子接收這兩個值，提供 getName()、getPowerPercent() 讀取，並有 direction() 方法：powerPercent 大於 0 回傳 \"FORWARD\"、小於 0 回傳 \"REVERSE\"、等於 0 回傳 \"STOP\"。主程式讀入馬達名稱與輸出百分比，建立 Motor 物件後用 getter 印出它的狀態與方向。",
   "inputSpec": "一行：馬達名稱（不含空白的英文）與整數百分比，以空白分隔。",
   "outputSpec": "共兩行：第一行「名稱: 百分比%」（例如 leftDrive: 60%），第二行 direction() 的回傳值。",
   "constraints": "名稱長度 1 到 20；-100 ≤ 百分比 ≤ 100",
-  "solution": "import java.util.Scanner;\n\nclass Motor {\n    String name;\n    int powerPercent;\n\n    Motor(String name, int powerPercent) {\n        this.name = name;\n        this.powerPercent = powerPercent;\n    }\n\n    String direction() {\n        if (powerPercent > 0) {\n            return \"FORWARD\";\n        } else if (powerPercent < 0) {\n            return \"REVERSE\";\n        } else {\n            return \"STOP\";\n        }\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String name = sc.next();\n        int powerPercent = sc.nextInt();\n        Motor motor = new Motor(name, powerPercent);\n        System.out.println(motor.name + \": \" + motor.powerPercent + \"%\");\n        System.out.println(motor.direction());\n    }\n}\n",
+  "solution": "import java.util.Scanner;\n\nclass Motor {\n    private String name;\n    private int powerPercent;\n\n    Motor(String name, int powerPercent) {\n        this.name = name;\n        this.powerPercent = powerPercent;\n    }\n\n    String getName() {\n        return name;\n    }\n\n    int getPowerPercent() {\n        return powerPercent;\n    }\n\n    String direction() {\n        if (powerPercent > 0) {\n            return \"FORWARD\";\n        } else if (powerPercent < 0) {\n            return \"REVERSE\";\n        } else {\n            return \"STOP\";\n        }\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String name = sc.next();\n        int powerPercent = sc.nextInt();\n        Motor motor = new Motor(name, powerPercent);\n        System.out.println(motor.getName() + \": \" + motor.getPowerPercent() + \"%\");\n        System.out.println(motor.direction());\n    }\n}\n",
   "samples": [
    {
     "input": "leftDrive 60\n",
@@ -408,11 +456,11 @@ export const ROBOT_PROBLEMS = [
    "物件",
    "狀態"
   ],
-  "statement": "機器人最多能裝 capacity 顆球。請定義 BallCounter 類別，記錄目前球數 count 與容量 capacity，提供 add()（球數加一，但不超過容量）與 remove()（球數減一，但不低於 0）方法。主程式讀入容量與一串操作（1 表示吸入一顆、-1 表示射出一顆），依序呼叫對應方法，最後印出球數與是否裝滿。",
-  "inputSpec": "第一行兩個整數 capacity 與 n；第二行 n 個整數（每個為 1 或 -1），以空白分隔。n 可以是 0。",
+  "statement": "機器人最多能裝 capacity 顆球（Infinite Recharge 上限 5 顆）。請定義 BallCounter 類別（與 Main 同一檔案，只有 Main 是 public），private 欄位記錄目前球數 count 與容量 capacity，提供 add()（球數加一，但不超過容量）、remove()（球數減一，但不低於 0）、getCount() 與 isFull() 方法。主程式讀入容量與一串操作（1 表示吸入一顆、-1 表示射出一顆），依序呼叫對應方法，最後印出球數與是否裝滿。",
+  "inputSpec": "第一行兩個整數 capacity 與 n；第二行 n 個整數（每個為 1 或 -1），以空白分隔。n 可以是 0，此時沒有第二行。",
   "outputSpec": "共兩行：目前球數、是否裝滿（裝滿印 YES，否則印 NO）。",
   "constraints": "1 ≤ capacity ≤ 5；0 ≤ n ≤ 100",
-  "solution": "import java.util.Scanner;\n\nclass BallCounter {\n    int capacity;\n    int count;\n\n    BallCounter(int capacity) {\n        this.capacity = capacity;\n        this.count = 0;\n    }\n\n    void add() {\n        if (count < capacity) {\n            count++;\n        }\n    }\n\n    void remove() {\n        if (count > 0) {\n            count--;\n        }\n    }\n\n    boolean isFull() {\n        return count >= capacity;\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        int capacity = sc.nextInt();\n        int n = sc.nextInt();\n        BallCounter counter = new BallCounter(capacity);\n        for (int i = 0; i < n; i++) {\n            int op = sc.nextInt();\n            if (op == 1) {\n                counter.add();\n            } else if (op == -1) {\n                counter.remove();\n            }\n        }\n        System.out.println(counter.count);\n        System.out.println(counter.isFull() ? \"YES\" : \"NO\");\n    }\n}\n",
+  "solution": "import java.util.Scanner;\n\nclass BallCounter {\n    private int capacity;\n    private int count;\n\n    BallCounter(int capacity) {\n        this.capacity = capacity;\n        this.count = 0;\n    }\n\n    void add() {\n        if (count < capacity) {\n            count++;\n        }\n    }\n\n    void remove() {\n        if (count > 0) {\n            count--;\n        }\n    }\n\n    int getCount() {\n        return count;\n    }\n\n    boolean isFull() {\n        return count >= capacity;\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        int capacity = sc.nextInt();\n        int n = sc.nextInt();\n        BallCounter counter = new BallCounter(capacity);\n        for (int i = 0; i < n; i++) {\n            int op = sc.nextInt();\n            if (op == 1) {\n                counter.add();\n            } else if (op == -1) {\n                counter.remove();\n            }\n        }\n        System.out.println(counter.getCount());\n        System.out.println(counter.isFull() ? \"YES\" : \"NO\");\n    }\n}\n",
   "samples": [
    {
     "input": "5 6\n1 1 1 -1 1 1\n",
@@ -462,11 +510,11 @@ export const ROBOT_PROBLEMS = [
    "物件",
    "方法"
   ],
-  "statement": "射球前要等飛輪轉速接近目標。請定義 Shooter 類別，欄位包含 targetRpm、currentRpm 與 tolerance（皆為 int），並有 error() 方法回傳 targetRpm - currentRpm、isReady() 方法在誤差絕對值小於等於 tolerance 時回傳 true。主程式讀入三個值建立物件，印出誤差與是否到速。",
+  "statement": "射球前要等飛輪轉速接近目標。請定義 Shooter 類別（與 Main 同一檔案，只有 Main 是 public），private 欄位包含 targetRpm、currentRpm 與 tolerance（皆為 int），建構子接收這三個值，並有 error() 方法回傳 targetRpm - currentRpm、isReady() 方法在誤差絕對值小於等於 tolerance 時回傳 true。主程式讀入三個值建立物件，印出誤差與是否到速。",
   "inputSpec": "一行三個整數，以空白分隔：targetRpm、currentRpm、tolerance。",
   "outputSpec": "共兩行：誤差（整數，可為負）、到速印 READY，否則印 NOT_READY。",
   "constraints": "0 ≤ targetRpm, currentRpm ≤ 6000；0 ≤ tolerance ≤ 500",
-  "solution": "import java.util.Scanner;\n\nclass Shooter {\n    int targetRpm;\n    int currentRpm;\n    int tolerance;\n\n    Shooter(int targetRpm, int currentRpm, int tolerance) {\n        this.targetRpm = targetRpm;\n        this.currentRpm = currentRpm;\n        this.tolerance = tolerance;\n    }\n\n    int error() {\n        return targetRpm - currentRpm;\n    }\n\n    boolean isReady() {\n        return Math.abs(error()) <= tolerance;\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        Shooter shooter = new Shooter(sc.nextInt(), sc.nextInt(), sc.nextInt());\n        System.out.println(shooter.error());\n        System.out.println(shooter.isReady() ? \"READY\" : \"NOT_READY\");\n    }\n}\n",
+  "solution": "import java.util.Scanner;\n\nclass Shooter {\n    private int targetRpm;\n    private int currentRpm;\n    private int tolerance;\n\n    Shooter(int targetRpm, int currentRpm, int tolerance) {\n        this.targetRpm = targetRpm;\n        this.currentRpm = currentRpm;\n        this.tolerance = tolerance;\n    }\n\n    int error() {\n        return targetRpm - currentRpm;\n    }\n\n    boolean isReady() {\n        return Math.abs(error()) <= tolerance;\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        Shooter shooter = new Shooter(sc.nextInt(), sc.nextInt(), sc.nextInt());\n        System.out.println(shooter.error());\n        System.out.println(shooter.isReady() ? \"READY\" : \"NOT_READY\");\n    }\n}\n",
   "samples": [
    {
     "input": "3500 3480 50\n",
@@ -518,9 +566,9 @@ export const ROBOT_PROBLEMS = [
   ],
   "statement": "寫一個 static 方法 clamp(double value, double min, double max)：value 小於 min 回傳 min、大於 max 回傳 max、否則回傳 value 本身。主程式讀入 value、min、max，印出 clamp 的結果。馬達輸出、電壓等到處都要限幅，這個方法之後會一直用到。",
   "inputSpec": "一行三個小數，以空白分隔：value、min、max（保證 min ≤ max）。",
-  "outputSpec": "一行：限幅後的值，固定顯示小數點後兩位（0 要印 0.00，不要印 -0.00）。",
+  "outputSpec": "一行：限幅後的值，固定顯示小數點後兩位（四捨五入後為 0 時印 0.00，不要印 -0.00）。",
   "constraints": "-100 ≤ value, min, max ≤ 100",
-  "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    static double clamp(double value, double min, double max) {\n        if (value < min) {\n            return min;\n        }\n        if (value > max) {\n            return max;\n        }\n        return value;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        double value = sc.nextDouble();\n        double min = sc.nextDouble();\n        double max = sc.nextDouble();\n        double result = clamp(value, min, max);\n        if (result == 0.0) {\n            result = 0.0;\n        }\n        System.out.printf(Locale.US, \"%.2f%n\", result);\n    }\n}\n",
+  "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    static double clamp(double value, double min, double max) {\n        if (value < min) {\n            return min;\n        }\n        if (value > max) {\n            return max;\n        }\n        return value;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        double value = sc.nextDouble();\n        double min = sc.nextDouble();\n        double max = sc.nextDouble();\n        double result = clamp(value, min, max);\n        if (Math.abs(result) < 0.005) {\n            result = 0.0;\n        }\n        System.out.printf(Locale.US, \"%.2f%n\", result);\n    }\n}\n",
   "samples": [
    {
     "input": "1.25 -1 1\n",
@@ -555,6 +603,18 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "-1 -1 1\n",
     "output": "-1.00\n"
+   },
+   {
+    "input": "0 0 0\n",
+    "output": "0.00\n"
+   },
+   {
+    "input": "-0.001 -1 1\n",
+    "output": "0.00\n"
+   },
+   {
+    "input": "100 -100 100\n",
+    "output": "100.00\n"
    }
   ],
   "floatTolerance": null
@@ -570,11 +630,11 @@ export const ROBOT_PROBLEMS = [
    "參數",
    "混控"
   ],
-  "statement": "Arcade Drive 用一支搖桿控制底盤：throttle 是前進量、turn 是轉向量。左右馬達輸出為 left = throttle + turn、right = throttle - turn，兩者都要再限幅到 -1.0 到 1.0。請寫 clamp 方法並在主程式中算出左右輸出（也可以再寫一個 arcade 方法回傳或印出結果）。",
+  "statement": "Arcade Drive 用一支搖桿控制底盤：throttle 是前進量、turn 是轉向量（本題定義 turn 正值代表右轉，和搖桿 X 軸往右推為正一致；右轉時左輪較快）。左右馬達輸出為 left = throttle + turn、right = throttle - turn，兩者都要再限幅到 -1.0 到 1.0。請寫 clamp 方法並在主程式中算出左右輸出。（注意：WPILib arcadeDrive 的 zRotation 正值是左轉，與本題 turn 定義相反；課 7 還會學等比例縮放，本題先用限幅。）",
   "inputSpec": "一行兩個小數，以空白分隔：throttle 與 turn。",
-  "outputSpec": "共兩行：left 與 right，皆固定顯示小數點後兩位（0 要印 0.00，不要印 -0.00）。",
+  "outputSpec": "共兩行：left 與 right，皆固定顯示小數點後兩位（四捨五入後為 0 時印 0.00，不要印 -0.00）。",
   "constraints": "-1 ≤ throttle, turn ≤ 1",
-  "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    static double clamp(double value, double min, double max) {\n        if (value < min) {\n            return min;\n        }\n        if (value > max) {\n            return max;\n        }\n        return value;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        double throttle = sc.nextDouble();\n        double turn = sc.nextDouble();\n        double left = clamp(throttle + turn, -1.0, 1.0);\n        double right = clamp(throttle - turn, -1.0, 1.0);\n        if (left == 0.0) {\n            left = 0.0;\n        }\n        if (right == 0.0) {\n            right = 0.0;\n        }\n        System.out.printf(Locale.US, \"%.2f%n\", left);\n        System.out.printf(Locale.US, \"%.2f%n\", right);\n    }\n}\n",
+  "solution": "import java.util.Locale;\nimport java.util.Scanner;\n\npublic class Main {\n    static double clamp(double value, double min, double max) {\n        if (value < min) {\n            return min;\n        }\n        if (value > max) {\n            return max;\n        }\n        return value;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        double throttle = sc.nextDouble();\n        double turn = sc.nextDouble();\n        double left = clamp(throttle + turn, -1.0, 1.0);\n        double right = clamp(throttle - turn, -1.0, 1.0);\n        if (Math.abs(left) < 0.005) {\n            left = 0.0;\n        }\n        if (Math.abs(right) < 0.005) {\n            right = 0.0;\n        }\n        System.out.printf(Locale.US, \"%.2f%n\", left);\n        System.out.printf(Locale.US, \"%.2f%n\", right);\n    }\n}\n",
   "samples": [
    {
     "input": "0.6 0.2\n",
@@ -609,6 +669,18 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "-0.33 -0.11\n",
     "output": "-0.44\n-0.22\n"
+   },
+   {
+    "input": "1 1\n",
+    "output": "1.00\n0.00\n"
+   },
+   {
+    "input": "-1 1\n",
+    "output": "0.00\n-1.00\n"
+   },
+   {
+    "input": "0.001 -0.002\n",
+    "output": "0.00\n0.00\n"
    }
   ],
   "floatTolerance": null
@@ -671,6 +743,22 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "721\n",
     "output": "1\n"
+   },
+   {
+    "input": "-179\n",
+    "output": "-179\n"
+   },
+   {
+    "input": "100000\n",
+    "output": "-80\n"
+   },
+   {
+    "input": "-100000\n",
+    "output": "80\n"
+   },
+   {
+    "input": "0\n",
+    "output": "0\n"
    }
   ],
   "floatTolerance": null
@@ -686,11 +774,11 @@ export const ROBOT_PROBLEMS = [
    "字串",
    "條件判斷"
   ],
-  "statement": "隊上約定 commit 訊息要用 Conventional Commits 格式：以類型開頭（feat、fix、docs、refactor、test、chore 擇一），接著「: 」（冒號加一個空格），再接說明；整句長度 10 到 50 個字元，且不能以句號「.」結尾。請讀入一整行 commit 訊息，依下列順序檢查並輸出結果：\n1. 長度小於 10：INVALID 與 TOO_SHORT\n2. 長度大於 50：INVALID 與 TOO_LONG\n3. 開頭是已知類型加冒號、但冒號後不是「: 」格式（例如 feat:add）：INVALID 與 BAD_FORMAT\n4. 開頭不是已知類型：INVALID 與 BAD_PREFIX\n5. 以句號結尾：INVALID 與 TRAILING_PERIOD\n6. 以上皆通過：VALID 與 OK",
+  "statement": "隊上約定 commit 訊息要用 Conventional Commits 簡化格式：以類型開頭（feat、fix、docs、refactor、test、chore 擇一，不支援 feat(scope) 這種寫法），接著「: 」（冒號加一個空格），再接非空白的說明（說明第一個字元不能是空白）；整句長度 10 到 50 個字元，且不能以句號「.」結尾。請讀入一整行 commit 訊息，依下列順序檢查並輸出結果：\n1. 長度小於 10：INVALID 與 TOO_SHORT\n2. 長度大於 50：INVALID 與 TOO_LONG\n3. 開頭是已知類型加冒號、但冒號後不是「: 」格式（例如 feat:add），或說明空白/以空白開頭：INVALID 與 BAD_FORMAT\n4. 開頭不是已知類型：INVALID 與 BAD_PREFIX\n5. 以句號結尾：INVALID 與 TRAILING_PERIOD\n6. 以上皆通過：VALID 與 OK",
   "inputSpec": "一整行文字（可能包含空白，也可能是空行），為 commit 訊息。",
   "outputSpec": "共兩行：第一行 VALID 或 INVALID，第二行原因代碼（OK、TOO_SHORT、TOO_LONG、BAD_FORMAT、BAD_PREFIX 或 TRAILING_PERIOD）。",
   "constraints": "訊息長度 0 到 100 個字元，只含英文字母、數字、空白與常見標點",
-  "solution": "import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String message = sc.hasNextLine() ? sc.nextLine() : \"\";\n        String[] types = {\"feat\", \"fix\", \"docs\", \"refactor\", \"test\", \"chore\"};\n        String reason;\n        if (message.length() < 10) {\n            reason = \"TOO_SHORT\";\n        } else if (message.length() > 50) {\n            reason = \"TOO_LONG\";\n        } else {\n            boolean goodPrefix = false;\n            boolean badFormat = false;\n            for (String type : types) {\n                if (message.startsWith(type + \": \")) {\n                    goodPrefix = true;\n                } else if (message.startsWith(type + \":\")) {\n                    badFormat = true;\n                }\n            }\n            if (badFormat && !goodPrefix) {\n                reason = \"BAD_FORMAT\";\n            } else if (!goodPrefix) {\n                reason = \"BAD_PREFIX\";\n            } else if (message.endsWith(\".\")) {\n                reason = \"TRAILING_PERIOD\";\n            } else {\n                reason = \"OK\";\n            }\n        }\n        System.out.println(reason.equals(\"OK\") ? \"VALID\" : \"INVALID\");\n        System.out.println(reason);\n    }\n}\n",
+  "solution": "import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String message = sc.hasNextLine() ? sc.nextLine() : \"\";\n        String[] types = {\"feat\", \"fix\", \"docs\", \"refactor\", \"test\", \"chore\"};\n        String reason;\n        if (message.length() < 10) {\n            reason = \"TOO_SHORT\";\n        } else if (message.length() > 50) {\n            reason = \"TOO_LONG\";\n        } else {\n            boolean goodPrefix = false;\n            boolean badFormat = false;\n            for (String type : types) {\n                if (message.startsWith(type + \": \")) {\n                    goodPrefix = true;\n                } else if (message.startsWith(type + \":\")) {\n                    badFormat = true;\n                }\n            }\n            if (goodPrefix) {\n                String description = message.substring(message.indexOf(\": \") + 2);\n                if (description.isEmpty() || description.startsWith(\" \")) {\n                    badFormat = true;\n                    goodPrefix = false;\n                }\n            }\n            if (badFormat && !goodPrefix) {\n                reason = \"BAD_FORMAT\";\n            } else if (!goodPrefix) {\n                reason = \"BAD_PREFIX\";\n            } else if (message.endsWith(\".\")) {\n                reason = \"TRAILING_PERIOD\";\n            } else {\n                reason = \"OK\";\n            }\n        }\n        System.out.println(reason.equals(\"OK\") ? \"VALID\" : \"INVALID\");\n        System.out.println(reason);\n    }\n}\n",
   "samples": [
    {
     "input": "feat: add intake control\n",
@@ -733,6 +821,22 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "\n",
     "output": "INVALID\nTOO_SHORT\n"
+   },
+   {
+    "input": "refactor: \n",
+    "output": "INVALID\nBAD_FORMAT\n"
+   },
+   {
+    "input": "feat:  add intake\n",
+    "output": "INVALID\nBAD_FORMAT\n"
+   },
+   {
+    "input": "feat(intake): add control\n",
+    "output": "INVALID\nBAD_PREFIX\n"
+   },
+   {
+    "input": "chore: update deps\n",
+    "output": "VALID\nOK\n"
    }
   ],
   "floatTolerance": null
@@ -795,6 +899,26 @@ export const ROBOT_PROBLEMS = [
    {
     "input": "chore/update-deps2\n",
     "output": "VALID\n"
+   },
+   {
+    "input": "feature/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "output": "VALID\n"
+   },
+   {
+    "input": "feature/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "output": "INVALID\n"
+   },
+   {
+    "input": "fix/123\n",
+    "output": "VALID\n"
+   },
+   {
+    "input": "feature/abc/def\n",
+    "output": "INVALID\n"
+   },
+   {
+    "input": "docs/ab\n",
+    "output": "INVALID\n"
    }
   ],
   "floatTolerance": null

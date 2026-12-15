@@ -209,7 +209,7 @@ const lesson6: RobotTask = {
   apiDoc: [
     "DriveSubsystem.periodic() 每 20ms 被呼叫一次；目標距離由 SmartDashboard.getNumber(\"TargetDistance\", 3) 讀取（3 公尺）",
     "encoder.getDistance() 已走公尺、encoder.getRate() 速度 m/s（starter 已 setDistancePerPulse 換算）",
-    "輸出：leftMotor.set(power) / rightMotor.set(power)（-1~1，正值向前，1 約穩態 3 m/s）；右馬達須 setInverted(true)（starter 建構子已做），DifferentialDrive 不會自動反轉右側",
+    "輸出：leftMotor.set(power) / rightMotor.set(power)（-1~1，正值向前，1 約穩態 3 m/s）；右馬達須 setInverted(true)（starter 建構子已做）；WPILib 2022 起 DifferentialDrive 不再自動反轉右側（舊版預設反轉），反轉須自己在馬達上設定",
     "馬達有慣性：power 歸零後還會滑行；左右馬達有約 ±0.5% 小偏差，同輸出會微微偏航（本課驗收只看前進距離）",
     "驗收：停在目標 ±0.15 公尺內且速度 < 0.08 m/s 持續 0.5 秒；衝出 -1..5m 失敗"
   ],
@@ -225,7 +225,7 @@ double calculate(double distanceToTarget, double speed) {
   // TODO 3：把 power 夾在 -1～1 之間，寫入 leftPower 與 rightPower
   return 0;
 }`,
-  hint: "比例控制就夠：error = TargetDistance - encoder.getDistance()，power 約 error * 0.55 - encoder.getRate() * 0.12（夾 ±0.85），左右馬達給相同輸出。一直給固定 power 不停，會衝出練習區失敗。",
+  hint: "方向：輸出隨距離誤差縮小而減小（比例控制），再用速度項提前煞車抵銷慣性滑行；增益量級讓遠處接近滿輸出、近目標明顯收小，左右給相同輸出。一直給固定 power 不停，會衝出練習區失敗。",
   timeoutSec: 10,
   create(): RobotSimState {
     const d = makeDrive(0, 0);
@@ -323,7 +323,7 @@ double calculate(double joyY, double joyX, double distance, double headingError)
   // TODO 3：正規化——左右任一超過 1 時，兩邊同除以較大者，再寫入欄位
   return 0;
 }`,
-  hint: "前進量 = -controller.getLeftY()、右轉量 = controller.getRightX()，兩者先 MathUtil.applyDeadband(..., 0.05)，再 drive.arcadeDrive(前進量, -右轉量, false)。zRotation 符號寫反（給 +右轉量）會越轉越偏，永遠到不了路徑點。",
+  hint: "方向：先把搖桿值套小死區濾掉抖動，再想清楚符號——上推是負值所以前進量要取負，右轉量傳進 arcadeDrive 時符號與 zRotation 相反（z 正值向左）。符號寫反會越轉越偏，永遠到不了路徑點。",
   timeoutSec: 25,
   create(): RobotSimState {
     const d = makeDrive(0, 0);
@@ -427,7 +427,7 @@ double calculate(double encoderTicks, double targetMeters) {
   // TODO 3：power 夾在 -1～1 後寫入欄位
   return 0;
 }`,
-  hint: "每 tick 距離 = π×0.1524/(2048×8.45) ≈ 0.0000277 m，2.5m 約 9 萬 tick。power 用誤差 × 0.6 左右（夾 ±0.7）。忘記除齒輪比會以為走很遠、提早停在約 0.3m 處。",
+  hint: "方向：依 apiDoc 常數把 tick 換算成公尺（別漏齒輪比，總 tick 量級是數萬），再用距離誤差比例給 power、接近目標減速。忘記除齒輪比會以為走很遠、提早停在離目標很遠處。",
   timeoutSec: 12,
   create(): RobotSimState {
     let x = 0;
@@ -512,16 +512,16 @@ const lesson9: RobotTask = {
   ],
   sensorNames: ["gyroDeg", "targetDeg"],
   outputFields: ["turn"],
-  starter: `// 任務：從 -170 度轉到 170 度，走最短路徑（向左 20 度）
+  starter: `// 任務：轉到目標角度，走最短路徑（逆時針／向左 20 度，不要繞 340 度）
 double turn = 0;
 
 double calculate(double gyroDeg, double targetDeg) {
   // TODO 1：誤差 error = targetDeg - gyroDeg
   // TODO 2：把 error 正規化到 -180～180（用 while 迴圈加減 360）
-  // TODO 3：turn 依 error 比例計算（error 正值向右轉），夾在 -1～1 寫入欄位
+  // TODO 3：turn 依 error 比例計算並與 error 同號（error 負值＝逆時針／向左轉），夾在 -1～1 寫入欄位
   return 0;
 }`,
-  hint: "正規化：while (error > 180) error -= 360; while (error < -180) error += 360; 之後 z = error × 0.03 左右（夾 ±0.7），arcadeDrive(0, z, false)。沒正規化時 error = -340，會順時針繞一大圈，總轉角超限失敗。",
+  hint: "方向：先把角度誤差正規化到 ±180 內（加減一整圈），再依誤差比例給轉向輸出、接近目標收小。沒正規化會繞一大圈，總轉角超限失敗。",
   timeoutSec: 10,
   create(): RobotSimState {
     let gyroDeg = L9_START_DEG;
@@ -639,7 +639,7 @@ double calculate(double position, double target, double velocity) {
   // TODO 3：power 夾在 -1～1 後寫入欄位
   return 0;
 }`,
-  hint: "量級參考：Kp 約 0.6、Ki 約 0.15、Kd 約 0.12（power = Kp*error + Ki*integral - Kd*encoder.getRate()，integral 夾 ±1），或用 PIDController(0.5, 0.12, 0.1) 並 setIntegratorRange。沒 I 項會因斜坡停在目標前約 0.1m；Kp 太大或沒 D 項會過衝超過 0.3m。",
+  hint: "方向：P 依誤差推、I 累積誤差抵銷斜坡穩態偏差（積分要夾住防 windup）、D 用速度煞車抑制過衝；三者量級由小往大試，I、D 明顯小於 P。沒 I 項會停在目標前；P 太大或沒 D 項會過衝超限。",
   timeoutSec: 12,
   create(): RobotSimState {
     let x = 0;
@@ -840,7 +840,7 @@ double calculate(double ballDistance, double hasBall) {
   // TODO 3：兩個輸出都夾在 -1～1 後寫入欄位
   return 0;
 }`,
-  hint: "intake 全程開著（例如 0.8）最保險；arcadeDrive 的 xSpeed 用 BallDistance × 0.55 左右（夾 -0.4~0.65），接近球自動減速。只開車不開 intake 會把球一路推到出界。",
+  hint: "方向：intake 在接近球之前就全程開啟，車速隨球距縮小而減速（比例控制、接近時明顯變慢）。只開車不開 intake 會把球一路推到出界。",
   timeoutSec: 15,
   create(): RobotSimState {
     let robotX = 0;
@@ -955,7 +955,7 @@ double calculate(double sensorA, double ballsStored, double incoming) {
   // TODO 3：存滿 5 顆後 intake 必須停下，否則下一顆進來就溢出
   return 0;
 }`,
-  hint: "兩個獨立判斷就夠：indexer 在 sensorA.get() 為 true 時給 0.8、否則 0；intake 在 BallsStored < 5 時給 0.8、存滿給 0。intake 一直開著不停，存滿後下一顆球進來就溢出失敗。",
+  hint: "方向：兩個獨立判斷就夠——感測到球就開 indexer 送進儲存槽，存滿就停 intake。intake 一直開著不停，存滿後下一顆球進來就溢出失敗。",
   timeoutSec: 30,
   create(): RobotSimState {
     let stored = 0;
@@ -1101,7 +1101,7 @@ double calculate(double hasBallAtIntake, double ballsStored, double sensorA) {
   // TODO 3：注意卡球判定——球在 intake 停超過 2 秒且 indexer 沒動就失敗
   return 0;
 }`,
-  hint: "狀態機兩態就夠：hasBallAtIntakeSensor 為 true 時 intake 停、indexer 開（把球送走）；否則 indexer 停、intake 開（存滿就停）。等 sensorA 亮才開 indexer 會永遠等不到——球還沒被送過去，sensorA 不會亮，2 秒後卡球。",
+  hint: "方向：狀態機兩態就夠——球到 intake 定位就停 intake、開 indexer 把球送走；否則 indexer 停、intake 開（存滿就停）。等 sensorA 亮才開 indexer 會永遠等不到——球還沒被送過去，sensorA 不會亮，之後卡球。",
   timeoutSec: 40,
   create(): RobotSimState {
     let stored = 0;
@@ -1276,7 +1276,7 @@ double calculate(double targetRpm, double currentRpm) {
   // TODO 3：voltage 夾在 0～12 後寫入欄位
   return 0;
 }`,
-  hint: "voltage = targetRpm / 473 + error × 0.004 左右（夾 0~12），error = targetRpm - flywheelMotor.getEncoder().getVelocity()。只給前饋會停在約 3410 RPM（負載損失），過不了 ±50；P 係數太大（如 0.02）會震盪。",
+  hint: "方向：電壓 = 前饋（依目標轉速估）＋回授修正（依轉速誤差小量調整）；只給前饋會因負載損失停在目標下方，過不了容差；回授增益太大會震盪，由小往大試。",
   timeoutSec: 15,
   create(): RobotSimState {
     let rpm = 0;
@@ -1373,7 +1373,7 @@ double calculate(double targetRpm, double currentRpm, double ballsRemaining) {
   // TODO 3：射完一球轉速會掉約 450 RPM，不要連續 feed
   return 0;
 }`,
-  hint: "voltage 沿用課 14（targetRpm / 473 + error × 0.004）；indexer 只在 Math.abs(error) <= 50 時開，比命中範圍 ±100 更嚴留邊際。indexer 一直開著會在飛輪還沒到速時就把球送出去打偏。",
+  hint: "方向：飛輪電壓沿用課 14 的前饋＋回授；indexer 只在轉速誤差比命中容差更嚴時才開，留邊際。indexer 一直開著會在飛輪還沒到速時就把球送出去打偏。",
   timeoutSec: 25,
   create(): RobotSimState {
     let rpm = 0;
@@ -1605,7 +1605,7 @@ double calculate(double tx, double ty, double currentRpm) {
   // TODO 3：feed 只在 |tx| 夠小且轉速誤差夠小時給 1，否則 0
   return 0;
 }`,
-  hint: "zRotation = -tx × 0.04 左右（夾 ±0.6），tx 正值（目標在右邊）要向右轉、z 給負值；voltage 沿用課 14；indexer 同時檢查 Math.abs(tx) < 0.7 與轉速誤差 ≤ 50。z 符號寫反 tx 會越轉越大，永遠對不準。",
+  hint: "方向：轉向輸出依 tx 比例調整且符號相反（目標在右邊要向右轉、z 給負值），接近對準時收小；飛輪沿用課 14；indexer 同時檢查對準與到速、門檻比驗收更嚴留邊際。z 符號寫反 tx 會越轉越大，永遠對不準。",
   timeoutSec: 25,
   create(): RobotSimState {
     const aim: AimState = { tx: L16_TX_START, omega: 0 };
@@ -1740,7 +1740,7 @@ double calculate(double distanceM, double currentRpm, double tx) {
   // TODO 3：feed 只在 |tx| 夠小且轉速接近 targetRpm 時給 1
   return 0;
 }`,
-  hint: "targetRpm = 2200 + 400 × DistanceM，每 tick 重算（距離會變）；zRotation = -tx × 0.04；voltage = targetRpm / 473 + (targetRpm - 目前轉速) × 0.004；indexer 同時檢查 |tx| < 0.7 與轉速誤差 ≤ 50。固定用 3500 RPM 射全部距離，第一球（目標 3000）就會偏掉。",
+  hint: "方向：目標轉速依 apiDoc 公式隨距離每 tick 重算（距離會變）；瞄準與飛輪控制沿用課 14、16 的方向與量級；indexer 同時檢查對準與到速。固定用同一個轉速射全部距離，近距離那球就會偏掉。",
   timeoutSec: 40,
   create(): RobotSimState {
     let stage = 0;
@@ -1904,7 +1904,7 @@ double calculate(double distance, double headingError, double waypointIndex,
   // TODO 3：waypointIndex == 2 時記得開 intake 撿球；飛輪可以提早預轉省時間
   return 0;
 }`,
-  hint: "依 WaypointIndex 分段：開車段 throttle = Distance × 0.45（夾 0~0.75）、zRotation = HeadingError × 0.02（夾 ±0.6），|HeadingError| > 25 度時 throttle 壓到 0.15 先轉向；射球段停車、voltage 沿用課 14、|誤差| ≤ 50 才開 indexer；撿球段開車同時 intake = 0.8。voltage 全程預轉飛輪，進射球段不用等加速。",
+  hint: "方向：依 WaypointIndex 分段——開車段油門依距離、轉向依夾角（夾角大先減速轉向）；射球段停車、飛輪沿用課 14、到速才開 indexer；撿球段開車同時開 intake。飛輪全程預轉，進射球段不用等加速。",
   timeoutSec: 15,
   create(): RobotSimState {
     const d = makeDrive(0, 0);
@@ -2086,7 +2086,7 @@ double calculate(double buttonIntake, double buttonShoot, double hasBall,
   // TODO 3：射球序列 turn 瞄準 tx、voltage 控制飛輪，|tx| 小且到速才 feed
   return 0;
 }`,
-  hint: "state 狀態機：0 待命 →（A 鈕）1 吸球：intake = indexer = 0.8，hasBall 後進 2 等 B 鈕（期間 indexer 停下！）→（B 鈕）3 射球：zRotation = -tx × 0.04、voltage 沿用課 14、|tx| < 0.7 且誤差 ≤ 50 才開 indexer feed。按鈕邏輯寫反或沒 latch（只在按住時輸出）都完不成序列；也可用 CommandXboxController Trigger 綁定取代手刻 latch。",
+  hint: "方向：用 state 狀態機 latch 住序列——A 鈕進吸球（intake 與 indexer 都開），吸到球後停 indexer 等 B 鈕，B 鈕進射球（瞄準＋到速才開 indexer feed）。按鈕邏輯寫反或沒 latch（只在按住時輸出）都完不成序列；也可用 CommandXboxController Trigger 綁定取代手刻 latch。",
   timeoutSec: 40,
   create(): RobotSimState {
     const aim: AimState = { tx: L19_TX_START, omega: 0 };
@@ -2262,7 +2262,7 @@ double calculate(double phase, double distance, double headingError,
   // TODO 3：手動射球段要等 buttonShoot 觸發後才射（latch，換段時重置）
   return 0;
 }`,
-  hint: "把前面學的組合起來：開車段同課 18（throttle = Distance × 0.45、zRotation = HeadingError × 0.02，夾角大先減速），撿球段 intake 與 indexer 都開；射球段同課 16（zRotation = -tx × 0.04、voltage 前饋+回授、|tx| < 0.7 且誤差 ≤ 50 才開 indexer）；手動段用 shootLatch 記住 B 鈕，WaypointIndex 改變時重置 latch。voltage 全程預轉飛輪省時間。",
+  hint: "方向：把前面學的組合起來——開車段同課 18（油門依距離、轉向依夾角，夾角大先減速），撿球段 intake 與 indexer 都開；射球段同課 16（瞄準、飛輪前饋＋回授、對準且到速才開 indexer）；手動段用 latch 記住 B 鈕，換段時重置 latch。飛輪全程預轉省時間。",
   timeoutSec: 45,
   create(): RobotSimState {
     const d = makeDrive(0, 0);

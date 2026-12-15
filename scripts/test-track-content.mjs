@@ -207,6 +207,86 @@ check(
     (measurement?.simIds ?? []).includes("micrometer"),
 );
 
+console.log("\n== 加工組題目品質（2026-12-15 重審防回歸） ==");
+{
+  const quiz = MACHINING_LESSONS.flatMap((l) => l.quiz ?? []);
+  const positions = [0, 0, 0, 0];
+  let uniquelyLongest = 0;
+  for (const q of quiz) {
+    positions[q.answer] += 1;
+    const lens = q.options.map((o) => o.length);
+    if (lens[q.answer] === Math.max(...lens) && lens.filter((x) => x === Math.max(...lens)).length === 1) {
+      uniquelyLongest += 1;
+    }
+  }
+  check(
+    "加工 quiz 正解位置平衡（每位置 15%–40%）",
+    positions.every((n) => n / quiz.length >= 0.15 && n / quiz.length <= 0.4),
+    `題數 ${quiz.length}，位置分布 ${positions.join("/")}`,
+  );
+  check(
+    "加工 quiz 正解非壓倒性最長（唯一最長 ≤ 60%）",
+    uniquelyLongest / quiz.length <= 0.6,
+    `唯一最長 ${uniquelyLongest}/${quiz.length}`,
+  );
+  const lesson2 = MACHINING_LESSONS.find((l) => l.id === "machining-2");
+  check(
+    "machining-2 量具選用與十分之一法則一致（±0.05→千分尺）",
+    lesson2.content.join("").includes("十分之一法則") &&
+      lesson2.quiz.some((q) => q.question.includes("±0.05") && q.options[q.answer].includes("千分尺（分辨力 0.01")),
+  );
+  const lesson4 = MACHINING_LESSONS.find((l) => l.id === "machining-4");
+  check(
+    "machining-4 課文有教沉孔沉頭（對應 counterbore-countersink 模擬）",
+    lesson4.content.join("").includes("沉孔") && lesson4.content.join("").includes("90°"),
+  );
+  const lesson10 = MACHINING_LESSONS.find((l) => l.id === "machining-10");
+  check(
+    "machining-10 課文有教高度規（對應 quality-inspection 模擬）",
+    lesson10.content.join("").includes("高度規"),
+  );
+}
+
+console.log("\n== 繪圖組 quiz 答案分布與幾何規格（防可猜） ==");
+{
+  const fusionQuiz = FUSION_LESSONS.flatMap((l) => l.quiz ?? []);
+  const dist = [0, 1, 2, 3].map(
+    (i) => fusionQuiz.filter((q) => q.answer === i).length,
+  );
+  check(
+    "fusion quiz 答案位置分布均衡（每位置 15–35%）",
+    dist.every((n) => n >= fusionQuiz.length * 0.15 && n <= fusionQuiz.length * 0.35),
+    `共 ${fusionQuiz.length} 題，分布 ${dist.join("/")}`,
+  );
+  const uniquelyLongest = fusionQuiz.filter((q) => {
+    const lens = q.options.map((o) => [...o].length);
+    const max = Math.max(...lens);
+    return lens[q.answer] === max && lens.filter((n) => n === max).length === 1;
+  }).length;
+  check(
+    "fusion quiz 正解不是多半最長選項（唯一最長 <= 40%）",
+    uniquelyLongest <= fusionQuiz.length * 0.4,
+    `唯一最長 ${uniquelyLongest}/${fusionQuiz.length}`,
+  );
+  const spacer = FUSION_LESSONS.find((l) => l.id === "fusion-4")?.geometrySpec;
+  const spacerVol = Math.PI * (15 ** 2 - 6.4 ** 2) * 40; // Ø30/Ø12.8/長40
+  check(
+    "fusion-4 軸套體積規格與 Ø12.8 內孔公式一致",
+    Math.abs((spacer?.volumeMm3 ?? 0) - spacerVol) <= 1,
+    `規格 ${spacer?.volumeMm3}，公式 ${spacerVol.toFixed(1)}`,
+  );
+  const plate = FUSION_LESSONS.find((l) => l.id === "fusion-5")?.geometrySpec;
+  const plateVol =
+    100 * 60 * 6 -
+    4 * Math.PI * 3.25 ** 2 * 6 -
+    4 * (6 * 6 - (Math.PI * 6 ** 2) / 4) * 6;
+  check(
+    "fusion-5 支架體積規格與孔/R6 公式一致",
+    Math.abs((plate?.volumeMm3 ?? 0) - plateVol) <= 1,
+    `規格 ${plate?.volumeMm3}，公式 ${plateVol.toFixed(1)}`,
+  );
+}
+
 console.log(`\n結果：${passed} 通過，${failed} 失敗`);
 if (failed > 0) {
   console.log("失敗項目：\n- " + failures.join("\n- "));

@@ -11,7 +11,9 @@
 // 不經 Worker（Worker 隔離/無限迴圈由 test-sim-code.mjs 覆蓋）。
 import { ROBOT_TASKS, ROBOT_TASK_ORDER, ROBOT_TICK_SEC } from "../src/lib/robot-sim.ts";
 import { transpileStudentJava } from "../src/lib/sim-code.ts";
-import { ROBOT_REFERENCE, ROBOT_WRONG, ROBOT_WRONG_DESCRIPTIONS } from "./robot-reference.mjs";
+import { ROBOT_REFERENCE, ROBOT_ALTERNATIVE, ROBOT_WRONG, ROBOT_WRONG_DESCRIPTIONS } from "./robot-reference.mjs";
+import { LESSONS } from "../src/data/robot-course.ts";
+import { ROBOT_PROBLEMS } from "../worker/src/robot-problems.js";
 
 let passed = 0;
 let failed = 0;
@@ -104,9 +106,9 @@ for (const lessonId of ROBOT_TASK_ORDER) {
 console.log("\n== 參考解通過 / 典型錯誤與 starter 不通過 ==");
 for (const lessonId of ROBOT_TASK_ORDER) {
   const task = ROBOT_TASKS[lessonId];
-  check(lessonId + " 有參考解與錯誤程式",
-    typeof ROBOT_REFERENCE[lessonId] === "string" && typeof ROBOT_WRONG[lessonId] === "string");
-  if (!ROBOT_REFERENCE[lessonId] || !ROBOT_WRONG[lessonId]) continue;
+  check(lessonId + " 有參考解、替代解與錯誤程式",
+    typeof ROBOT_REFERENCE[lessonId] === "string" && typeof ROBOT_ALTERNATIVE[lessonId] === "string" && typeof ROBOT_WRONG[lessonId] === "string");
+  if (!ROBOT_REFERENCE[lessonId] || !ROBOT_ALTERNATIVE[lessonId] || !ROBOT_WRONG[lessonId]) continue;
 
   const ref = runTask(task, ROBOT_REFERENCE[lessonId]);
   check(lessonId + " 參考解通過", ref.done && ref.passed,
@@ -114,6 +116,9 @@ for (const lessonId of ROBOT_TASK_ORDER) {
     JSON.stringify(ref.metrics || {}) + "）");
   check(lessonId + " 參考解 metrics 含 timeSec",
     Boolean(ref.metrics && typeof ref.metrics.timeSec === "number"));
+
+  const alt = runTask(task, ROBOT_ALTERNATIVE[lessonId]);
+  check(lessonId + " 替代解（不同增益/策略）通過", alt.done && alt.passed, alt.message);
 
   const wrong = runTask(task, ROBOT_WRONG[lessonId]);
   check(lessonId + " 典型錯誤不通過（" + (ROBOT_WRONG_DESCRIPTIONS[lessonId] || "") + "）",
@@ -439,6 +444,51 @@ check("ir-4 參考解滿分 25（自動 3 中 + 手動 4 中）、流程完成",
   refMetrics1620["ir-4"].teleopHits === 4 && refMetrics1620["ir-4"].shots === 7 &&
   refMetrics1620["ir-4"].waypointIndex === 6 && refMetrics1620["ir-4"].phase === 1,
   "timeSec=" + refMetrics1620["ir-4"].timeSec);
+
+
+console.log("\n== 課程題目完整性（判題題庫 / 提示 / 測驗） ==");
+check("20 課齊全且編號 1-20", LESSONS.length === 20 &&
+  LESSONS.every((l, i) => l.number === i + 1));
+const problemIds = ROBOT_PROBLEMS.map((p) => p.id);
+check("階段一判題題 id 唯一", new Set(problemIds).size === problemIds.length,
+  problemIds.join(", "));
+const courseJudgeIds = LESSONS.flatMap((l) => l.judgeProblemIds);
+check("課程 judgeProblemIds 與題庫一致",
+  courseJudgeIds.length === problemIds.length &&
+  courseJudgeIds.every((id) => problemIds.includes(id)));
+for (const lesson of LESSONS) {
+  for (const id of lesson.judgeProblemIds) {
+    check(id + " 提示非空且對應課程",
+      Boolean(lesson.judgeHints[id]) &&
+      ROBOT_PROBLEMS.find((p) => p.id === id)?.lessonId === lesson.id);
+  }
+}
+for (const p of ROBOT_PROBLEMS) {
+  check(p.id + " 敘述/範例/測資/參考解齊全",
+    Boolean(p.statement && p.inputSpec && p.outputSpec && p.constraints && p.solution) &&
+    p.samples.length >= 2 && p.tests.length >= 5 &&
+    p.samples.every((t) => t.input !== undefined && t.output) &&
+    p.tests.every((t) => t.input !== undefined && t.output));
+}
+let quizTotal = 0;
+const answerDist = [0, 0, 0, 0];
+let quizOk = true;
+for (const lesson of LESSONS) {
+  for (const q of lesson.quiz) {
+    quizTotal += 1;
+    answerDist[q.answerIndex] += 1;
+    if (q.options.length !== 4 || new Set(q.options).size !== 4 ||
+        q.answerIndex < 0 || q.answerIndex > 3 || !q.question || !q.explanation) {
+      quizOk = false;
+      console.log("    測驗題異常：" + lesson.id + " " + q.question);
+    }
+  }
+}
+check("測驗題格式正確（每題 4 個不重複選項、答案索引合法）", quizOk,
+  "共 " + quizTotal + " 題");
+check("測驗答案位置不偏重單一選項（任一位置 ≤ 40%）",
+  answerDist.every((n) => n <= quizTotal * 0.4),
+  "分布 A/B/C/D = " + answerDist.join("/"));
 
 console.log("\n================ 結果 ================");
 console.log("通過 " + passed + " 項，失敗 " + failed + " 項");

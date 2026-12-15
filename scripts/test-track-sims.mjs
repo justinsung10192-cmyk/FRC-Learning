@@ -82,9 +82,9 @@ console.log("\n== 鑽孔攻牙/轉速進給 ==");
 
 console.log("\n== 安全找危險 / 材料配對 ==");
 {
-  check("全找到且錯誤 ≤3 通過", hazardResult(5, 5, 3).passed);
-  check("錯誤 >3 不通過", !hazardResult(5, 5, 4).passed && hazardResult(5, 5, 4).complete);
-  check("未找完不通過", !hazardResult(4, 5, 0).passed);
+  check("找齊 6 個危險點且誤判 ≤1 通過", hazardResult(6, 6, 1).passed);
+  check("誤判 >1 不通過", !hazardResult(6, 6, 2).passed && hazardResult(6, 6, 2).complete);
+  check("未找齊 6 個不通過", !hazardResult(5, 6, 0).passed);
   const key = { alu: "a", steel: "b", acrylic: "c" };
   check("配對全對通過", matchingResult({ alu: "a", steel: "b", acrylic: "c" }, key).passed);
   const partial = matchingResult({ alu: "a", steel: "x" }, key);
