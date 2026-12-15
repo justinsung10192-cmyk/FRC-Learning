@@ -422,11 +422,31 @@ export default function SiteContentAdmin() {
   useEffect(() => {
     if (!fullPreview) return;
     const el = fullPreviewRef.current;
+    // 焦點管理（aria-modal 自訂 dialog，Radix 以外唯一一處）：開啟時記下
+    // 觸發元素並把焦點移入關閉鈕，Tab 陷阱在覆蓋層內，關閉後回復觸發元素。
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    el?.querySelector<HTMLElement>("[data-full-preview-close]")?.focus();
     // 嘗試真全螢幕；失敗（iOS Safari 等）維持全版覆蓋層，不報錯。
     el?.requestFullscreen?.().then(() => { nativeFsRef.current = true; }).catch(() => {});
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeFullPreview(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { closeFullPreview(); return; }
+      if (e.key !== "Tab" || !el) return;
+      const focusables = Array.from(el.querySelectorAll<HTMLElement>(
+        'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
+      )).filter((n) => n.getClientRects().length > 0);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !el.contains(active))) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && (active === last || !el.contains(active))) {
+        e.preventDefault(); first.focus();
+      }
+    };
     const onFsChange = () => {
       // 使用者在真全螢幕按 ESC/手勢退出時，同步關閉覆蓋層。
       if (nativeFsRef.current && !document.fullscreenElement) {
@@ -440,6 +460,8 @@ export default function SiteContentAdmin() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
       document.removeEventListener("fullscreenchange", onFsChange);
+      // 關閉後焦點回復開啟前的觸發元素（仍在文件內才回復）。
+      if (previouslyFocused && document.contains(previouslyFocused)) previouslyFocused.focus();
     };
   }, [fullPreview, closeFullPreview]);
   const publish = () => run(async () => {
@@ -1683,7 +1705,7 @@ export default function SiteContentAdmin() {
               onClick={() => setPreviewLang((v) => v === "zh" ? "en" : "zh")}>
               {previewLang === "zh" ? "看英文版" : "看中文版"}
             </Button>
-            <Button type="button" size="sm" className="min-h-11 rounded-full"
+            <Button type="button" size="sm" className="min-h-11 rounded-full" data-full-preview-close
               onClick={closeFullPreview}>✕ 關閉預覽</Button>
           </div>
           <div data-full-preview-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">

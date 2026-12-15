@@ -160,7 +160,7 @@ export default function Account() {
   const passwordInvalid = passwordChangeErrorFieldId(passwordError);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
+    <main id="main-content" tabIndex={-1} className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 outline-none">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
           <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與技能主線教學</h1>
@@ -448,6 +448,6 @@ export default function Account() {
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

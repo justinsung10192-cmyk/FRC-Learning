@@ -922,6 +922,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
   const embedded = !!previewContent;
   const { profile } = useProfile();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [langState, setLang] = useState<Lang>(() => {
     if (typeof window === "undefined") return "zh";
     try {
@@ -1242,7 +1243,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    // Esc 關閉手機選單後焦點回復選單鈕，避免焦點落在已卸載的選單連結而掉回 body。
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setMenuOpen(false); menuButtonRef.current?.focus(); }
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
@@ -1380,7 +1384,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </Button>
               </>
             )}
-            <Button variant="ghost" size="icon" className="h-11 w-11 rounded-full xl:hidden"
+            <Button ref={menuButtonRef} variant="ghost" size="icon" className="h-11 w-11 rounded-full xl:hidden"
               aria-expanded={menuOpen} aria-controls="official-mobile-nav"
               aria-label={menuOpen ? L(lang, "關閉選單", "Close menu") : L(lang, "開啟選單", "Open menu")}
               onClick={() => setMenuOpen((v) => !v)}>
