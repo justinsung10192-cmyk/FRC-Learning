@@ -708,7 +708,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
       <article className="official-card h-full rounded-3xl border bg-card p-6">
         <div className="flex items-center gap-4">
           {m.photoData
-            ? <img src={m.photoData} alt={m.name} loading="lazy" decoding="async" width={64} height={64}
+            ? <img src={m.photoData} alt="" loading="lazy" decoding="async" width={64} height={64}
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
             : <div aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 text-xl font-black text-white">{m.name.slice(0, 1)}</div>}
           <div className="min-w-0">
@@ -841,7 +841,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {news.map((n) => (
               <article key={n.id || pick(n.title, lang)} className="official-card overflow-hidden rounded-3xl border bg-card">
-                {n.photoData && <img src={n.photoData} alt={pick(n.title, lang)} loading="lazy" decoding="async" className="h-44 w-full object-cover" />}
+                {n.photoData && <img src={n.photoData} alt={pick(n.title, lang) ? "" : L(lang, "新聞照片", "News photo")} loading="lazy" decoding="async" className="h-44 w-full object-cover" />}
                 <div className="p-6">
                   {(n.date || n.pinned) && (
                     <p className="text-xs font-bold text-muted-foreground">
@@ -864,7 +864,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {photos.map((ph, i) => (
               <figure key={i} className="official-card overflow-hidden rounded-3xl border bg-card">
-                <img src={ph.photoData} alt={pick(ph.caption, lang) || L(lang, "7526 活動照片", "Team 7526 activity photo")}
+                <img src={ph.photoData} alt={pick(ph.caption, lang) ? "" : L(lang, "7526 活動照片", "Team 7526 activity photo")}
                   loading="lazy" decoding="async" className="h-44 w-full object-cover" />
                 {pick(ph.caption, lang) && <figcaption className="break-words p-3 text-sm text-muted-foreground">{pick(ph.caption, lang)}</figcaption>}
               </figure>))}
@@ -879,7 +879,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <SectionHeading eyebrow="" title={pick(c.title, lang)} desc={c.type === "text" || c.type === "buttons" ? pick(c.body, lang) : ""} />
           {c.type === "image-text" && (
             <div className="mt-10 grid items-center gap-8 lg:grid-cols-2">
-              {c.photoData && <img src={c.photoData} alt={pick(c.title, lang)} loading="lazy" decoding="async"
+              {c.photoData && <img src={c.photoData} alt={pick(c.title, lang) ? "" : L(lang, "區塊照片", "Section photo")} loading="lazy" decoding="async"
                 className="official-card aspect-[4/3] max-h-[32rem] w-full rounded-3xl border object-cover" />}
               <p className="whitespace-pre-line break-words leading-relaxed text-muted-foreground">{pick(c.body, lang)}</p>
             </div>)}
@@ -1869,7 +1869,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 {(sponsorWall.length ? sponsorWall : t.sponsorNames.map((name) => ({ name, logoData: null }))).map((sp, i) => (
                   <li key={`${sp.name}-${i}`} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
                     {sp.logoData && (
-                      <img src={sp.logoData} alt={sp.name} loading="lazy" decoding="async"
+                      <img src={sp.logoData} alt={sp.name ? "" : L(lang, "贊助單位標誌", "Sponsor logo")} loading="lazy" decoding="async"
                         className="h-12 w-40 max-w-full object-contain" />
                     )}
                     {sp.name && <span className="break-words text-center">{sp.name}</span>}

@@ -523,7 +523,7 @@ export default function Courses() {
           {driveUrls && isImage && (
             <img
               src={driveUrls.thumbnail}
-              alt={watching?.title || "課程圖片"}
+              alt={watching?.title ? "" : "課程圖片"}
               loading="eager"
               fetchPriority="high"
               decoding="async"

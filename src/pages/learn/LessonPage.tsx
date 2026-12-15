@@ -1039,6 +1039,8 @@ function SimTaskSection({
         width={640}
         height={360}
         className="w-full rounded-lg border bg-slate-900"
+        role="img"
+        aria-label="機器人模擬軌跡畫布"
       />
       {result && trajectory.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">

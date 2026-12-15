@@ -966,7 +966,7 @@ export default function Assignments() {
                             >
                               <img
                                 src={driveImageThumbnail(url)}
-                                alt={`${name} 的繳交圖片`}
+                                alt=""
                                 loading="lazy"
                                 decoding="async"
                                 className="h-24 w-24 object-cover"
@@ -1113,7 +1113,7 @@ export default function Assignments() {
               ) : fileError ? (
                 <p className="text-sm text-destructive">{fileError}</p>
               ) : previewImageUrl ? (
-                <img src={previewImageUrl} alt={previewPath} decoding="async" className="max-h-[50vh] min-h-48 w-full rounded-lg object-contain" loading="eager" fetchPriority="high" />
+                <img src={previewImageUrl} alt={`圖片預覽：${previewPath}`} decoding="async" className="max-h-[50vh] min-h-48 w-full rounded-lg object-contain" loading="eager" fetchPriority="high" />
               ) : previewText != null ? (
                 <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
                   {previewText}
