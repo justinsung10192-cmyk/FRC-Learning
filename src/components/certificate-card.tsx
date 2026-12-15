@@ -205,7 +205,7 @@ export function CertificateCard() {
   return (
     <section className="space-y-3 rounded-2xl border p-4">
       <h2 className="text-lg font-bold">🏆 課程完成證書</h2>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {!data && !error && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">證書狀態載入中…</p>}
       {data && !data.eligible && (
         <>
@@ -244,7 +244,7 @@ export function CertificateCard() {
               分享證書
             </button>
           </div>
-          {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
+          {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         </>
       )}
     </section>
@@ -376,7 +376,7 @@ export function TrackCertificateCard({ track }: { track: TrackId }) {
       <h2 className="text-lg font-bold">
         {meta.icon} {meta.label}完成證書
       </h2>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {!state && !error && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">證書狀態載入中…</p>}
       {state && !state.complete && (
         <>
@@ -426,7 +426,7 @@ export function TrackCertificateCard({ track }: { track: TrackId }) {
               分享證書
             </button>
           </div>
-          {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
+          {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         </>
       )}
     </section>

@@ -738,13 +738,14 @@ export default function Assignments() {
               <Label htmlFor="repo">儲存庫</Label>
               <Input
                 id="repo"
+                aria-describedby="repo-hint"
                 placeholder="擁有者/儲存庫，例如 octocat/Hello-World"
                 value={repoInput}
                 onChange={(e) => setRepoInput(e.target.value)}
                 className="rounded-xl"
               />
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p id="repo-hint" className="text-xs text-muted-foreground">
               僅支援公開儲存庫。設定後，社員繳交 GitHub 作業時可自行選擇此儲存庫中的分支，管理員也能直接預覽檔案內容。
             </p>
           </div>
@@ -783,7 +784,8 @@ export default function Assignments() {
                       value={submitForm.branch || undefined}
                       onValueChange={(v) => setSubmitForm({ ...submitForm, branch: v })}
                     >
-                      <SelectTrigger className="w-full rounded-xl" aria-label="GitHub 分支">
+                      <SelectTrigger className="w-full rounded-xl" aria-label="GitHub 分支"
+                        aria-describedby={branchesError ? "submission-branch-error" : "submission-branch-hint"}>
                         <SelectValue
                           placeholder={branchesLoading ? "載入分支中…" : "選擇分支"}
                         />
@@ -797,9 +799,9 @@ export default function Assignments() {
                       </SelectContent>
                     </Select>
                     {branchesError ? (
-                      <p className="text-xs text-destructive">{branchesError}</p>
+                      <p id="submission-branch-error" role="alert" className="text-xs text-destructive">{branchesError}</p>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
+                      <p id="submission-branch-hint" className="text-xs text-muted-foreground">
                         從追蹤儲存庫 {githubRepo} 選擇分支
                       </p>
                     )}
@@ -1082,7 +1084,7 @@ export default function Assignments() {
                     載入中…
                   </div>
                 ) : previewError ? (
-                  <p className="p-3 text-sm text-destructive">{previewError}</p>
+                  <p role="alert" className="p-3 text-sm text-destructive">{previewError}</p>
                 ) : previewFiles.length === 0 ? (
                   <p className="p-3 text-sm text-muted-foreground">尚無檔案</p>
                 ) : (
@@ -1111,7 +1113,7 @@ export default function Assignments() {
                   載入中…
                 </div>
               ) : fileError ? (
-                <p className="text-sm text-destructive">{fileError}</p>
+                <p role="alert" className="text-sm text-destructive">{fileError}</p>
               ) : previewImageUrl ? (
                 <img src={previewImageUrl} alt={`圖片預覽：${previewPath}`} decoding="async" className="max-h-[50vh] min-h-48 w-full rounded-lg object-contain" loading="eager" fetchPriority="high" />
               ) : previewText != null ? (

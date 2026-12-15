@@ -237,7 +237,7 @@ export function SolutionUnlock({
           </button>
         )}
       </div>
-      {error && <p className="mt-2 text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-red-600">{error}</p>}
       {solution != null && (
         <div className="mt-2">
           <CodeBlock label="參考解（看懂思路後，建議自己重寫一次）" text={solution} />

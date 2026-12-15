@@ -469,7 +469,7 @@ function JudgeProblemCard({
         <AiDebugLink problemId={problemId} title={problem?.title} code={code} verdict={result?.verdict} />
       </div>
       <HintBox hint={hint} failedAttempts={failedAttempts} ac={ac} />
-      {submitError && <p className="mt-2 text-sm text-red-600">{submitError}</p>}
+      {submitError && <p role="alert" className="mt-2 text-sm text-red-600">{submitError}</p>}
       {result && <JudgeResultPanel result={result} />}
       <SolutionUnlock problemId={problemId} failedAttempts={failedAttempts} ac={ac} />
     </div>

@@ -30,6 +30,8 @@ export default function PublicProfileEditor({
   const set = (patch: Partial<MyPublicProfile>) => setForm((f) => ({ ...f, ...patch }));
   const errorSuffix = publicProfileErrorFieldSuffix(error);
   const errorFieldId = errorSuffix ? `${uid}-${errorSuffix}` : null;
+  // 入學年份欄同時關聯格式提示與（出錯時的）錯誤訊息，避免 describedby 互相覆蓋。
+  const enrollmentErrorProps = fieldErrorProps(error, `${uid}-error`, `${uid}-enrollment-year`, errorFieldId);
   const toggleGroup = (key: string) =>
     set({ groups: form.groups.includes(key) ? form.groups.filter((g) => g !== key) : [...form.groups, key] });
 
@@ -84,11 +86,14 @@ export default function PublicProfileEditor({
           <div className="grid gap-1.5">
             <Label htmlFor={`${uid}-enrollment-year`}>入學年份（屆次，選填）</Label>
             <Input id={`${uid}-enrollment-year`} type="number" inputMode="numeric" min={2015} max={2035} step={1}
-              {...fieldErrorProps(error, `${uid}-error`, `${uid}-enrollment-year`, errorFieldId)}
+              aria-invalid={enrollmentErrorProps["aria-invalid"]}
+              aria-describedby={enrollmentErrorProps["aria-describedby"]
+                ? `${enrollmentErrorProps["aria-describedby"]} ${uid}-enrollment-year-hint`
+                : `${uid}-enrollment-year-hint`}
               value={form.enrollmentYear ?? ""}
               onChange={(e) => set({ enrollmentYear: e.target.value === "" ? null : Number(e.target.value) })}
               placeholder="例如：2024" />
-            <p className="text-xs text-muted-foreground">
+            <p id={`${uid}-enrollment-year-hint`} className="text-xs text-muted-foreground">
               屆次以入學年份顯示（例如 2024 入學顯示「2024 屆」）；留空不顯示屆次，官網依屆次由新到舊分組。
             </p>
           </div>
