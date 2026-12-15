@@ -1,23 +1,32 @@
 // 教學管理新增分頁（2026-12-14）：全班徽章總覽、賽季日曆編輯。
 // 徽章資料走 /api/leaderboard（管理員看全班）；賽季隊伍日期走
 // /api/admin/season-calendar（admin 限定，後端驗證），官網公開讀取。
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   fetchLeaderboard, fetchSeasonTeamEvents, saveSeasonTeamEvents,
   type LeaderboardData, type SeasonEventKind, type SeasonTeamEvent,
 } from "@/lib/features-api";
 import { OFFICIAL_SEASON_EVENTS } from "@/lib/season";
+import { EmptyState, LoadError, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function BadgesAdmin() {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     let cancelled = false;
     fetchLeaderboard()
       .then((d) => { if (!cancelled) setData(d); })
       .catch((err: Error) => { if (!cancelled) setError(err.message || "讀取徽章總覽失敗。"); });
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadKey]);
+  const entries = useMemo(() => (data?.entries ?? [])
+    .filter((e) => matchesQuery(query, [e.name]))
+    .slice()
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "zh-Hant")),
+  [data, query]);
   const badgeById = new Map((data?.badgeDefs || []).map((b) => [b.id, b]));
   return (
     <section className="space-y-3 rounded-2xl border p-4">
@@ -25,28 +34,33 @@ export function BadgesAdmin() {
       <p className="text-sm text-muted-foreground">
         依三主線完成課數（程式/繪圖/加工）、判題 AC 與出席天數即時判定；{data?.scoring || ""}
       </p>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!data && !error && <p className="text-sm text-muted-foreground">載入中…</p>}
+      <SearchField id="badges-search" label="搜尋學員" placeholder="搜尋學員姓名"
+        value={query} onChange={setQuery} />
+      {error && <LoadError message={error} onRetry={() => { setError(""); setReloadKey((k) => k + 1); }} />}
+      {!data && !error && <Skeleton className="h-64 w-full rounded-2xl" aria-label="徽章總覽載入中" />}
       {data && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
+            <caption className="sr-only">全班徽章總覽，依綜合分排序</caption>
             <thead>
               <tr>
-                <th className="border px-2 py-1 text-left">姓名</th>
-                <th className="border px-2 py-1 text-left">綜合分</th>
-                <th className="border px-2 py-1 text-left">程式</th>
-                <th className="border px-2 py-1 text-left">繪圖</th>
-                <th className="border px-2 py-1 text-left">加工</th>
-                <th className="border px-2 py-1 text-left">判題 AC</th>
-                <th className="border px-2 py-1 text-left">出席天數</th>
-                <th className="border px-2 py-1 text-left">徽章（{data.badgeDefs.length} 種）</th>
+                <th scope="col" className="border px-2 py-2 text-left">姓名</th>
+                <th scope="col" className="border px-2 py-2 text-left">綜合分</th>
+                <th scope="col" className="border px-2 py-2 text-left">程式</th>
+                <th scope="col" className="border px-2 py-2 text-left">繪圖</th>
+                <th scope="col" className="border px-2 py-2 text-left">加工</th>
+                <th scope="col" className="border px-2 py-2 text-left">判題 AC</th>
+                <th scope="col" className="border px-2 py-2 text-left">出席天數</th>
+                <th scope="col" className="border px-2 py-2 text-left">徽章（{data.badgeDefs.length} 種）</th>
               </tr>
             </thead>
             <tbody>
-              {data.entries.length === 0 && (
-                <tr><td colSpan={6} className="border px-2 py-1">尚無學員資料。</td></tr>
+              {entries.length === 0 && (
+                <tr><td colSpan={8} className="border px-2 py-3">
+                  {query ? "沒有符合搜尋的學員，清除搜尋可看全部。" : "尚無學員資料。"}
+                </td></tr>
               )}
-              {data.entries.map((e, i) => (
+              {entries.map((e, i) => (
                 <tr key={`${e.name}-${i}`}>
                   <td className="border px-2 py-1">{e.name}</td>
                   <td className="border px-2 py-1">{e.score}</td>
@@ -103,14 +117,29 @@ export function SeasonCalendarAdmin() {
     let cancelled = false;
     fetchSeasonTeamEvents()
       .then((evs) => { if (!cancelled) { setEvents(evs); setLoaded(true); } })
-      .catch(() => { if (!cancelled) setLoaded(true); });
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setLoaded(true);
+          setError(`讀取賽季日期失敗：${err.message || "未知錯誤"}。下方清單可能不是目前官網上的內容，請重新整理後再編輯，避免覆蓋。`);
+        }
+      });
     return () => { cancelled = true; };
   }, []);
 
   const update = (idx: number, patch: Partial<SeasonTeamEvent>) =>
     setEvents((prev) => prev.map((e, i) => (i === idx ? { ...e, ...patch } : e)));
 
+  const validationError = (() => {
+    for (const [i, e] of events.entries()) {
+      if (!e.titleZh.trim()) return `第 ${i + 1} 筆日期缺少中文標題，請填寫後再儲存。`;
+      if (!e.date) return `第 ${i + 1} 筆「${e.titleZh}」缺少開始日，請選擇日期後再儲存。`;
+      if (e.endDate && e.endDate < e.date) return `第 ${i + 1} 筆「${e.titleZh}」結束日早於開始日，請調整。`;
+    }
+    return "";
+  })();
+
   const save = async () => {
+    if (saving || validationError) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -135,9 +164,9 @@ export function SeasonCalendarAdmin() {
           {OFFICIAL_SEASON_EVENTS[0].dateLabelZh} 等）已內建並附官方來源，不需在此設定。
         </p>
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {notice && <p className="text-sm text-green-700">{notice}</p>}
-      {!loaded && <p className="text-sm text-muted-foreground">載入中…</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
+      {!loaded && <Skeleton className="h-40 w-full rounded-2xl" aria-label="賽季日期載入中" />}
       {loaded && events.length === 0 && (
         <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
           目前尚未設定隊伍日期，官網顯示「日期公布後更新」。按「新增日期」填入區域賽日期。
@@ -191,21 +220,23 @@ export function SeasonCalendarAdmin() {
                 className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
             </label>
           </div>
-          <button onClick={() => setEvents((prev) => prev.filter((_, i) => i !== idx))}
-            className="rounded-lg border border-red-300 px-3 py-1 text-sm text-red-700">
+          <button type="button" onClick={() => setEvents((prev) => prev.filter((_, i) => i !== idx))}
+            aria-label={`刪除日期：${e.titleZh || `第 ${idx + 1} 筆`}`}
+            className="min-h-11 rounded-lg border border-red-300 px-3 py-1 text-sm text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             刪除此日期
           </button>
         </div>
       ))}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => setEvents((prev) => [...prev, emptyEvent()])}
-          className="rounded-xl border px-4 py-2 text-sm font-medium">
+        <button type="button" onClick={() => setEvents((prev) => [...prev, emptyEvent()])}
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           ＋ 新增日期
         </button>
-        <button onClick={() => void save()} disabled={saving || !loaded}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+        <button type="button" onClick={() => void save()} disabled={saving || !loaded || !!validationError}
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {saving ? "儲存中…" : "儲存並發布到官網"}
         </button>
+        {validationError && <p role="alert" className="w-full text-sm text-destructive">{validationError}</p>}
       </div>
     </section>
   );
@@ -250,6 +281,8 @@ export function AuditLogAdmin() {
   const [action, setAction] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(50);
 
   const load = async (nextAction: string) => {
     setLoading(true);
@@ -264,6 +297,10 @@ export function AuditLogAdmin() {
   };
 
   useEffect(() => { void load(""); }, []);
+  const filteredLogs = useMemo(() => logs.filter((log) =>
+    matchesQuery(query, [log.actorName, AUDIT_ACTION_LABELS[log.action] ?? log.action, log.targetType,
+      Object.values(log.detail).map(String).join(" ")])),
+  [logs, query]);
 
   return (
     <section className="space-y-3 rounded-2xl border p-4">
@@ -284,31 +321,40 @@ export function AuditLogAdmin() {
             <option key={id} value={id}>{label}（{id}）</option>
           ))}
         </select>
-        <button onClick={() => void load(action)} className="rounded-xl border px-4 py-2 text-sm font-medium">
-          重新整理
+        <SearchField id="audit-search" label="搜尋審計紀錄" placeholder="搜尋操作者、操作或詳情"
+          value={query} onChange={(v) => { setQuery(v); setVisible(50); }} />
+        <button type="button" onClick={() => void load(action)} disabled={loading}
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {loading ? "載入中…" : "重新整理"}
         </button>
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
-      {!loading && logs.length === 0 && (
-        <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-          尚無審計紀錄（功能上線後的管理操作會出現在這裡）。
-        </p>
+      {error && <LoadError message={error} onRetry={() => void load(action)} />}
+      {loading && logs.length === 0 && <Skeleton className="h-64 w-full rounded-2xl" aria-label="審計紀錄載入中" />}
+      {!loading && !error && filteredLogs.length === 0 && (
+        <EmptyState
+          title={query || action ? "沒有符合條件的審計紀錄" : "尚無審計紀錄"}
+          hint={query || action ? "清除搜尋或改選「全部操作」看其他紀錄。" : "功能上線後的管理操作（改角色、公告、匯出等）會出現在這裡。"}
+          action={query || action ? (
+            <button type="button" onClick={() => { setQuery(""); setAction(""); void load(""); }}
+              className="mt-2 min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">清除篩選</button>
+          ) : undefined}
+        />
       )}
-      {logs.length > 0 && (
+      {filteredLogs.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-sm">
+            <caption className="sr-only">操作審計紀錄</caption>
             <thead>
               <tr>
-                <th className="border px-2 py-1 text-left">時間</th>
-                <th className="border px-2 py-1 text-left">操作者</th>
-                <th className="border px-2 py-1 text-left">操作</th>
-                <th className="border px-2 py-1 text-left">對象</th>
-                <th className="border px-2 py-1 text-left">詳情</th>
+                <th scope="col" className="border px-2 py-2 text-left">時間</th>
+                <th scope="col" className="border px-2 py-2 text-left">操作者</th>
+                <th scope="col" className="border px-2 py-2 text-left">操作</th>
+                <th scope="col" className="border px-2 py-2 text-left">對象</th>
+                <th scope="col" className="border px-2 py-2 text-left">詳情</th>
               </tr>
             </thead>
             <tbody>
-              {logs.map((log) => (
+              {filteredLogs.slice(0, visible).map((log) => (
                 <tr key={log.id}>
                   <td className="whitespace-nowrap border px-2 py-1">{formatDate(log.createdAt, true)}</td>
                   <td className="border px-2 py-1">{log.actorName || "（系統）"}</td>
@@ -328,6 +374,8 @@ export function AuditLogAdmin() {
               ))}
             </tbody>
           </table>
+          <ShowMore shown={visible} total={filteredLogs.length} unit="筆紀錄"
+            onMore={() => setVisible((v) => v + 50)} />
         </div>
       )}
     </section>
@@ -379,12 +427,12 @@ export function DataExportAdmin() {
           匯出檔含成員 email 與學號，請妥善保管、不要公開分享。
         </p>
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {notice && <p className="text-sm text-green-700">{notice}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={() => void run("json")} disabled={busy}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {busy ? "匯出中…" : "匯出全部（JSON）"}
         </button>
@@ -394,11 +442,11 @@ export function DataExportAdmin() {
         >
           {EXPORT_DATASETS.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
-        <button
+        <button type="button"
           onClick={() => void run("csv")} disabled={busy}
-          className="rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50"
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          匯出 CSV
+          {busy ? "匯出中…" : "匯出 CSV"}
         </button>
       </div>
     </section>

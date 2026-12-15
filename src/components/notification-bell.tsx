@@ -28,7 +28,9 @@ export function NotificationBell() {
         .catch(() => undefined);
     };
     load();
-    const timer = window.setInterval(load, 60_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) load();
+    }, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [pathname]);
 
@@ -41,7 +43,7 @@ export function NotificationBell() {
           variant="ghost"
           size="icon"
           aria-label={unread > 0 ? `通知，${unread} 則未讀` : "通知"}
-          className={`relative ${subscribed ? "text-primary" : ""}`}
+          className={`relative h-11 w-11 ${subscribed ? "text-primary" : ""}`}
         >
           {busy ? (
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -51,7 +53,7 @@ export function NotificationBell() {
             <BellOff className="h-5 w-5" />
           )}
           {unread > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 rounded-full bg-destructive px-1 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground">
+            <span aria-hidden className="absolute -right-0.5 -top-0.5 rounded-full bg-destructive px-1 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground">
               {unread > 99 ? "99+" : unread}
             </span>
           )}

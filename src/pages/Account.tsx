@@ -68,6 +68,7 @@ export default function Account() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -254,7 +255,7 @@ export default function Account() {
                       onChange={(e) => setDisplayName(e.target.value)}
                       className="rounded-xl" />
                   </div>
-                  {nameError && <p className="text-sm text-destructive">{nameError}</p>}
+                  {nameError && <p role="alert" className="text-sm text-destructive">{nameError}</p>}
                   <Button type="submit" className="w-full rounded-xl"
                     disabled={savingName || !displayName.trim() || displayName.trim() === (profile.name ?? "")}>
                     {savingName ? "儲存中…" : "儲存姓名"}
@@ -292,7 +293,7 @@ export default function Account() {
                       className="rounded-xl"
                     />
                   </div>
-                  {memberError && <p className="text-sm text-destructive">{memberError}</p>}
+                  {memberError && <p role="alert" className="text-sm text-destructive">{memberError}</p>}
                   <Button type="submit" className="w-full rounded-xl" disabled={savingMember}>
                     {savingMember ? "儲存中…" : "儲存學號與頭像"}
                   </Button>
@@ -344,7 +345,7 @@ export default function Account() {
                       onChange={(e) => setNewPassword2(e.target.value)}
                       className="rounded-xl" />
                   </div>
-                  {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+                  {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
                   <Button type="submit" className="w-full rounded-xl"
                     disabled={savingPassword || !currentPassword || !newPassword || !newPassword2}>
                     {savingPassword ? "變更中…" : "變更密碼"}
@@ -371,13 +372,13 @@ export default function Account() {
                 {mode === "register" && (
                   <div className="space-y-2">
                     <Label htmlFor="account-name">姓名</Label>
-                    <Input id="account-name" placeholder="例如：王小明" value={name}
+                    <Input id="account-name" autoComplete="name" placeholder="例如：王小明" value={name}
                       onChange={(e) => setName(e.target.value)} className="rounded-xl" />
                   </div>
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="account-email">Email</Label>
-                  <Input id="account-email" type="email" required
+                  <Input id="account-email" type="email" autoComplete="email" required
                     autoFocus={mode === "login" && typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
                     placeholder="例如：name@example.com" value={email}
                     onChange={(e) => setEmail(e.target.value)} className="rounded-xl" />
@@ -402,7 +403,7 @@ export default function Account() {
                       onChange={(e) => setTeamKey(e.target.value)} className="rounded-xl" autoComplete="off" />
                   </div>
                 )}
-                {error && <p className="text-sm text-destructive">{error}</p>}
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="w-full rounded-xl" disabled={busy}>
                   <LogIn className="mr-2 h-4 w-4" />
                   {busy ? "處理中…" : mode === "login" ? "登入" : "完成註冊"}
@@ -410,10 +411,10 @@ export default function Account() {
               </form>
               <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
                 {mode !== "login" && (
-                  <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => switchMode("login")}>回到登入</button>
+                  <button type="button" className="min-h-11 rounded-lg px-2 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => switchMode("login")}>回到登入</button>
                 )}
                 {mode !== "register" && (
-                  <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => switchMode("register")}>註冊新帳號</button>
+                  <button type="button" className="min-h-11 rounded-lg px-2 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => switchMode("register")}>註冊新帳號</button>
                 )}
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-muted p-3 text-xs leading-relaxed text-muted-foreground">

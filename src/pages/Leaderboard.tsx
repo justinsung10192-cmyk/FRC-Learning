@@ -8,6 +8,8 @@ import {
 } from "@/lib/features-api";
 import { CertificateCard, TrackCertificateCard } from "@/components/certificate-card";
 import { getTrackLessons } from "@/lib/track-courses";
+import { LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type SortKey =
   | "score" | "completedLessons" | "fusionPassed" | "machiningPassed"
@@ -26,14 +28,18 @@ export default function Leaderboard() {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [error, setError] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("score");
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(30);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setError("");
     fetchLeaderboard()
       .then((d) => { if (!cancelled) setData(d); })
       .catch((err: Error) => { if (!cancelled) setError(err.message || "讀取排行榜失敗。"); });
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadKey]);
 
   const sorted = useMemo(() => {
     if (!data) return [];
@@ -41,6 +47,11 @@ export default function Leaderboard() {
       (b[sortKey] ?? 0) - (a[sortKey] ?? 0) || b.score - a.score ||
       a.name.localeCompare(b.name, "zh-Hant"));
   }, [data, sortKey]);
+  // 搜尋只縮小顯示範圍，名次仍以全體排序計算（下方用 sorted 的 index）。
+  const shown = useMemo(
+    () => sorted.map((e, i) => ({ e, rankIndex: i })).filter(({ e }) => matchesQuery(query, [e.name])),
+    [sorted, query],
+  );
 
   const badgeById = useMemo(
     () => new Map((data?.badgeDefs || []).map((b) => [b.id, b])),
@@ -64,50 +75,58 @@ export default function Leaderboard() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4">
-      <div>
-        <h1 className="text-2xl font-bold">🏆 學員排行榜與成就徽章</h1>
-        <p className="text-sm text-muted-foreground">
-          {data?.scoring || "綜合分 = 三主線完成課數（程式+繪圖+加工）×10 + 判題 AC 題數×5 + 出席天數×2"}；
-          出席天數以台北日期計算{data ? `（全隊共 ${data.totalActivityDays} 個簽到活動日）` : ""}。
-          排行榜僅顯示姓名與統計。
-        </p>
-      </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!data && !error && <p className="text-sm text-muted-foreground">排行榜載入中…</p>}
+    <div className="space-y-6">
+      <PageHeader
+        title="🏆 學員排行榜與成就徽章"
+        description={`${data?.scoring || "綜合分 = 三主線完成課數（程式+繪圖+加工）×10 + 判題 AC 題數×5 + 出席天數×2"}；出席天數以台北日期計算${data ? `（全隊共 ${data.totalActivityDays} 個簽到活動日）` : ""}。排行榜僅顯示姓名與統計。`}
+      />
+      {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
+      {!data && !error && (
+        <div className="space-y-3" aria-label="排行榜載入中">
+          <Skeleton className="h-10 w-full rounded-2xl" />
+          <Skeleton className="h-64 w-full rounded-2xl" />
+        </div>
+      )}
 
       {data && (
         <>
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="排行方式">
-            {SORT_TABS.map((t) => (
-              <button key={t.id} role="tab" aria-selected={sortKey === t.id}
-                onClick={() => setSortKey(t.id)}
-                className={`rounded-xl px-4 py-2 text-sm ${sortKey === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}>
-                {t.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="排行方式">
+              {SORT_TABS.map((t) => (
+                <button key={t.id} role="tab" aria-selected={sortKey === t.id}
+                  onClick={() => { setSortKey(t.id); setVisible(30); }}
+                  className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${sortKey === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <SearchField id="lb-search" label="搜尋學員" placeholder="搜尋姓名（名次不變）"
+              value={query} onChange={(v) => { setQuery(v); setVisible(30); }} />
           </div>
 
           <section className="overflow-x-auto rounded-2xl border p-4">
             <table className="w-full min-w-[760px] border-collapse text-sm">
+              <caption className="sr-only">學員排行榜，依目前選擇的排行方式排序</caption>
               <thead>
                 <tr>
-                  <th className="border px-2 py-1 text-left">名次</th>
-                  <th className="border px-2 py-1 text-left">姓名</th>
-                  <th className="border px-2 py-1 text-left">綜合分</th>
-                  <th className="border px-2 py-1 text-left">程式主線</th>
-                  <th className="border px-2 py-1 text-left">繪圖主線</th>
-                  <th className="border px-2 py-1 text-left">加工主線</th>
-                  <th className="border px-2 py-1 text-left">判題 AC</th>
-                  <th className="border px-2 py-1 text-left">出席天數</th>
-                  <th className="border px-2 py-1 text-left">徽章</th>
+                  <th scope="col" className="border px-2 py-2 text-left">名次</th>
+                  <th scope="col" className="border px-2 py-2 text-left">姓名</th>
+                  <th scope="col" className="border px-2 py-2 text-left">綜合分</th>
+                  <th scope="col" className="border px-2 py-2 text-left">程式主線</th>
+                  <th scope="col" className="border px-2 py-2 text-left">繪圖主線</th>
+                  <th scope="col" className="border px-2 py-2 text-left">加工主線</th>
+                  <th scope="col" className="border px-2 py-2 text-left">判題 AC</th>
+                  <th scope="col" className="border px-2 py-2 text-left">出席天數</th>
+                  <th scope="col" className="border px-2 py-2 text-left">徽章</th>
                 </tr>
               </thead>
               <tbody>
-                {sorted.length === 0 && (
-                  <tr><td colSpan={9} className="border px-2 py-1">尚無學員資料。</td></tr>
+                {shown.length === 0 && (
+                  <tr><td colSpan={9} className="border px-2 py-3">
+                    {query ? "沒有符合搜尋的學員，清除搜尋可看全部名次。" : "尚無學員資料。完成課程、判題或簽到後，統計會出現在這裡。"}
+                  </td></tr>
                 )}
-                {sorted.map((e, i) => {
+                {shown.slice(0, visible).map(({ e, rankIndex: i }) => {
                   // 並列名次：與前一名同分（依目前排序欄位）共用名次/獎牌，
                   // 不因姓名排序把同分者硬分高下。
                   const rank = i > 0 && (sorted[i - 1][sortKey] ?? 0) === (e[sortKey] ?? 0)
@@ -129,6 +148,8 @@ export default function Leaderboard() {
                 })}
               </tbody>
             </table>
+            <ShowMore shown={visible} total={shown.length} unit="位學員"
+              onMore={() => setVisible((v) => v + 30)} />
           </section>
 
           <section className="space-y-3 rounded-2xl border p-4">

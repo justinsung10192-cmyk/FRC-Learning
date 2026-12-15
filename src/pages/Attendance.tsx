@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CalendarCheck, Flag, LogIn, LogOut, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -47,6 +47,11 @@ export default function Attendance() {
     note: "",
   });
   const [proxyBusy, setProxyBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "ongoing" | "flagged" | "mine">("all");
+  const [visible, setVisible] = useState(30);
+  const [flagBusyId, setFlagBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!profile) return;
@@ -58,8 +63,9 @@ export default function Attendance() {
         const membersRes = await apiGet("/api/team/members");
         setProfiles(asArray<Profile>(membersRes, "members"));
       }
+      setLoadError("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "讀取簽到紀錄失敗");
+      setLoadError(err instanceof Error ? err.message : "讀取簽到紀錄失敗");
     } finally {
       setLoading(false);
     }
@@ -135,16 +141,34 @@ export default function Attendance() {
   }
 
   async function toggleFlag(log: AttendanceLog) {
+    if (flagBusyId) return;
+    setFlagBusyId(log.id);
     try {
       await apiPost(`/api/attendance/${encodeURIComponent(log.id)}/flag`, {
         flagged: !log.is_flagged,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "標記失敗");
+      toast.error(err instanceof Error ? err.message : "標記異常失敗，請稍後再試");
       return;
+    } finally {
+      setFlagBusyId(null);
     }
     void load();
   }
+
+  const filtered = useMemo(() => logs
+    .filter((log) => {
+      if (filter === "ongoing") return !log.check_out_at;
+      if (filter === "flagged") return !!log.is_flagged;
+      if (filter === "mine") return log.profile_id === profile?.id;
+      return true;
+    })
+    .filter((log) => matchesQuery(query, [nameOf(log.profile_id), log.note]))
+    .slice()
+    .sort((a, b) => (b.check_in_at ?? "").localeCompare(a.check_in_at ?? "")),
+  // nameOf 依 profiles/profile 衍生，log 變化時一併重算即可。
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [logs, filter, query, profiles, profile?.id]);
 
   return (
     <div className="space-y-6">
@@ -205,25 +229,36 @@ export default function Attendance() {
         </CardContent>
       </Card>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField id="att-search" label="搜尋簽到紀錄" placeholder={canModerate ? "搜尋成員姓名或備註" : "搜尋備註"}
+          value={query} onChange={(v) => { setQuery(v); setVisible(30); }} />
+        {([["all", "全部"], ["ongoing", "進行中"], ...(canModerate ? [["flagged", "異常"], ["mine", "只看我的"]] as const : [])] as const).map(([id, label]) => (
+          <Button key={id} size="sm" variant={filter === id ? "default" : "outline"}
+            className="min-h-11 rounded-lg" aria-pressed={filter === id}
+            onClick={() => { setFilter(id); setVisible(30); }}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-20 w-full rounded-2xl" />
           ))}
         </div>
-      ) : logs.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <CalendarCheck className="h-7 w-7" />
-            </div>
-            <p className="font-semibold">尚無簽到紀錄</p>
-            <p className="text-sm text-muted-foreground">完成簽到後，紀錄會顯示在這裡</p>
-          </CardContent>
-        </Card>
+      ) : loadError ? null : filtered.length === 0 ? (
+        <EmptyState
+          title={query || filter !== "all" ? "沒有符合條件的簽到紀錄" : "尚無簽到紀錄"}
+          hint={query || filter !== "all" ? "清除搜尋或切回「全部」看其他紀錄。" : "按上方「簽到」記錄本次出席，紀錄會顯示在這裡。"}
+          action={query || filter !== "all" ? (
+            <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
+              onClick={() => { setQuery(""); setFilter("all"); }}>清除篩選</Button>
+          ) : undefined}
+        />
       ) : (
         <div className="space-y-3">
-          {logs.map((log) => (
+          {filtered.slice(0, visible).map((log) => (
             <Card key={log.id} className="rounded-2xl">
               <CardContent className="flex items-center gap-4 p-5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -257,7 +292,9 @@ export default function Attendance() {
                   <Button
                     variant={log.is_flagged ? "outline" : "ghost"}
                     size="sm"
-                    className="rounded-xl"
+                    className="min-h-11 rounded-xl"
+                    disabled={flagBusyId === log.id}
+                    aria-label={`${log.is_flagged ? "取消異常旗標" : "標記異常"}：${nameOf(log.profile_id)} ${formatDate(log.check_in_at, true)}`}
                     onClick={() => void toggleFlag(log)}
                   >
                     <Flag className="mr-2 h-4 w-4" />
@@ -267,6 +304,8 @@ export default function Attendance() {
               </CardContent>
             </Card>
           ))}
+          <ShowMore shown={visible} total={filtered.length} unit="筆紀錄"
+            onMore={() => setVisible((v) => v + 30)} />
         </div>
       )}
 
@@ -308,12 +347,12 @@ export default function Attendance() {
           </DialogHeader>
           <form onSubmit={handleProxy} className="space-y-4">
             <div className="space-y-2">
-              <Label>成員</Label>
+              <Label htmlFor="proxy-member">成員</Label>
               <Select
                 value={proxyForm.memberId}
                 onValueChange={(v) => setProxyForm({ ...proxyForm, memberId: v })}
               >
-                <SelectTrigger className="rounded-xl">
+                <SelectTrigger id="proxy-member" className="min-h-11 rounded-xl">
                   <SelectValue placeholder="選擇成員" />
                 </SelectTrigger>
                 <SelectContent>

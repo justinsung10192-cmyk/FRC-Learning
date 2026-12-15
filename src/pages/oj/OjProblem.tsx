@@ -254,7 +254,11 @@ export default function OjProblemPage() {
             </Button>
             <AiDebugLink problemId={problem.id} title={problem.title} code={code} verdict={result?.verdict} />
           </div>
-          <HintBox hint={OJ_HINTS[problem.id]} />
+          <HintBox
+            hint={OJ_HINTS[problem.id]}
+            failedAttempts={history.filter((h) => h.verdict !== "AC").length}
+            ac={history.some((h) => h.verdict === "AC")}
+          />
 
           {result && <JudgeResultPanel result={result} />}
           <SolutionUnlock

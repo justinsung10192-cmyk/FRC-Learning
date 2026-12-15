@@ -158,7 +158,7 @@ export default function LearnAssignments() {
             截止日期
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
-          <button onClick={createAssignment} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+          <button onClick={createAssignment} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
             建立作業
           </button>
         </section>
@@ -194,7 +194,7 @@ export default function LearnAssignments() {
                     className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
                   />
                 </label>
-                <button onClick={() => submit(a.id)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+                <button onClick={() => submit(a.id)} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
                   繳交作業
                 </button>
               </div>

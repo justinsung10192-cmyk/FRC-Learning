@@ -5,6 +5,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useProfile } from "@/context/ProfileContext";
 import { getTrackLessons, trackLessonTitle } from "@/lib/track-courses";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { formatDate } from "@/lib/format";
+import { Skeleton } from "@/components/ui/skeleton";
 import { LESSONS } from "@/data/robot-course";
 import {
   SIGNOFF_STATUS_LABEL,
@@ -17,12 +20,8 @@ import {
   type TrackOverviewMember,
 } from "@/lib/tracks-api";
 
-function formatTime(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
-}
+// 日期一律台北時間，與全站 formatDate 一致。
+const formatTime = (iso: string | null): string => formatDate(iso, true);
 
 const STATUS_FILTERS: Array<{ id: SignoffStatus | "all"; label: string }> = [
   { id: "pending", label: "待簽核" },
@@ -41,6 +40,11 @@ export function SignoffReviewAdmin() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(20);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchConfirm, setBatchConfirm] = useState(false);
 
   const load = useCallback(async (nextStatus: SignoffStatus | "all") => {
     setLoading(true);
@@ -49,6 +53,8 @@ export function SignoffReviewAdmin() {
       const data = await fetchAdminSignoffs(nextStatus);
       setSubmissions(data.submissions);
       setPendingCount(data.pendingCount);
+      setSelected(new Set());
+      setBatchConfirm(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "讀取待簽核清單失敗。");
     } finally {
@@ -82,6 +88,37 @@ export function SignoffReviewAdmin() {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const filtered = submissions.filter((s) =>
+    matchesQuery(query, [s.profileName, trackLessonTitle(s.track, s.lessonId), TRACK_META[s.track].label]));
+  const selectable = filtered.filter((s) => s.status === "pending" && s.profileId !== profile?.id);
+
+  // 批次核准：逐件呼叫既有審核 API（權限與不可審自己仍由後端把關），
+  // 部分失敗時保留失敗件並回報，不假裝全部成功。退回需逐件評語，不批次。
+  const batchApprove = async () => {
+    if (batchBusy || selected.size === 0) return;
+    setBatchBusy(true);
+    setError("");
+    setNotice("");
+    let ok = 0;
+    const failed: string[] = [];
+    for (const s of selectable.filter((x) => selected.has(x.id))) {
+      try {
+        await reviewSignoff(s.id, "approved", (comments[s.id] ?? "").trim());
+        ok += 1;
+      } catch {
+        failed.push(s.profileName ?? "學員");
+      }
+    }
+    setBatchBusy(false);
+    setBatchConfirm(false);
+    if (failed.length) {
+      setError(`批次核准完成 ${ok} 件，失敗 ${failed.length} 件（${failed.join("、")}），失敗件仍留在待簽核清單，請逐件確認。`);
+    } else {
+      setNotice(`已批次核准 ${ok} 件，進度已寫入通過。`);
+    }
+    await load(status);
   };
 
   return (
@@ -123,18 +160,68 @@ export function SignoffReviewAdmin() {
           </button>
         ))}
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {notice && <p className="text-sm font-medium text-green-700">{notice}</p>}
-      {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
-      {!loading && submissions.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          {status === "pending" ? "目前沒有待簽核提交。" : "這個狀態下沒有提交紀錄。"}
-        </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField id="signoff-search" label="搜尋簽核" placeholder="搜尋學員、主線或課程"
+          value={query} onChange={(v) => { setQuery(v); setVisible(20); }} />
+        {selectable.length > 0 && (
+          <>
+            <button type="button"
+              onClick={() => setSelected(new Set(selectable.map((s) => s.id)))}
+              className="min-h-11 rounded-xl border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              全選待簽核（{selectable.length}）
+            </button>
+            {selected.size > 0 && !batchConfirm && (
+              <button type="button" onClick={() => setBatchConfirm(true)}
+                className="min-h-11 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                批次核准已選 {selected.size} 件
+              </button>
+            )}
+            {selected.size > 0 && batchConfirm && (
+              <>
+                <span className="text-sm font-medium">確定核准這 {selected.size} 件？進度會直接寫入通過。</span>
+                <button type="button" disabled={batchBusy} onClick={() => void batchApprove()}
+                  className="min-h-11 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                  {batchBusy ? "核准中…" : "確定核准"}
+                </button>
+                <button type="button" disabled={batchBusy} onClick={() => setBatchConfirm(false)}
+                  className="min-h-11 rounded-xl border px-4 py-2 text-sm">取消</button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {notice && <p role="status" className="text-sm font-medium text-green-700">{notice}</p>}
+      {loading && (
+        <div className="space-y-3" aria-label="簽核清單載入中">
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+        </div>
+      )}
+      {!loading && filtered.length === 0 && (
+        <EmptyState
+          title={query ? "沒有符合搜尋的提交" : status === "pending" ? "目前沒有待簽核提交" : "這個狀態下沒有提交紀錄"}
+          hint={query ? "清除搜尋看全部提交。" : status === "pending" ? "都審完了。學員新提交簽核時會出現在這裡，待簽核數也會顯示在上方。" : "切換上方狀態篩選看其他提交。"}
+          action={query ? (
+            <button type="button" onClick={() => setQuery("")}
+              className="mt-2 min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">清除搜尋</button>
+          ) : undefined}
+        />
       )}
       <div className="space-y-3">
-        {submissions.map((submission) => (
+        {filtered.slice(0, visible).map((submission) => (
           <article key={submission.id} className="space-y-2 rounded-xl border p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
+              {submission.status === "pending" && submission.profileId !== profile?.id && (
+                <input type="checkbox" className="h-5 w-5 shrink-0"
+                  aria-label={`選取批次核准：${submission.profileName ?? "學員"} ${trackLessonTitle(submission.track, submission.lessonId)}`}
+                  checked={selected.has(submission.id)}
+                  onChange={(e) => setSelected((prev) => {
+                    const next = new Set(prev);
+                    if (e.target.checked) next.add(submission.id); else next.delete(submission.id);
+                    return next;
+                  })} />
+              )}
               <span className="font-bold">{submission.profileName ?? "（未知學員）"}</span>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">
                 {TRACK_META[submission.track].label}
@@ -225,6 +312,8 @@ export function SignoffReviewAdmin() {
             )}
           </article>
         ))}
+        <ShowMore shown={visible} total={filtered.length} unit="件提交"
+          onMore={() => setVisible((v) => v + 20)} />
       </div>
     </section>
   );
@@ -235,6 +324,8 @@ export function TracksOverviewAdmin() {
   const [pendingSignoffs, setPendingSignoffs] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"total" | "name" | "pending">("total");
 
   const fusionTotal = getTrackLessons("fusion").length;
   const machiningTotal = getTrackLessons("machining").length;
@@ -256,6 +347,17 @@ export function TracksOverviewAdmin() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const visibleMembers = useMemo(() => members
+    .filter((m) => matchesQuery(query, [m.name]))
+    .slice()
+    .sort((a, b) => sort === "name"
+      ? a.name.localeCompare(b.name, "zh-Hant")
+      : sort === "pending"
+        ? (b.pendingSignoffs ?? 0) - (a.pendingSignoffs ?? 0)
+        : ((b.programmingPassed ?? 0) + b.fusionPassed + b.machiningPassed)
+          - ((a.programmingPassed ?? 0) + a.fusionPassed + a.machiningPassed)),
+  [members, query, sort]);
 
   const totals = useMemo(
     () => ({
@@ -295,28 +397,43 @@ export function TracksOverviewAdmin() {
         全班累計通過：程式 {totals.programming}、繪圖 {totals.fusion}、加工 {totals.machining} 課次；
         待簽核共 {pendingSignoffs} 件。
       </p>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
-      {!loading && (
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField id="tracks-search" label="搜尋學員" placeholder="搜尋學員姓名"
+          value={query} onChange={setQuery} />
+        <label htmlFor="tracks-sort" className="sr-only">總覽排序</label>
+        <select id="tracks-sort" value={sort}
+          onChange={(e) => setSort(e.target.value as typeof sort)}
+          className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <option value="total">三主線完成最多</option>
+          <option value="pending">待簽核最多</option>
+          <option value="name">姓名</option>
+        </select>
+      </div>
+      {error && <LoadError message={error} onRetry={() => void load()} />}
+      {loading && <Skeleton className="h-64 w-full rounded-2xl" aria-label="三主線總覽載入中" />}
+      {!loading && !error && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-sm">
+            <caption className="sr-only">三主線全班總覽</caption>
             <thead>
               <tr>
-                <th className="border px-2 py-1 text-left">姓名</th>
-                <th className="border px-2 py-1 text-left">角色</th>
-                <th className="border px-2 py-1 text-left">程式主線</th>
-                <th className="border px-2 py-1 text-left">繪圖主線</th>
-                <th className="border px-2 py-1 text-left">加工主線</th>
-                <th className="border px-2 py-1 text-left">待簽核</th>
+                <th scope="col" className="border px-2 py-2 text-left">姓名</th>
+                <th scope="col" className="border px-2 py-2 text-left">角色</th>
+                <th scope="col" className="border px-2 py-2 text-left">程式主線</th>
+                <th scope="col" className="border px-2 py-2 text-left">繪圖主線</th>
+                <th scope="col" className="border px-2 py-2 text-left">加工主線</th>
+                <th scope="col" className="border px-2 py-2 text-left">待簽核</th>
               </tr>
             </thead>
             <tbody>
-              {members.length === 0 && (
+              {visibleMembers.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="border px-2 py-1">尚無學員資料。</td>
+                  <td colSpan={6} className="border px-2 py-3">
+                    {query ? "沒有符合搜尋的學員，清除搜尋可看全部。" : "尚無學員資料。"}
+                  </td>
                 </tr>
               )}
-              {members.map((member, i) => (
+              {visibleMembers.map((member, i) => (
                 <tr key={`${member.profileId ?? member.name}-${i}`}>
                   <td className="border px-2 py-1 font-medium">{member.name}</td>
                   <td className="border px-2 py-1">
@@ -351,22 +468,18 @@ export default function TracksAdminPage() {
   const { canModerate } = useProfile();
   if (!canModerate) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4 p-4">
-        <h1 className="text-2xl font-bold">主線簽核與總覽</h1>
-        <p className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
+      <div className="space-y-4">
+        <PageHeader title="主線簽核與總覽" />
+        <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
           只有管理者與幹部可以審核簽核、查看全班總覽。
         </p>
       </div>
     );
   }
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4">
-      <div>
-        <h1 className="text-2xl font-bold">📐🛠️ 繪圖/加工主線簽核與總覽</h1>
-        <p className="text-sm text-muted-foreground">
-          幹部簽核審核與三主線（程式/繪圖/加工）全班進度。
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="📐🛠️ 繪圖/加工主線簽核與總覽"
+        description="幹部簽核審核與三主線（程式/繪圖/加工）全班進度。" />
       <SignoffReviewAdmin />
       <TracksOverviewAdmin />
     </div>

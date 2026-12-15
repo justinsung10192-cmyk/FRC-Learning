@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Ban,
   CheckCircle2,
@@ -49,6 +49,10 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { RoleBadge } from "@/components/role-badge";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import type { UserRole } from "@/lib/types";
 
 // GET /api/team/members 預期形狀：{ members: [{ id, email, name, student_id,
@@ -73,7 +77,13 @@ function formatDate(iso: string | null) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" });
+  return new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(d);
+}
+
+function errText(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 export default function AdminAccounts() {
@@ -82,11 +92,25 @@ export default function AdminAccounts() {
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminUserItem | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"all" | UserRole | "disabled">("all");
+  const [sort, setSort] = useState<"name" | "joined" | "attendance">("name");
+  const [visible, setVisible] = useState(50);
+  const [resetTarget, setResetTarget] = useState<AdminUserItem | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [regenOpen, setRegenOpen] = useState(false);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [url, setUrl] = useState("/");
   const [sending, setSending] = useState(false);
+  // 授權碼狀態必須在 early return 之前宣告，否則登入狀態變化時
+  // hooks 數量改變會讓 React 崩潰（Rendered more hooks…）。
+  const [adminCode, setAdminCode] = useState("");
+  const [adminCodeBusy, setAdminCodeBusy] = useState(false);
+  const [adminCodeSaved, setAdminCodeSaved] = useState(false);
 
   const load = useCallback(async () => {
     setLoadingUsers(true);
@@ -112,9 +136,9 @@ export default function AdminAccounts() {
           } satisfies AdminUserItem;
         }),
       );
+      setLoadError("");
     } catch (err) {
-      console.error(err);
-      toast.error("讀取使用者失敗");
+      setLoadError(errText(err, "讀取使用者失敗"));
     } finally {
       setLoadingUsers(false);
     }
@@ -124,18 +148,24 @@ export default function AdminAccounts() {
     if (profile?.role === "admin") void load();
   }, [load, profile?.role]);
 
-  // 管理者重設學員密碼（驗證碼停用期間的忘記密碼途徑）
-  const resetUserPassword = useCallback(async (u: AdminUserItem) => {
-    const pw = window.prompt(`為「${u.name || u.email}」設定新密碼（至少 8 個字），設定後對方需重新登入：`);
-    if (!pw) return;
-    if (pw.length < 8) { toast.error("密碼至少需要 8 個字"); return; }
+  // 管理者重設學員密碼（驗證碼停用期間的忘記密碼途徑）：用對話框取代
+  // window.prompt，密碼欄位遮罩顯示且可鍵盤操作。
+  async function submitResetPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!resetTarget || resetBusy) return;
+    if (resetPassword.length < 8) { toast.error("密碼至少需要 8 個字"); return; }
+    setResetBusy(true);
     try {
-      await apiPost(`/api/admin/profiles/${encodeURIComponent(u.id)}/reset-password`, { password: pw });
-      toast.success("已重設密碼，請把新密碼告訴對方");
-    } catch {
-      toast.error("重設密碼失敗");
+      await apiPost(`/api/admin/profiles/${encodeURIComponent(resetTarget.id)}/reset-password`, { password: resetPassword });
+      toast.success(`已重設「${resetTarget.name || resetTarget.email}」的密碼，請把新密碼告訴對方；對方需重新登入`);
+      setResetTarget(null);
+      setResetPassword("");
+    } catch (err) {
+      toast.error(errText(err, "重設密碼失敗，請稍後再試"));
+    } finally {
+      setResetBusy(false);
     }
-  }, []);
+  }
 
   // 團隊加入金鑰：新會員註冊時輸入正確金鑰即直接啟用（取代手動核准）
   const [teamKey, setTeamKey] = useState<string | null>(null);
@@ -153,11 +183,11 @@ export default function AdminAccounts() {
     if (profile?.role === "admin") void loadTeamKey();
   }, [loadTeamKey, profile?.role]);
   async function regenerateTeamKey() {
-    if (!window.confirm("重新產生後舊金鑰立即失效，確定要換新金鑰嗎？")) return;
     setTeamKeyBusy(true);
     try {
       const res = await apiPost<{ teamKey: string }>("/api/admin/team-key", { action: "regenerate" });
       setTeamKey(res.teamKey);
+      setRegenOpen(false);
       toast.success("已產生新金鑰，舊金鑰已失效");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "產生金鑰失敗");
@@ -183,6 +213,18 @@ export default function AdminAccounts() {
 
   const bannedCount = users.filter((u) => u.banned_until).length;
   const adminCount = users.filter((u) => u.role === "admin").length;
+  const filteredUsers = useMemo(() => users
+    .filter((u) => roleFilter === "all" ? true
+      : roleFilter === "disabled" ? !!u.banned_until
+      : u.role === roleFilter)
+    .filter((u) => matchesQuery(query, [u.name, u.email, u.student_id]))
+    .slice()
+    .sort((a, b) => sort === "joined"
+      ? (b.created_at ?? "").localeCompare(a.created_at ?? "")
+      : sort === "attendance"
+        ? b.stats.attendance - a.stats.attendance
+        : (a.name ?? "").localeCompare(b.name ?? "", "zh-Hant")),
+  [users, roleFilter, query, sort]);
 
   if (loading || !profile) {
     return (
@@ -231,8 +273,7 @@ export default function AdminAccounts() {
       toast.success("已更新角色");
       await load();
     } catch (err) {
-      console.error(err);
-      toast.error("更新角色失敗");
+      toast.error(errText(err, "更新角色失敗，請稍後再試"));
     } finally {
       setBusyId(null);
     }
@@ -260,8 +301,7 @@ export default function AdminAccounts() {
       );
       await load();
     } catch (err) {
-      console.error(err);
-      toast.error("操作失敗");
+      toast.error(errText(err, "操作失敗，請稍後再試"));
     } finally {
       setBusyId(null);
     }
@@ -291,17 +331,13 @@ export default function AdminAccounts() {
       setBody("");
       setUrl("/");
     } catch (err) {
-      console.error(err);
-      toast.error("發送通知失敗");
+      toast.error(errText(err, "發送通知失敗，請稍後再試"));
     } finally {
       setSending(false);
     }
   }
 
   // 管理員授權碼（AppHeader 的 redeem 對上此碼）：存在 app_settings.admin_code
-  const [adminCode, setAdminCode] = useState("");
-  const [adminCodeBusy, setAdminCodeBusy] = useState(false);
-  const [adminCodeSaved, setAdminCodeSaved] = useState(false);
 
   async function saveAdminCode(e: FormEvent) {
     e.preventDefault();
@@ -320,8 +356,7 @@ export default function AdminAccounts() {
       setAdminCode("");
       setAdminCodeSaved(true);
     } catch (err) {
-      console.error(err);
-      toast.error("儲存授權代碼失敗");
+      toast.error(errText(err, "儲存授權代碼失敗，請稍後再試"));
     } finally {
       setAdminCodeBusy(false);
     }
@@ -329,24 +364,23 @@ export default function AdminAccounts() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight">帳號管理</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            管理成員角色、停用帳號，並發送推播通知。
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void load()}
-          disabled={loadingUsers}
-          className="rounded-xl"
-        >
-          <RefreshCcw className="mr-2 h-4 w-4" />
-          重新整理
-        </Button>
-      </div>
+      <PageHeader
+        title="帳號管理"
+        description="管理成員角色、停用帳號，並發送推播通知。Email 與學號僅管理員可見。"
+        actions={(
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loadingUsers}
+            className="min-h-11 rounded-xl"
+          >
+            <RefreshCcw className="mr-2 h-4 w-4" />
+            {loadingUsers ? "載入中…" : "重新整理"}
+          </Button>
+        )}
+      />
+      {loadError && !loadingUsers && <LoadError message={loadError} onRetry={() => void load()} />}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card className="rounded-2xl">
@@ -373,8 +407,30 @@ export default function AdminAccounts() {
         <CardHeader>
           <CardTitle>會員清單</CardTitle>
           <CardDescription>
-            共 {users.length} 位會員，可調整角色或停用帳號。
+            共 {users.length} 位會員{filteredUsers.length !== users.length ? `，篩選後 ${filteredUsers.length} 位` : ""}，可調整角色或停用帳號。
           </CardDescription>
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <SearchField id="acct-search" label="搜尋會員" placeholder="搜尋姓名、Email 或學號"
+              value={query} onChange={(v) => { setQuery(v); setVisible(50); }} />
+            <label htmlFor="acct-role" className="sr-only">依角色篩選</label>
+            <select id="acct-role" value={roleFilter}
+              onChange={(e) => { setRoleFilter(e.target.value as typeof roleFilter); setVisible(50); }}
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <option value="all">全部角色</option>
+              <option value="admin">管理員</option>
+              <option value="officer">幹部</option>
+              <option value="member">社員</option>
+              <option value="disabled">已停用</option>
+            </select>
+            <label htmlFor="acct-sort" className="sr-only">會員排序</label>
+            <select id="acct-sort" value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <option value="name">姓名排序</option>
+              <option value="joined">最近加入</option>
+              <option value="attendance">簽到次數</option>
+            </select>
+          </div>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {loadingUsers ? (
@@ -385,18 +441,27 @@ export default function AdminAccounts() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>成員</TableHead>
-                  <TableHead>角色</TableHead>
-                  <TableHead className="text-center">簽到</TableHead>
-                  <TableHead className="text-center">作業</TableHead>
-                  <TableHead className="text-center">提案</TableHead>
-                  <TableHead>加入時間</TableHead>
-                  <TableHead>狀態</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead scope="col">成員</TableHead>
+                  <TableHead scope="col">角色</TableHead>
+                  <TableHead scope="col" className="text-center">簽到</TableHead>
+                  <TableHead scope="col" className="text-center">作業</TableHead>
+                  <TableHead scope="col" className="text-center">提案</TableHead>
+                  <TableHead scope="col">加入時間</TableHead>
+                  <TableHead scope="col">狀態</TableHead>
+                  <TableHead scope="col" className="text-right">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((u) => {
+                {filteredUsers.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                      {query || roleFilter !== "all"
+                        ? "沒有符合條件的會員，清除搜尋或改選「全部角色」。"
+                        : "尚無會員。成員用加入金鑰註冊後會出現在這裡。"}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {filteredUsers.slice(0, visible).map((u) => {
                   const isSelf = u.id === profile?.id;
                   const isBanned = !!u.banned_until;
                   const busy = busyId === u.id;
@@ -426,7 +491,7 @@ export default function AdminAccounts() {
                           }
                           disabled={busy || isSelf}
                         >
-                          <SelectTrigger className="h-8 w-[110px] rounded-lg">
+                          <SelectTrigger className="min-h-11 w-[110px] rounded-lg" aria-label={`調整角色：${u.name || u.email || "未命名"}`}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -476,7 +541,7 @@ export default function AdminAccounts() {
                               onClick={() =>
                                 void performAction("unban", u.id)
                               }
-                              className="rounded-lg"
+                              className="min-h-11 rounded-lg"
                             >
                               {busy ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -491,7 +556,7 @@ export default function AdminAccounts() {
                               size="sm"
                               disabled={busy || isSelf}
                               onClick={() => void performAction("ban", u.id)}
-                              className="rounded-lg text-destructive hover:text-destructive"
+                              className="min-h-11 rounded-lg text-destructive hover:text-destructive"
                             >
                               {busy ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -505,7 +570,7 @@ export default function AdminAccounts() {
                             variant="ghost"
                             size="sm"
                             disabled={busy}
-                            onClick={() => void resetUserPassword(u)}
+                            onClick={() => { setResetTarget(u); setResetPassword(""); }}
                             className="rounded-lg"
                           >
                             重設密碼
@@ -516,7 +581,7 @@ export default function AdminAccounts() {
                             disabled={busy || isSelf}
                             onClick={() => setDeleteTarget(u)}
                             className="rounded-lg text-destructive hover:text-destructive"
-                            aria-label="刪除帳號"
+                            aria-label={`刪除帳號：${u.name || u.email || "未命名"}`}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -527,6 +592,10 @@ export default function AdminAccounts() {
                 })}
               </TableBody>
             </Table>
+          )}
+          {!loadingUsers && (
+            <ShowMore shown={visible} total={filteredUsers.length} unit="位會員"
+              onMore={() => setVisible((v) => v + 50)} />
           )}
         </CardContent>
       </Card>
@@ -558,15 +627,16 @@ export default function AdminAccounts() {
             <Button
               variant="outline"
               size="sm"
-              className="rounded-lg"
+              className="min-h-11 rounded-lg"
               disabled={teamKeyBusy}
-              onClick={() => void regenerateTeamKey()}
+              onClick={() => setRegenOpen(true)}
             >
               重新產生
             </Button>
           </div>
           <form onSubmit={saveCustomTeamKey} className="flex flex-col gap-3 sm:flex-row">
             <Input
+              aria-label="自訂加入金鑰"
               placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
               onChange={(e) => setCustomKey(e.target.value)}
@@ -589,6 +659,9 @@ export default function AdminAccounts() {
         <CardContent>
           <form onSubmit={saveAdminCode} className="flex flex-col gap-3 sm:flex-row">
             <Input
+              aria-label="新的管理員授權代碼"
+              type="password"
+              autoComplete="new-password"
               placeholder="設定新的授權代碼（至少 12 個字）"
               value={adminCode}
               onChange={(e) => setAdminCode(e.target.value)}
@@ -649,6 +722,53 @@ export default function AdminAccounts() {
           </form>
         </CardContent>
       </Card>
+
+      <Dialog open={!!resetTarget} onOpenChange={(open) => { if (!open) { setResetTarget(null); setResetPassword(""); } }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>重設密碼</DialogTitle>
+            <DialogDescription>
+              為「{resetTarget?.name || resetTarget?.email}」設定新密碼（至少 8 個字）。
+              設定後對方所有裝置會被登出，需用新密碼重新登入；請把新密碼親自告訴對方，不要公開張貼。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitResetPassword} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="reset-password">新密碼</Label>
+              <Input id="reset-password" type="password" required minLength={8}
+                autoComplete="new-password" value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)} className="rounded-xl" />
+              {resetPassword.length > 0 && resetPassword.length < 8 && (
+                <p className="text-sm text-destructive">密碼至少需要 8 個字（目前 {resetPassword.length} 個）。</p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setResetTarget(null)}>取消</Button>
+              <Button type="submit" disabled={resetBusy || resetPassword.length < 8}>
+                {resetBusy ? "重設中…" : "確認重設"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={regenOpen} onOpenChange={setRegenOpen}>
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>重新產生加入金鑰？</AlertDialogTitle>
+            <AlertDialogDescription>
+              產生後舊金鑰立即失效，還沒註冊的人要用新金鑰；已註冊成員不受影響。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl">取消</AlertDialogCancel>
+            <AlertDialogAction className="rounded-xl" disabled={teamKeyBusy}
+              onClick={() => void regenerateTeamKey()}>
+              {teamKeyBusy ? "產生中…" : "確認重新產生"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={!!deleteTarget}

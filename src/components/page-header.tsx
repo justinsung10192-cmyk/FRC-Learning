@@ -1,4 +1,9 @@
 import type { ReactNode } from "react";
+import { AlertTriangle, Search } from "lucide-react";
+
+// 隊務頁共用頁首與列表狀態元件（2026-12-15 內部系統優化）：
+// 統一空狀態（下一步指引）、載入錯誤（可重試，不假裝空清單）、
+// 搜尋欄與大列表漸進顯示，避免各頁各自實作、文案與無障礙不一致。
 
 export function PageHeader({
   title,
@@ -11,10 +16,10 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="space-y-1">
+      <div className="min-w-0 space-y-1">
         <h1 className="text-2xl font-black tracking-tight sm:text-3xl">{title}</h1>
         {description && (
-          <p className="text-sm text-muted-foreground">{description}</p>
+          <p className="max-w-3xl text-sm text-muted-foreground">{description}</p>
         )}
       </div>
       {actions && (
@@ -22,4 +27,137 @@ export function PageHeader({
       )}
     </div>
   );
+}
+
+/** 載入失敗：明確告知不是空資料，並給重試按鈕（觸控目標 ≥44px）。 */
+export function LoadError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/50 p-4"
+    >
+      <p className="flex min-w-0 items-start gap-2 text-sm text-destructive">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <span>載入失敗：{message}。這不是「沒有資料」，請檢查網路後重試。</span>
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="min-h-11 shrink-0 rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        重新載入
+      </button>
+    </div>
+  );
+}
+
+/** 空狀態：標題 + 下一步指引 + 可選動作。 */
+export function EmptyState({
+  title,
+  hint,
+  action,
+}: {
+  title: string;
+  hint?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
+      <p className="font-semibold">{title}</p>
+      {hint && <p className="max-w-md text-sm text-muted-foreground">{hint}</p>}
+      {action}
+    </div>
+  );
+}
+
+/** 一致的搜尋欄：有 label（sr-only）、清除按鈕、Esc 清除。 */
+export function SearchField({
+  id,
+  value,
+  onChange,
+  placeholder,
+  label,
+}: {
+  id: string;
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  label: string;
+}) {
+  return (
+    <div className="relative min-w-0 flex-1 sm:max-w-xs">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <Search
+        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+        aria-hidden
+      />
+      <input
+        id={id}
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) onChange("");
+        }}
+        placeholder={placeholder}
+        className="min-h-11 w-full rounded-xl border bg-background py-2 pl-9 pr-9 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label="清除搜尋"
+          onClick={() => onChange("")}
+          className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          ×
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 大列表漸進顯示：顯示目前筆數，點按再載入下一批（純前端）。 */
+export function ShowMore({
+  shown,
+  total,
+  onMore,
+  unit = "筆",
+}: {
+  shown: number;
+  total: number;
+  onMore: () => void;
+  unit?: string;
+}) {
+  if (total === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+      <span className="text-xs text-muted-foreground" aria-live="polite">
+        已顯示 {Math.min(shown, total)} / {total} {unit}
+      </span>
+      {shown < total && (
+        <button
+          type="button"
+          onClick={onMore}
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          顯示更多
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 關鍵字比對：任一欄位包含查詢（不分大小寫）。 */
+export function matchesQuery(query: string, fields: Array<string | null | undefined>): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((f) => (f ?? "").toLowerCase().includes(q));
 }

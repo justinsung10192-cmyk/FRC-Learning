@@ -22,6 +22,7 @@ import {
 } from "@/lib/tracks-api";
 import { SIM_LABELS, isSimId } from "@/components/track-sims";
 import { TrackCertificateCard } from "@/components/certificate-card";
+import { pickContinueLesson, searchLessons } from "@/lib/teaching";
 
 export default function TrackIndex({ track }: { track: TrackId }) {
   const lessons = useMemo(() => getTrackLessons(track), [track]);
@@ -30,6 +31,7 @@ export default function TrackIndex({ track }: { track: TrackId }) {
   const [signoffs, setSignoffs] = useState<SignoffSubmission[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -59,11 +61,25 @@ export default function TrackIndex({ track }: { track: TrackId }) {
   const completion = trackCompletion(lessons, passedIds);
   const safety = safetyLesson(lessons);
   const safetyPassed = !safety || passedIds.has(safety.id);
-  const continueLesson =
-    lessons.find(
-      (lesson) =>
-        !passedIds.has(lesson.id) && !isLessonLocked(track, lesson, lessons, passedIds),
-    ) ?? null;
+  const continuePick = pickContinueLesson(
+    lessons.map((lesson) => ({
+      ...lesson,
+      passed: passedIds.has(lesson.id),
+      attempted: byLesson.has(lesson.id) && !passedIds.has(lesson.id),
+      updatedAt: byLesson.get(lesson.id)?.updatedAt ?? null,
+      locked: isLessonLocked(track, lesson, lessons, passedIds),
+    })),
+  );
+  const continueLesson = continuePick?.lesson ?? null;
+  const visibleLessons = query.trim()
+    ? searchLessons(
+        lessons.map((l) => ({
+          ...l,
+          keywords: `${l.task} ${l.content.join(" ")} ${(l.checklist || []).join(" ")}`,
+        })),
+        query,
+      ).map((r) => r.lesson)
+    : lessons;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4">
@@ -109,6 +125,9 @@ export default function TrackIndex({ track }: { track: TrackId }) {
             className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
           >
             繼續學習：第 {continueLesson.number} 課 {continueLesson.title} →
+            {continuePick && (
+              <span className="block text-xs font-normal opacity-90">{continuePick.reason}</span>
+            )}
           </Link>
         ) : (
           completion.complete && (
@@ -119,8 +138,23 @@ export default function TrackIndex({ track }: { track: TrackId }) {
         )}
       </section>
 
+      <label className="block text-sm font-medium">
+        搜尋本主線課程（標題/關鍵字）
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="例如：草圖、干涉、攻牙、量測"
+          className="mt-1 min-h-11 w-full rounded-xl border px-3 py-2 text-base font-normal"
+        />
+      </label>
+      {query.trim() && visibleLessons.length === 0 && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+          沒有符合「{query}」的課程，換個關鍵字或清除搜尋看完整課表。
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
-        {lessons.map((lesson) => {
+        {visibleLessons.map((lesson) => {
           const done = passedIds.has(lesson.id);
           const row = byLesson.get(lesson.id);
           const locked = isLessonLocked(track, lesson, lessons, passedIds);
@@ -183,7 +217,10 @@ export default function TrackIndex({ track }: { track: TrackId }) {
                 )}
               </div>
               {signoff?.comment && (
-                <p className="text-xs text-muted-foreground">幹部評語：{signoff.comment}</p>
+                <p className={`rounded-lg p-2 text-xs ${signoff.status === "rejected" ? "bg-red-50 font-medium text-red-800" : "text-muted-foreground"}`}>
+                  幹部評語：{signoff.comment}
+                  {signoff.status === "rejected" && "（依評語修改後進課程重新提交）"}
+                </p>
               )}
               <Link
                 to={`/learn/${track}/${lesson.id}`}

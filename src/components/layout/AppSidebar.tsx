@@ -93,6 +93,8 @@ export function AppSidebar() {
         !["/learn/assignments", "/learn/fusion", "/learn/machining"].includes(pathname)
       );
     }
+    // /admin 是帳號管理本身，不可因 /admin/tracks 等子路徑一起亮起。
+    if (to === "/admin") return pathname === "/admin";
     return pathname === to || pathname.startsWith(`${to}/`);
   };
 
@@ -128,11 +130,14 @@ export function AppSidebar() {
                   isActive={isActive(item.to, item.exact)}
                   tooltip={item.title}
                 >
-                  <Link to={item.to} onClick={closeOnMobile}>
-                    <item.icon />
+                  <Link to={item.to} onClick={closeOnMobile}
+                    aria-current={isActive(item.to, item.exact) ? "page" : undefined}
+                    aria-label={"badge" in item && item.badge === "unread" && unread > 0
+                      ? `${item.title}，${unread} 則未讀` : undefined}>
+                    <item.icon aria-hidden />
                     <span>{item.title}</span>
                     {"badge" in item && item.badge === "unread" && unread > 0 && (
-                      <span className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
+                      <span aria-hidden className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground">
                         {unread > 99 ? "99+" : unread}
                       </span>
                     )}
@@ -152,7 +157,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/tracks")}
                   tooltip="主線簽核與總覽"
                 >
-                  <Link to="/admin/tracks" onClick={closeOnMobile}>
+                  <Link to="/admin/tracks" onClick={closeOnMobile} aria-current={isActive("/admin/tracks") ? "page" : undefined}>
                     <ClipboardCheck />
                     <span>主線簽核與總覽</span>
                   </Link>
@@ -164,7 +169,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/teaching")}
                   tooltip="教學管理"
                 >
-                  <Link to="/admin/teaching" onClick={closeOnMobile}>
+                  <Link to="/admin/teaching" onClick={closeOnMobile} aria-current={isActive("/admin/teaching") ? "page" : undefined}>
                     <GraduationCap />
                     <span>教學管理</span>
                   </Link>
@@ -176,7 +181,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/public-profiles")}
                   tooltip="公開資料管理"
                 >
-                  <Link to="/admin/public-profiles" onClick={closeOnMobile}>
+                  <Link to="/admin/public-profiles" onClick={closeOnMobile} aria-current={isActive("/admin/public-profiles") ? "page" : undefined}>
                     <Globe />
                     <span>公開資料管理</span>
                   </Link>
@@ -188,7 +193,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/site-content")}
                   tooltip="官網內容管理"
                 >
-                  <Link to="/admin/site-content" onClick={closeOnMobile}>
+                  <Link to="/admin/site-content" onClick={closeOnMobile} aria-current={isActive("/admin/site-content") ? "page" : undefined}>
                     <Globe />
                     <span>官網內容管理</span>
                   </Link>
@@ -200,7 +205,7 @@ export function AppSidebar() {
                   isActive={isActive("/attendance-report")}
                   tooltip="出席率報表"
                 >
-                  <Link to="/attendance-report" onClick={closeOnMobile}>
+                  <Link to="/attendance-report" onClick={closeOnMobile} aria-current={isActive("/attendance-report") ? "page" : undefined}>
                     <BarChart3 />
                     <span>出席率報表</span>
                   </Link>
@@ -219,7 +224,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin")}
                   tooltip="帳號管理"
                 >
-                  <Link to="/admin" onClick={closeOnMobile}>
+                  <Link to="/admin" onClick={closeOnMobile} aria-current={isActive("/admin") ? "page" : undefined}>
                     <ShieldCheck />
                     <span>帳號管理</span>
                   </Link>

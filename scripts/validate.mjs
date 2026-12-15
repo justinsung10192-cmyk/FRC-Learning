@@ -174,7 +174,7 @@ for (const rel of SHIPPED) {
     if (relPath === "scripts/validate.mjs") continue;
     let text = readFileSync(file, "utf8");
     // 允許「Google Drive」功能名稱（與「Google 雲端硬碟」中文寫法）
-    text = text.replaceAll("Google Drive", "").replaceAll("Google 雲端硬碟", "");
+    text = text.replaceAll("Google Drive", "").replaceAll("Google 雲端硬碟", "").replaceAll("Google AI Studio", "");
     for (const word of banned) {
       if (word === "TO" + "DO" && TODO_ALLOWED.has(relPath)) continue;
       if (text.includes(word)) bannedFound.push(relPath + " 含有「" + word + "」");

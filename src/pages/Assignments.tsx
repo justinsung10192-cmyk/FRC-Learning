@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
   ClipboardList,
@@ -20,7 +20,7 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -104,6 +104,10 @@ export default function Assignments() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [mySubmissions, setMySubmissions] = useState<Record<string, Submission>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "todo" | "done" | "overdue">("all");
+  const [visible, setVisible] = useState(20);
   const [githubRepo, setGithubRepo] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -161,8 +165,9 @@ export default function Assignments() {
       const map: Record<string, Submission> = {};
       for (const sub of asArray<Submission>(subsRes, "submissions")) map[sub.assignment_id] = sub;
       setMySubmissions(map);
+      setLoadError("");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "讀取作業失敗");
+      setLoadError(e instanceof Error ? e.message : "讀取作業失敗");
     } finally {
       setLoading(false);
     }
@@ -380,6 +385,8 @@ export default function Assignments() {
   }
 
   async function saveFeedback(submission: Submission, feedback: string) {
+    // 內容沒變就不送出，避免每次失焦都重複儲存並跳成功訊息。
+    if (feedback === (submission.officer_feedback ?? "")) return;
     try {
       await apiPost(
         `/api/team/submissions/${encodeURIComponent(submission.id)}/feedback`,
@@ -465,6 +472,24 @@ export default function Assignments() {
   const isPastDue = (assignment: Assignment) =>
     assignment.due_date != null && new Date(assignment.due_date).getTime() < Date.now();
 
+  const filtered = useMemo(() => assignments
+    .filter((a) => {
+      if (filter === "done") return !!mySubmissions[a.id];
+      if (filter === "todo") return !mySubmissions[a.id];
+      if (filter === "overdue") return isPastDue(a) && !mySubmissions[a.id];
+      return true;
+    })
+    .filter((a) => matchesQuery(query, [a.title, a.description]))
+    .slice()
+    .sort((a, b) => {
+      // 未繳且快截止的排前面，方便先處理；無截止日排後面。
+      const rank = (x: Assignment) => (mySubmissions[x.id] ? 2 : x.due_date ? 0 : 1);
+      return rank(a) - rank(b) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999");
+    }),
+  // isPastDue 為純函式衍生，不需列入依賴。
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [assignments, mySubmissions, filter, query]);
+
   const existingImage = submitting ? mySubmissions[submitting.id]?.drive_images?.preview : undefined;
 
   return (
@@ -490,26 +515,35 @@ export default function Assignments() {
         }
       />
 
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField id="assign-search" label="搜尋作業" placeholder="搜尋作業標題或說明"
+          value={query} onChange={(v) => { setQuery(v); setVisible(20); }} />
+        {!canModerate && ([["all", "全部"], ["todo", "未繳交"], ["done", "已繳交"], ["overdue", "已逾期未繳"]] as const).map(([id, label]) => (
+          <Button key={id} size="sm" variant={filter === id ? "default" : "outline"}
+            className="min-h-11 rounded-lg" aria-pressed={filter === id}
+            onClick={() => { setFilter(id); setVisible(20); }}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
         <div className="space-y-3">
           <Skeleton className="h-28 w-full rounded-2xl" />
           <Skeleton className="h-28 w-full rounded-2xl" />
         </div>
-      ) : assignments.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <ClipboardList className="h-7 w-7" />
-            </div>
-            <p className="font-semibold">尚無作業</p>
-            <p className="text-sm text-muted-foreground">
-              {canModerate ? "點擊「發布作業」開始" : "待幹部發布作業後即可繳交"}
-            </p>
-          </CardContent>
-        </Card>
+      ) : loadError ? null : filtered.length === 0 ? (
+        <EmptyState
+          title={query || filter !== "all" ? "沒有符合條件的作業" : "尚無作業"}
+          hint={query || filter !== "all" ? "清除搜尋或切回「全部」看其他作業。" : canModerate ? "按右上角「發布作業」發布第一份作業。" : "幹部發布作業後會顯示在這裡，未繳且快截止的會排在前面。"}
+          action={query || filter !== "all" ? (
+            <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
+              onClick={() => { setQuery(""); setFilter("all"); }}>清除篩選</Button>
+          ) : undefined}
+        />
       ) : (
         <div className="space-y-3">
-          {assignments.map((assignment) => {
+          {filtered.slice(0, visible).map((assignment) => {
             const submitted = mySubmissions[assignment.id];
             return (
               <Card key={assignment.id} className="rounded-2xl">
@@ -561,7 +595,8 @@ export default function Assignments() {
                       <Button
                         variant={submitted ? "outline" : "default"}
                         size="sm"
-                        className="rounded-xl"
+                        className="min-h-11 rounded-xl"
+                        aria-label={`${submitted ? "更新繳交" : "繳交作業"}：${assignment.title}`}
                         onClick={() => openSubmit(assignment)}
                       >
                         <Send className="mr-2 h-4 w-4" />
@@ -569,7 +604,7 @@ export default function Assignments() {
                       </Button>
                     )}
                     {canModerate && (
-                      <Button variant="outline" size="sm" className="rounded-xl" onClick={() => void openReview(assignment)}>
+                      <Button variant="outline" size="sm" className="min-h-11 rounded-xl" aria-label={`檢視繳交：${assignment.title}`} onClick={() => void openReview(assignment)}>
                         檢視繳交
                       </Button>
                     )}
@@ -578,6 +613,8 @@ export default function Assignments() {
               </Card>
             );
           })}
+          <ShowMore shown={visible} total={filtered.length} unit="份作業"
+            onMore={() => setVisible((v) => v + 20)} />
         </div>
       )}
 
@@ -818,7 +855,7 @@ export default function Assignments() {
           <div className="max-h-[60vh] space-y-3 overflow-y-auto">
             {submissions.length === 0 ? (
               <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
-                尚無繳交紀錄
+                尚無繳交紀錄。學員繳交後會出現在這裡，可在此給回饋。
               </p>
             ) : (
               submissions.map((s) => {
@@ -873,11 +910,11 @@ export default function Assignments() {
                               type="button"
                               onClick={() => setZoomImage(url)}
                               className="group relative overflow-hidden rounded-lg border transition-transform hover:scale-[1.03]"
-                              aria-label="放大檢視圖片"
+                              aria-label={`放大檢視 ${name} 的繳交圖片`}
                             >
                               <img
                                 src={driveImageThumbnail(url)}
-                                alt="繳交圖片"
+                                alt={`${name} 的繳交圖片`}
                                 className="h-24 w-24 object-cover"
                               />
                               <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
@@ -899,11 +936,12 @@ export default function Assignments() {
                       </div>
                     )}
                     <div className="mt-3 space-y-2">
-                      <Label className="text-xs">幹部回饋</Label>
+                      <Label htmlFor={`feedback-${s.id}`} className="text-xs">幹部回饋（輸入後點其他地方自動儲存）</Label>
                       {s.profile_id === profile?.id ? (
                         <p className="text-sm text-muted-foreground">這是你的繳交，請由其他幹部或管理員回饋。</p>
                       ) : (
                       <Textarea
+                        id={`feedback-${s.id}`}
                         rows={2}
                         placeholder="輸入回饋…"
                         defaultValue={s.officer_feedback ?? ""}

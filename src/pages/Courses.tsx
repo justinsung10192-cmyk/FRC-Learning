@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  BookOpen,
   Clock,
   Download,
   Eye,
@@ -13,7 +12,7 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -84,6 +83,9 @@ export default function Courses() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("all");
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(24);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -102,8 +104,9 @@ export default function Courses() {
     try {
       const data = await apiGet("/api/courses");
       setCourses(asArray<Course>(data, "courses"));
+      setLoadError("");
     } catch (err) {
-      toast.error(errorMessage(err));
+      setLoadError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -113,8 +116,16 @@ export default function Courses() {
     void load();
   }, [load]);
 
-  const categories = Array.from(new Set(courses.map((c) => c.category).filter(Boolean))) as string[];
-  const filtered = filter === "all" ? courses : courses.filter((c) => c.category === filter);
+  const categories = useMemo(
+    () => Array.from(new Set(courses.map((c) => c.category).filter(Boolean))) as string[],
+    [courses],
+  );
+  const filtered = useMemo(
+    () => courses
+      .filter((c) => filter === "all" || c.category === filter)
+      .filter((c) => matchesQuery(query, [c.title, c.description, c.category, c.file_name])),
+    [courses, filter, query],
+  );
 
   function openCreate() {
     setForm(EMPTY_FORM);
@@ -252,29 +263,36 @@ export default function Courses() {
         }
       />
 
-      {categories.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={filter === "all" ? "default" : "outline"}
-            size="sm"
-            className="rounded-full"
-            onClick={() => setFilter("all")}
-          >
-            全部
-          </Button>
-          {categories.map((cat) => (
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField id="course-search" label="搜尋教材" placeholder="搜尋標題、說明或檔名"
+          value={query} onChange={(v) => { setQuery(v); setVisible(24); }} />
+        {categories.length > 1 && (
+          <>
             <Button
-              key={cat}
-              variant={filter === cat ? "default" : "outline"}
+              variant={filter === "all" ? "default" : "outline"}
               size="sm"
-              className="rounded-full"
-              onClick={() => setFilter(cat)}
+              className="min-h-11 rounded-full"
+              aria-pressed={filter === "all"}
+              onClick={() => { setFilter("all"); setVisible(24); }}
             >
-              {cat}
+              全部
             </Button>
-          ))}
-        </div>
-      )}
+            {categories.map((cat) => (
+              <Button
+                key={cat}
+                variant={filter === cat ? "default" : "outline"}
+                size="sm"
+                className="min-h-11 rounded-full"
+                aria-pressed={filter === cat}
+                onClick={() => { setFilter(cat); setVisible(24); }}
+              >
+                {cat}
+              </Button>
+            ))}
+          </>
+        )}
+      </div>
+      {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
 
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -282,21 +300,19 @@ export default function Courses() {
             <Skeleton key={i} className="h-48 w-full rounded-2xl" />
           ))}
         </div>
-      ) : filtered.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <BookOpen className="h-7 w-7" />
-            </div>
-            <p className="font-semibold">尚無課程</p>
-            <p className="text-sm text-muted-foreground">
-              {canModerate ? "點擊「新增課程」上傳第一個檔案" : "待幹部新增課程後即可觀看"}
-            </p>
-          </CardContent>
-        </Card>
+      ) : loadError ? null : filtered.length === 0 ? (
+        <EmptyState
+          title={query || filter !== "all" ? "沒有符合條件的教材" : "尚無課程"}
+          hint={query || filter !== "all" ? "清除搜尋或切回「全部」分類看其他教材。" : canModerate ? "按右上角「新增課程」上傳第一個教材檔案。" : "幹部新增教材後會顯示在這裡。"}
+          action={query || filter !== "all" ? (
+            <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
+              onClick={() => { setQuery(""); setFilter("all"); }}>清除篩選</Button>
+          ) : undefined}
+        />
       ) : (
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((course) => {
+          {filtered.slice(0, visible).map((course) => {
             const hasFile = !!course.drive_file_id;
             const video = course.file_type?.startsWith("video/");
             return (
@@ -317,9 +333,9 @@ export default function Courses() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
+                        className="h-11 w-11 rounded-lg text-muted-foreground hover:text-destructive"
                         onClick={() => setDeleting(course)}
-                        aria-label="刪除課程"
+                        aria-label={`刪除課程：${course.title}`}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -350,7 +366,8 @@ export default function Courses() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="mt-4 w-full rounded-xl"
+                    className="mt-4 min-h-11 w-full rounded-xl"
+                    aria-label={hasFile ? `預覽教材：${course.title}` : `${course.title} 尚無檔案`}
                     disabled={!hasFile}
                     onClick={() => setWatching(course)}
                   >
@@ -362,6 +379,9 @@ export default function Courses() {
             );
           })}
         </div>
+        <ShowMore shown={visible} total={filtered.length} unit="份教材"
+          onMore={() => setVisible((v) => v + 24)} />
+        </>
       )}
 
       {/* 新增課程 */}

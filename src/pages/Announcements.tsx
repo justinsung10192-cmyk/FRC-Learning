@@ -2,11 +2,11 @@
 // 與 Discord/推播關係：站內公告是正式紀錄；發佈時勾選才同步 Discord
 // 公告頻道與 Web Push，不勾選只進站內訊息匣。Discord 頻道新訊息會
 // 推播並進訊息匣，但不會自動變成站內公告。
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Megaphone, Pin, PinOff, Plus, Archive, ArchiveRestore, Trash2, Pencil } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Pin, PinOff, Plus, Archive, ArchiveRestore, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,13 +39,18 @@ export default function Announcements() {
   const [syncPush, setSyncPush] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<Announcement | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(20);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const d = await fetchAnnouncements(canModerate && showArchived);
       setItems(d.announcements);
+      setLoadError("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "讀取公告失敗");
+      setLoadError(err instanceof Error ? err.message : "讀取公告失敗");
     } finally {
       setLoading(false);
     }
@@ -93,15 +98,21 @@ export default function Announcements() {
   }
 
   async function togglePin(item: Announcement) {
+    if (busyId) return;
+    setBusyId(item.id);
     try {
       await updateAnnouncement(item.id, { pinned: !item.pinned });
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "操作失敗");
+      toast.error(err instanceof Error ? err.message : "置頂操作失敗，請稍後再試");
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function toggleArchive(item: Announcement) {
+    if (busyId) return;
+    setBusyId(item.id);
     try {
       await updateAnnouncement(item.id, {
         status: item.status === "published" ? "archived" : "published",
@@ -109,21 +120,31 @@ export default function Announcements() {
       toast.success(item.status === "published" ? "公告已下架" : "公告已重新上架");
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "操作失敗");
+      toast.error(err instanceof Error ? err.message : "下架／上架失敗，請稍後再試");
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function handleDelete() {
-    if (!deleting) return;
+    if (!deleting || busyId) return;
+    setBusyId(deleting.id);
     try {
       await deleteAnnouncement(deleting.id);
       toast.success("公告已永久刪除");
       setDeleting(null);
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "刪除失敗");
+      toast.error(err instanceof Error ? err.message : "刪除公告失敗，請稍後再試");
+    } finally {
+      setBusyId(null);
     }
   }
+
+  const filtered = useMemo(
+    () => items.filter((i) => matchesQuery(query, [i.title, i.body, i.authorName])),
+    [items, query],
+  );
 
   return (
     <div className="space-y-6">
@@ -136,31 +157,36 @@ export default function Announcements() {
           </Button>
         ) : undefined}
       />
-      {canModerate && (
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Checkbox
-            checked={showArchived}
-            onCheckedChange={(v) => setShowArchived(v === true)}
-          />
-          顯示已下架公告（幹部/管理員）
-        </label>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchField id="ann-search" label="搜尋公告" placeholder="搜尋標題、內文或作者"
+          value={query} onChange={(v) => { setQuery(v); setVisible(20); }} />
+        {canModerate && (
+          <label className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
+            <Checkbox
+              checked={showArchived}
+              onCheckedChange={(v) => setShowArchived(v === true)}
+            />
+            顯示已下架公告（幹部/管理員）
+          </label>
+        )}
+      </div>
+      {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
         <div className="space-y-3">
           <Skeleton className="h-24 rounded-2xl" />
           <Skeleton className="h-24 rounded-2xl" />
         </div>
-      ) : items.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-2 p-10 text-center text-muted-foreground">
-            <Megaphone className="h-8 w-8" />
-            <p>目前沒有公告。</p>
-            {canModerate && <p className="text-sm">按「發佈公告」發布第一則隊內公告。</p>}
-          </CardContent>
-        </Card>
+      ) : loadError ? null : filtered.length === 0 ? (
+        <EmptyState
+          title={query ? "沒有符合搜尋的公告" : "目前沒有公告"}
+          hint={query ? "換個關鍵字，或清除搜尋看全部公告。" : canModerate ? "按右上角「發佈公告」發布第一則隊內公告，成員訊息匣會同步收到。" : "幹部發佈公告後會顯示在這裡，也會同步到你的訊息匣。"}
+          action={query ? (
+            <Button variant="outline" className="mt-2 min-h-11 rounded-xl" onClick={() => setQuery("")}>清除搜尋</Button>
+          ) : undefined}
+        />
       ) : (
         <div className="space-y-3">
-          {items.map((item) => (
+          {filtered.slice(0, visible).map((item) => (
             <Card key={item.id} className={`rounded-2xl ${item.status === "archived" ? "opacity-60" : ""}`}>
               <CardContent className="space-y-2 p-5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -179,21 +205,22 @@ export default function Announcements() {
                 </p>
                 {canModerate && (
                   <div className="flex flex-wrap gap-2 pt-1">
-                    <Button size="sm" variant="outline" className="rounded-lg" onClick={() => openEdit(item)}>
+                    <Button size="sm" variant="outline" className="min-h-11 rounded-lg" aria-label={`編輯公告：${item.title}`} onClick={() => openEdit(item)}>
                       <Pencil className="mr-1 h-3.5 w-3.5" /> 編輯
                     </Button>
-                    <Button size="sm" variant="outline" className="rounded-lg" onClick={() => void togglePin(item)}>
+                    <Button size="sm" variant="outline" className="min-h-11 rounded-lg" disabled={busyId === item.id} aria-label={`${item.pinned ? "取消置頂" : "置頂"}公告：${item.title}`} onClick={() => void togglePin(item)}>
                       {item.pinned
                         ? <><PinOff className="mr-1 h-3.5 w-3.5" /> 取消置頂</>
                         : <><Pin className="mr-1 h-3.5 w-3.5" /> 置頂</>}
                     </Button>
-                    <Button size="sm" variant="outline" className="rounded-lg" onClick={() => void toggleArchive(item)}>
+                    <Button size="sm" variant="outline" className="min-h-11 rounded-lg" disabled={busyId === item.id} aria-label={`${item.status === "published" ? "下架" : "重新上架"}公告：${item.title}`} onClick={() => void toggleArchive(item)}>
                       {item.status === "published"
                         ? <><Archive className="mr-1 h-3.5 w-3.5" /> 下架</>
                         : <><ArchiveRestore className="mr-1 h-3.5 w-3.5" /> 重新上架</>}
                     </Button>
                     {isAdmin && (
-                      <Button size="sm" variant="outline" className="rounded-lg text-destructive"
+                      <Button size="sm" variant="outline" className="min-h-11 rounded-lg text-destructive"
+                        aria-label={`永久刪除公告：${item.title}`}
                         onClick={() => setDeleting(item)}>
                         <Trash2 className="mr-1 h-3.5 w-3.5" /> 永久刪除
                       </Button>
@@ -203,6 +230,8 @@ export default function Announcements() {
               </CardContent>
             </Card>
           ))}
+          <ShowMore shown={visible} total={filtered.length} unit="則公告"
+            onMore={() => setVisible((v) => v + 20)} />
         </div>
       )}
 
@@ -268,7 +297,7 @@ export default function Announcements() {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleting(null)}>取消</Button>
-            <Button variant="destructive" onClick={() => void handleDelete()}>永久刪除</Button>
+            <Button variant="destructive" disabled={busyId === deleting?.id} onClick={() => void handleDelete()}>{busyId ? "刪除中…" : "永久刪除"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -34,6 +34,7 @@ import {
   type GeometryCheckResult,
 } from "@/lib/stl-check";
 import { SignoffForm, SignoffStatusCard } from "./SignoffForm";
+import { geometryNextSteps, quizGap } from "@/lib/track-model";
 
 export default function TrackLessonPage() {
   const params = useParams<{ track: string; lessonId: string }>();
@@ -345,9 +346,7 @@ export default function TrackLessonPage() {
               ? gating && simIds.length > 0 && !allSimsPassed
                 ? "，測驗通過；還需完成下方模擬器才算本課通過。"
                 : "，測驗通過。"
-              : requireAllQuiz
-                ? "，本課必須全對，看解析後再答一次。"
-                : "，未達 80%，看解析後再答一次。"}
+              : `。${quizGap(quizResult, { requireAll: requireAllQuiz }).message}`}
           </p>
         )}
       </div>
@@ -393,6 +392,29 @@ export default function TrackLessonPage() {
             </span>
           )}
         </div>
+        <div className="space-y-1 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm dark:bg-blue-950">
+          <p><span className="font-bold">學習目標：</span>{lesson.summary}</p>
+          <p>
+            <span className="font-bold">驗收標準：</span>
+            {lesson.acceptance === "quiz"
+              ? requireAllQuiz
+                ? `測驗 ${lesson.quiz?.length ?? 0} 題全部答對${simIds.length > 0 ? "＋配套模擬器全部通過" : ""}才算通過。`
+                : `測驗達 80%${simIds.length > 0 ? "＋配套模擬器全部通過" : ""}才算通過。`
+              : lesson.acceptance === "sim"
+                ? `概念模擬器 ${simIds.length} 個全部通過（行為判定、帶容差，不比對固定答案）。`
+                : lesson.acceptance === "geometry"
+                  ? "上傳 STL 通過幾何驗證（包絡尺寸/體積在容差內），或幹部簽核人工確認。"
+                  : "提交成果由幹部簽核核准才算通過；退回會附評語，修改後可重交。"}
+          </p>
+          <p className="text-muted-foreground">
+            {prevLesson
+              ? `上一課：第 ${prevLesson.number} 課「${prevLesson.title}」。`
+              : "這是本主線第一課。"}
+            {nextLesson
+              ? ` 通過後接著：第 ${nextLesson.number} 課「${nextLesson.title}」。`
+              : " 這是本主線最後一課。"}
+          </p>
+        </div>
         {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
         {loadError && <p className="text-sm text-red-600">{loadError}</p>}
         {recordNotice && <p className="text-sm font-medium text-green-700">{recordNotice}</p>}
@@ -415,7 +437,19 @@ export default function TrackLessonPage() {
 
       {lesson.checklist && lesson.checklist.length > 0 && (
         <section className="space-y-2 rounded-2xl border p-4">
-          <h2 className="text-lg font-bold">完成檢查清單</h2>
+          <h2 className="text-lg font-bold">
+            完成檢查清單
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              已勾 {checkedItems.size} / {lesson.checklist.length}
+              {checkedItems.size === lesson.checklist.length ? " ✓ 全部確認" : ""}
+            </span>
+          </h2>
+          <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+            <div
+              className="h-full rounded-full bg-green-600"
+              style={{ width: `${Math.round((checkedItems.size / lesson.checklist.length) * 100)}%` }}
+            />
+          </div>
           <p className="text-xs text-muted-foreground">
             自行勾選確認（勾選狀態只存在這個頁面，不會上傳；驗收仍以{ACCEPTANCE_LABEL[lesson.acceptance]}為準）。
           </p>
@@ -535,10 +569,20 @@ export default function TrackLessonPage() {
                           ))}
                         </ul>
                         {!geometryResult.passed && (
-                          <p className="text-muted-foreground">
-                            依上方訊息修正後重新匯出上傳；若認為判定有誤（例如特徵正確但體積差異有合理原因），
-                            可用下方幹部簽核備援，附上 STL 或截圖由幹部人工確認。
-                          </p>
+                          <div className="space-y-1">
+                            <p className="font-medium">下一步這樣修：</p>
+                            <ul className="list-disc space-y-0.5 pl-5">
+                              {geometryNextSteps(
+                                geometryResult.checks.filter((c) => !c.passed).map((c) => c.name),
+                              ).map((step) => (
+                                <li key={step}>{step}</li>
+                              ))}
+                            </ul>
+                            <p className="text-muted-foreground">
+                              修正後重新匯出上傳；若認為判定有誤（例如特徵正確但體積差異有合理原因），
+                              可用下方幹部簽核備援，附上 STL 或截圖由幹部人工確認。
+                            </p>
+                          </div>
                         )}
                       </div>
                     )}
@@ -556,6 +600,8 @@ export default function TrackLessonPage() {
                     track={track}
                     lesson={lesson}
                     existing={mySignoff}
+                    checklistTotal={lesson.checklist?.length ?? 0}
+                    checklistChecked={checkedItems.size}
                     prefillContent={geometryPrefill}
                     onSubmitted={() => void reload()}
                   />
@@ -573,6 +619,8 @@ export default function TrackLessonPage() {
                   track={track}
                   lesson={lesson}
                   existing={mySignoff}
+                  checklistTotal={lesson.checklist?.length ?? 0}
+                  checklistChecked={checkedItems.size}
                   onSubmitted={() => void reload()}
                 />
               </div>

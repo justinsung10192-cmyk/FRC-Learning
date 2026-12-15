@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, ApiError } from "../lib/api";
+import { diffOutputs, explainJavaError, hintTiers } from "../lib/teaching";
 
 export interface JudgeFailure {
   index?: number;
@@ -69,7 +70,10 @@ export function JudgeResultPanel({ result }: { result: JudgeResultLike }) {
         ))}
       </div>
       {result.compileError && (
-        <CodeBlock label="編譯錯誤訊息（先看第一個 error 的行號）" text={result.compileError} />
+        <>
+          <ErrorExplanationBox raw={result.compileError} />
+          <CodeBlock label="編譯錯誤訊息原文（先看第一個 error 的行號）" text={result.compileError} />
+        </>
       )}
       {result.failure && (
         <div className="space-y-2">
@@ -82,26 +86,86 @@ export function JudgeResultPanel({ result }: { result: JudgeResultLike }) {
             <CodeBlock label="預期輸出" text={result.failure.expected} />
             <CodeBlock label="你的實際輸出" text={result.failure.actual} />
           </div>
+          <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
+            差異定位：{diffOutputs(result.failure.expected, result.failure.actual)}
+          </p>
         </div>
       )}
       {result.runtimeError && (
-        <CodeBlock
-          label="執行錯誤訊息（常見：讀不到輸入、陣列越界、除以零）"
-          text={result.runtimeError}
-        />
+        <>
+          <ErrorExplanationBox raw={result.runtimeError} />
+          <CodeBlock label="執行錯誤訊息原文" text={result.runtimeError} />
+        </>
       )}
     </div>
   );
 }
 
-/** 每題提示（折疊，先自己想再展開）。 */
-export function HintBox({ hint }: { hint?: string }) {
-  if (!hint) return null;
+/** 錯誤翻譯框：把 javac/執行錯誤翻成下一步（原文仍保留在下方）。 */
+export function ErrorExplanationBox({ raw }: { raw: string }) {
+  const explanations = explainJavaError(raw);
+  if (explanations.length === 0) return null;
   return (
-    <details className="mt-2 rounded-lg border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">提示（先自己想過再展開）</summary>
-      <p className="mt-2 text-slate-600">{hint}</p>
-    </details>
+    <div className="space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="font-medium">這大概是什麼問題、下一步做什麼：</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {explanations.map((e, i) => (
+          <li key={i}>
+            <span className="font-medium">
+              {e.title}
+              {e.line != null ? `（第 ${e.line} 行附近）` : ""}：
+            </span>
+            {e.nextStep}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * 分層提示：方向（隨時）→ 關鍵概念（失敗 1 次）→ 接近答案（失敗 3 次或已通過）。
+ * failedAttempts/ac 由呼叫端傳入；未傳時維持舊呼叫端全開行為。
+ */
+export function HintBox({
+  hint,
+  goal,
+  failedAttempts,
+  ac = false,
+}: {
+  hint?: string;
+  goal?: string;
+  /** 未傳入時（舊呼叫端）維持原本全開行為，不突然鎖住既有提示。 */
+  failedAttempts?: number;
+  ac?: boolean;
+}) {
+  if (!hint) return null;
+  const shownFailed = failedAttempts ?? 99;
+  const tiers = hintTiers(hint, goal, shownFailed, ac);
+  return (
+    <div className="mt-2 space-y-2 rounded-lg border p-3 text-sm">
+      <p className="font-medium">
+        提示（分層解鎖）
+        <span className="ml-2 text-xs font-normal text-muted-foreground">
+          {failedAttempts != null ? `已失敗 ${failedAttempts} 次；` : ""}失敗 1 次開關鍵概念、3 次開接近答案的做法
+        </span>
+      </p>
+      {tiers.map((tier) =>
+        tier.unlocked ? (
+          <details key={tier.level} className="rounded-lg border p-2" open={tier.level === 1}>
+            <summary className="flex min-h-11 cursor-pointer items-center font-medium">
+              {tier.label}
+            </summary>
+            <p className="mt-1 text-slate-600">{tier.text}</p>
+          </details>
+        ) : (
+          <p key={tier.level} className="rounded-lg bg-slate-50 p-2 text-slate-500">
+            🔒 {tier.label}：再失敗 {tier.requiredFailures - shownFailed} 次解鎖
+            （先依上一層提示自己試）
+          </p>
+        ),
+      )}
+    </div>
   );
 }
 
@@ -166,7 +230,7 @@ export function SolutionUnlock({
           <button
             onClick={load}
             disabled={loading || !unlocked}
-            className="rounded-xl border px-3 py-1 text-sm disabled:opacity-50"
+            className="min-h-11 rounded-xl border px-3 py-1 text-sm disabled:opacity-50"
           >
             {loading ? "載入中…" : unlocked ? "查看參考解" : "尚未解鎖"}
           </button>
@@ -202,7 +266,7 @@ export function AiDebugLink({
   return (
     <Link
       to={`/ai?${params.toString()}`}
-      className="rounded-xl border px-3 py-1 text-sm"
+      className="inline-flex min-h-11 items-center rounded-xl border px-3 py-1 text-sm"
     >
       AI 除錯（帶這題去問）
     </Link>

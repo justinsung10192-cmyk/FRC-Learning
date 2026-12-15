@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -22,7 +23,7 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -79,6 +80,10 @@ export default function Whiteboards() {
 
   const [deleting, setDeleting] = useState<Whiteboard | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "personal" | "shared">("all");
+  const [visible, setVisible] = useState(24);
 
   const activeIdRef = useRef<string | null>(null);
   const notesRef = useRef<StickyNote[]>([]);
@@ -105,9 +110,10 @@ export default function Whiteboards() {
     try {
       const data = await apiGet("/api/whiteboards");
       setBoards(asArray<Whiteboard>(data, "whiteboards"));
+      setLoadError("");
     } catch (err) {
       // 輪詢失敗靜默（離線時不要每 10 秒跳一次錯誤 toast）。
-      if (!silent) toast.error(err instanceof Error ? err.message : "讀取白板失敗");
+      if (!silent) setLoadError(err instanceof Error ? err.message : "讀取白板失敗");
     } finally {
       setLoading(false);
     }
@@ -348,6 +354,13 @@ export default function Whiteboards() {
 
   const canDelete = (board: Whiteboard) => board.owner_id === profile?.id || isAdmin;
 
+  const filteredBoards = useMemo(() => boards
+    .filter((b) => typeFilter === "all" || b.board_type === typeFilter)
+    .filter((b) => matchesQuery(query, [b.title, b.event_tag]))
+    .slice()
+    .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")),
+  [boards, typeFilter, query]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -371,7 +384,7 @@ export default function Whiteboards() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <Button variant="outline" size="sm" className="rounded-xl" onClick={closeBoard}>
+              <Button variant="outline" size="sm" className="min-h-11 rounded-xl" onClick={closeBoard}>
                 <ArrowLeft className="mr-2 h-4 w-4" />
                 返回列表
               </Button>
@@ -405,7 +418,7 @@ export default function Whiteboards() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-8 rounded-xl text-destructive hover:text-destructive"
+                  className="min-h-11 rounded-xl text-destructive hover:text-destructive"
                   onClick={() => void doSave()}
                 >
                   <AlertCircle className="mr-1.5 h-3.5 w-3.5" />
@@ -513,25 +526,39 @@ export default function Whiteboards() {
           </div>
           )}
         </div>
-      ) : loading ? (
+      ) : (
+        <>
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchField id="board-search" label="搜尋白板" placeholder="搜尋白板名稱或活動標籤"
+            value={query} onChange={(v) => { setQuery(v); setVisible(24); }} />
+          {([["all", "全部"], ["personal", "個人白板"], ["shared", "共享白板"]] as const).map(([id, label]) => (
+            <Button key={id} size="sm" variant={typeFilter === id ? "default" : "outline"}
+              className="min-h-11 rounded-lg" aria-pressed={typeFilter === id}
+              onClick={() => { setTypeFilter(id); setVisible(24); }}>
+              {label}
+            </Button>
+          ))}
+        </div>
+        {loadError && !loading && <LoadError message={loadError} onRetry={() => void loadBoards()} />}
+        {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-40 w-full rounded-2xl" />
           ))}
         </div>
-      ) : boards.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <StickyNoteIcon className="h-7 w-7" />
-            </div>
-            <p className="font-semibold">尚無白板</p>
-            <p className="text-sm text-muted-foreground">建立白板開始協作吧！</p>
-          </CardContent>
-        </Card>
-      ) : (
+        ) : loadError ? null : filteredBoards.length === 0 ? (
+        <EmptyState
+          title={query || typeFilter !== "all" ? "沒有符合條件的白板" : "尚無白板"}
+          hint={query || typeFilter !== "all" ? "清除搜尋或切回「全部」看其他白板。" : "按右上角「新增白板」建立個人白板；共享白板由幹部建立、全隊可看。"}
+          action={query || typeFilter !== "all" ? (
+            <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
+              onClick={() => { setQuery(""); setTypeFilter("all"); }}>清除篩選</Button>
+          ) : undefined}
+        />
+        ) : (
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {boards.map((board) => (
+          {filteredBoards.slice(0, visible).map((board) => (
             <Card
               key={board.id}
               className="cursor-pointer rounded-2xl transition-all hover:-translate-y-0.5 hover:shadow-md"
@@ -554,18 +581,25 @@ export default function Whiteboards() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
+                      className="h-11 w-11 rounded-lg text-muted-foreground hover:text-destructive"
                       onClick={(e) => {
                         e.stopPropagation();
                         setDeleting(board);
                       }}
-                      aria-label="刪除白板"
+                      aria-label={`刪除白板：${board.title}`}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
-                <h3 className="font-bold">{board.title}</h3>
+                <h3 className="font-bold">
+                  <button type="button"
+                    className="min-h-11 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`開啟白板：${board.title}`}
+                    onClick={(e) => { e.stopPropagation(); openBoard(board); }}>
+                    {board.title}
+                  </button>
+                </h3>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {(board.scene_data?.notes ?? []).length} 張便條 ·{" "}
                   {(board.scene_data?.drawing?.strokes ?? []).length} 筆畫作 ·{" "}
@@ -575,6 +609,11 @@ export default function Whiteboards() {
             </Card>
           ))}
         </div>
+        <ShowMore shown={visible} total={filteredBoards.length} unit="張白板"
+          onMore={() => setVisible((v) => v + 24)} />
+        </>
+        )}
+        </>
       )}
 
       {/* 新增白板 */}

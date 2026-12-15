@@ -22,6 +22,11 @@ export default defineConfig(() => ({
         manualChunks(id: string) {
           if (id.includes("/src/pages/public/OfficialSite")) return "official-site";
           if (id.includes("/src/lib/site-content")) return "site-content-data";
+          // 課程資料獨立 chunk：改課文不失效其他快取，學習首頁不必載全部課文
+          if (id.includes("/src/data/robot-course")) return "data-robot-course";
+          if (id.includes("/src/data/fusion-course")) return "data-fusion-course";
+          if (id.includes("/src/data/machining-course")) return "data-machining-course";
+          if (id.includes("/src/components/track-sims/")) return "track-sims";
           if (!id.includes("node_modules")) return undefined;
           if (/[\\/]react-dom[\\/]/.test(id)) return "vendor-react-dom";
           if (/[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return "vendor-react";

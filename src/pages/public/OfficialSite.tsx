@@ -17,7 +17,7 @@ import {
 import { useProfile } from "@/context/ProfileContext";
 import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/public-profile-api";
 import { countdownParts } from "@/lib/season";
-import { fetchSiteContent, fetchDraftPreviewContent, pick, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
+import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
@@ -29,6 +29,14 @@ type Lang = "zh" | "en";
 const L = (lang: Lang, zh: string, en: string) => (lang === "zh" ? zh : en);
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** CMS 數值呈現夾限：舊資料超出後端範圍時不破版（不改 CMS 本身）。 */
+const clamp = (v: unknown, min: number, max: number, fallback: number) => {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  return Math.min(max, Math.max(min, n));
+};
+/** 外部連結屬性：只有 http(s) 才開新分頁，錨點/mailto 不加。 */
+const extProps = (href: string) =>
+  /^https:/i.test(href) ? { target: "_blank", rel: "noreferrer" } as const : {};
 
 /* ---------- 視覺元件（精簡、transform/opacity only） ---------- */
 
@@ -38,9 +46,14 @@ function Reveal({ children, className = "", delay = 0, dir = "up" }:
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // 無 IntersectionObserver 或使用者要求減少動態：直接顯示，內容不被動畫藏住。
+    if (reducedMotion() || typeof IntersectionObserver === "undefined") {
+      el.classList.add("is-visible");
+      return;
+    }
     const io = new IntersectionObserver(
       (entries) => entries.forEach((e) => { if (e.isIntersecting) { el.classList.add("is-visible"); io.disconnect(); } }),
-      { threshold: 0.1 },
+      { threshold: 0.05, rootMargin: "0px 0px -4% 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -53,11 +66,13 @@ function Reveal({ children, className = "", delay = 0, dir = "up" }:
 
 function CountUp({ value, suffix = "" }: { value: number; suffix?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState(0);
+  // 年份類數字（2018/2019）直接顯示，不從 0 數起造成誤讀。
+  const isYear = value >= 1900 && value <= 2100;
+  const [shown, setShown] = useState(isYear ? value : 0);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (reducedMotion()) { setShown(value); return; }
+    if (isYear || reducedMotion()) { setShown(value); return; }
     let raf = 0;
     const io = new IntersectionObserver((entries) => {
       if (!entries[0].isIntersecting) return;
@@ -72,8 +87,13 @@ function CountUp({ value, suffix = "" }: { value: number; suffix?: string }) {
     }, { threshold: 0.4 });
     io.observe(el);
     return () => { io.disconnect(); cancelAnimationFrame(raf); };
-  }, [value]);
-  return <span ref={ref}>{shown}{suffix}</span>;
+  }, [value, isYear]);
+  return (
+    <span ref={ref}>
+      <span aria-hidden>{shown}{suffix}</span>
+      <span className="sr-only">{value}{suffix}</span>
+    </span>
+  );
 }
 
 /** Hero 低密度粒子 + 電路連線；依寬度縮減數量，離屏/分頁隱藏時暫停，reduced-motion 關閉。 */
@@ -82,23 +102,31 @@ function HeroCanvas() {
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || reducedMotion()) return;
+    // 省流量模式不跑粒子，首屏只留漸層背景。
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    let raf = 0, running = false, w = 0, h = 0;
+    let raf = 0, running = false, inView = false, w = 0, h = 0, last = 0;
     type P = { x: number; y: number; vx: number; vy: number; r: number };
     let pts: P[] = [];
     const resize = () => {
       const rect = canvas.parentElement?.getBoundingClientRect();
       w = canvas.width = Math.max(1, Math.floor(rect?.width ?? 0));
       h = canvas.height = Math.max(1, Math.floor(rect?.height ?? 0));
-      const count = Math.min(64, Math.max(18, Math.floor(w / 20))); // 手機自動低密度
+      const lowPower = (navigator.hardwareConcurrency || 4) <= 4;
+      const count = Math.min(lowPower ? 36 : 64, Math.max(14, Math.floor(w / (lowPower ? 32 : 20)))); // 手機/低階裝置自動低密度
       pts = Array.from({ length: count }, () => ({
         x: Math.random() * w, y: Math.random() * h,
         vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35,
         r: Math.random() * 1.6 + 0.8,
       }));
     };
-    const step = () => {
+    const step = (now = 0) => {
+      if (!running) return;
+      raf = requestAnimationFrame(step);
+      if (now - last < 33) return; // 約 30fps 足夠，省電且不搶主執行緒
+      last = now;
       ctx.clearRect(0, 0, w, h);
       for (const p of pts) {
         p.x += p.vx; p.y += p.vy;
@@ -119,7 +147,6 @@ function HeroCanvas() {
       }
       ctx.fillStyle = "rgba(186,230,253,0.75)";
       for (const p of pts) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill(); }
-      if (running) raf = requestAnimationFrame(step);
     };
     const setRunning = (on: boolean) => {
       if (on === running) return;
@@ -127,15 +154,29 @@ function HeroCanvas() {
       if (on) raf = requestAnimationFrame(step); else cancelAnimationFrame(raf);
     };
     resize();
-    const io = new IntersectionObserver((e) => setRunning(e[0].isIntersecting && !document.hidden));
+    const io = new IntersectionObserver((e) => {
+      inView = e[0].isIntersecting;
+      setRunning(inView && !document.hidden);
+    });
     io.observe(canvas);
-    const onVis = () => setRunning(!document.hidden);
+    // 分頁恢復時只在 Hero 仍在畫面內才重啟（舊版會在離屏時也重啟）。
+    const onVis = () => setRunning(inView && !document.hidden);
     document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("resize", resize);
+    // 手機捲動時網址列伸縮會頻繁觸發 resize：寬度沒變就不重建粒子。
+    let resizeTimer = 0;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const width = Math.floor(canvas.parentElement?.getBoundingClientRect().width ?? 0);
+        if (Math.abs(width - w) > 24) resize();
+      }, 180);
+    };
+    window.addEventListener("resize", onResize);
     return () => {
       setRunning(false); io.disconnect();
+      window.clearTimeout(resizeTimer);
       document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
   return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full opacity-70" />;
@@ -189,16 +230,18 @@ function HistoryTimeline({ items }: { items: { year: string; text: string }[] })
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); };
-  }, []);
+    // CMS 非同步載入後節點數會變，依內容鍵重綁（避免舊節點清單）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.map((h) => h.year).join("|")]);
   return (
     <ol ref={ref} className="relative mt-8 space-y-6 pl-8">
       <span aria-hidden className="absolute bottom-1 left-[7px] top-1 w-0.5 rounded bg-border" />
       <span aria-hidden className="official-timeline-line absolute bottom-1 left-[7px] top-1 w-0.5 origin-top rounded bg-gradient-to-b from-sky-500 to-violet-600" style={{ transform: "scaleY(0)" }} />
-      {items.map((h) => (
-        <li key={h.year} className="relative">
+      {items.map((h, i) => (
+        <li key={`${h.year}-${i}`} className="relative">
           <span aria-hidden className="official-timeline-node absolute -left-8 top-1 h-4 w-4 rounded-full border-4 border-background bg-muted-foreground/40 shadow" />
           <p className="font-mono font-black text-blue-700 dark:text-sky-300">{h.year}</p>
-          <p className="mt-0.5 leading-relaxed text-muted-foreground">{h.text}</p>
+          <p className="mt-0.5 break-words leading-relaxed text-muted-foreground">{h.text}</p>
         </li>
       ))}
     </ol>
@@ -513,11 +556,14 @@ function content(lang: Lang) {
 }
 
 function SectionHeading({ eyebrow, title, desc }: { eyebrow: string; title: string; desc?: string }) {
+  if (!eyebrow?.trim() && !title?.trim() && !desc?.trim()) return null;
   return (
     <Reveal className="mx-auto max-w-2xl text-center">
-      <p className={eyebrowCls}><span className="font-mono text-blue-700/70 dark:text-sky-300/70">{"// "}</span>{eyebrow}</p>
-      <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{title}</h2>
-      {desc && <p className="mt-3 leading-relaxed text-muted-foreground">{desc}</p>}
+      {eyebrow?.trim() && (
+        <p className={eyebrowCls}><span className="font-mono text-blue-700/70 dark:text-sky-300/70">{"// "}</span>{eyebrow}</p>
+      )}
+      {title?.trim() && <h2 className="mt-2 break-words text-3xl font-black leading-snug tracking-tight sm:text-4xl">{title}</h2>}
+      {desc?.trim() && <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-muted-foreground">{desc}</p>}
     </Reveal>
   );
 }
@@ -538,11 +584,16 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
   const T = (k: string, zh: string, en: string) => pick(cms.texts?.[k], lang) || L(lang, zh, en);
   const cd = cms.countdown;
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(timer);
-  }, []);
   const targetMs = cd?.targetAt ? Date.parse(cd.targetAt) : NaN;
+  const ticking = !!cd?.enabled && Number.isFinite(targetMs) && targetMs > now;
+  useEffect(() => {
+    // 只在「已啟用＋有目標＋未到期」時每秒更新；未設定/已到期不空轉重繪。
+    if (!ticking) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [ticking]);
   const hasTarget = Number.isFinite(targetMs);
   const parts = hasTarget ? countdownParts(targetMs, now) : null;
   const expired = !!parts?.past;
@@ -567,8 +618,8 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300">
             <span className="font-mono text-sky-300/70">{"// "}</span>{T("eyebrowCountdown", "2027 Outlook", "2027 Outlook")}
           </p>
-          <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{title}</h2>
-          <p className="mt-3 leading-relaxed text-slate-300">{desc}</p>
+          <h2 className="mt-2 break-words text-3xl font-black leading-snug tracking-tight sm:text-4xl">{title}</h2>
+          <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-slate-300">{desc}</p>
         </Reveal>
         {cd?.enabled && (hasTarget && parts ? (
           <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl">
@@ -581,10 +632,12 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               {expired ? (
                 <div className="mt-6" role="timer" aria-label={pick(cd.expiredTitle, lang)}>
                   <p className="text-3xl font-black sm:text-4xl">{pick(cd.expiredTitle, lang) || L(lang, "時間到了！", "The time has come!")}</p>
-                  <p className="mt-2 text-slate-300">{pick(cd.expiredDesc, lang)}</p>
+                  {pick(cd.expiredDesc, lang) && (
+                    <p className="mt-2 break-words text-slate-300">{pick(cd.expiredDesc, lang)}</p>
+                  )}
                   <div className="mt-6 grid grid-cols-4 gap-3" aria-hidden>
-                    {units.map((u) => (
-                      <div key={u.label} className="rounded-2xl border border-white/15 bg-white/[0.06] px-2 py-4">
+                    {units.map((u, i) => (
+                      <div key={`${u.label}-${i}`} className="rounded-2xl border border-white/15 bg-white/[0.06] px-2 py-4">
                         <p className="font-mono text-3xl font-black tabular-nums tracking-tight sm:text-5xl">00</p>
                         <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
                       </div>
@@ -593,9 +646,9 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
                 </div>
               ) : (
                 <div className="mt-6 grid grid-cols-4 gap-2 sm:gap-3" role="timer"
-                  aria-label={`${parts.days} ${units[0].label} ${parts.hours} ${units[1].label} ${parts.minutes} ${units[2].label} ${parts.seconds} ${units[3].label}`}>
-                  {units.map((u) => (
-                    <div key={u.label} className="rounded-2xl border border-white/15 bg-white/[0.06] px-1 py-4 sm:px-2">
+                  aria-label={`${parts.days} ${units[0].label} ${parts.hours} ${units[1].label} ${parts.minutes} ${units[2].label}`}>
+                  {units.map((u, i) => (
+                    <div key={`${u.label}-${i}`} className="rounded-2xl border border-white/15 bg-white/[0.06] px-1 py-4 sm:px-2">
                       <p className="font-mono text-2xl font-black tabular-nums tracking-tight sm:text-5xl">
                         {String(u.value).padStart(2, "0")}
                       </p>
@@ -628,13 +681,14 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
   const cohort = (y: number) => T("cohortFormat", "{year} 屆", "Enrolled {year}").replace("{year}", String(y));
   const [members, setMembers] = useState<PublicMember[]>([]);
   const [mentors, setMentors] = useState<PublicMember[]>([]);
+  const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
   // 屆次篩選：以入學年份為主，新到舊；"none" = 未填屆次。
   const [yearFilter, setYearFilter] = useState<number | "none" | "all">("all");
   useEffect(() => {
     let cancelled = false;
     fetchPublicMembers().then((d) => {
-      if (!cancelled) { setMembers(d.members); setMentors(d.mentors); }
+      if (!cancelled) { setMembers(d.members); setMentors(d.mentors); setLoading(false); }
     });
     return () => { cancelled = true; };
   }, []);
@@ -649,10 +703,11 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
       <article className="official-card h-full rounded-3xl border bg-card p-6">
         <div className="flex items-center gap-4">
           {m.photoData
-            ? <img src={m.photoData} alt={m.name} className="h-16 w-16 rounded-2xl object-cover" />
-            : <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 text-xl font-black text-white">{m.name.slice(0, 1)}</div>}
+            ? <img src={m.photoData} alt={m.name} loading="lazy" decoding="async" width={64} height={64}
+                className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+            : <div aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 text-xl font-black text-white">{m.name.slice(0, 1)}</div>}
           <div className="min-w-0">
-            <h3 className="truncate text-lg font-black">{m.name}</h3>
+            <h3 className="truncate text-lg font-black" title={m.name}>{m.name}</h3>
             {m.officerTitle && <p className="text-sm font-semibold text-blue-800 dark:text-sky-300">{m.officerTitle}</p>}
             {m.enrollmentYear && (
               <p className="mt-0.5 text-sm font-bold text-muted-foreground">
@@ -660,23 +715,28 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               </p>
             )}
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
-              {m.groups.map((g) => <li key={g} className={chip}>{groupLabel(g)}</li>)}
+              {(m.groups || []).map((g, i) => <li key={`${g}-${i}`} className={chip}>{groupLabel(g)}</li>)}
             </ul>
           </div>
         </div>
         {m.bio && (
-          <p className={`mt-4 whitespace-pre-line leading-relaxed text-muted-foreground ${openId === m.id ? "" : "line-clamp-3"}`}>{m.bio}</p>
+          <p className={`mt-4 whitespace-pre-line break-words leading-relaxed text-muted-foreground ${openId === m.id ? "" : "line-clamp-3"}`}>{m.bio}</p>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          {m.socials.map((s) => (
-            <a key={s.platform + s.url} href={s.url} target="_blank" rel="noreferrer"
-              className="inline-flex items-center gap-1 text-sm font-bold capitalize text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
-              {s.platform}<ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          ))}
+          {(m.socials || []).map((s) => {
+            const href = safeHref(s.url, "");
+            if (!href) return null;
+            return (
+              <a key={s.platform + s.url} href={href} {...extProps(href)}
+                className="inline-flex min-h-11 items-center gap-1 break-all text-sm font-bold capitalize text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
+                {s.platform}<ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              </a>
+            );
+          })}
           {m.bio && m.bio.length > 90 && (
-            <button onClick={() => setOpenId(openId === m.id ? null : m.id)}
-              className="text-sm font-bold text-muted-foreground hover:text-foreground">
+            <button type="button" onClick={() => setOpenId(openId === m.id ? null : m.id)}
+              aria-expanded={openId === m.id}
+              className="inline-flex min-h-11 items-center text-sm font-bold text-muted-foreground hover:text-foreground">
               {openId === m.id ? T("memberCollapse", "收合", "Show less") : T("memberExpand", "展開", "Show more")}
             </button>
           )}
@@ -691,14 +751,19 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
         <SectionHeading eyebrow={T("eyebrowMembers", "Members & Mentors", "Members & Mentors")}
           title={T("membersTitle", "隊員與指導老師", "Members & Mentors")}
           desc={T("membersDesc", "以下為自願公開資料的隊員與指導老師；每位隊員都可以自行決定是否公開。", "Members and mentors who chose to share their profiles publicly.")} />
+        {loading && (
+          <p role="status" className="mt-10 text-center text-muted-foreground">
+            {L(lang, "隊員資料載入中…", "Loading member profiles…")}
+          </p>
+        )}
         {mentors.length > 0 && (
           <>
             <h3 className="mt-12 text-xl font-black">{T("mentorsHeading", "指導老師", "Mentors")}</h3>
             <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{mentors.map(card)}</div>
           </>
         )}
-        <h3 className="mt-12 text-xl font-black">{T("membersHeading", "隊員", "Members")}</h3>
-        {members.length > 0 ? (() => {
+        {!loading && <h3 className="mt-12 text-xl font-black">{T("membersHeading", "隊員", "Members")}</h3>}
+        {loading ? null : members.length > 0 ? (() => {
           // 依入學年份（屆次）分組，新到舊；未填者歸最後一組，不編造年份。
           const years = [...new Set(members.map((m) => m.enrollmentYear).filter((y): y is number => !!y))]
             .sort((a, b) => b - a);
@@ -722,7 +787,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           const filterBtn = (value: number | "none" | "all", label: string) => (
             <button key={String(value)} type="button" onClick={() => setYearFilter(value)}
               aria-pressed={yearFilter === value}
-              className={`rounded-full px-4 py-2 text-sm font-bold transition-colors ${yearFilter === value
+              className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition-colors ${yearFilter === value
                 ? "bg-blue-700 text-white" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
               {label}
             </button>
@@ -754,7 +819,15 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
 
 /** CMS 額外區塊：最新消息 / 照片牆 / 自訂區塊（結構化版型，無任意 HTML）。 */
 function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
-  const news = [...(cms.news || [])].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const news = [...(cms.news || [])]
+    .filter((n) => n && (pick(n.title, lang) || pick(n.body, lang) || n.photoData))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const photos = (cms.photos || []).filter((ph) => ph?.photoData);
+  const customs = (cms.customSections || []).filter((c) => c && (
+    pick(c.title, lang) || pick(c.body, lang) || c.photoData
+    || (c.cards || []).some((x) => pick(x.title, lang) || pick(x.desc, lang))
+    || (c.faqs || []).some((x) => pick(x.q, lang) || pick(x.a, lang))
+    || (c.buttons || []).some((x) => pick(x.label, lang))));
   return (<>
     {news.length > 0 && (
       <section id="news" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
@@ -762,62 +835,76 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <SectionHeading eyebrow={pick(cms.texts?.eyebrowNews, lang) || "News"} title={pick(cms.texts.newsTitle, lang) || "最新消息"} desc="" />
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {news.map((n) => (
-              <article key={n.id} className="official-card overflow-hidden rounded-3xl border bg-card">
-                {n.photoData && <img src={n.photoData} alt={pick(n.title, lang)} className="h-44 w-full object-cover" />}
+              <article key={n.id || pick(n.title, lang)} className="official-card overflow-hidden rounded-3xl border bg-card">
+                {n.photoData && <img src={n.photoData} alt={pick(n.title, lang)} loading="lazy" decoding="async" className="h-44 w-full object-cover" />}
                 <div className="p-6">
-                  <p className="text-xs font-bold text-muted-foreground">{n.date}{n.pinned ? " · 置頂" : ""}</p>
-                  <h3 className="mt-2 font-black">{pick(n.title, lang)}</h3>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{pick(n.body, lang)}</p>
+                  {(n.date || n.pinned) && (
+                    <p className="text-xs font-bold text-muted-foreground">
+                      {n.date && (/^\d{4}-\d{2}-\d{2}/.test(n.date)
+                        ? <time dateTime={n.date.slice(0, 10)}>{n.date}</time> : n.date)}
+                      {n.pinned ? ` · ${L(lang, "置頂", "Pinned")}` : ""}
+                    </p>
+                  )}
+                  {pick(n.title, lang) && <h3 className="mt-2 break-words font-black">{pick(n.title, lang)}</h3>}
+                  {pick(n.body, lang) && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{pick(n.body, lang)}</p>}
                 </div>
               </article>))}
           </div>
         </div>
       </section>)}
-    {(cms.photos || []).length > 0 && (
+    {photos.length > 0 && (
       <section id="photos" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
         <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
           <SectionHeading eyebrow={pick(cms.texts?.eyebrowPhotos, lang) || "Gallery"} title={pick(cms.texts.photosTitle, lang) || "照片牆"} desc="" />
           <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {cms.photos.map((ph, i) => (
+            {photos.map((ph, i) => (
               <figure key={i} className="official-card overflow-hidden rounded-3xl border bg-card">
-                <img src={ph.photoData} alt={pick(ph.caption, lang) || "7526 活動照片"} className="h-44 w-full object-cover" />
-                {pick(ph.caption, lang) && <figcaption className="p-3 text-sm text-muted-foreground">{pick(ph.caption, lang)}</figcaption>}
+                <img src={ph.photoData} alt={pick(ph.caption, lang) || L(lang, "7526 活動照片", "Team 7526 activity photo")}
+                  loading="lazy" decoding="async" className="h-44 w-full object-cover" />
+                {pick(ph.caption, lang) && <figcaption className="break-words p-3 text-sm text-muted-foreground">{pick(ph.caption, lang)}</figcaption>}
               </figure>))}
           </div>
         </div>
       </section>)}
-    {(cms.customSections || []).map((c) => (
-      <section key={c.id} id={`custom-${c.id}`} className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
+    {customs.map((c, ci) => (
+      // 自訂區塊不在 sections 排序清單內：給高 order，避免 CMS 重排時跳到 Hero 前。
+      <section key={c.id || ci} id={`custom-${c.id}`} style={{ order: 100 + ci }}
+        className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
         <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
           <SectionHeading eyebrow="" title={pick(c.title, lang)} desc={c.type === "text" || c.type === "buttons" ? pick(c.body, lang) : ""} />
           {c.type === "image-text" && (
             <div className="mt-10 grid items-center gap-8 lg:grid-cols-2">
-              {c.photoData && <img src={c.photoData} alt={pick(c.title, lang)} className="official-card w-full rounded-3xl border object-cover" />}
-              <p className="whitespace-pre-line leading-relaxed text-muted-foreground">{pick(c.body, lang)}</p>
+              {c.photoData && <img src={c.photoData} alt={pick(c.title, lang)} loading="lazy" decoding="async"
+                className="official-card max-h-[32rem] w-full rounded-3xl border object-cover" />}
+              <p className="whitespace-pre-line break-words leading-relaxed text-muted-foreground">{pick(c.body, lang)}</p>
             </div>)}
           {c.type === "cards" && (
             <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {c.cards.map((card, i) => (
+              {(c.cards || []).filter((card) => pick(card.title, lang) || pick(card.desc, lang)).map((card, i) => (
                 <article key={i} className="official-card rounded-3xl border bg-card p-6">
                   {pick(card.tag, lang) && <p className="text-xs font-bold text-blue-800 dark:text-sky-300">{pick(card.tag, lang)}</p>}
-                  <h3 className="mt-2 font-black">{pick(card.title, lang)}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{pick(card.desc, lang)}</p>
+                  {pick(card.title, lang) && <h3 className="mt-2 break-words font-black">{pick(card.title, lang)}</h3>}
+                  {pick(card.desc, lang) && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{pick(card.desc, lang)}</p>}
                 </article>))}
             </div>)}
           {c.type === "faq" && (
             <div className="mx-auto mt-10 max-w-3xl space-y-4">
-              {c.faqs.map((f, i) => (
+              {(c.faqs || []).filter((f) => pick(f.q, lang) || pick(f.a, lang)).map((f, i) => (
                 <article key={i} className="official-card rounded-3xl border bg-card p-6">
-                  <h3 className="font-black">{pick(f.q, lang)}</h3>
-                  <p className="mt-2 whitespace-pre-line text-muted-foreground">{pick(f.a, lang)}</p>
+                  {pick(f.q, lang) && <h3 className="break-words font-black">{pick(f.q, lang)}</h3>}
+                  {pick(f.a, lang) && <p className="mt-2 whitespace-pre-line break-words text-muted-foreground">{pick(f.a, lang)}</p>}
                 </article>))}
             </div>)}
           {c.type === "buttons" && (
             <div className="mt-8 flex flex-wrap justify-center gap-3">
-              {c.buttons.map((b, i) => (
-                <Button key={i} asChild size="lg" className="rounded-full px-7">
-                  <a href={b.href} {...(b.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>{pick(b.label, lang)}</a>
-                </Button>))}
+              {(c.buttons || []).filter((b) => pick(b.label, lang)).map((b, i) => {
+                const href = safeHref(b.href);
+                return (
+                  <Button key={i} asChild size="lg" className="min-h-11 rounded-full px-7">
+                    <a href={href} {...extProps(href)}>{pick(b.label, lang)}</a>
+                  </Button>
+                );
+              })}
             </div>)}
         </div>
       </section>))}
@@ -831,13 +918,20 @@ export default function OfficialSite({ previewContent, previewLang }: {
   const { profile } = useProfile();
   const [menuOpen, setMenuOpen] = useState(false);
   const [langState, setLang] = useState<Lang>(() => {
-    try { return localStorage.getItem("frc.siteLang") === "en" ? "en" : "zh"; } catch { return "zh"; }
+    if (typeof window === "undefined") return "zh";
+    try {
+      const q = new URLSearchParams(window.location.search).get("lang");
+      if (q === "en" || q === "zh") return q;
+      const saved = localStorage.getItem("frc.siteLang");
+      if (saved === "en" || saved === "zh") return saved;
+      return navigator.language?.toLowerCase().startsWith("zh") ? "zh" : "en";
+    } catch { return "zh"; }
   });
   const lang = previewLang || langState;
   const [groupIdx, setGroupIdx] = useState(0);
   const [seasonIdx, setSeasonIdx] = useState(5); // 預設 2026 賽季
-  const [sponsorIdx, setSponsorIdx] = useState(0);
-  const [faqIdx, setFaqIdx] = useState<number | null>(0);
+  const [faqOpen, setFaqOpen] = useState<ReadonlySet<number>>(() => new Set([0]));
+  const [showMobileCta, setShowMobileCta] = useState(false);
   const [activeNav, setActiveNav] = useState("#about");
   const rootRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -865,22 +959,58 @@ export default function OfficialSite({ previewContent, previewLang }: {
   }, []);
   useEffect(() => {
     if (embedded) return;
-    if (cms.seo?.title) document.title = cms.seo.title;
-    const setMeta = (sel: string, val?: string) => { const el = document.querySelector(sel); if (el && val) el.setAttribute("content", val); };
+    if (cms.seo?.title?.trim()) document.title = cms.seo.title.trim();
+    const setMeta = (sel: string, val?: string) => {
+      const el = document.querySelector(sel);
+      if (el && val?.trim()) el.setAttribute("content", val.trim());
+    };
     setMeta('meta[name="description"]', cms.seo?.description);
     setMeta('meta[property="og:title"]', cms.seo?.ogTitle);
     setMeta('meta[property="og:description"]', cms.seo?.ogDescription);
-  }, [cms]);
+    setMeta('meta[name="twitter:title"]', cms.seo?.ogTitle);
+    setMeta('meta[name="twitter:description"]', cms.seo?.ogDescription);
+    setMeta('meta[property="og:locale"]', lang === "zh" ? "zh_TW" : "en_US");
+    // OG 圖只接受公開 https 網址；data URL 分享爬蟲讀不到，不覆寫預設圖。
+    if (cms.seo?.imageData && /^https:\/\//i.test(cms.seo.imageData)) {
+      setMeta('meta[property="og:image"]', cms.seo.imageData);
+      setMeta('meta[name="twitter:image"]', cms.seo.imageData);
+    }
+    // FAQ 結構化資料（與頁面可見 FAQ 同步；無 FAQ 時移除）。
+    const faqs = (cms.faqs || [])
+      .map((f) => ({ q: pick(f.q, lang), a: pick(f.a, lang) }))
+      .filter((f) => f.q && f.a);
+    let ld = document.getElementById("official-faq-jsonld") as HTMLScriptElement | null;
+    if (faqs.length) {
+      if (!ld) {
+        ld = document.createElement("script");
+        ld.type = "application/ld+json";
+        ld.id = "official-faq-jsonld";
+        document.head.appendChild(ld);
+      }
+      ld.textContent = JSON.stringify({
+        "@context": "https://schema.org", "@type": "FAQPage",
+        mainEntity: faqs.map((f) => ({
+          "@type": "Question", name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: f.a },
+        })),
+      });
+    } else {
+      ld?.remove();
+    }
+    return () => { document.getElementById("official-faq-jsonld")?.remove(); };
+  }, [cms, lang, embedded]);
   // 直達錨點（例如 /#members）：內容非同步載入後再捲到目標區塊。
   const hashScrolledRef = useRef(false);
   useEffect(() => {
     if (embedded || hashScrolledRef.current || !window.location.hash) return;
-    const el = document.querySelector(window.location.hash);
+    let id = window.location.hash.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* 用原值查 */ }
+    const el = document.getElementById(id);
     if (el) {
       hashScrolledRef.current = true;
       requestAnimationFrame(() => el.scrollIntoView({ behavior: "instant" as ScrollBehavior }));
     }
-  }, [cms]);
+  }, [cms, embedded]);
   // 區塊開關/排序（CMS 設定驅動，版面骨架不動）
   useEffect(() => {
     (cms.sections || []).forEach((sec, i) => {
@@ -919,22 +1049,55 @@ export default function OfficialSite({ previewContent, previewLang }: {
   for (const k of ["aboutTitle","aboutDesc","cultureTitle","cultureDesc","teamsTitle","teamsDesc","seasonsTitle","seasonsDesc","outreachTitle","outreachDesc","sponsorTitle","sponsorDesc","sponsorWallTitle","sponsorWallNote","joinTitle","joinDesc","faqTitle","mediaTitle","mediaDesc","footerDesc","footerNote"] as const) {
     const v = cms.texts?.[k]; if (v && pick(v, lang)) (t as Record<string, unknown>)[k] = pick(v, lang);
   }
-  if (cms.history?.length) t.history = cms.history.map((h) => ({ year: h.year, text: pick(h.text, lang) }));
-  if (cms.groups?.length) t.groups = cms.groups.map((g, i) => ({
-    title: pick(g.title, lang), en: g.title.en || g.title.zh, desc: pick(g.desc, lang),
-    work: pick(g.work, lang), skills: g.skills || [], fit: pick(g.fit, lang),
-  })) as typeof t.groups;
-  if (cms.seasons?.length) t.seasons = cms.seasons.map((x) => ({
-    year: x.year, title: pick(x.title, lang), events: x.events || [], desc: pick(x.desc, lang),
-  })) as typeof t.seasons;
-  if (cms.outreach?.length) t.outreachCards = cms.outreach.map((x) => ({
-    tag: pick(x.tag, lang), title: pick(x.title, lang), desc: pick(x.desc, lang),
-  })) as typeof t.outreachCards;
-  if (cms.sponsors?.length) t.sponsorNames = cms.sponsors.map((x) => x.name);
-  if (cms.faqs?.length) t.faqs = cms.faqs.map((f) => ({ q: pick(f.q, lang), a: pick(f.a, lang) })) as typeof t.faqs;
-  if (cms.mediaLinks?.length) t.mediaCards = cms.mediaLinks.map((m, i) => ({
-    icon: t.mediaCards[i % t.mediaCards.length].icon, title: m.title, desc: pick(m.desc, lang), href: m.url,
-  })) as typeof t.mediaCards;
+  const heroHrefs = [0, 1, 2].map((i) =>
+    safeHref(cms.hero?.buttons?.[i]?.href, ["#join", "#about", "#sponsors"][i]));
+  const contactIg = safeHref(cms.contact?.instagram, IG_URL);
+  const contactFb = safeHref(cms.contact?.facebook, FB_URL);
+  if (cms.history?.length) {
+    const items = cms.history
+      .map((h) => ({ year: h.year || "", text: pick(h.text, lang) }))
+      .filter((h) => h.year.trim() || h.text);
+    if (items.length) t.history = items;
+  }
+  if (cms.groups?.length) {
+    const items = cms.groups.map((g) => ({
+      title: pick(g.title, lang), en: g.title?.en || g.title?.zh || "", desc: pick(g.desc, lang),
+      work: pick(g.work, lang),
+      skills: (g.skills || []).filter((x) => typeof x === "string" && x.trim()),
+      fit: pick(g.fit, lang),
+    })).filter((g) => g.title || g.desc);
+    if (items.length) t.groups = items as typeof t.groups;
+  }
+  if (cms.seasons?.length) {
+    const items = cms.seasons.map((x) => ({
+      year: x.year || "", title: pick(x.title, lang),
+      events: (x.events || []).filter((e) => typeof e === "string" && e.trim()),
+      desc: pick(x.desc, lang),
+    })).filter((x) => x.year.trim() || x.title || x.desc);
+    if (items.length) t.seasons = items as typeof t.seasons;
+  }
+  if (cms.outreach?.length) {
+    const items = cms.outreach.map((x) => ({
+      tag: pick(x.tag, lang), title: pick(x.title, lang), desc: pick(x.desc, lang),
+    })).filter((x) => x.title || x.desc);
+    if (items.length) t.outreachCards = items as typeof t.outreachCards;
+  }
+  const sponsorWall = (cms.sponsors || []).filter((x) => x?.name?.trim() || x?.logoData);
+  if (sponsorWall.length) t.sponsorNames = sponsorWall.map((x) => x.name || "");
+  if (cms.faqs?.length) {
+    const items = cms.faqs.map((f) => ({ q: pick(f.q, lang), a: pick(f.a, lang) }))
+      .filter((f) => f.q || f.a);
+    if (items.length) t.faqs = items as typeof t.faqs;
+  }
+  if (cms.mediaLinks?.length) {
+    const items = cms.mediaLinks
+      .filter((m) => m?.title?.trim() && safeHref(m.url, ""))
+      .map((m, i) => ({
+        icon: t.mediaCards[i % t.mediaCards.length].icon, title: m.title,
+        desc: pick(m.desc, lang), href: safeHref(m.url),
+      }));
+    if (items.length) t.mediaCards = items as typeof t.mediaCards;
+  }
   // 全欄位 CMS 覆寫（2026-12-15 盤點補齊）：texts 標量、nav、lists 卡片/條列。
   const T = (k: string, zh: string, en: string) => pick(cms.texts?.[k], lang) || L(lang, zh, en);
   for (const k of ["historyTitle","workLabel","skillsLabel","fitLabel","skillTitle","skillDesc",
@@ -945,62 +1108,87 @@ export default function OfficialSite({ previewContent, previewLang }: {
     "footerNav","footerContact","privacy"] as const) {
     const v = cms.texts?.[k]; if (v && pick(v, lang)) (t as Record<string, unknown>)[k] = pick(v, lang);
   }
-  if (cms.nav?.length) t.nav = cms.nav.map((n) => ({ href: n.href, label: pick(n.label, lang) }));
+  if (cms.nav?.length) {
+    const items = cms.nav
+      .map((n) => ({ href: safeHref(n.href, ""), label: pick(n.label, lang) }))
+      .filter((n) => n.href && n.label);
+    if (items.length) t.nav = items;
+  }
+  {
+    const hidden = new Set((cms.sections || []).filter((x) => x && !x.visible).map((x) => `#${x.id}`));
+    if (hidden.size) t.nav = t.nav.filter((n) => !hidden.has(n.href));
+  }
   {
     const lists = cms.lists || {};
     const cards = <K extends "aboutCards" | "cultureCards" | "visitorCards" | "joinRhythm">(key: K) => {
       const items = lists[key]; if (!items?.length) return;
-      (t as Record<string, unknown>)[key] = items.map((x, i) => ({
+      const mapped = items.map((x, i) => ({
         ...(t[key][i] || t[key][0] || {}),
         title: pick(x.title, lang), desc: pick(x.desc, lang),
-        ...(key === "visitorCards" ? { href: x.href || "#join" } : {}),
-      }));
+        ...(key === "visitorCards" ? { href: safeHref(x.href, "#join") } : {}),
+      })).filter((x) => x.title || x.desc);
+      if (mapped.length) (t as Record<string, unknown>)[key] = mapped;
     };
     cards("aboutCards"); cards("cultureCards"); cards("visitorCards"); cards("joinRhythm");
-    if (lists.skillStages?.length) t.skillStages = lists.skillStages.map((x) => ({
-      stage: pick(x.tag, lang), title: pick(x.title, lang),
-      points: (x.points || []).map((p) => pick(p, lang)),
-    }));
-    if (lists.recordOfficial?.length) t.recordOfficial = lists.recordOfficial.map((x) => pick(x.title, lang));
-    if (lists.recordSim?.length) t.recordSim = lists.recordSim.map((x) => pick(x.title, lang));
-    if (lists.robotSteps?.length) t.robotSteps = lists.robotSteps.map((x) => ({
-      year: pick(x.tag, lang), text: pick(x.desc, lang),
-    }));
-    if (lists.sponsorWays?.length) t.sponsorWays = lists.sponsorWays.map((x) => ({
-      title: pick(x.title, lang), desc: pick(x.desc, lang),
-      points: (x.points || []).map((p) => pick(p, lang)),
-    }));
-    if (lists.sponsorReturns?.length) t.sponsorReturns = lists.sponsorReturns.map((x) => pick(x.title, lang));
-    if (lists.sponsorNeeds?.length) t.sponsorNeeds = lists.sponsorNeeds.map((x) => pick(x.title, lang));
-    if (lists.sponsorUses?.length) t.sponsorUses = lists.sponsorUses.map((x) => pick(x.title, lang));
-    if (lists.joinSteps?.length) t.joinSteps = lists.joinSteps.map((x) => ({
-      step: pick(x.tag, lang), title: pick(x.title, lang), desc: pick(x.desc, lang),
-    }));
-    if (lists.platformTags?.length) t.platformTags = lists.platformTags.map((x) => pick(x.title, lang));
+    const titles = (items?: { title: { zh: string; en: string } }[]) =>
+      (items || []).map((x) => pick(x.title, lang)).filter(Boolean);
+    if (lists.skillStages?.length) {
+      const items = lists.skillStages.map((x) => ({
+        stage: pick(x.tag, lang), title: pick(x.title, lang),
+        points: (x.points || []).map((p) => pick(p, lang)).filter(Boolean),
+      })).filter((x) => x.title || x.points.length);
+      if (items.length) t.skillStages = items;
+    }
+    if (titles(lists.recordOfficial).length) t.recordOfficial = titles(lists.recordOfficial);
+    if (titles(lists.recordSim).length) t.recordSim = titles(lists.recordSim);
+    if (lists.robotSteps?.length) {
+      const items = lists.robotSteps.map((x) => ({
+        year: pick(x.tag, lang), text: pick(x.desc, lang),
+      })).filter((x) => x.year || x.text);
+      if (items.length) t.robotSteps = items;
+    }
+    if (lists.sponsorWays?.length) {
+      const items = lists.sponsorWays.map((x) => ({
+        title: pick(x.title, lang), desc: pick(x.desc, lang),
+        points: (x.points || []).map((p) => pick(p, lang)).filter(Boolean),
+      })).filter((x) => x.title || x.desc);
+      if (items.length) t.sponsorWays = items;
+    }
+    if (titles(lists.sponsorReturns).length) t.sponsorReturns = titles(lists.sponsorReturns);
+    if (titles(lists.sponsorNeeds).length) t.sponsorNeeds = titles(lists.sponsorNeeds);
+    if (titles(lists.sponsorUses).length) t.sponsorUses = titles(lists.sponsorUses);
+    if (lists.joinSteps?.length) {
+      const items = lists.joinSteps.map((x) => ({
+        step: pick(x.tag, lang), title: pick(x.title, lang), desc: pick(x.desc, lang),
+      })).filter((x) => x.title || x.desc);
+      if (items.length) t.joinSteps = items;
+    }
+    if (titles(lists.platformTags).length) t.platformTags = titles(lists.platformTags);
   }
   const approved = !!profile && (!profile.approval_status || profile.approval_status === "approved");
   const pendingOrRejected = !!profile && !approved;
 
-  // 直接開啟 /#sponsors 等錨點連結時捲到該區塊（SPA 渲染前瀏覽器
-  // 找不到元素，舊版會停在頁首）；同時同步 <html lang> 供螢幕閱讀器。
+  // 同步 <html lang> 供螢幕閱讀器與搜尋引擎判斷語言。
   useEffect(() => {
-    document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
-  }, [lang]);
-  useEffect(() => {
-    const hash = window.location.hash;
-    if (hash.length > 1) {
-      document.querySelector(hash)?.scrollIntoView();
-    }
-  }, []);
+    if (!embedded) document.documentElement.lang = lang === "zh" ? "zh-Hant-TW" : "en";
+  }, [lang, embedded]);
 
   function toggleLang() {
     const next: Lang = lang === "zh" ? "en" : "zh";
     setLang(next);
-    try { localStorage.setItem("frc.siteLang", next); } catch { /* ignore */ }
+    try {
+      localStorage.setItem("frc.siteLang", next);
+      if (!embedded) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("lang", next);
+        window.history.replaceState(null, "", url);
+      }
+    } catch { /* ignore */ }
   }
 
   // 捲動進度條 + 背景視差變數（rAF 節流、直接寫 DOM，不 re-render）
   useEffect(() => {
+    if (embedded) return;
     let raf = 0, ticking = false;
     const update = () => {
       ticking = false;
@@ -1009,50 +1197,69 @@ export default function OfficialSite({ previewContent, previewLang }: {
       if (progressRef.current) progressRef.current.style.transform = `scaleX(${p})`;
       if (rootRef.current && !reducedMotion())
         rootRef.current.style.setProperty("--sy", String(window.scrollY));
+      // 手機底部 CTA：捲過首屏才出現，不跟 Hero 按鈕重複搶注意力。
+      const show = window.scrollY > 560;
+      setShowMobileCta((prev) => (prev === show ? prev : show));
     };
     const onScroll = () => { if (!ticking) { ticking = true; raf = requestAnimationFrame(update); } };
     update();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); };
-  }, []);
+  }, [embedded]);
 
   // 導覽 active 偵測（底線滑動指示）
+  const navKey = t.nav.map((n) => n.href).join("|");
   useEffect(() => {
-    const sections = t.nav.map((n) => document.querySelector(n.href)).filter(Boolean) as Element[];
+    if (typeof IntersectionObserver === "undefined") return;
+    const root = embedded ? rootRef.current : document;
+    const sections = navKey.split("|")
+      .filter((href) => href.startsWith("#"))
+      .map((href) => root?.querySelector(`#${CSS.escape(href.slice(1))}`))
+      .filter(Boolean) as Element[];
     const io = new IntersectionObserver(
       (entries) => entries.forEach((e) => { if (e.isIntersecting) setActiveNav(`#${e.target.id}`); }),
       { rootMargin: "-40% 0px -55% 0px" },
     );
-    sections.forEach((s) => io.observe(s));
+    sections.forEach((sec) => io.observe(sec));
     return () => io.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang]);
+  }, [navKey, embedded, cms]);
 
   useEffect(() => {
     const nav = navRef.current, ind = indicatorRef.current;
     if (!nav || !ind) return;
-    const link = nav.querySelector<HTMLElement>(`a[href="${activeNav}"]`);
+    const link = Array.from(nav.querySelectorAll<HTMLElement>("a"))
+      .find((a) => a.getAttribute("href") === activeNav);
     if (!link) { ind.style.opacity = "0"; return; }
     ind.style.opacity = "1";
     ind.style.transform = `translateX(${link.offsetLeft + 12}px) scaleX(${(link.offsetWidth - 24) / 100})`;
   }, [activeNav, lang]);
 
-  const group = t.groups[groupIdx];
-  const GroupIcon = GROUP_ICONS[groupIdx];
-  const season = t.seasons[seasonIdx];
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
+  // CMS 刪減組別/賽季後索引可能超界：夾限避免整頁崩潰。
+  const safeGroupIdx = Math.min(groupIdx, Math.max(0, t.groups.length - 1));
+  const safeSeasonIdx = Math.min(seasonIdx, Math.max(0, t.seasons.length - 1));
+  const group = t.groups[safeGroupIdx];
+  const GroupIcon = GROUP_ICONS[safeGroupIdx % GROUP_ICONS.length];
+  const season = t.seasons[safeSeasonIdx];
 
   return (
     <div ref={rootRef} className="official-cms min-h-screen bg-background text-foreground"
       data-accent={cms.style?.accent || "blue-violet"} data-card={cms.style?.cardStyle || "border"}
       data-anim={cms.animation?.effect || "fade"}
-      style={{ fontSize: `${(cms.style?.fontScale || 1) * 100}%`,
-        ["--cms-radius" as string]: `${cms.style?.radius ?? 24}px`,
-        ["--cms-title-scale" as string]: String(cms.style?.titleScale || 1),
-        ["--cms-spacing" as string]: String(cms.style?.spacing || 1),
-        ["--cms-bg" as string]: String(cms.style?.bgIntensity ?? 0.6),
-        ["--cms-anim-speed" as string]: String(cms.animation?.speed || 1),
-        ["--cms-anim-intensity" as string]: String(cms.animation?.intensity ?? 0.6) }}>
+      style={{ fontSize: `${clamp(cms.style?.fontScale, 0.9, 1.15, 1) * 100}%`,
+        ["--cms-radius" as string]: `${clamp(cms.style?.radius, 0, 32, 24)}px`,
+        ["--cms-title-scale" as string]: String(clamp(cms.style?.titleScale, 0.8, 1.4, 1)),
+        ["--cms-spacing" as string]: String(clamp(cms.style?.spacing, 0.8, 1.3, 1)),
+        ["--cms-bg" as string]: String(clamp(cms.style?.bgIntensity, 0, 1, 0.6)),
+        ["--cms-anim-speed" as string]: String(clamp(cms.animation?.speed, 0.5, 2, 1)),
+        ["--cms-anim-intensity" as string]: String(clamp(cms.animation?.intensity, 0, 1, 0.6)) }}>
       <style>{`
         .official-cms .official-card{border-radius:var(--cms-radius)}
         .official-cms[data-card="glow"] .official-card{box-shadow:0 0 24px rgb(59 130 246/.35)}
@@ -1064,15 +1271,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
         .official-cms[data-anim="none"] .official-hero-in,.official-cms[data-anim="none"] .official-float{animation:none!important}
         .official-cms[data-anim="glow"] .official-gradient-text{filter:drop-shadow(0 0 calc(18px*var(--cms-anim-intensity)) rgb(56 189 248/.8))}
         .official-cms .official-hero-in{animation-duration:calc(.8s/var(--cms-anim-speed))}
-        .official-cms[data-accent="deep-blue"] .official-gradient-text{background-image:linear-gradient(90deg,#38bdf8,#2563eb,#1e3a8a)}
         .official-cms[data-accent="emerald"] .official-gradient-text{background-image:linear-gradient(90deg,#34d399,#059669,#0f766e)}
         .official-cms[data-accent="rose"] .official-gradient-text{background-image:linear-gradient(90deg,#fb7185,#e11d48,#9333ea)}
         .official-cms[data-accent="amber"] .official-gradient-text{background-image:linear-gradient(90deg,#fbbf24,#f59e0b,#ea580c)}
         .official-cms[data-accent="sky"] .official-gradient-text{background-image:linear-gradient(90deg,#7dd3fc,#38bdf8,#2563eb)}
         .official-cms[data-accent="violet-esports"] .official-gradient-text{background-image:linear-gradient(90deg,#e9d5ff,#c084fc,#9333ea)}
         .official-cms[data-accent="orange-campus"] .official-gradient-text{background-image:linear-gradient(90deg,#fdba74,#f97316,#c2410c)}
-        .official-cms[data-accent="mono"] .official-gradient-text{background-image:linear-gradient(90deg,#f9fafb,#9ca3af,#374151)}
-        .official-cms[data-accent="red-black"] .official-gradient-text{background-image:linear-gradient(90deg,#fca5a5,#ef4444,#991b1b)}
         .official-cms[data-accent="ocean"] .official-gradient-text{background-image:linear-gradient(90deg,#67e8f9,#0891b2,#075985)}
         .official-cms[data-accent="sakura"] .official-gradient-text{background-image:linear-gradient(90deg,#fbcfe8,#f472b6,#db2777)}
         .official-cms[data-accent="violet-esports"] .official-orb{background-color:rgb(147 51 234/.45)}
@@ -1085,10 +1289,30 @@ export default function OfficialSite({ previewContent, previewLang }: {
         .official-cms[data-accent="amber"] .official-orb{background-color:rgb(217 119 6/.4)}
         .official-cms[data-accent="rose"] .official-orb{background-color:rgb(225 29 72/.4)}
         .official-cms[data-accent="sky"] .official-orb{background-color:rgb(2 132 199/.4)}
+        .official-cms :where(h1,h2,h3,h4,p,li,a,button,figcaption){overflow-wrap:anywhere}
+        .official-cms img{max-width:100%}
+        .official-cms :focus-visible{outline:3px solid rgb(29 78 216);outline-offset:2px;box-shadow:0 0 0 5px rgb(125 211 252/.85)}
+        .official-cms[data-anim="none"] :where(.official-orb,.official-orb-slow,.official-float,.official-hero-grid,.official-marquee,.official-gradient-text,.official-gradient-border){animation:none!important}
+        .official-cms[data-anim="none"] .official-hero-in{opacity:1;animation:none!important}
+        .official-cms[data-anim="none"] .official-reveal{opacity:1;transform:none;transition:none}
+        .official-cms[data-accent="deep-blue"] .official-gradient-text{background-image:linear-gradient(90deg,#7dd3fc,#60a5fa,#93c5fd)}
+        .official-cms[data-accent="mono"] .official-gradient-text{background-image:linear-gradient(90deg,#f9fafb,#d1d5db,#9ca3af)}
+        .official-cms[data-accent="red-black"] .official-gradient-text{background-image:linear-gradient(90deg,#fecaca,#f87171,#ef4444)}
+        @media (max-width:640px){
+          .official-cms .official-orb,.official-cms .official-orb-slow{animation:none}
+          .official-cms .official-reveal{will-change:auto}
+          .official-cms[data-card="glass"] .official-card{backdrop-filter:blur(4px)}
+          .official-cms .official-marquee{animation-duration:48s}
+        }
+        @media (prefers-reduced-motion: reduce){
+          .official-cms .official-marquee,.official-cms .official-orb,.official-cms .official-orb-slow{animation:none!important}
+        }
       `}</style>
-      <div ref={progressRef} aria-hidden
-        className="fixed left-0 top-0 z-50 h-1 w-full origin-left bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600"
-        style={{ transform: "scaleX(0)" }} />
+      {!embedded && (
+        <div ref={progressRef} aria-hidden
+          className="fixed left-0 top-0 z-50 h-1 w-full origin-left bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600"
+          style={{ transform: "scaleX(0)" }} />
+      )}
       {previewState !== "off" && (
         <div role="status" className="sticky top-0 z-50 bg-amber-400 px-4 py-2 text-center text-sm font-black text-amber-950">
           {previewState === "draft"
@@ -1096,21 +1320,29 @@ export default function OfficialSite({ previewContent, previewLang }: {
             : L(lang, "無法載入草稿（需幹部/管理員登入），以下顯示已發布內容", "Could not load draft (officer/admin login required); showing published content")}
         </div>
       )}
+      <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
-          <a href="#top" className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
-              <Bot className="h-6 w-6" />
-            </span>
-            <span className="leading-tight">
-              <span className="block font-black tracking-tight">{cms.hero?.title2 || "FRC Team 7526"}</span>
-              <span className="block text-xs text-muted-foreground">{T("brandSub", "Welcome to Team", "Welcome to Team")}</span>
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
+          <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
+            aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
+            {cms.logoData
+              ? <img src={cms.logoData} alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-xl object-contain" />
+              : (
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
+                  <Bot className="h-6 w-6" />
+                </span>
+              )}
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate font-black tracking-tight">{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
+              <span className="hidden truncate text-xs text-muted-foreground min-[420px]:block">{T("brandSub", "Welcome to Team", "Welcome to Team")}</span>
             </span>
           </a>
-          <nav ref={navRef} className="relative ml-2 hidden items-center gap-0.5 lg:flex" aria-label="Official site">
-            {t.nav.map((item) => (
-              <a key={item.href} href={item.href} aria-current={activeNav === item.href ? "true" : undefined}
-                className={`rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
+          <nav ref={navRef} className="relative ml-1 hidden items-center gap-0.5 xl:flex"
+            aria-label={L(lang, "官網導覽", "Official site navigation")}>
+            {t.nav.map((item, i) => (
+              <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
+                aria-current={activeNav === item.href ? "true" : undefined}
+                className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
                 {item.label}
               </a>
             ))}
@@ -1118,49 +1350,63 @@ export default function OfficialSite({ previewContent, previewLang }: {
               className="pointer-events-none absolute bottom-0.5 left-0 h-0.5 w-[100px] origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-300"
               style={{ opacity: 0 }} />
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" size="sm" className="rounded-full" onClick={toggleLang} aria-label="Switch language">
-              <Globe className="mr-1.5 h-4 w-4" />
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Button variant="outline" size="sm" className="h-11 rounded-full px-3" onClick={toggleLang}
+              aria-label={L(lang, "Switch to English", "切換為中文")}>
+              <Globe className="mr-1 h-4 w-4" />
               {lang === "zh" ? "EN" : "中文"}
             </Button>
             {approved ? (
-              <Button asChild className="rounded-full"><Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 h-4 w-4" /></Link></Button>
+              <Button asChild className="h-11 rounded-full px-3 sm:px-4"><Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 hidden h-4 w-4 sm:block" /></Link></Button>
             ) : pendingOrRejected ? (
-              <Button asChild className="rounded-full"><Link to="/account">{t.viewStatus}</Link></Button>
+              <Button asChild className="h-11 rounded-full px-3 sm:px-4"><Link to="/account">{t.viewStatus}</Link></Button>
             ) : (
               <>
                 <Button asChild variant="ghost" className="hidden rounded-full xl:inline-flex">
                   <Link to="/account?mode=register">{t.registerApply}</Link>
                 </Button>
-                <Button asChild className="rounded-full">
-                  <Link to="/account"><LogIn className="mr-1.5 h-4 w-4" />{t.memberLogin}</Link>
+                <Button asChild className="h-11 rounded-full px-3 sm:px-4">
+                  <Link to="/account"><LogIn className="mr-1 h-4 w-4" />{t.memberLogin}</Link>
                 </Button>
               </>
             )}
-            <Button variant="ghost" size="icon" className="rounded-full lg:hidden"
-              aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen((v) => !v)}>
+            <Button variant="ghost" size="icon" className="h-11 w-11 rounded-full xl:hidden"
+              aria-expanded={menuOpen} aria-controls="official-mobile-nav"
+              aria-label={menuOpen ? L(lang, "關閉選單", "Close menu") : L(lang, "開啟選單", "Open menu")}
+              onClick={() => setMenuOpen((v) => !v)}>
               {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </Button>
           </div>
         </div>
         {menuOpen && (
-          <nav className="border-t px-4 py-3 lg:hidden" aria-label="Official site mobile">
+          <nav id="official-mobile-nav" className="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t px-4 py-3 xl:hidden"
+            aria-label={L(lang, "官網導覽（手機）", "Official site navigation (mobile)")}>
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <a href="#join" onClick={() => setMenuOpen(false)}
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-gradient-to-r from-blue-700 to-violet-700 px-4 font-bold text-white">
+                {t.heroJoin}
+              </a>
+              <a href="#sponsors" onClick={() => setMenuOpen(false)}
+                className="inline-flex min-h-11 items-center justify-center rounded-full border px-4 font-bold">
+                {t.heroSponsor}
+              </a>
+            </div>
             <div className="grid gap-1">
-              {t.nav.map((item) => (
-                <a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}
-                  className="rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted">{item.label}</a>
+              {t.nav.map((item, i) => (
+                <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)} onClick={() => setMenuOpen(false)}
+                  aria-current={activeNav === item.href ? "true" : undefined}
+                  className={`flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : ""}`}>{item.label}</a>
               ))}
               {!profile && (
                 <Link to="/account?mode=register" onClick={() => setMenuOpen(false)}
-                  className="rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted">{t.registerApply}</Link>
+                  className="flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted">{t.registerApply}</Link>
               )}
             </div>
           </nav>
         )}
       </header>
 
-      <a href="#about" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:text-white">{t.skipToContent}</a>
-      <main id="top" className="flex flex-col">
+      <main id="top" tabIndex={-1} className="flex flex-col outline-none">
         {/* Hero */}
         <section id="hero" className={`relative overflow-hidden text-white ${cms.style?.heroDark ? "bg-slate-950" : "bg-slate-950"}`}>
           <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.14]"
@@ -1172,40 +1418,52 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <span aria-hidden className="official-hud absolute left-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudLeft", "SYS.ONLINE // TEAM_7526", "SYS.ONLINE // TEAM_7526")}</span>
           <span aria-hidden className="official-hud-r absolute right-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudRight", "KAOHSIUNG, TW", "KAOHSIUNG, TW")}</span>
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-20 pt-16 sm:px-6 sm:pb-28 sm:pt-24">
-            <p className="official-hero-in inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium backdrop-blur">
-              <Sparkles className="h-4 w-4 text-sky-300" />{t.heroBadge}
-            </p>
+            {t.heroBadge?.trim() && (
+              <p className="official-hero-in inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium backdrop-blur">
+                <Sparkles aria-hidden className="h-4 w-4 shrink-0 text-sky-300" />
+                <span className="break-words">{t.heroBadge}</span>
+              </p>
+            )}
             <h1 className="mt-6 max-w-3xl text-4xl font-black leading-tight tracking-tight sm:text-6xl">
-              <span className="official-hero-in block" style={{ animationDelay: "80ms" }}>{cms.hero?.title1 || "Welcome to Team"}</span>
-              <span className="official-gradient-text official-hero-in mt-2 block" style={{ animationDelay: "180ms" }}>{cms.hero?.title2 || "FRC Team 7526"}</span>
+              <span className="official-hero-in block break-words" style={{ animationDelay: "80ms" }}>{cms.hero?.title1?.trim() || "Welcome to Team"}</span>
+              <span className="official-gradient-text official-hero-in mt-2 block break-words" style={{ animationDelay: "180ms" }}>{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
             </h1>
-            <p className="official-hero-in mt-4 font-mono text-sm font-semibold tracking-wide text-sky-200 sm:text-base" style={{ animationDelay: "260ms" }}>
-              {t.heroSlogan}
-            </p>
-            <p className="official-hero-in mt-4 max-w-2xl text-lg leading-relaxed text-slate-200" style={{ animationDelay: "340ms" }}>{t.heroDesc}</p>
+            {t.heroSlogan?.trim() && (
+              <p className="official-hero-in mt-4 break-words font-mono text-sm font-semibold tracking-wide text-sky-200 sm:text-base" style={{ animationDelay: "260ms" }}>
+                {t.heroSlogan}
+              </p>
+            )}
+            {t.heroDesc?.trim() && (
+              <p className="official-hero-in mt-4 max-w-2xl whitespace-pre-line break-words text-lg leading-relaxed text-slate-200" style={{ animationDelay: "340ms" }}>{t.heroDesc}</p>
+            )}
             <div className="official-hero-in mt-9 flex flex-wrap gap-3" style={{ animationDelay: "420ms" }}>
-              <Button asChild size="lg" className={gradBtn}>
-                <a href="#join">{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" /></a>
+              <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
+                <a href={heroHrefs[0]} {...extProps(heroHrefs[0])}>{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" /></a>
               </Button>
               <Button asChild size="lg" variant="outline"
-                className="rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                <a href="#about">{t.heroAbout}</a>
+                className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                <a href={heroHrefs[1]} {...extProps(heroHrefs[1])}>{t.heroAbout}</a>
               </Button>
               <Button asChild size="lg" variant="outline"
-                className="rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                <a href="#sponsors">{t.heroSponsor}</a>
+                className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                <a href={heroHrefs[2]} {...extProps(heroHrefs[2])}>{t.heroSponsor}</a>
               </Button>
               <Button asChild size="lg" variant="ghost"
-                className="rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
-                <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}</a>
+                className="min-h-12 rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
+                <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}</a>
               </Button>
             </div>
+            <p className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
+              {L(lang,
+                "高中生都歡迎詢問加入，跨校也可以先問問看；目前暫時沒有說明會，直接私訊我們最快。",
+                "Any high-school student can ask about joining, including from other schools. No info session for now — messaging us is fastest.")}
+            </p>
             <dl className="mt-14 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {t.stats.map((stat, i) => (
-                <div key={stat.label} className="official-card official-hero-in rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur"
+              {t.stats.filter((stat) => stat.label?.trim()).map((stat, i) => (
+                <div key={`${stat.label}-${i}`} className="official-card official-hero-in flex flex-col rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur"
                   style={{ animationDelay: `${500 + i * 90}ms` }}>
-                  <dd className="font-mono text-2xl font-black tracking-tight sm:text-3xl">{stat.value < 0 ? "—" : <CountUp value={stat.value} suffix={stat.suffix} />}</dd>
-                  <dt className="mt-1 block text-sm text-slate-200">{stat.label}</dt>
+                  <dt className="order-2 mt-1 break-words text-sm leading-snug text-slate-200">{stat.label}</dt>
+                  <dd className="order-1 font-mono text-2xl font-black tracking-tight sm:text-3xl">{stat.value < 0 ? "—" : <CountUp value={stat.value} suffix={stat.suffix} />}</dd>
                 </div>
               ))}
             </dl>
@@ -1229,8 +1487,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <SectionHeading eyebrow={T("eyebrowVisitor", "Start Here", "Start Here")} title={t.visitorTitle} desc={t.visitorDesc} />
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {t.visitorCards.map((card, i) => (
-                <Reveal key={card.title} delay={i * 100} dir="up">
-                  <a href={card.href} className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
+                <Reveal key={`${card.title}-${i}`} delay={i * 100} dir="up">
+                  <a href={safeHref(card.href, "#join")} {...extProps(safeHref(card.href, "#join"))}
+                    className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
                     <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
@@ -1251,7 +1510,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <SectionHeading eyebrow={T("eyebrowAbout", "About Us", "About Us")} title={t.aboutTitle} desc={t.aboutDesc} />
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
               {t.aboutCards.map((card, i) => (
-                <Reveal key={card.title} delay={i * 120} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
+                <Reveal key={`${card.title}-${i}`} delay={i * 120} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <Tilt className="h-full">
                     <div className="official-card h-full rounded-3xl border bg-card p-7">
                       <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${card.color}`}>
@@ -1290,7 +1549,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </Reveal>
             <div className="mt-10 grid gap-6 sm:grid-cols-2">
               {t.cultureCards.map((card, i) => (
-                <Reveal key={card.title} delay={i * 110} dir={i % 2 ? "right" : "left"}>
+                <Reveal key={`${card.title}-${i}`} delay={i * 110} dir={i % 2 ? "right" : "left"}>
                   <Tilt className="h-full">
                     <div className="official-card h-full rounded-3xl border border-white/12 bg-white/[0.05] p-7 backdrop-blur">
                       <card.icon className="h-7 w-7 text-sky-300" />
@@ -1310,43 +1569,63 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowTeams", "Our Teams", "Our Teams")} title={t.teamsTitle} desc={t.teamsDesc} />
             <Reveal className="mt-12">
-              <div className="flex flex-wrap justify-center gap-2" role="tablist" aria-label={t.teamsTitle}>
+              <div className="flex flex-wrap justify-center gap-2" role="tablist" aria-label={t.teamsTitle}
+                onKeyDown={(e) => {
+                  if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+                  e.preventDefault();
+                  const last = t.groups.length - 1;
+                  const next = e.key === "Home" ? 0 : e.key === "End" ? last
+                    : (safeGroupIdx + (e.key === "ArrowRight" ? 1 : -1) + t.groups.length) % t.groups.length;
+                  setGroupIdx(next);
+                  document.getElementById(`official-group-tab-${next}`)?.focus();
+                }}>
                 {t.groups.map((g, i) => {
-                  const Icon = GROUP_ICONS[i];
+                  const Icon = GROUP_ICONS[i % GROUP_ICONS.length];
                   return (
-                    <button key={g.title} role="tab" aria-selected={i === groupIdx} onClick={() => setGroupIdx(i)}
-                      className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 font-bold transition-all ${i === groupIdx ? "scale-105 bg-gradient-to-r from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
-                      <Icon className="h-4 w-4" />{g.title}
+                    <button key={`${g.title}-${i}`} type="button" role="tab"
+                      id={`official-group-tab-${i}`} aria-controls="official-group-panel"
+                      aria-selected={i === safeGroupIdx} tabIndex={i === safeGroupIdx ? 0 : -1}
+                      onClick={() => setGroupIdx(i)}
+                      className={`inline-flex min-h-11 items-center gap-2 rounded-full px-5 py-2.5 font-bold transition-all ${i === safeGroupIdx ? "scale-105 bg-gradient-to-r from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
+                      <Icon className="h-4 w-4 shrink-0" />{g.title}
                     </button>
                   );
                 })}
               </div>
-              <article key={group.title} className="official-card official-hud-card mx-auto mt-8 max-w-4xl rounded-3xl border bg-card p-7 sm:p-10">
+              <article key={`${group.title}-${safeGroupIdx}`} role="tabpanel" id="official-group-panel"
+                aria-labelledby={`official-group-tab-${safeGroupIdx}`}
+                className="official-card official-hud-card mx-auto mt-8 max-w-4xl rounded-3xl border bg-card p-7 sm:p-10">
                 <div className="flex items-center gap-4">
-                  <div className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl ${GROUP_COLORS[groupIdx]}`}>
+                  <div aria-hidden className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl ${GROUP_COLORS[safeGroupIdx % GROUP_COLORS.length]}`}>
                     <GroupIcon className="h-8 w-8" />
                   </div>
-                  <div>
-                    <h3 className="text-2xl font-black tracking-tight">{group.title}</h3>
-                    <p className="font-mono text-sm text-muted-foreground">{group.en.toUpperCase()}</p>
+                  <div className="min-w-0">
+                    <h3 className="break-words text-2xl font-black tracking-tight">{group.title}</h3>
+                    {group.en && <p className="break-words font-mono text-sm text-muted-foreground">{group.en.toUpperCase()}</p>}
                   </div>
                 </div>
-                <p className="mt-5 text-lg leading-relaxed text-muted-foreground">{group.desc}</p>
+                {group.desc && <p className="mt-5 whitespace-pre-line break-words text-lg leading-relaxed text-muted-foreground">{group.desc}</p>}
                 <div className="mt-7 grid gap-6 sm:grid-cols-3">
-                  <div>
-                    <h4 className="font-bold text-blue-800 dark:text-sky-300">{t.workLabel}</h4>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{group.work}</p>
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-blue-800 dark:text-sky-300">{t.skillsLabel}</h4>
-                    <ul className="mt-2 flex flex-wrap gap-2">
-                      {group.skills.map((s) => <li key={s} className={chip}>{s}</li>)}
-                    </ul>
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-blue-800 dark:text-sky-300">{t.fitLabel}</h4>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{group.fit}</p>
-                  </div>
+                  {group.work && (
+                    <div>
+                      <h4 className="font-bold text-blue-800 dark:text-sky-300">{t.workLabel}</h4>
+                      <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{group.work}</p>
+                    </div>
+                  )}
+                  {group.skills.length > 0 && (
+                    <div>
+                      <h4 className="font-bold text-blue-800 dark:text-sky-300">{t.skillsLabel}</h4>
+                      <ul className="mt-2 flex flex-wrap gap-2">
+                        {group.skills.map((sk, i) => <li key={`${sk}-${i}`} className={chip}>{sk}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {group.fit && (
+                    <div>
+                      <h4 className="font-bold text-blue-800 dark:text-sky-300">{t.fitLabel}</h4>
+                      <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{group.fit}</p>
+                    </div>
+                  )}
                 </div>
               </article>
             </Reveal>
@@ -1359,7 +1638,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <div className="relative mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-3">
               <div aria-hidden className="absolute left-[16%] right-[16%] top-10 hidden h-1 rounded bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600 opacity-40 md:block" />
               {t.skillStages.map((s, i) => (
-                <Reveal key={s.stage} delay={i * 160} dir="zoom">
+                <Reveal key={`${s.stage}-${i}`} delay={i * 160} dir="zoom">
                   <Tilt className="h-full">
                     <div className="official-card relative h-full rounded-3xl border bg-card p-7 text-center">
                       <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 font-mono text-sm font-black text-white shadow-lg shadow-blue-700/30">
@@ -1367,8 +1646,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                       </span>
                       <h4 className="mt-4 text-lg font-black">{s.title}</h4>
                       <ul className="mt-3 space-y-2 text-left">
-                        {s.points.map((p) => (
-                          <li key={p} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
+                        {s.points.map((p, j) => (
+                          <li key={`${p}-${j}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
                             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{p}
                           </li>
                         ))}
@@ -1388,31 +1667,37 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowSeasons", "Seasons", "Seasons")} title={t.seasonsTitle} desc={t.seasonsDesc} />
             <Reveal className="mx-auto mt-12 max-w-4xl">
-              <div className="relative">
-                <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
-                <div aria-hidden className="absolute left-0 top-5 h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500"
-                  style={{ width: "100%", transform: `scaleX(${seasonIdx / (t.seasons.length - 1)})` }} />
-                <div className="relative flex justify-between">
-                  {t.seasons.map((s, i) => (
-                    <button key={s.year} onClick={() => setSeasonIdx(i)} aria-pressed={i === seasonIdx}
-                      className="group flex flex-col items-center gap-2">
-                      <span className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all ${i === seasonIdx ? "scale-110 border-transparent bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/40" : i < seasonIdx ? "border-blue-700/50 bg-blue-700/10 text-blue-800 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>
-                        <Trophy className="h-5 w-5" />
-                      </span>
-                      <span className={`font-mono text-sm font-black ${i === seasonIdx ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>{s.year}</span>
-                    </button>
-                  ))}
+              <div className="relative overflow-x-auto pb-2 [-webkit-overflow-scrolling:touch]">
+                <div className="relative min-w-[30rem] px-1 sm:min-w-0">
+                  <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
+                  <div aria-hidden className="absolute left-0 top-5 h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500"
+                    style={{ width: "100%", transform: `scaleX(${t.seasons.length > 1 ? safeSeasonIdx / (t.seasons.length - 1) : 0})` }} />
+                  <div className="relative flex justify-between" role="group" aria-label={t.seasonsTitle}>
+                    {t.seasons.map((seasonItem, i) => (
+                      <button key={`${seasonItem.year}-${i}`} type="button" onClick={() => setSeasonIdx(i)}
+                        aria-pressed={i === safeSeasonIdx}
+                        aria-label={`${seasonItem.year} ${seasonItem.title}`.trim()}
+                        className="group flex min-h-11 min-w-11 flex-col items-center gap-2 px-1">
+                        <span aria-hidden className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all ${i === safeSeasonIdx ? "scale-110 border-transparent bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/40" : i < safeSeasonIdx ? "border-blue-700/50 bg-blue-700/10 text-blue-800 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>
+                          <Trophy className="h-5 w-5" />
+                        </span>
+                        <span className={`font-mono text-sm font-black ${i === safeSeasonIdx ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>{seasonItem.year}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <article key={season.year} className="official-card official-hud-card mt-8 rounded-3xl border bg-card p-7 sm:p-10">
+              <article key={`${season.year}-${safeSeasonIdx}`} className="official-card official-hud-card mt-8 rounded-3xl border bg-card p-7 sm:p-10">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span className="official-gradient-text-ink font-mono text-4xl font-black tracking-tight">{season.year}</span>
-                  <h3 className="text-xl font-bold">{season.title}</h3>
+                  {season.title && <h3 className="break-words text-xl font-bold">{season.title}</h3>}
                 </div>
-                <ul className="mt-4 flex flex-wrap gap-2">
-                  {season.events.map((event) => <li key={event} className={chip}>{event}</li>)}
-                </ul>
-                <p className="mt-4 text-lg leading-relaxed text-muted-foreground">{season.desc}</p>
+                {season.events.length > 0 && (
+                  <ul className="mt-4 flex flex-wrap gap-2">
+                    {season.events.map((event, i) => <li key={`${event}-${i}`} className={chip}>{event}</li>)}
+                  </ul>
+                )}
+                {season.desc && <p className="mt-4 whitespace-pre-line break-words text-lg leading-relaxed text-muted-foreground">{season.desc}</p>}
               </article>
             </Reveal>
 
@@ -1423,8 +1708,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <Award className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.recordOfficialTitle}
                   </h3>
                   <ul className="mt-4 space-y-2.5">
-                    {t.recordOfficial.map((r) => (
-                      <li key={r} className="flex items-start gap-2 leading-relaxed text-muted-foreground">
+                    {t.recordOfficial.map((r, i) => (
+                      <li key={`${r}-${i}`} className="flex items-start gap-2 leading-relaxed text-muted-foreground">
                         <Sparkles className="mt-1 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
                       </li>
                     ))}
@@ -1447,8 +1732,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   </h3>
                   <p className="mt-2 text-sm font-medium leading-relaxed text-amber-900 dark:text-amber-200">{t.recordSimNote}</p>
                   <ul className="mt-4 space-y-2.5">
-                    {t.recordSim.map((r) => (
-                      <li key={r} className="flex items-start gap-2 leading-relaxed text-muted-foreground">
+                    {t.recordSim.map((r, i) => (
+                      <li key={`${r}-${i}`} className="flex items-start gap-2 leading-relaxed text-muted-foreground">
                         <Sparkles className="mt-1 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />{r}
                       </li>
                     ))}
@@ -1464,8 +1749,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t.robotDesc}</p>
                 <ol className="mt-5 grid gap-4 sm:grid-cols-2">
-                  {t.robotSteps.map((s) => (
-                    <li key={s.year} className="rounded-2xl border bg-card p-5">
+                  {t.robotSteps.map((s, i) => (
+                    <li key={`${s.year}-${i}`} className="rounded-2xl border bg-card p-5">
                       <p className="font-mono font-black text-blue-800 dark:text-sky-200">{s.year}</p>
                       <p className="mt-1.5 leading-relaxed text-muted-foreground">{s.text}</p>
                     </li>
@@ -1483,7 +1768,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <SectionHeading eyebrow={T("eyebrowOutreach", "Outreach", "Outreach")} title={t.outreachTitle} desc={t.outreachDesc} />
             <div className="mt-10 grid gap-6 md:grid-cols-2">
               {t.outreachCards.map((item, i) => (
-                <Reveal key={item.title} delay={i * 110} dir={i ? "right" : "left"}>
+                <Reveal key={`${item.title}-${i}`} delay={i * 110} dir={i ? "right" : "left"}>
                   <Tilt className="h-full">
                     <div className="official-card h-full rounded-3xl border bg-card p-6">
                       <span className={chip}>{item.tag}</span>
@@ -1506,22 +1791,21 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <SectionHeading eyebrow={T("eyebrowSponsors", "Sponsor Us", "Sponsor Us")} title={t.sponsorTitle} desc={t.sponsorDesc} />
             <div className="mt-12 grid gap-6 md:grid-cols-3">
               {t.sponsorWays.map((way, i) => (
-                <Reveal key={way.title} delay={i * 110} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
-                  <button onClick={() => setSponsorIdx(i)} aria-pressed={i === sponsorIdx}
-                    className={`official-card h-full w-full rounded-3xl p-7 text-left ${i === sponsorIdx ? "official-gradient-border bg-card" : "border bg-card"}`}>
-                    <HandHeart className={`h-7 w-7 ${i === sponsorIdx ? "text-blue-700 dark:text-sky-300" : "text-muted-foreground"}`} />
-                    <h3 className="mt-3 text-lg font-bold">{way.title}</h3>
-                    <p className="mt-2 leading-relaxed text-muted-foreground">{way.desc}</p>
-                    {i === sponsorIdx && (
+                <Reveal key={`${way.title}-${i}`} delay={i * 110} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
+                  <article className={`official-card h-full rounded-3xl p-7 ${i === 0 ? "official-gradient-border bg-card" : "border bg-card"}`}>
+                    <HandHeart aria-hidden className="h-7 w-7 text-blue-700 dark:text-sky-300" />
+                    {way.title && <h3 className="mt-3 break-words text-lg font-bold">{way.title}</h3>}
+                    {way.desc && <p className="mt-2 whitespace-pre-line break-words leading-relaxed text-muted-foreground">{way.desc}</p>}
+                    {way.points.length > 0 && (
                       <ul className="mt-4 space-y-1.5">
-                        {way.points.map((p) => (
-                          <li key={p} className="flex items-center gap-2 text-sm font-medium">
-                            <Sparkles className="h-4 w-4 text-blue-700 dark:text-sky-300" />{p}
+                        {way.points.map((point, j) => (
+                          <li key={`${point}-${j}`} className="flex items-start gap-2 text-sm font-medium">
+                            <Sparkles aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{point}
                           </li>
                         ))}
                       </ul>
                     )}
-                  </button>
+                  </article>
                 </Reveal>
               ))}
             </div>
@@ -1533,8 +1817,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <Award className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorReturnTitle}
                   </h3>
                   <ul className="mt-4 space-y-2">
-                    {t.sponsorReturns.map((r) => (
-                      <li key={r} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
+                    {t.sponsorReturns.map((r, i) => (
+                      <li key={`${r}-${i}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
                         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
                       </li>
                     ))}
@@ -1548,7 +1832,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <Package className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorNeedsTitle}
                   </h3>
                   <ul className="mt-4 flex flex-wrap gap-2">
-                    {t.sponsorNeeds.map((n) => <li key={n} className={chip}>{n}</li>)}
+                    {t.sponsorNeeds.map((n, i) => <li key={`${n}-${i}`} className={chip}>{n}</li>)}
                   </ul>
                 </div>
               </Reveal>
@@ -1558,8 +1842,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     <Lightbulb className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorUseTitle}
                   </h3>
                   <ul className="mt-4 space-y-2">
-                    {t.sponsorUses.map((u) => (
-                      <li key={u} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
+                    {t.sponsorUses.map((u, i) => (
+                      <li key={`${u}-${i}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
                         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{u}
                       </li>
                     ))}
@@ -1572,8 +1856,14 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <h3 className="text-xl font-black tracking-tight">{t.sponsorWallTitle}</h3>
               <p className="mx-auto mt-2 max-w-2xl leading-relaxed text-muted-foreground">{t.sponsorWallNote}</p>
               <ul className="mt-6 flex flex-wrap justify-center gap-3">
-                {t.sponsorNames.map((n) => (
-                  <li key={n} className="rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">{n}</li>
+                {(sponsorWall.length ? sponsorWall : t.sponsorNames.map((name) => ({ name, logoData: null }))).map((sp, i) => (
+                  <li key={`${sp.name}-${i}`} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
+                    {sp.logoData && (
+                      <img src={sp.logoData} alt={sp.name} loading="lazy" decoding="async"
+                        className="max-h-12 w-auto max-w-[10rem] object-contain" />
+                    )}
+                    {sp.name && <span className="break-words text-center">{sp.name}</span>}
+                  </li>
                 ))}
               </ul>
             </Reveal>
@@ -1585,12 +1875,16 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <h3 className="text-2xl font-black tracking-tight">{t.sponsorCtaTitle}</h3>
                 <p className="mx-auto mt-3 max-w-xl leading-relaxed text-slate-200">{t.sponsorCtaDesc}</p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
-                  <Button asChild size="lg" className={gradBtn}>
-                    <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{t.sponsorCtaBtn}</a>
+                  <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
+                    <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{t.sponsorCtaBtn}</a>
                   </Button>
                   <Button asChild size="lg" variant="outline"
-                    className="rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                    <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("sponsorFbBtn", "Facebook", "Facebook")}</a>
+                    className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                    <a href={contactFb} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("sponsorFbBtn", "Facebook", "Facebook")}</a>
+                  </Button>
+                  <Button asChild size="lg" variant="outline"
+                    className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                    <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
                   </Button>
                 </div>
               </div>
@@ -1607,7 +1901,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <SectionHeading eyebrow={T("eyebrowJoin", "Join Us", "Join Us")} title={t.joinTitle} desc={t.joinDesc} />
             <div className="mx-auto mt-12 grid max-w-4xl gap-6 sm:grid-cols-3">
               {t.joinSteps.map((item, i) => (
-                <Reveal key={item.step} delay={i * 130} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
+                <Reveal key={`${item.step}-${i}`} delay={i * 130} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <Tilt className="h-full">
                     <div className="official-card relative h-full overflow-hidden rounded-3xl border bg-card p-7">
                       <span aria-hidden className="absolute -right-2 -top-4 select-none font-mono text-7xl font-black text-blue-700/10 dark:text-sky-300/10">{item.step}</span>
@@ -1624,7 +1918,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </Reveal>
             <div className="mx-auto mt-6 grid max-w-4xl gap-6 sm:grid-cols-3">
               {t.joinRhythm.map((item, i) => (
-                <Reveal key={item.title} delay={i * 110} dir="up">
+                <Reveal key={`${item.title}-${i}`} delay={i * 110} dir="up">
                   <div className="official-card h-full rounded-3xl border bg-card p-6">
                     <item.icon className="h-7 w-7 text-blue-700 dark:text-sky-300" />
                     <h4 className="mt-3 font-bold">{item.title}</h4>
@@ -1635,10 +1929,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </div>
             <div className="mt-10 flex flex-wrap justify-center gap-3">
               <Button asChild size="lg" className={gradBtn}>
-                <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}</a>
+                <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}</a>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
-                <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("joinFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}</a>
+                <a href={contactFb} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("joinFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}</a>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
@@ -1652,23 +1946,58 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkFaq", "FAQ", "FAQ")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-3xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowFaq", "FAQ", "FAQ")} title={t.faqTitle} />
-            <div className="mt-10 space-y-3">
-              {t.faqs.map((faq, i) => (
-                <Reveal key={faq.q} delay={Math.min(i, 4) * 70} dir={i % 2 ? "right" : "left"}>
-                  <div className={`overflow-hidden rounded-2xl border bg-card ${faqIdx === i ? "official-gradient-border" : ""}`}>
-                    <button onClick={() => setFaqIdx(faqIdx === i ? null : i)} aria-expanded={faqIdx === i}
-                      className="flex w-full items-center justify-between gap-4 p-5 text-left font-bold transition-colors hover:bg-muted/60">
-                      <span><span className="mr-2 font-mono text-sm text-blue-800 dark:text-sky-200">Q{i + 1}</span>{faq.q}</span>
-                      <ChevronDown className={`h-5 w-5 shrink-0 text-blue-800 transition-transform duration-300 dark:text-sky-200 ${faqIdx === i ? "rotate-180" : ""}`} />
-                    </button>
-                    <div className={`grid transition-all duration-300 ${faqIdx === i ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
+            <div className="mt-6 flex justify-end">
+              <button type="button"
+                onClick={() => setFaqOpen(faqOpen.size >= t.faqs.length
+                  ? new Set()
+                  : new Set(t.faqs.map((_, i) => i)))}
+                className="inline-flex min-h-11 items-center rounded-full border bg-card px-4 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground">
+                {faqOpen.size >= t.faqs.length
+                  ? L(lang, "全部收合", "Collapse all")
+                  : L(lang, "全部展開", "Expand all")}
+              </button>
+            </div>
+            <div className="mt-3 space-y-3">
+              {t.faqs.map((faq, i) => {
+                const open = faqOpen.has(i);
+                return (
+                <Reveal key={`${faq.q}-${i}`} delay={Math.min(i, 4) * 70} dir={i % 2 ? "right" : "left"}>
+                  <div className={`overflow-hidden rounded-2xl border bg-card ${open ? "official-gradient-border" : ""}`}>
+                    <h3>
+                      <button type="button" id={`official-faq-btn-${i}`}
+                        aria-expanded={open} aria-controls={`official-faq-panel-${i}`}
+                        onClick={() => setFaqOpen((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(i)) next.delete(i); else next.add(i);
+                          return next;
+                        })}
+                        className="flex min-h-11 w-full items-center justify-between gap-4 p-5 text-left font-bold transition-colors hover:bg-muted/60">
+                        <span className="break-words"><span aria-hidden className="mr-2 font-mono text-sm text-blue-800 dark:text-sky-200">Q{i + 1}</span>{faq.q}</span>
+                        <ChevronDown aria-hidden className={`h-5 w-5 shrink-0 text-blue-800 transition-transform duration-300 dark:text-sky-200 ${open ? "rotate-180" : ""}`} />
+                      </button>
+                    </h3>
+                    <div id={`official-faq-panel-${i}`} role="region" aria-labelledby={`official-faq-btn-${i}`}
+                      aria-hidden={!open}
+                      className={`grid transition-all duration-300 ${open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0"}`}>
                       <div className="overflow-hidden">
-                        <p className="px-5 pb-5 leading-relaxed text-muted-foreground">{faq.a}</p>
+                        <p className="whitespace-pre-line break-words px-5 pb-5 leading-relaxed text-muted-foreground">{faq.a}</p>
                       </div>
                     </div>
                   </div>
                 </Reveal>
-              ))}
+                );
+              })}
+            </div>
+            <p className="mt-8 text-center leading-relaxed text-muted-foreground">
+              {L(lang, "還有其他問題？直接私訊我們最快。", "Still have questions? Messaging us is fastest.")}
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-3">
+              <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
+                <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}</a>
+              </Button>
+              <Button asChild size="lg" variant="outline" className="min-h-12 rounded-full px-7">
+                <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
+              </Button>
             </div>
           </div>
         </section>
@@ -1680,8 +2009,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <SectionHeading eyebrow={T("eyebrowMedia", "Media", "Media")} title={t.mediaTitle} desc={t.mediaDesc} />
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {t.mediaCards.map((card, i) => (
-                <Reveal key={card.title} delay={i * 100} dir="up">
-                  <a href={card.href} target="_blank" rel="noreferrer" className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
+                <Reveal key={`${card.title}-${i}`} delay={i * 100} dir="up">
+                  <a href={safeHref(card.href)} {...extProps(safeHref(card.href))}
+                    className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
                     <h3 className="mt-3 inline-flex items-center gap-1.5 font-black tracking-tight">{card.title}<ExternalLink className="h-4 w-4 opacity-60" /></h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
@@ -1706,8 +2036,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.platformTitle}</h2>
                   <p className="mt-3 max-w-2xl leading-relaxed text-white/90">{t.platformDesc}</p>
                   <ul className="mt-5 flex flex-wrap gap-2 text-sm font-medium">
-                    {t.platformTags.map((label) => (
-                      <li key={label} className="rounded-full bg-white/15 px-3 py-1 backdrop-blur">{label}</li>
+                    {t.platformTags.map((label, i) => (
+                      <li key={`${label}-${i}`} className="rounded-full bg-white/15 px-3 py-1 backdrop-blur">{label}</li>
                     ))}
                   </ul>
                 </div>
@@ -1742,7 +2072,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
         <CmsExtraSections lang={lang} cms={cms} />
       </main>
 
-      <footer className="border-t bg-slate-950 text-slate-300">
+      <footer className={`border-t bg-slate-950 text-slate-300 ${!embedded && !approved ? "pb-24 lg:pb-0" : ""}`}>
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
           <div>
             <div className="flex items-center gap-3">
@@ -1756,43 +2086,52 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </div>
             <p className="mt-4 text-sm leading-relaxed">{t.footerDesc}</p>
           </div>
-          <nav aria-label="Footer">
+          <nav aria-label={L(lang, "頁尾導覽", "Footer navigation")}>
             <h3 className="font-bold text-white">{t.footerNav}</h3>
-            <ul className="mt-4 grid gap-2 text-sm">
-              {t.nav.map((item) => (
-                <li key={item.href}><a href={item.href} className="transition-colors hover:text-white">{item.label}</a></li>
+            <ul className="mt-3 grid text-sm">
+              {t.nav.map((item, i) => (
+                <li key={`${item.href}-${i}`}>
+                  <a href={item.href} {...extProps(item.href)}
+                    className="inline-flex min-h-9 items-center py-1 transition-colors hover:text-white">{item.label}</a>
+                </li>
               ))}
             </ul>
           </nav>
           <div>
             <h3 className="font-bold text-white">{t.footerContact}</h3>
-            <ul className="mt-4 grid gap-2 text-sm">
+            <ul className="mt-3 grid text-sm">
               <li>
-                <a href={IG_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
+                <a href={contactIg} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Instagram className="h-4 w-4" />{T("footerIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}
                 </a>
               </li>
               <li>
-                <a href={FB_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
+                <a href={contactFb} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Facebook className="h-4 w-4" />{T("footerFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}
                 </a>
               </li>
               <li>
-                <a href={TBA_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
+                <a href={TBA_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Trophy className="h-4 w-4" />{T("footerTbaLabel", "The Blue Alliance — Team 7526", "The Blue Alliance — Team 7526")}
                 </a>
               </li>
               <li>
-                <a href={FIRST_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
+                <a href={FIRST_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
                   <Award className="h-4 w-4" />{T("footerFirstLabel", "FIRST FRC Events — Team 7526", "FIRST FRC Events — Team 7526")}
                 </a>
               </li>
               <li>
-                <Link to={approved ? "/dashboard" : "/account"} className="inline-flex items-center gap-2 transition-colors hover:text-white">
+                <Link to={approved ? "/dashboard" : "/account"} className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
                   <LogIn className="h-4 w-4" />{approved ? t.enterPlatform : t.memberLogin}
                 </Link>
               </li>
-              <li><a href="/privacy.html" className="transition-colors hover:text-white">{t.privacy}</a></li>
+              <li>
+                <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}
+                  className="inline-flex min-h-9 items-center gap-2 break-all py-1 transition-colors hover:text-white">
+                  <Mail className="h-4 w-4 shrink-0" />{cms.contact?.email || "frc7526@gmail.com"}
+                </a>
+              </li>
+              <li><a href="/privacy.html" className="inline-flex min-h-9 items-center py-1 transition-colors hover:text-white">{t.privacy}</a></li>
             </ul>
           </div>
         </div>
@@ -1803,6 +2142,22 @@ export default function OfficialSite({ previewContent, previewLang }: {
           </div>
         </div>
       </footer>
+
+      {!embedded && !approved && showMobileCta && !menuOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 px-4 pt-3 backdrop-blur lg:hidden"
+          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}>
+          <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
+            <a href="#join"
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-gradient-to-r from-blue-700 to-violet-700 px-4 font-bold text-white shadow-lg shadow-blue-700/30">
+              {t.heroJoin}
+            </a>
+            <a href="#sponsors"
+              className="inline-flex min-h-12 items-center justify-center rounded-full border bg-card px-4 font-bold">
+              {t.heroSponsor}
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

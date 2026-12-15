@@ -17,6 +17,7 @@ import {
   type TrackId,
   type TrackLesson,
 } from "@/lib/tracks-api";
+import { signoffReadiness } from "@/lib/track-model";
 
 export function SignoffStatusCard({ submission }: { submission: SignoffSubmission }) {
   const styles = {
@@ -44,16 +45,30 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
         </p>
       )}
       {submission.comment && (
-        <p>
-          <span className="font-medium">幹部評語：</span>
+        <p className={submission.status === "rejected" ? "rounded-lg bg-white/60 p-2 font-medium" : ""}>
+          <span className="font-medium">
+            幹部評語{submission.reviewerName ? `（${submission.reviewerName}）` : ""}：
+          </span>
           {submission.comment}
         </p>
       )}
+      {submission.reviewedAt && submission.status !== "pending" && (
+        <p className="text-xs text-muted-foreground">
+          審核於 {new Date(submission.reviewedAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
+        </p>
+      )}
       {submission.status === "pending" && (
-        <p className="text-muted-foreground">幹部審核中；重新提交會更新這筆待簽核內容。</p>
+        <p className="text-muted-foreground">
+          下一步：等幹部審核即可，不用重複提交；若要補資料，在下方重新提交會更新這筆待簽核內容。
+        </p>
       )}
       {submission.status === "rejected" && (
-        <p className="text-muted-foreground">依評語修改後，在下方重新提交。</p>
+        <p className="font-medium">
+          下一步：依上方評語逐項修改，改完在下方重新提交（說明裡寫清楚這次改了什麼）。
+        </p>
+      )}
+      {submission.status === "approved" && (
+        <p className="text-muted-foreground">下一步：本課已通過，前往下一課。</p>
       )}
     </div>
   );
@@ -64,12 +79,16 @@ export function SignoffForm({
   lesson,
   existing,
   prefillContent = "",
+  checklistTotal = 0,
+  checklistChecked = 0,
   onSubmitted,
 }: {
   track: TrackId;
   lesson: TrackLesson;
   existing: SignoffSubmission | null;
   prefillContent?: string;
+  checklistTotal?: number;
+  checklistChecked?: number;
   onSubmitted: (submission: SignoffSubmission | null) => void;
 }) {
   const [content, setContent] = useState(prefillContent);
@@ -80,6 +99,11 @@ export function SignoffForm({
   const [notice, setNotice] = useState("");
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [selfChecks, setSelfChecks] = useState({
+    taskMatched: false,
+    resultDescribed: false,
+    attachmentOpenable: false,
+  });
   const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
   // 已上傳成功的檔案快取：簽核 POST 失敗重試時不重傳整檔（避免 Drive 重複檔）。
   const uploadedRef = useRef<{ file: File; url: string; name: string } | null>(null);
@@ -92,8 +116,22 @@ export function SignoffForm({
     );
   }
 
+  const readiness = signoffReadiness({
+    content,
+    hasFile: Boolean(file),
+    link,
+    checklistTotal,
+    checklistChecked,
+    selfChecks,
+  });
+
   const submit = async () => {
     if (busy) return;
+    if (!readiness.canSubmit) {
+      const first = readiness.items.find((i) => !i.ok);
+      setError(`提交前檢查未完成：${first?.fix ?? "請完成下方檢查清單。"}`);
+      return;
+    }
     setError("");
     setNotice("");
     const trimmedLink = link.trim();
@@ -217,11 +255,48 @@ export function SignoffForm({
         onCancel={() => uploadHandleRef.current?.cancel()}
         onRetry={() => void submit()}
       />
+      <fieldset className="space-y-1 rounded-xl border p-3">
+        <legend className="px-1 text-sm font-medium">提交前檢查（全部完成才能送出）</legend>
+        {readiness.items.map((item) => {
+          const selfKey =
+            item.id === "self-task"
+              ? "taskMatched"
+              : item.id === "self-result"
+                ? "resultDescribed"
+                : item.id === "self-attachment"
+                  ? "attachmentOpenable"
+                  : null;
+          if (selfKey) {
+            return (
+              <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={selfChecks[selfKey]}
+                  onChange={(e) =>
+                    setSelfChecks((prev) => ({ ...prev, [selfKey]: e.target.checked }))
+                  }
+                  className="h-5 w-5 shrink-0"
+                />
+                <span>{item.label}</span>
+              </label>
+            );
+          }
+          return (
+            <p key={item.id} className={`flex min-h-11 items-center gap-2 text-sm ${item.ok ? "text-green-700" : "text-amber-800"}`}>
+              <span aria-hidden>{item.ok ? "✓" : "○"}</span>
+              <span>
+                {item.label}
+                {!item.ok && <span className="block text-xs">{item.fix}</span>}
+              </span>
+            </p>
+          );
+        })}
+      </fieldset>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {notice && <p className="text-sm font-medium text-green-700">{notice}</p>}
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || !readiness.canSubmit}
         onClick={() => void submit()}
         className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
       >

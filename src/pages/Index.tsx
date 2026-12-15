@@ -110,12 +110,12 @@ export default function Index() {
       </div>
 
       {loadError && !loading && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/50 p-4">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/50 p-4">
           <p className="text-sm text-destructive">統計資料載入失敗：{loadError}</p>
           <button
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
-            className="rounded-xl border px-4 py-2 text-sm font-medium"
+            className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             重新載入
           </button>
@@ -176,16 +176,19 @@ export default function Index() {
               <h2 className="font-bold">即將到來的集會</h2>
             </div>
             {meetings.length === 0 ? (
-              <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
-                近期沒有排定的集會
-              </p>
+              <div className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
+                <p>近期沒有排定的集會。</p>
+                <Link to="/meetings" className="mt-2 inline-block font-medium text-primary underline-offset-4 hover:underline">
+                  查看過去的集會紀錄 →
+                </Link>
+              </div>
             ) : (
               <div className="space-y-2">
                 {meetings.map((m) => (
                   <Link
                     key={m.id}
                     to="/meetings"
-                    className="flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors hover:bg-muted/60"
+                    className="flex min-h-11 items-center justify-between gap-2 rounded-xl border p-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{m.title}</p>
@@ -207,7 +210,7 @@ export default function Index() {
               <Link
                 key={link.to}
                 to={link.to}
-                className="group flex items-center gap-3 rounded-2xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:shadow-md"
+                className="group flex min-h-11 items-center gap-3 rounded-2xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${link.className}`}

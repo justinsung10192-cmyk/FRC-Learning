@@ -41,7 +41,7 @@ const Notifications = lazy(() => import("./pages/Notifications"));
 
 function PageLoading() {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background">
+    <div role="status" aria-live="polite" className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background">
       <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       <p className="text-sm text-muted-foreground">頁面載入中…</p>
     </div>
@@ -50,7 +50,7 @@ function PageLoading() {
 
 // 路由架構（2026-12-14 官網併入）：
 // - "/" 公開官方首頁（未登入可看，單頁錨點：#about #teams #seasons
-//   #camp #sponsors #join #platform），不帶隊務側欄。
+//   #sponsors #join #platform），不帶隊務側欄。
 // - "/account" 公開登入／註冊／申請狀態。
 // - 其餘教學（/learn /ai /oj）、隊務（/dashboard /attendance …）一律
 //   ProtectedRoute：未登入或未核准導向 /account；管理後台（/admin*）

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Lightbulb,
   MessageSquare,
@@ -11,7 +11,7 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -87,6 +87,13 @@ export default function Brainstorming() {
   const [threadContent, setThreadContent] = useState("");
   const [threadSaving, setThreadSaving] = useState(false);
 
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"votes" | "new" | "comments">("votes");
+  const [visibleIdeas, setVisibleIdeas] = useState(24);
+  const [visibleThreads, setVisibleThreads] = useState(20);
+  const [voteBusyId, setVoteBusyId] = useState<string | null>(null);
+  const [commentBusy, setCommentBusy] = useState(false);
   const [viewingThread, setViewingThread] = useState<DiscussionThread | null>(null);
   const [threadComments, setThreadComments] = useState<DiscussionComment[]>([]);
   const [threadCommentText, setThreadCommentText] = useState("");
@@ -111,8 +118,9 @@ export default function Brainstorming() {
       setThreadCommentCounts(
         Object.fromEntries(threads.map((t) => [t.id, t.commentsCount ?? 0])),
       );
+      setLoadError("");
     } catch (e) {
-      if (!silent) toast.error(e instanceof Error ? e.message : "讀取提案失敗");
+      if (!silent) setLoadError(e instanceof Error ? e.message : "讀取提案失敗");
     } finally {
       setLoading(false);
     }
@@ -146,7 +154,20 @@ export default function Brainstorming() {
     }
   }, [viewingThread]);
 
-  const filtered = filter === "all" ? ideas : ideas.filter((i) => i.status === filter);
+  const filtered = useMemo(() => ideas
+    .filter((i) => filter === "all" || i.status === filter)
+    .filter((i) => matchesQuery(query, [i.title, ...(i.tags ?? [])]))
+    .slice()
+    .sort((a, b) => sort === "votes"
+      ? b.upvotes_count - a.upvotes_count || (b.created_at ?? "").localeCompare(a.created_at ?? "")
+      : sort === "comments"
+        ? (commentCounts[b.id] ?? 0) - (commentCounts[a.id] ?? 0)
+        : (b.created_at ?? "").localeCompare(a.created_at ?? "")),
+  [ideas, filter, query, sort, commentCounts]);
+  const filteredThreads = useMemo(
+    () => threads.filter((t) => matchesQuery(query, [t.title, t.content])),
+    [threads, query],
+  );
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -174,15 +195,18 @@ export default function Brainstorming() {
   }
 
   async function toggleVote(idea: Idea) {
-    if (!profile) return;
+    if (!profile || voteBusyId) return;
+    setVoteBusyId(idea.id);
     try {
       // Worker 端 toggle 投票（已投則取消）
       await apiPost(`/api/ideas/${encodeURIComponent(idea.id)}/vote`, {
         profileId: profile.id,
       });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "投票失敗");
+      toast.error(e instanceof Error ? e.message : "投票失敗，請稍後再試");
       return;
+    } finally {
+      setVoteBusyId(null);
     }
     void load();
   }
@@ -199,15 +223,18 @@ export default function Brainstorming() {
   }
 
   async function addComment() {
-    if (!profile || !viewing || !commentText.trim()) return;
+    if (!profile || !viewing || !commentText.trim() || commentBusy) return;
+    setCommentBusy(true);
     try {
       await apiPost(`/api/ideas/${encodeURIComponent(viewing.id)}/comments`, {
         profileId: profile.id,
         content: commentText.trim(),
       });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "留言失敗");
+      toast.error(e instanceof Error ? e.message : "留言失敗，請稍後再試");
       return;
+    } finally {
+      setCommentBusy(false);
     }
     setCommentText("");
     try {
@@ -243,7 +270,8 @@ export default function Brainstorming() {
   }
 
   async function addThreadComment() {
-    if (!profile || !viewingThread || !threadCommentText.trim()) return;
+    if (!profile || !viewingThread || !threadCommentText.trim() || commentBusy) return;
+    setCommentBusy(true);
     try {
       await apiPost(`/api/discussions/${encodeURIComponent(viewingThread.id)}/comments`, {
         profileId: profile.id,
@@ -251,8 +279,10 @@ export default function Brainstorming() {
         content: threadCommentText.trim(),
       });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "留言失敗");
+      toast.error(e instanceof Error ? e.message : "留言失敗，請稍後再試");
       return;
+    } finally {
+      setCommentBusy(false);
     }
     setThreadCommentText("");
     try {
@@ -290,6 +320,7 @@ export default function Brainstorming() {
         }
       />
 
+      {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
         <TabsList className="rounded-xl">
           <TabsTrigger value="ideas" className="rounded-lg">
@@ -303,19 +334,30 @@ export default function Brainstorming() {
         </TabsList>
 
         <TabsContent value="ideas" className="mt-4 space-y-6">
-          {/* 狀態篩選 */}
-          <div className="flex flex-wrap gap-2">
+          {/* 狀態篩選＋搜尋＋排序 */}
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchField id="idea-search" label="搜尋提案" placeholder="搜尋標題或標籤"
+              value={query} onChange={(v) => { setQuery(v); setVisibleIdeas(24); setVisibleThreads(20); }} />
             {STATUS_FILTERS.map((f) => (
               <Button
                 key={f.value}
                 variant={filter === f.value ? "default" : "outline"}
                 size="sm"
-                className="rounded-full"
-                onClick={() => setFilter(f.value)}
+                className="min-h-11 rounded-full"
+                aria-pressed={filter === f.value}
+                onClick={() => { setFilter(f.value); setVisibleIdeas(24); }}
               >
                 {f.label}
               </Button>
             ))}
+            <label htmlFor="idea-sort" className="sr-only">提案排序</label>
+            <select id="idea-sort" value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <option value="votes">票數最高</option>
+              <option value="new">最新提出</option>
+              <option value="comments">留言最多</option>
+            </select>
           </div>
 
           {loading ? (
@@ -324,19 +366,19 @@ export default function Brainstorming() {
                 <Skeleton key={i} className="h-44 w-full rounded-2xl" />
               ))}
             </div>
-          ) : filtered.length === 0 ? (
-            <Card className="rounded-2xl">
-              <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                  <Lightbulb className="h-7 w-7" />
-                </div>
-                <p className="font-semibold">尚無提案</p>
-                <p className="text-sm text-muted-foreground">成為第一個提出點子的人吧！</p>
-              </CardContent>
-            </Card>
+          ) : loadError ? null : filtered.length === 0 ? (
+            <EmptyState
+              title={query || filter !== "all" ? "沒有符合條件的提案" : "尚無提案"}
+              hint={query || filter !== "all" ? "清除搜尋或切回「全部」狀態看其他提案。" : "按右上角「提出點子」成為第一個提出想法的人，大家可以投票與留言。"}
+              action={query || filter !== "all" ? (
+                <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
+                  onClick={() => { setQuery(""); setFilter("all"); }}>清除篩選</Button>
+              ) : undefined}
+            />
           ) : (
+            <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filtered.map((idea) => {
+              {filtered.slice(0, visibleIdeas).map((idea) => {
                 const voted = myVotes.has(idea.id);
                 return (
                   <Card key={idea.id} className="flex flex-col rounded-2xl">
@@ -364,7 +406,10 @@ export default function Brainstorming() {
                         <Button
                           variant={voted ? "default" : "outline"}
                           size="sm"
-                          className="flex-1 rounded-xl"
+                          className="min-h-11 flex-1 rounded-xl"
+                          disabled={voteBusyId === idea.id}
+                          aria-pressed={voted}
+                          aria-label={`${voted ? "取消投票" : "投票支持"}：${idea.title}，目前 ${idea.upvotes_count} 票`}
                           onClick={() => void toggleVote(idea)}
                         >
                           <ThumbsUp className={cn("mr-2 h-4 w-4", voted && "fill-current")} />
@@ -373,7 +418,8 @@ export default function Brainstorming() {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="flex-1 rounded-xl"
+                          className="min-h-11 flex-1 rounded-xl"
+                          aria-label={`查看留言：${idea.title}，共 ${commentCounts[idea.id] ?? 0} 則`}
                           onClick={() => {
                             setViewing(idea);
                             setCommentText("");
@@ -390,7 +436,7 @@ export default function Brainstorming() {
                             value={idea.status}
                             onValueChange={(v) => void changeStatus(idea, v as IdeaStatus)}
                           >
-                            <SelectTrigger className="h-8 rounded-lg text-xs">
+                            <SelectTrigger className="min-h-11 rounded-lg text-xs" aria-label={`變更提案狀態：${idea.title}`}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -408,6 +454,9 @@ export default function Brainstorming() {
                 );
               })}
             </div>
+            <ShowMore shown={visibleIdeas} total={filtered.length} unit="個提案"
+              onMore={() => setVisibleIdeas((v) => v + 24)} />
+            </>
           )}
         </TabsContent>
 
@@ -418,25 +467,23 @@ export default function Brainstorming() {
                 <Skeleton key={i} className="h-24 w-full rounded-2xl" />
               ))}
             </div>
-          ) : threads.length === 0 ? (
-            <Card className="rounded-2xl">
-              <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                  <MessagesSquare className="h-7 w-7" />
-                </div>
-                <p className="font-semibold">尚無討論串</p>
-                <p className="text-sm text-muted-foreground">
-                  {isAdmin ? "由管理員建立第一個討論串吧！" : "管理員建立討論串後，會顯示在這裡"}
-                </p>
-              </CardContent>
-            </Card>
+          ) : loadError ? null : filteredThreads.length === 0 ? (
+            <EmptyState
+              title={query ? "沒有符合搜尋的討論串" : "尚無討論串"}
+              hint={query ? "清除上方搜尋看全部討論串。" : isAdmin ? "按右上角「建立討論串」開啟第一個討論主題。" : "管理員建立討論串後會顯示在這裡，你可以在串內留言。"}
+              action={query ? (
+                <Button variant="outline" className="mt-2 min-h-11 rounded-xl" onClick={() => setQuery("")}>清除搜尋</Button>
+              ) : undefined}
+            />
           ) : (
             <div className="space-y-3">
-              {threads.map((thread) => (
+              {filteredThreads.slice(0, visibleThreads).map((thread) => (
                 <Card key={thread.id} className="rounded-2xl">
                   <CardContent className="p-5">
                     <button
-                      className="w-full text-left"
+                      type="button"
+                      className="min-h-11 w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`開啟討論串：${thread.title}`}
                       onClick={() => {
                         setViewingThread(thread);
                         setThreadCommentText("");
@@ -464,6 +511,8 @@ export default function Brainstorming() {
                   </CardContent>
                 </Card>
               ))}
+              <ShowMore shown={visibleThreads} total={filteredThreads.length} unit="個討論串"
+                onMore={() => setVisibleThreads((v) => v + 20)} />
             </div>
           )}
         </TabsContent>
@@ -583,12 +632,14 @@ export default function Brainstorming() {
 
           <div className="flex items-end gap-2">
             <Textarea
+              aria-label="留言內容"
               placeholder="寫下你的想法…"
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               className="min-h-16 flex-1 rounded-xl"
             />
-            <Button size="icon" onClick={() => void addComment()} disabled={!commentText.trim()}>
+            <Button size="icon" className="h-11 w-11 shrink-0" aria-label="送出留言"
+              onClick={() => void addComment()} disabled={commentBusy || !commentText.trim()}>
               <Send className="h-4 w-4" />
             </Button>
           </div>
@@ -638,6 +689,7 @@ export default function Brainstorming() {
 
           <div className="flex items-end gap-2">
             <Textarea
+              aria-label="回覆內容"
               placeholder="回覆這個討論串…"
               value={threadCommentText}
               onChange={(e) => setThreadCommentText(e.target.value)}
@@ -645,8 +697,10 @@ export default function Brainstorming() {
             />
             <Button
               size="icon"
+              className="h-11 w-11 shrink-0"
+              aria-label="送出回覆"
               onClick={() => void addThreadComment()}
-              disabled={!threadCommentText.trim()}
+              disabled={commentBusy || !threadCommentText.trim()}
             >
               <Send className="h-4 w-4" />
             </Button>

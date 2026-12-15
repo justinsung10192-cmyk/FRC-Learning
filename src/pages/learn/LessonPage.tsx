@@ -28,9 +28,10 @@ import {
   putRobotCodeAttempt,
   type RobotCodeRecord,
 } from "../../lib/robot-code-api";
-import { scoreQuiz } from "../../lib/teaching";
+import { explainBehaviorFailure, exportReadiness, scoreQuiz } from "../../lib/teaching";
 import {
   AiDebugLink,
+  ErrorExplanationBox,
   HintBox,
   JudgeResultPanel,
   SolutionUnlock,
@@ -173,7 +174,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
                     key={oi}
                     disabled={submitted}
                     onClick={() => setAnswers((prev) => ({ ...prev, [qi]: oi }))}
-                    className={`rounded-xl border px-3 py-1.5 text-sm ${
+                    className={`min-h-11 rounded-xl border px-3 py-1.5 text-sm ${
                       isCorrect
                         ? "border-green-600 bg-green-100 text-green-800"
                         : isWrong
@@ -218,7 +219,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
               setSubmitted(false);
               setError("");
             }}
-            className="rounded-xl border px-4 py-2 text-sm"
+            className="min-h-11 rounded-xl border px-4 py-2 text-sm"
           >
             重新作答
           </button>
@@ -414,7 +415,7 @@ function JudgeProblemCard({
         <button
           onClick={submit}
           disabled={judging || !problem}
-          className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {judging ? "判題中（約 5–15 秒）…" : "送出判題"}
         </button>
@@ -426,13 +427,13 @@ function JudgeProblemCard({
               onCodeChange(JUDGE_STARTER);
             }
           }}
-          className="rounded-xl border px-3 py-1 text-sm"
+          className="min-h-11 rounded-xl border px-3 py-1 text-sm"
         >
           還原範本
         </button>
         <AiDebugLink problemId={problemId} title={problem?.title} code={code} verdict={result?.verdict} />
       </div>
-      <HintBox hint={hint} />
+      <HintBox hint={hint} failedAttempts={failedAttempts} ac={ac} />
       {submitError && <p className="mt-2 text-sm text-red-600">{submitError}</p>}
       {result && <JudgeResultPanel result={result} />}
       <SolutionUnlock problemId={problemId} failedAttempts={failedAttempts} ac={ac} />
@@ -748,6 +749,7 @@ function SimTaskSection({
   const [result, setResult] = useState<SimRunResult | null>(null);
   const [saveError, setSaveError] = useState("");
   const [attempts, setAttempts] = useState<number | null>(null);
+  const [failedRuns, setFailedRuns] = useState(0);
   const [legacyNotice, setLegacyNotice] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -772,6 +774,7 @@ function SimTaskSection({
     setResult(null);
     setSaveError("");
     setAttempts(null);
+    setFailedRuns(0);
     setReplayIndex(0);
     setPlaying(false);
     return () => {
@@ -787,6 +790,8 @@ function SimTaskSection({
     if (!record || restoredRef.current) return;
     restoredRef.current = true;
     setAttempts(record.attempts);
+    // 未通過時的既往嘗試次數視為失敗次數，讓分層提示延續解鎖進度。
+    if (!record.passed) setFailedRuns((n) => Math.max(n, record.attempts));
     if (
       record.code &&
       !codeDirtyRef.current &&
@@ -923,6 +928,7 @@ function SimTaskSection({
       if (!simResult) throw new Error("驗收回應格式異常，請稍後再試。");
       if (controller.signal.aborted) return;
       setResult(simResult);
+      if (!simResult.passed) setFailedRuns((n) => n + 1);
       setReplayIndex(0);
       void saveAttempt(submittedCode, Boolean(simResult.passed), simResult.metrics);
     } catch (err) {
@@ -1008,7 +1014,7 @@ function SimTaskSection({
               }
               setPlaying(!playing);
             }}
-            className="rounded-xl border px-3 py-1 text-sm"
+            className="min-h-11 rounded-xl border px-3 py-1 text-sm"
           >
             {playing ? "暫停重播" : "播放重播"}
           </button>
@@ -1022,7 +1028,7 @@ function SimTaskSection({
               setReplayIndex(Number(e.target.value));
             }}
             aria-label="軌跡重播進度"
-            className="min-w-40 flex-1"
+            className="h-11 min-w-40 flex-1 accent-blue-600"
           />
           <span className="text-xs text-muted-foreground">
             軌跡 {replayIndex + 1} / {trajectory.length} 幀
@@ -1047,18 +1053,18 @@ function SimTaskSection({
         <button
           onClick={run}
           disabled={running}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {running ? "驗收中…" : "送出驗收"}
         </button>
         <button
           onClick={stop}
           disabled={!running}
-          className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
         >
           停止
         </button>
-        <button onClick={reset} className="rounded-xl border px-4 py-2 text-sm">
+        <button onClick={reset} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
           重置結果
         </button>
         <button
@@ -1070,7 +1076,7 @@ function SimTaskSection({
               setCode(starter);
             }
           }}
-          className="rounded-xl border px-4 py-2 text-sm"
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm"
         >
           還原範本
         </button>
@@ -1085,6 +1091,8 @@ function SimTaskSection({
       {saveError && <p className="text-sm text-red-600">{saveError}</p>}
       {result && (
         <div
+          role="status"
+          aria-live="polite"
           className={`space-y-2 rounded-lg p-3 text-sm ${
             result.passed ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800"
           }`}
@@ -1100,15 +1108,38 @@ function SimTaskSection({
             <p>表現：{formatMetrics(result.metrics)}</p>
           )}
           {result.assertions && result.assertions.length > 0 && (
+            <p className="font-medium">
+              驗收項通過 {result.assertions.filter((a) => a.passed).length} /{" "}
+              {result.assertions.length}
+              {!result.passed && "（先修下方 ✗ 的項目）"}
+            </p>
+          )}
+          {result.assertions && result.assertions.length > 0 && (
             <ul className="space-y-1">
-              {result.assertions.map((a, i) => (
+              {[...result.assertions]
+                .sort((a, b) => Number(a.passed) - Number(b.passed))
+                .map((a, i) => (
                 <li key={i} className={a.passed ? "" : "font-medium"}>
                   {a.passed ? "✓" : "✗"} {a.name}
                   <span className="text-slate-600"> — {a.detail}</span>
                 </li>
-              ))}
+                ))}
             </ul>
           )}
+          {!result.passed && !result.compileError && (
+            <div className="rounded-lg bg-white/60 p-3 text-slate-700">
+              <p className="font-medium">下一步這樣調：</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {explainBehaviorFailure(
+                  result.message,
+                  (result.assertions || []).filter((a) => !a.passed).map((a) => a.name),
+                ).map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {result.compileError && <ErrorExplanationBox raw={result.compileError} />}
           {result.passed && lesson.number < 20 && (
             <p>
               <Link
@@ -1160,10 +1191,12 @@ function SimTaskSection({
           </details>
         </div>
       )}
-      <details className="rounded-lg border p-3 text-sm">
-        <summary className="cursor-pointer font-medium">提示</summary>
-        <p className="mt-2 text-slate-600">{task.hint}</p>
-      </details>
+      <HintBox
+        hint={task.hint}
+        goal={task.goal}
+        failedAttempts={failedRuns}
+        ac={Boolean(record?.passed) || Boolean(result?.passed)}
+      />
       <div>
         <AiDebugLink
           problemId={`第 ${lesson.number} 課模擬驗收`}
@@ -1181,6 +1214,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [doneCount, setDoneCount] = useState<number | null>(null);
+  const [passedIds, setPassedIds] = useState<Set<string> | null>(null);
 
   useEffect(() => {
     if (!profileId) return;
@@ -1188,9 +1222,11 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
     fetchMyRobotCode()
       .then((summary) => {
         if (cancelled) return;
-        setDoneCount(
-          WPILIB_LESSON_ORDER.filter((id) => summary.byLesson[id]?.passedCode).length,
+        const passed = new Set(
+          WPILIB_LESSON_ORDER.filter((id) => summary.byLesson[id]?.passedCode),
         );
+        setPassedIds(passed);
+        setDoneCount(passed.size);
       })
       .catch(() => {
         // 讀不到不擋匯出按鈕，按下時再報錯。
@@ -1213,6 +1249,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
       summary.records.forEach((r) => {
         if (r.passedCode) codes[r.lessonId] = r.passedCode;
       });
+      setPassedIds(new Set(WPILIB_LESSON_ORDER.filter((id) => codes[id])));
       setDoneCount(WPILIB_LESSON_ORDER.filter((id) => codes[id]).length);
       downloadWpilibProject(codes, studentName);
     } catch (err) {
@@ -1235,10 +1272,46 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
         {doneCount != null &&
           ` 目前已通過 ${doneCount} / ${WPILIB_LESSON_ORDER.length} 課模擬驗收。`}
       </p>
+      {passedIds && (() => {
+        const readiness = exportReadiness(WPILIB_LESSON_ORDER, LESSONS, passedIds);
+        return (
+          <div className="space-y-2 rounded-xl border bg-slate-50 p-3 text-sm">
+            <p className="font-medium">
+              匯出前檢查：已累積 {readiness.readyCount} / {readiness.total} 課
+              {readiness.complete ? "，全部完成，可以匯出完整專案。" : "，未完成課會以骨架匯出（可先匯出、之後補上重匯）。"}
+            </p>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-emerald-600"
+                style={{ width: `${Math.round((readiness.readyCount / readiness.total) * 100)}%` }}
+              />
+            </div>
+            {readiness.missing.length > 0 && (
+              <p>
+                尚未通過：
+                {readiness.missing.map((l, i) => (
+                  <span key={l.id}>
+                    {i > 0 && "、"}
+                    <Link to={`/learn/${l.id}`} className="text-blue-600 underline">
+                      第 {l.number} 課 {l.title}
+                    </Link>
+                  </span>
+                ))}
+              </p>
+            )}
+            <p className="font-medium">上實機前硬體檢查：</p>
+            <ul className="list-disc space-y-0.5 pl-5 text-slate-600">
+              {readiness.hardwareReminders.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
       <button
         onClick={download}
         disabled={busy}
-        className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
       >
         {busy ? "匯出中…" : "下載 WPILib 專案 (.zip)"}
       </button>
@@ -1316,6 +1389,29 @@ export default function LessonPage() {
           </span>
         )}
       </div>
+
+      <section className="space-y-1 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm">
+        <p>
+          <span className="font-bold">學習目標：</span>
+          {lesson.summary}
+        </p>
+        <p>
+          <span className="font-bold">驗收標準：</span>
+          {isJudgeLesson
+            ? `判題 ${lesson.judgeProblemIds.length} 題全部 AC（行為判定、測資全過才算）。`
+            : task
+              ? task.goal
+              : lesson.taskIntro}
+        </p>
+        <p className="text-slate-600">
+          {prev
+            ? `上一課：第 ${prev.number} 課「${prev.title}」的成果會在這課繼續用。`
+            : "這是第一課，從這裡開始組裝你的機器人。"}
+          {next
+            ? ` 通過後接著：第 ${next.number} 課「${next.title}」。`
+            : " 這是最後一課，通過後匯出完整 WPILib 專案。"}
+        </p>
+      </section>
 
       {!profile && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
@@ -1423,7 +1519,7 @@ export default function LessonPage() {
 
       <nav className="flex flex-wrap items-center justify-between gap-2">
         {prev ? (
-          <Link to={`/learn/${prev.id}`} className="rounded-xl border px-4 py-2 text-sm">
+          <Link to={`/learn/${prev.id}`} className="min-h-11 rounded-xl border px-4 py-2 text-sm">
             ← 第 {prev.number} 課：{prev.title}
           </Link>
         ) : (

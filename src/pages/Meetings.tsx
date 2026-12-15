@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   CalendarDays,
   CheckSquare,
   Plus,
   Trash2,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -69,14 +68,20 @@ export default function Meetings() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<Meeting | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [when, setWhen] = useState<"all" | "upcoming" | "past">("all");
+  const [visible, setVisible] = useState(20);
+  const [todoBusy, setTodoBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!profile) return;
     try {
       const data = await apiGet("/api/meetings");
       setMeetings(asArray<Meeting>(data, "meetings"));
+      setLoadError("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "讀取會議失敗");
+      setLoadError(err instanceof Error ? err.message : "讀取會議失敗");
     } finally {
       setLoading(false);
     }
@@ -161,6 +166,8 @@ export default function Meetings() {
   }
 
   async function toggleActionItem(meeting: Meeting, id: string, done: boolean) {
+    if (todoBusy) return;
+    setTodoBusy(id);
     const items = (meeting.action_items as ActionItem[]).map((a) =>
       a.id === id ? { ...a, done } : a,
     );
@@ -169,8 +176,10 @@ export default function Meetings() {
         actionItems: items,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "更新待辦失敗");
+      toast.error(err instanceof Error ? err.message : "更新待辦失敗，請稍後再試");
       return;
+    } finally {
+      setTodoBusy(null);
     }
     setViewing({ ...meeting, action_items: items });
     void load();
@@ -195,6 +204,20 @@ export default function Meetings() {
 
   const doneCount = (m: Meeting) => (m.action_items as ActionItem[]).filter((a) => a.done).length;
 
+  const filtered = useMemo(() => {
+    const now = Date.now();
+    return meetings
+      .filter((m) => {
+        if (when === "all") return true;
+        const t = m.meeting_date ? new Date(m.meeting_date).getTime() : NaN;
+        if (Number.isNaN(t)) return when === "past";
+        return when === "upcoming" ? t >= now : t < now;
+      })
+      .filter((m) => matchesQuery(query, [m.title, m.category, m.content_markdown, ...(m.attendees ?? [])]))
+      .slice()
+      .sort((a, b) => (b.meeting_date ?? "").localeCompare(a.meeting_date ?? ""));
+  }, [meetings, query, when]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -210,27 +233,36 @@ export default function Meetings() {
         }
       />
 
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField id="meeting-search" label="搜尋會議" placeholder="搜尋標題、分類、內容或與會者"
+          value={query} onChange={(v) => { setQuery(v); setVisible(20); }} />
+        {([["all", "全部"], ["upcoming", "即將舉行"], ["past", "已結束"]] as const).map(([id, label]) => (
+          <Button key={id} size="sm" variant={when === id ? "default" : "outline"}
+            className="min-h-11 rounded-lg" aria-pressed={when === id}
+            onClick={() => { setWhen(id); setVisible(20); }}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-24 w-full rounded-2xl" />
           ))}
         </div>
-      ) : meetings.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <Users className="h-7 w-7" />
-            </div>
-            <p className="font-semibold">尚無會議紀錄</p>
-            <p className="text-sm text-muted-foreground">
-              {canModerate ? "點擊「新增會議」建立第一筆紀錄" : "待幹部建立會議紀錄"}
-            </p>
-          </CardContent>
-        </Card>
+      ) : loadError ? null : filtered.length === 0 ? (
+        <EmptyState
+          title={query || when !== "all" ? "沒有符合條件的會議" : "尚無會議紀錄"}
+          hint={query || when !== "all" ? "清除搜尋或切回「全部」看其他會議。" : canModerate ? "按右上角「新增會議」建立第一筆紀錄，可套用例會／設計檢討範本。" : "幹部建立會議紀錄後會顯示在這裡。"}
+          action={query || when !== "all" ? (
+            <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
+              onClick={() => { setQuery(""); setWhen("all"); }}>清除篩選</Button>
+          ) : undefined}
+        />
       ) : (
         <div className="space-y-3">
-          {meetings.map((meeting) => (
+          {filtered.slice(0, visible).map((meeting) => (
             <Card key={meeting.id} className="rounded-2xl">
               <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -238,7 +270,8 @@ export default function Meetings() {
                 </div>
                 <button
                   type="button"
-                  className="min-w-0 flex-1 text-left"
+                  className="min-h-11 min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`查看會議詳情：${meeting.title}`}
                   onClick={() => setViewing(meeting)}
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -255,7 +288,8 @@ export default function Meetings() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="rounded-xl"
+                    className="min-h-11 rounded-xl"
+                    aria-label={`查看詳情：${meeting.title}`}
                     onClick={() => setViewing(meeting)}
                   >
                     查看詳情
@@ -264,9 +298,9 @@ export default function Meetings() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-9 w-9 rounded-xl text-muted-foreground hover:text-destructive"
+                      className="h-11 w-11 rounded-xl text-muted-foreground hover:text-destructive"
                       onClick={() => setDeleting(meeting)}
-                      aria-label="刪除會議"
+                      aria-label={`刪除會議：${meeting.title}`}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -275,6 +309,8 @@ export default function Meetings() {
               </CardContent>
             </Card>
           ))}
+          <ShowMore shown={visible} total={filtered.length} unit="場會議"
+            onMore={() => setVisible((v) => v + 20)} />
         </div>
       )}
 
@@ -331,7 +367,8 @@ export default function Meetings() {
                     >
                       <Checkbox
                         checked={item.done}
-                        disabled={!canModerate}
+                        disabled={!canModerate || todoBusy === item.id}
+                        aria-label={`待辦：${item.text}`}
                         onCheckedChange={(v) =>
                           void toggleActionItem(viewing, item.id, v === true)
                         }

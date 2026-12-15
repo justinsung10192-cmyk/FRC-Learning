@@ -3,7 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#6696ff" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#6696ff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1220" />
+    <!-- API 在 workers.dev 子網域，先建連線省首屏資料等待 -->
+    <link rel="preconnect" href="https://frc-learning-api.justinsung1019-2.workers.dev" crossorigin />
     <meta
       name="description"
       content="FRC Team 7526「Welcome to Team」官方網站 — 高雄中學 × 高雄女中聯隊，2018 年成立、2019 年首度參與 FIRST Robotics Competition。認識我們的組別、賽季成績與贊助資訊；隊員教學與隊務平台需登入使用。"
@@ -26,6 +29,7 @@
     <meta property="og:image" content="https://frc-learning.pages.dev/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="FRC Team 7526 Welcome to Team" />
     <meta name="twitter:image" content="https://frc-learning.pages.dev/og-image.png" />
     <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SportsTeam","name":"FRC Team 7526 Welcome to Team","url":"https://frc-learning.pages.dev/","foundingDate":"2018","location":{"@type":"Place","name":"Kaohsiung, Taiwan"},"sameAs":["https://www.instagram.com/kskgfrc_7526/","https://www.facebook.com/FRC7526","https://www.thebluealliance.com/team/7526"]}

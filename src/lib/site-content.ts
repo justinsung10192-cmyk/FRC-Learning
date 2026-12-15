@@ -4,8 +4,25 @@ import { apiGet } from "./api";
 
 export interface Bi { zh: string; en: string }
 export const bi = (zh: string, en = ""): Bi => ({ zh, en });
-export const pick = (v: Bi | undefined, lang: "zh" | "en"): string =>
-  !v ? "" : lang === "en" ? (v.en || v.zh) : v.zh;
+/** 雙語呈現：任一語言未填（或只有空白）時 fallback 另一語言，避免空標題/空卡片。
+ * 舊資料欄位型別異常時回空字串，不讓官網白畫面。 */
+export const pick = (v: Bi | undefined, lang: "zh" | "en"): string => {
+  if (!v || typeof v !== "object") return "";
+  const zh = typeof v.zh === "string" && v.zh.trim() ? v.zh : "";
+  const en = typeof v.en === "string" && v.en.trim() ? v.en : "";
+  return lang === "en" ? (en || zh) : (zh || en);
+};
+
+/** 呈現用連結防護：只允許站內錨點/路徑與 https、mailto、tel；
+ * CMS 舊資料若含 javascript: 等危險協定，一律改用 fallback。 */
+export const safeHref = (href: unknown, fallback = "#top"): string => {
+  if (typeof href !== "string") return fallback;
+  const h = href.trim();
+  if (!h) return fallback;
+  if (h.startsWith("#") || (h.startsWith("/") && !h.startsWith("//"))) return h;
+  if (/^(https:|mailto:|tel:)/i.test(h)) return h;
+  return fallback;
+};
 
 export interface SiteSectionCfg { id: string; visible: boolean }
 export interface NewsItem { id: string; title: Bi; body: Bi; photoData: string | null; pinned: boolean; date: string }
@@ -680,15 +697,36 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
 export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): SiteContent {
   const base = DEFAULT_SITE_CONTENT;
   if (!c || typeof c !== "object") return base;
+  // 型別防護（僅呈現層）：舊版/異常資料的欄位型別不對時退回預設，
+  // 有效資料原樣保留，不改 CMS 資料結構與種子內容語意。
+  const arr = <T,>(v: unknown, fallback: T[]): T[] => (Array.isArray(v) ? (v as T[]) : fallback);
+  const obj = <T extends object>(v: unknown): Partial<T> =>
+    (v && typeof v === "object" && !Array.isArray(v) ? (v as Partial<T>) : {});
+  const hero = { ...base.hero, ...obj<SiteContent["hero"]>(c.hero) };
   return {
     ...base, ...c,
-    texts: { ...base.texts, ...(c.texts || {}) },
-    nav: c.nav?.length ? c.nav : base.nav,
-    lists: { ...base.lists, ...(c.lists || {}) },
-    hero: { ...base.hero, ...(c.hero || {}) },
-    countdown: { ...base.countdown, ...(c.countdown || {}) },
-    contact: { ...base.contact, ...(c.contact || {}) },
-    seo: { ...base.seo, ...(c.seo || {}) },
+    texts: { ...base.texts, ...obj<Record<string, Bi>>(c.texts) },
+    nav: arr(c.nav, base.nav).length ? arr(c.nav, base.nav) : base.nav,
+    lists: { ...base.lists, ...obj<Record<string, ListItem[]>>(c.lists) },
+    hero: { ...hero, buttons: arr(hero.buttons, base.hero.buttons) },
+    countdown: { ...base.countdown, ...obj<SiteCountdown>(c.countdown) },
+    contact: { ...base.contact, ...obj<SiteContent["contact"]>(c.contact) },
+    seo: { ...base.seo, ...obj<SiteContent["seo"]>(c.seo) },
+    style: { ...base.style, ...obj<SiteStyle>(c.style) },
+    animation: { ...base.animation, ...obj<SiteAnimation>(c.animation) },
+    theme: { ...base.theme, ...obj<SiteContent["theme"]>(c.theme) },
+    sections: arr(c.sections, base.sections),
+    stats: arr(c.stats, base.stats),
+    history: arr(c.history, base.history),
+    groups: arr(c.groups, base.groups),
+    seasons: arr(c.seasons, base.seasons),
+    outreach: arr(c.outreach, base.outreach),
+    sponsors: arr(c.sponsors, base.sponsors),
+    faqs: arr(c.faqs, base.faqs),
+    news: arr(c.news, base.news),
+    photos: arr(c.photos, base.photos),
+    mediaLinks: arr(c.mediaLinks, base.mediaLinks),
+    customSections: arr(c.customSections, base.customSections),
   };
 }
 

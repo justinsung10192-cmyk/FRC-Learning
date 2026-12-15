@@ -2,7 +2,7 @@
 // （Fusion）/ 加工 三張入口卡與各自進度，下方保留程式主線「我的機器人」
 // 累積進度與 5 階段 20 課卡片。程式進度以 robot-code 驗收紀錄為準，
 // 繪圖/加工進度以 /api/tracks/progress 為準。
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
 import { ROBOT_TASKS } from "../../lib/robot-sim";
@@ -11,6 +11,8 @@ import { WPILIB_LESSON_ORDER } from "../../lib/wpilib-export";
 import { useProfile } from "../../context/ProfileContext";
 import { CertificateCard, TrackCertificateCard } from "../../components/certificate-card";
 import { getTrackLessons } from "../../lib/track-courses";
+import { pickContinueLesson, searchLessons } from "../../lib/teaching";
+import { isLessonLocked } from "../../lib/track-model";
 import {
   ACCEPTANCE_LABEL,
   TRACK_META,
@@ -29,6 +31,7 @@ export default function LearnIndex() {
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [trackProgress, setTrackProgress] = useState<TrackProgressRow[]>([]);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     if (!profile) {
@@ -72,6 +75,88 @@ export default function LearnIndex() {
     LESSONS.find((l) => !isPassed(l.id)) ||
     null;
 
+  // 跨三主線「繼續上次」：各主線挑續學候選，優先最近有活動且未通過者。
+  const continueAcross = (() => {
+    type Entry = { href: string; label: string; reason: string; updatedAt: string };
+    const entries: Entry[] = [];
+    const robotPick = pickContinueLesson(
+      LESSONS.map((l) => ({
+        ...l,
+        passed: isPassed(l.id),
+        attempted: Boolean(byLesson[l.id]) && !isPassed(l.id),
+        updatedAt: null as string | null,
+      })),
+    );
+    if (continueLesson) {
+      entries.push({
+        href: `/learn/${continueLesson.id}`,
+        label: `程式主線第 ${continueLesson.number} 課：${continueLesson.title}`,
+        reason: byLesson[continueLesson.id] && !isPassed(continueLesson.id)
+          ? "你上次在這堂課還沒通過，接著挑戰"
+          : (robotPick?.reason ?? "照順序的下一堂課"),
+        updatedAt: "",
+      });
+    }
+    for (const track of ["fusion", "machining"] as TrackId[]) {
+      const lessons = getTrackLessons(track);
+      const passed = passedLessonIds(trackProgress, track);
+      const rows = new Map(
+        trackProgress.filter((r) => r.track === track).map((r) => [r.lessonId, r]),
+      );
+      const pick = pickContinueLesson(
+        lessons.map((l) => ({
+          ...l,
+          passed: passed.has(l.id),
+          attempted: rows.has(l.id) && !passed.has(l.id),
+          updatedAt: rows.get(l.id)?.updatedAt ?? null,
+          locked: isLessonLocked(track, l, lessons, passed),
+        })),
+      );
+      if (pick) {
+        entries.push({
+          href: `/learn/${track}/${pick.lesson.id}`,
+          label: `${TRACK_META[track].label}第 ${pick.lesson.number} 課：${pick.lesson.title}`,
+          reason: pick.reason,
+          updatedAt: pick.lesson.updatedAt ?? "",
+        });
+      }
+    }
+    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  })();
+
+  const searchIndex = useMemo(
+    () => [
+      ...LESSONS.map((l) => ({
+        id: `robot-${l.id}`,
+        key: `robot-${l.id}`,
+        href: `/learn/${l.id}`,
+        trackLabel: "程式主線",
+        number: l.number,
+        title: l.title,
+        summary: l.summary,
+        keywords: `${l.taskIntro} ${l.content.join(" ")} ${l.details.map((d) => `${d.title} ${(d.items || []).join(" ")}`).join(" ")}`,
+        passed: isPassed(l.id),
+      })),
+      ...(["fusion", "machining"] as TrackId[]).flatMap((track) =>
+        getTrackLessons(track).map((l) => ({
+          id: `${track}-${l.id}`,
+          key: `${track}-${l.id}`,
+          href: `/learn/${track}/${l.id}`,
+          trackLabel: TRACK_META[track].label,
+          number: l.number,
+          title: l.title,
+          summary: l.summary,
+          keywords: `${l.task} ${l.content.join(" ")} ${(l.checklist || []).join(" ")}`,
+          passed: passedLessonIds(trackProgress, track).has(l.id),
+        })),
+      ),
+    ],
+    // isPassed 依 byLesson；trackProgress 變動時重建索引即可。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [byLesson, trackProgress],
+  );
+  const searchResults = query.trim() ? searchLessons(searchIndex, query) : [];
+
   const trackCard = (track: TrackId) => {
     const lessons = getTrackLessons(track);
     const completion = trackCompletion(lessons, passedLessonIds(trackProgress, track));
@@ -89,6 +174,28 @@ export default function LearnIndex() {
         <div className="h-2 overflow-hidden rounded-full bg-slate-200">
           <div className="h-full rounded-full bg-green-600" style={{ width: `${completion.pct}%` }} />
         </div>
+        {(() => {
+          const passed = passedLessonIds(trackProgress, track);
+          const rows = new Map(
+            trackProgress.filter((r) => r.track === track).map((r) => [r.lessonId, r]),
+          );
+          const pick = pickContinueLesson(
+            lessons.map((l) => ({
+              ...l,
+              passed: passed.has(l.id),
+              attempted: rows.has(l.id) && !passed.has(l.id),
+              updatedAt: rows.get(l.id)?.updatedAt ?? null,
+              locked: isLessonLocked(track, l, lessons, passed),
+            })),
+          );
+          return pick ? (
+            <p className="text-sm text-muted-foreground">
+              下一步建議：第 {pick.lesson.number} 課「{pick.lesson.title}」（{pick.reason}）
+            </p>
+          ) : (
+            <p className="text-sm font-medium text-green-700">本主線全部完成 🎉</p>
+          );
+        })()}
         <Link
           to={`/learn/${track}`}
           className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
@@ -159,6 +266,68 @@ export default function LearnIndex() {
         </p>
       </div>
 
+      {continueAcross.length > 0 && (
+        <section className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50 p-4">
+          <h2 className="text-lg font-bold">▶ 繼續上次</h2>
+          <div className="grid gap-2 md:grid-cols-3">
+            {continueAcross.map((entry) => (
+              <Link
+                key={entry.href}
+                to={entry.href}
+                className="block min-h-11 rounded-xl border bg-white p-3 text-sm"
+              >
+                <span className="font-medium">{entry.label} →</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">{entry.reason}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-2">
+        <label className="block text-sm font-medium">
+          搜尋三主線課程（標題、摘要、內容關鍵字；多個詞用空白分隔）
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="例如：PID、草圖約束、攻牙、陀螺儀"
+            className="mt-1 min-h-11 w-full rounded-xl border px-3 py-2 text-base font-normal"
+          />
+        </label>
+        {query.trim() && (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              找到 {searchResults.length} 堂課
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="ml-2 min-h-11 text-blue-600 underline"
+              >
+                清除搜尋
+              </button>
+            </p>
+            {searchResults.length === 0 && (
+              <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+                沒有符合「{query}」的課程。換個關鍵字試試（例如工具名、機構名），或清除搜尋看完整課表。
+              </p>
+            )}
+            <div className="grid gap-3 md:grid-cols-2">
+              {searchResults.map(({ lesson }) => (
+                <Link key={lesson.key} to={lesson.href} className="block rounded-2xl border p-4">
+                  <p className="text-xs text-muted-foreground">
+                    {lesson.trackLabel}・第 {lesson.number} 課
+                    {lesson.passed ? "・已通過 ✓" : ""}
+                  </p>
+                  <p className="font-bold">{lesson.title}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{lesson.summary}</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
       <section className="grid gap-4 md:grid-cols-3" aria-label="三主線入口">
         <article className="space-y-2 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">🤖 程式主線（實戰主線）</h2>
@@ -172,6 +341,13 @@ export default function LearnIndex() {
           <div className="h-2 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
           </div>
+          {continueLesson ? (
+            <p className="text-sm text-muted-foreground">
+              下一步建議：第 {continueLesson.number} 課「{continueLesson.title}」
+            </p>
+          ) : (
+            <p className="text-sm font-medium text-green-700">程式主線全部完成 🎉</p>
+          )}
           <a
             href="#programming-track"
             className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
@@ -183,6 +359,7 @@ export default function LearnIndex() {
         {trackCard("machining")}
       </section>
 
+      {!query.trim() && (<>
       <div id="programming-track">
         <h2 className="text-xl font-bold">程式主線：組裝你的機器人</h2>
         <p className="text-sm text-muted-foreground">
@@ -352,6 +529,7 @@ export default function LearnIndex() {
 
       {trackDetailSection("fusion")}
       {trackDetailSection("machining")}
+      </>)}
     </div>
   );
 }

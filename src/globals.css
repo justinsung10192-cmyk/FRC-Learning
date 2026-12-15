@@ -97,10 +97,24 @@
 
   html {
     scroll-behavior: smooth;
+    /* 錨點跳轉時避開 sticky header（官網導覽列高約 64px） */
+    scroll-padding-top: 5rem;
   }
 
   body {
     @apply bg-background text-foreground;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 鍵盤操作焦點全站可見（滑鼠點擊不顯示，避免干擾） */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.28);
   }
 }
 
@@ -182,6 +196,7 @@
 .official-timeline-node { transition: background-color .35s ease, transform .35s ease, box-shadow .35s ease; }
 .official-timeline-node.is-lit { background: #2563eb; transform: scale(1.25); box-shadow: 0 0 0 5px rgb(37 99 235 / .18), 0 0 14px rgb(56 189 248 / .8); }
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
   .official-orb,.official-orb-slow,.official-float,.official-hero-grid,.official-gradient-text,
   .official-gradient-text-ink,.official-marquee,.official-gradient-border,.official-glow::after { animation: none; }
   .official-hero-in { opacity: 1; animation: none; }

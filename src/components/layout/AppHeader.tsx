@@ -65,8 +65,9 @@ export function AppHeader() {
         <Button
           variant="ghost"
           size="icon"
+          className="h-11 w-11"
           onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          aria-label="切換深淺色模式"
+          aria-label={resolvedTheme === "dark" ? "切換為淺色模式" : "切換為深色模式"}
         >
           {resolvedTheme === "dark" ? (
             <Sun className="h-5 w-5" />
@@ -78,8 +79,9 @@ export function AppHeader() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="flex items-center gap-2 rounded-full outline-none ring-ring focus-visible:ring-2"
-              aria-label="開啟使用者選單"
+              type="button"
+              className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full outline-none ring-ring focus-visible:ring-2"
+              aria-label={`開啟使用者選單（${displayName}）`}
             >
               <Avatar className="h-9 w-9 border">
                 <AvatarImage src={profile?.avatar_url ?? undefined} />
@@ -158,6 +160,7 @@ export function AppHeader() {
               <Input
                 id="admin-code"
                 autoFocus
+                autoComplete="off"
                 placeholder="請輸入授權代碼"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}

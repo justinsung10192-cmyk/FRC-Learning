@@ -48,8 +48,12 @@ export function SimShell({
       </div>
       {children}
       {passed && (
-        <p className="rounded-xl border border-green-300 bg-green-50 p-3 text-sm font-medium text-green-800 dark:bg-green-950 dark:text-green-200">
-          ✓ 任務達成，進度已記錄。可以繼續練習（不會重複記錄），或前往下一課。
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-green-300 bg-green-50 p-3 text-sm font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+        >
+          ✓ 任務達成，進度已記錄。下一步：可以繼續練習（不會重複記錄），或捲到頁面下方前往下一課。
         </p>
       )}
     </section>
@@ -64,8 +68,14 @@ export function SimFeedback({ kind, text }: { kind: "ok" | "warn" | "error" | "i
     error: "border-red-300 bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200",
     info: "border-slate-300 bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-200",
   } as const;
+  const icon = { ok: "✓ ", warn: "⚠ ", error: "✗ ", info: "ℹ " }[kind];
   return (
-    <p role="status" className={`rounded-xl border p-3 text-sm ${styles[kind]}`}>
+    <p
+      role="status"
+      aria-live="polite"
+      className={`rounded-xl border p-3 text-sm ${styles[kind]}`}
+    >
+      <span aria-hidden className="font-bold">{icon}</span>
       {text}
     </p>
   );
@@ -77,7 +87,7 @@ export const simSecondaryButtonClass =
   "min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50";
 export const simInputClass =
   "min-h-11 w-full rounded-lg border px-3 py-2 text-base sm:w-48";
-export const simRangeClass = "h-11 w-full accent-blue-600";
+export const simRangeClass = "h-11 w-full touch-pan-y accent-blue-600";
 
 export function pickRandom<T>(items: readonly T[]): T {
   return items[Math.floor(Math.random() * items.length)];

@@ -445,3 +445,117 @@ export function latestSignoffFor(
     String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")),
   )[mine.length - 1];
 }
+
+// ---------- 簽核提交前檢查 / 測驗差距（2026-12-15 教學體驗） ----------
+
+export interface SignoffReadinessItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  /** 未達成時告訴學員補什麼 */
+  fix: string;
+}
+
+export interface SignoffReadiness {
+  items: SignoffReadinessItem[];
+  canSubmit: boolean;
+}
+
+/**
+ * 簽核提交前檢查（純邏輯）：說明或附件至少一項、連結須 https、
+ * 本課檢查清單勾完（有清單時）、學員自我確認三項。
+ * 自我確認由表單勾選傳入，未勾完不能送出，避免幹部收到無法判讀的提交。
+ */
+export function signoffReadiness(input: {
+  content: string;
+  hasFile: boolean;
+  link: string;
+  checklistTotal: number;
+  checklistChecked: number;
+  selfChecks: { taskMatched: boolean; resultDescribed: boolean; attachmentOpenable: boolean };
+}): SignoffReadiness {
+  const link = input.link.trim();
+  const items: SignoffReadinessItem[] = [
+    {
+      id: "content-or-attachment",
+      label: "有提交說明或附件（至少一項）",
+      ok: input.content.trim().length > 0 || input.hasFile || link.length > 0,
+      fix: "寫一句做了什麼，或附上照片/截圖/檔案連結，幹部才有東西可看。",
+    },
+    {
+      id: "link-https",
+      label: "檔案連結是 https 且能開啟",
+      ok: link.length === 0 || /^https:\/\//i.test(link),
+      fix: "連結必須 https 開頭；貼上前先自己開一次確認權限不是私人。",
+    },
+    {
+      id: "checklist",
+      label:
+        input.checklistTotal > 0
+          ? `本課檢查清單已勾完（${input.checklistChecked}/${input.checklistTotal}）`
+          : "本課無檢查清單",
+      ok: input.checklistTotal === 0 || input.checklistChecked >= input.checklistTotal,
+      fix: "回上方「完成檢查清單」逐項確認並勾選，沒做到的先補做再提交。",
+    },
+    {
+      id: "self-task",
+      label: "我已對照本課任務，提交的是這堂課的成果",
+      ok: input.selfChecks.taskMatched,
+      fix: "勾選確認提交內容對應本課任務，不要交錯課。",
+    },
+    {
+      id: "self-result",
+      label: "說明裡有結果/量測值（不只是「做完了」）",
+      ok: input.selfChecks.resultDescribed,
+      fix: "在說明補上量測數字或結果（例如孔距 60.1mm、干涉檢查通過），幹部不用猜。",
+    },
+    {
+      id: "self-attachment",
+      label: "附件/連結我自己開得起來（無附件也勾）",
+      ok: input.selfChecks.attachmentOpenable,
+      fix: "先自己點開附件或連結確認看得到，再勾選。",
+    },
+  ];
+  return { items, canSubmit: items.every((i) => i.ok) };
+}
+
+/** 測驗未通過時還差幾題：全對課差錯的題數；80% 課差到門檻的題數。 */
+export function quizGap(
+  result: QuizResult,
+  options: { requireAll?: boolean; passPct?: number } = {},
+): { neededMore: number; message: string } {
+  if (result.passed || result.total === 0) {
+    return { neededMore: 0, message: "測驗已通過。" };
+  }
+  const target = options.requireAll
+    ? result.total
+    : Math.ceil(((options.passPct ?? 80) / 100) * result.total);
+  const neededMore = Math.max(0, target - result.correct);
+  return {
+    neededMore,
+    message: options.requireAll
+      ? `本課必須全對：還差 ${neededMore} 題。看下方解析、修正觀念後再答一次（安全課不打折）。`
+      : `還差 ${neededMore} 題達 80% 門檻（需答對 ${target}/${result.total}）。先看答錯題的解析再重答。`,
+  };
+}
+
+/** 幾何驗證失敗的下一步：依未通過項名稱給修正方向。 */
+export function geometryNextSteps(failedCheckNames: string[]): string[] {
+  const steps: string[] = [];
+  for (const name of failedCheckNames) {
+    if (/包絡|尺寸|bbox/i.test(name)) {
+      steps.push(
+        "包絡尺寸不合：回 Fusion 量三邊尺寸，對照規格檢查草圖尺寸與拉伸長度；匯出單位確認是 mm（不是 cm/inch）。",
+      );
+    } else if (/體積|volume/i.test(name)) {
+      steps.push(
+        "體積差太多：尺寸對但體積不對，通常是少了孔/切除、或多了實體。對照任務圖檢查每個特徵都在，且沒有把本體畫成實心。",
+      );
+    } else if (/面|三角|triangle|解析|parse/i.test(name)) {
+      steps.push("檔案解析有問題：重新從 Fusion 匯出 STL（binary 或 ascii 皆可），確認匯出的是本體而不是整個組裝。");
+    } else {
+      steps.push(`「${name}」未通過：看上方該項的實際值與規格差多少，修正後重新匯出上傳。`);
+    }
+  }
+  return [...new Set(steps)];
+}

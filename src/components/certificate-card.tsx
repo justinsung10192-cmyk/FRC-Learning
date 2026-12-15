@@ -218,7 +218,7 @@ export function CertificateCard() {
               style={{ width: `${Math.round((data.completedLessons / data.totalLessons) * 100)}%` }}
             />
           </div>
-          <Link to="/learn" className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+          <Link to="/learn" className="inline-block min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
             繼續學習 →
           </Link>
         </>
@@ -237,10 +237,10 @@ export function CertificateCard() {
             aria-label={`${data.name} 的 FRC 7526 課程完成證書`}
           />
           <div className="flex flex-wrap gap-2">
-            <button onClick={download} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            <button onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
               下載 PNG
             </button>
-            <button onClick={share} className="rounded-xl border px-4 py-2 text-sm font-medium">
+            <button onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
               分享證書
             </button>
           </div>

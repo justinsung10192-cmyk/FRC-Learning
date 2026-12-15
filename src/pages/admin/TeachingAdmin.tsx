@@ -8,6 +8,8 @@ import { useProfile } from "../../context/ProfileContext";
 import { AuditLogAdmin, BadgesAdmin, DataExportAdmin, SeasonCalendarAdmin } from "./AdminExtras";
 import { SignoffReviewAdmin, TracksOverviewAdmin } from "./TracksAdmin";
 import { PERMISSION_MATRIX, PERMISSION_NOTES } from "../../lib/permission-matrix";
+import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { formatDate } from "@/lib/format";
 
 function uid(): string {
   return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
@@ -87,6 +89,12 @@ export default function TeachingAdmin() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [roleError, setRoleError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [memberQuery, setMemberQuery] = useState("");
+  const [gradingQuery, setGradingQuery] = useState("");
+  const [gradingFilter, setGradingFilter] = useState<"all" | "ungraded" | "graded">("ungraded");
+  const [visibleGrading, setVisibleGrading] = useState(20);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // 出作業表單
   const [title, setTitle] = useState("");
@@ -105,6 +113,7 @@ export default function TeachingAdmin() {
   const [maxRpm, setMaxRpm] = useState("5000");
 
   const load = async () => {
+    setLoading(true);
     try {
       const [p, pr, a, s, st] = await Promise.all([
         apiGet("/api/profiles"),
@@ -131,8 +140,11 @@ export default function TeachingAdmin() {
       setWheel(stMap.wheelDiameterMeters != null ? String(stMap.wheelDiameterMeters) : "0.1524");
       setGear(stMap.gearRatio != null ? String(stMap.gearRatio) : "8.45");
       setMaxRpm(stMap.maxRpm != null ? String(stMap.maxRpm) : "5000");
+      setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "讀取管理資料失敗。");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -142,10 +154,10 @@ export default function TeachingAdmin() {
 
   if (!canModerate) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4 p-4">
-        <h1 className="text-2xl font-bold">教學管理</h1>
-        <p className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm">
-          只有管理員或幹部可以進入教學管理。
+      <div className="space-y-4">
+        <PageHeader title="教學管理" />
+        <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
+          只有管理員或幹部可以進入教學管理。一般學員請從三主線入口繼續課程。
         </p>
       </div>
     );
@@ -162,8 +174,18 @@ export default function TeachingAdmin() {
     return stats;
   };
   const stats = statsByProfile();
+  const visibleProfiles = profiles.filter((p) =>
+    matchesQuery(memberQuery, [p.name, isAdmin ? p.email : null]));
+  const visibleSubmissions = submissions.filter((s) => {
+    if (gradingFilter === "ungraded" && s.score != null) return false;
+    if (gradingFilter === "graded" && s.score == null) return false;
+    const a = assignments.find((x) => x.id === s.assignment_id);
+    const p = profiles.find((x) => x.id === s.profile_id);
+    return matchesQuery(gradingQuery, [p?.name, a?.title]);
+  });
 
   const createAssignment = async () => {
+    if (busyKey) return;
     if (!title.trim()) {
       setNotice("請填寫作業標題。");
       return;
@@ -172,6 +194,7 @@ export default function TeachingAdmin() {
       setNotice("請先建立帳號。");
       return;
     }
+    setBusyKey("create-assignment");
     try {
       await apiPost("/api/assignments", {
         id: uid(),
@@ -189,26 +212,34 @@ export default function TeachingAdmin() {
       await load();
     } catch (err) {
       setNotice("建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const grade = async (id: string) => {
+    if (busyKey) return;
     const g = grades[id] || { score: "", comment: "" };
     const score = Number(g.score);
     if (Number.isNaN(score) || score < 0 || score > 100) {
       setNotice("分數必須在 0 到 100 之間。");
       return;
     }
+    setBusyKey(`grade-${id}`);
     try {
       await apiPost(`/api/submissions/${id}/grade`, { score, comment: g.comment });
       setNotice("已儲存批改。");
       await load();
     } catch (err) {
       setNotice("批改失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const changeRole = async (target: ProfileRow, newRole: string) => {
+    if (busyKey) return;
+    setBusyKey(`role-${target.id}`);
     setRoleError("");
     try {
       await apiPost(`/api/profiles/${target.id}/role`, { role: newRole });
@@ -217,10 +248,19 @@ export default function TeachingAdmin() {
     } catch (err) {
       // 後端對最後一位管理者降級會回錯誤訊息，直接顯示。
       setRoleError("指派角色失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const saveSettings = async () => {
+    if (busyKey) return;
+    const nums = [Number(wheel), Number(gear), Number(maxRpm)];
+    if (!wpilib.trim() || !java.trim() || nums.some((n) => !Number.isFinite(n) || n <= 0)) {
+      setNotice("環境設定有誤：版本不可空白，輪徑／齒比／最高轉速必須是大於 0 的數字。");
+      return;
+    }
+    setBusyKey("settings");
     try {
       await apiPost("/api/settings", {
         wpilibVersion: wpilib.trim(),
@@ -233,29 +273,36 @@ export default function TeachingAdmin() {
       await load();
     } catch (err) {
       setNotice("儲存設定失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setBusyKey(null);
     }
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4">
-      <div>
-        <h1 className="text-2xl font-bold">教學管理</h1>
-        <p className="text-sm text-muted-foreground">
-          管理員與幹部可出作業、批改繳交、看全班進度與簽核；
-          {isAdmin ? "賽季日曆、帳號角色與環境設定亦在此管理。" : "賽季日曆、帳號管理與環境設定限管理員。"}
-        </p>
-      </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
+    <div className="space-y-6">
+      <PageHeader
+        title="教學管理"
+        description={`管理員與幹部可出作業、批改繳交、看全班進度與簽核；${isAdmin ? "賽季日曆、帳號角色與環境設定亦在此管理。" : "賽季日曆、帳號管理與環境設定限管理員。"}`}
+      />
+      {error && <LoadError message={error} onRetry={() => void load()} />}
+      {notice && <p role="status" className="rounded-xl border p-3 text-sm">{notice}</p>}
+      {loading && profiles.length === 0 && !error && (
+        <p className="text-sm text-muted-foreground" aria-label="管理資料載入中">管理資料載入中…</p>
+      )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="教學管理分頁">
         {visibleTabs.map((t) => (
           <button
             key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`rounded-xl px-4 py-2 text-sm ${tab === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}
+            className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tab === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}
           >
             {t.label}
+            {t.id === "grading" && submissions.some((x) => x.score == null)
+              ? `（待批 ${submissions.filter((x) => x.score == null).length}）` : ""}
           </button>
         ))}
       </div>
@@ -266,27 +313,29 @@ export default function TeachingAdmin() {
           <p className="text-sm text-muted-foreground">
             帳號 {profiles.length} 人 · 作業 {assignments.length} 份 · 繳交 {submissions.length} 件 · 課程 {LESSONS.length} 堂
           </p>
+          <SearchField id="teach-member-search" label="搜尋學員" placeholder={isAdmin ? "搜尋姓名或 Email" : "搜尋姓名"}
+            value={memberQuery} onChange={setMemberQuery} />
           <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr>
-                <th className="border px-2 py-1 text-left">姓名</th>
-                {isAdmin && <th className="border px-2 py-1 text-left">Email</th>}
-                <th className="border px-2 py-1 text-left">角色</th>
-                <th className="border px-2 py-1 text-left">完成課程</th>
-                <th className="border px-2 py-1 text-left">測驗平均</th>
-                <th className="border px-2 py-1 text-left">判題 AC</th>
+                <th scope="col" className="border px-2 py-2 text-left">姓名</th>
+                {isAdmin && <th scope="col" className="border px-2 py-2 text-left">Email</th>}
+                <th scope="col" className="border px-2 py-2 text-left">角色</th>
+                <th scope="col" className="border px-2 py-2 text-left">完成課程</th>
+                <th scope="col" className="border px-2 py-2 text-left">測驗平均</th>
+                <th scope="col" className="border px-2 py-2 text-left">判題 AC</th>
               </tr>
             </thead>
             <tbody>
-              {profiles.length === 0 && (
+              {visibleProfiles.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="border px-2 py-1">
-                    尚無帳號資料。
+                  <td colSpan={6} className="border px-2 py-3">
+                    {memberQuery ? "沒有符合搜尋的學員，清除搜尋可看全部。" : "尚無帳號資料。"}
                   </td>
                 </tr>
               )}
-              {profiles.map((p) => {
+              {visibleProfiles.map((p) => {
                 const s = stats[p.id] || { done: 0, scores: [] };
                 const avg = s.scores.length ? Math.round(s.scores.reduce((a, b) => a + b, 0) / s.scores.length) : null;
                 return (
@@ -341,12 +390,14 @@ export default function TeachingAdmin() {
             截止日期
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
-          <button onClick={createAssignment} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            建立作業
+          <button type="button" onClick={createAssignment} disabled={busyKey === "create-assignment" || !title.trim()}
+            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {busyKey === "create-assignment" ? "建立中…" : "建立作業"}
           </button>
+          {!title.trim() && <p className="text-xs text-muted-foreground">填寫作業標題後即可建立。</p>}
           <h3 className="pt-2 text-base font-bold">已建立的作業</h3>
           {assignments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">尚未建立作業。</p>
+            <EmptyState title="尚未建立作業" hint="在上方填標題與說明後按「建立作業」，學員就能在作業中心繳交。" />
           ) : (
             assignments.map((a) => (
               <p key={a.id} className="text-sm">
@@ -360,10 +411,29 @@ export default function TeachingAdmin() {
       {tab === "grading" && (
         <section className="space-y-3 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">批改繳交</h2>
-          {submissions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">目前沒有繳交。</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchField id="grading-search" label="搜尋繳交" placeholder="搜尋學員或作業標題"
+              value={gradingQuery} onChange={(v) => { setGradingQuery(v); setVisibleGrading(20); }} />
+            {([["ungraded", "待批改"], ["graded", "已批改"], ["all", "全部"]] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={gradingFilter === id}
+                onClick={() => { setGradingFilter(id); setVisibleGrading(20); }}
+                className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${gradingFilter === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {visibleSubmissions.length === 0 ? (
+            <EmptyState
+              title={gradingQuery || gradingFilter !== "all" ? "沒有符合條件的繳交" : "目前沒有繳交"}
+              hint={gradingFilter === "ungraded" && !gradingQuery ? "待批改都處理完了，切到「已批改」可回顧分數與評語。" : "學員繳交後會出現在這裡，預設先顯示待批改。"}
+              action={gradingQuery ? (
+                <button type="button" onClick={() => setGradingQuery("")}
+                  className="mt-2 min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">清除搜尋</button>
+              ) : undefined}
+            />
           ) : (
-            submissions.map((s) => {
+            <>
+            {visibleSubmissions.slice(0, visibleGrading).map((s) => {
               const a = assignments.find((x) => x.id === s.assignment_id);
               const p = profiles.find((x) => x.id === s.profile_id);
               const g = grades[s.id] || { score: s.score != null ? String(s.score) : "", comment: s.comment || "" };
@@ -371,7 +441,8 @@ export default function TeachingAdmin() {
                 <div key={s.id} className="space-y-2 rounded-2xl border p-4">
                   <h3 className="font-bold">{a ? a.title : s.assignment_id}</h3>
                   <p className="text-sm text-muted-foreground">
-                    繳交者：{p ? p.name : s.profile_id}　時間：{s.created_at}
+                    繳交者：{p ? p.name : s.profile_id}　時間：{formatDate(s.created_at, true)}
+                    {s.score != null ? `　已批改：${s.score} 分` : "　待批改"}
                   </p>
                   <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3 text-sm">{s.content}</pre>
                   <label className="block text-sm font-medium">
@@ -397,13 +468,18 @@ export default function TeachingAdmin() {
                   {s.profile_id === profile?.id ? (
                     <p className="text-sm text-muted-foreground">這是你的繳交，請由其他幹部或管理員批改。</p>
                   ) : (
-                    <button onClick={() => grade(s.id)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-                      儲存批改
+                    <button type="button" onClick={() => grade(s.id)} disabled={busyKey === `grade-${s.id}`}
+                      aria-label={`儲存批改：${p ? p.name : s.profile_id}`}
+                      className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      {busyKey === `grade-${s.id}` ? "儲存中…" : "儲存批改"}
                     </button>
                   )}
                 </div>
               );
-            })
+            })}
+            <ShowMore shown={visibleGrading} total={visibleSubmissions.length} unit="件繳交"
+              onMore={() => setVisibleGrading((v) => v + 20)} />
+            </>
           )}
         </section>
       )}
@@ -412,19 +488,24 @@ export default function TeachingAdmin() {
         <section className="space-y-3 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">帳號管理</h2>
           <p className="text-sm text-muted-foreground">角色由管理者指派：學員建立帳號時不能自選角色。第一個帳號為初始管理者。</p>
-          {roleError && <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-700">{roleError}</p>}
+          {roleError && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950">{roleError}</p>}
+          <SearchField id="teach-acct-search" label="搜尋帳號" placeholder="搜尋姓名或 Email"
+            value={memberQuery} onChange={setMemberQuery} />
           <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr>
-                <th className="border px-2 py-1 text-left">姓名</th>
-                <th className="border px-2 py-1 text-left">Email</th>
-                <th className="border px-2 py-1 text-left">角色</th>
-                <th className="border px-2 py-1 text-left">操作</th>
+                <th scope="col" className="border px-2 py-2 text-left">姓名</th>
+                <th scope="col" className="border px-2 py-2 text-left">Email</th>
+                <th scope="col" className="border px-2 py-2 text-left">角色</th>
+                <th scope="col" className="border px-2 py-2 text-left">操作</th>
               </tr>
             </thead>
             <tbody>
-              {profiles.map((p) => (
+              {visibleProfiles.length === 0 && (
+                <tr><td colSpan={4} className="border px-2 py-3">沒有符合搜尋的帳號，清除搜尋可看全部。</td></tr>
+              )}
+              {visibleProfiles.map((p) => (
                 <tr key={p.id}>
                   <td className="border px-2 py-1">{p.name}</td>
                   <td className="border px-2 py-1">{p.email}</td>
@@ -433,8 +514,11 @@ export default function TeachingAdmin() {
                     {p.id === profile?.id ? (
                       "（你自己）"
                     ) : (
-                      <button onClick={() => changeRole(p, p.role === "admin" ? "student" : "admin")} className="rounded-lg border px-3 py-1 text-sm">
-                        改為{p.role === "admin" ? "學員" : "管理者"}
+                      <button type="button" disabled={busyKey === `role-${p.id}`}
+                        aria-label={`將 ${p.name} 改為${p.role === "admin" ? "學員" : "管理者"}`}
+                        onClick={() => changeRole(p, p.role === "admin" ? "student" : "admin")}
+                        className="min-h-11 rounded-lg border px-3 py-1 text-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {busyKey === `role-${p.id}` ? "處理中…" : `改為${p.role === "admin" ? "學員" : "管理者"}`}
                       </button>
                     )}
                   </td>
@@ -470,8 +554,9 @@ export default function TeachingAdmin() {
             飛輪最高轉速（RPM）
             <input type="number" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
-          <button onClick={saveSettings} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            儲存環境設定
+          <button type="button" onClick={saveSettings} disabled={busyKey === "settings"}
+            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {busyKey === "settings" ? "儲存中…" : "儲存環境設定"}
           </button>
           <p className="text-sm text-muted-foreground">目前設定：WPILib {settings.wpilibVersion || "—"} · Java {settings.javaVersion || "—"} · 輪徑 {settings.wheelDiameterMeters || "—"} m · 齒比 {settings.gearRatio || "—"} · 最高轉速 {settings.maxRpm || "—"} RPM</p>
         </section>
@@ -648,12 +733,8 @@ function RobotCourseAdmin() {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="搜尋學員姓名"
-          className="rounded-lg border px-3 py-2 text-sm"
-        />
+        <SearchField id="robot-search" label="搜尋學員" placeholder="搜尋學員姓名"
+          value={search} onChange={setSearch} />
         <label className="text-sm">
           排序
           <select
@@ -668,15 +749,18 @@ function RobotCourseAdmin() {
           </select>
         </label>
         <button
+          type="button"
+          aria-label={`目前${sortAsc ? "升冪" : "降冪"}，切換排序方向`}
           onClick={() => setSortAsc((v) => !v)}
-          className="rounded-xl border px-3 py-2 text-sm"
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {sortAsc ? "升冪 ↑" : "降冪 ↓"}
         </button>
         <button
+          type="button"
           onClick={exportCsv}
           disabled={visibleStudents.length === 0}
-          className="rounded-xl border px-3 py-2 text-sm disabled:opacity-50"
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           匯出 CSV（全班進度）
         </button>
@@ -685,17 +769,17 @@ function RobotCourseAdmin() {
         </span>
       </div>
       {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">載入失敗：{error}。請重新整理頁面再試。</p>}
       {!loading && !error && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr>
-                <th className="border px-2 py-1 text-left">學員</th>
-                <th className="border px-2 py-1 text-left">完成課數</th>
-                <th className="border px-2 py-1 text-left">目前課程</th>
-                <th className="border px-2 py-1 text-left">最後活動</th>
-                <th className="border px-2 py-1 text-left">OJ AC</th>
+                <th scope="col" className="border px-2 py-2 text-left">學員</th>
+                <th scope="col" className="border px-2 py-2 text-left">完成課數</th>
+                <th scope="col" className="border px-2 py-2 text-left">目前課程</th>
+                <th scope="col" className="border px-2 py-2 text-left">最後活動</th>
+                <th scope="col" className="border px-2 py-2 text-left">OJ AC</th>
               </tr>
             </thead>
             <tbody>
@@ -710,8 +794,10 @@ function RobotCourseAdmin() {
                 <tr key={s.profileId} className={selected?.profileId === s.profileId ? "bg-blue-50" : ""}>
                   <td className="border px-2 py-1">
                     <button
+                      type="button"
+                      aria-label={`查看 ${s.name} 的逐課明細`}
                       onClick={() => openStudent(s)}
-                      className="font-medium text-blue-600 underline"
+                      className="min-h-11 rounded-lg font-medium text-blue-600 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {s.name}
                     </button>
@@ -775,24 +861,24 @@ function RobotCourseAdmin() {
                 setDetail(null);
                 setViewingCode(null);
               }}
-              className="rounded-xl border px-3 py-1 text-sm"
+              className="min-h-11 rounded-xl border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               關閉明細
             </button>
           </div>
           {detailLoading && <p className="text-sm text-muted-foreground">明細載入中…</p>}
-          {detailError && <p className="text-sm text-red-600">{detailError}</p>}
+          {detailError && <p role="alert" className="text-sm text-red-600">明細載入失敗：{detailError}。請再點一次學員姓名重試。</p>}
           {detail && (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse text-sm">
                 <thead>
                   <tr>
-                    <th className="border px-2 py-1 text-left">課程</th>
-                    <th className="border px-2 py-1 text-left">狀態</th>
-                    <th className="border px-2 py-1 text-left">嘗試次數</th>
-                    <th className="border px-2 py-1 text-left">表現</th>
-                    <th className="border px-2 py-1 text-left">最後送出</th>
-                    <th className="border px-2 py-1 text-left">程式碼</th>
+                    <th scope="col" className="border px-2 py-2 text-left">課程</th>
+                    <th scope="col" className="border px-2 py-2 text-left">狀態</th>
+                    <th scope="col" className="border px-2 py-2 text-left">嘗試次數</th>
+                    <th scope="col" className="border px-2 py-2 text-left">表現</th>
+                    <th scope="col" className="border px-2 py-2 text-left">最後送出</th>
+                    <th scope="col" className="border px-2 py-2 text-left">程式碼</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -818,8 +904,10 @@ function RobotCourseAdmin() {
                       <td className="border px-2 py-1">
                         {row.code || row.passedCode ? (
                           <button
+                            type="button"
+                            aria-label={`檢視程式碼：${lessonLabel(row.lessonId)}`}
                             onClick={() => setViewingCode(row)}
-                            className="rounded-lg border px-3 py-1 text-sm"
+                            className="min-h-11 rounded-lg border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             檢視程式碼
                           </button>
@@ -882,12 +970,12 @@ function PermissionsOverview() {
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <thead>
                 <tr>
-                  <th className="border px-2 py-1 text-left">功能</th>
-                  <th className="border px-2 py-1 text-left">未登入</th>
-                  <th className="border px-2 py-1 text-left">一般學員</th>
-                  <th className="border px-2 py-1 text-left">幹部</th>
-                  <th className="border px-2 py-1 text-left">管理員</th>
-                  <th className="border px-2 py-1 text-left">說明</th>
+                  <th scope="col" className="border px-2 py-2 text-left">功能</th>
+                  <th scope="col" className="border px-2 py-2 text-left">未登入</th>
+                  <th scope="col" className="border px-2 py-2 text-left">一般學員</th>
+                  <th scope="col" className="border px-2 py-2 text-left">幹部</th>
+                  <th scope="col" className="border px-2 py-2 text-left">管理員</th>
+                  <th scope="col" className="border px-2 py-2 text-left">說明</th>
                 </tr>
               </thead>
               <tbody>

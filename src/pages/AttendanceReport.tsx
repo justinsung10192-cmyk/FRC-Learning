@@ -1,11 +1,13 @@
 // 出席率報表（2026-12-14）：管理員/幹部限定（後端 requireModerator 把關，
 // 前端 canModerate 先擋一般學員）。個人出席率、全隊趨勢（週/月）、
 // 期間篩選、匯出 CSV。定義與後端一致並在介面註明。
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useProfile } from "@/context/ProfileContext";
 import {
   attendanceCsv, fetchAttendanceReport, type AttendanceReport as Report,
 } from "@/lib/features-api";
+import { EmptyState, LoadError, PageHeader, SearchField, matchesQuery } from "@/components/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
 
 function taipeiToday(offsetDays = 0): string {
   return new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400000)
@@ -20,8 +22,12 @@ export default function AttendanceReport() {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"rate" | "name" | "days">("rate");
+  const rangeError = !from || !to ? "請選擇起始日與結束日。" : from > to ? "起始日不能晚於結束日，請調整日期後再查詢。" : "";
 
   const load = useCallback(async () => {
+    if (!from || !to || from > to) return;
     setLoading(true);
     setError("");
     try {
@@ -41,10 +47,10 @@ export default function AttendanceReport() {
 
   if (!canModerate) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4 p-4">
-        <h1 className="text-2xl font-bold">出席率報表</h1>
-        <p className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm">
-          只有管理者或幹部可以查看出席率報表。
+      <div className="space-y-4">
+        <PageHeader title="📊 出席率報表" />
+        <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm dark:bg-red-950">
+          只有管理者或幹部可以查看出席率報表。如需查看自己的簽到紀錄，請到「簽到」頁。
         </p>
       </div>
     );
@@ -62,48 +68,75 @@ export default function AttendanceReport() {
   };
 
   const maxRate = Math.max(1, ...(report?.trend.map((t) => t.teamRate || 0) || [0]));
+  const members = useMemo(() => (report?.members ?? [])
+    .filter((m) => matchesQuery(query, [m.name]))
+    .slice()
+    .sort((a, b) => sort === "name"
+      ? a.name.localeCompare(b.name, "zh-Hant")
+      : sort === "days"
+        ? b.attendedDays - a.attendedDays || a.name.localeCompare(b.name, "zh-Hant")
+        : (b.rate ?? -1) - (a.rate ?? -1) || a.name.localeCompare(b.name, "zh-Hant")),
+  [report, query, sort]);
+  const applyPreset = (days: number) => {
+    setFrom(taipeiToday(-(days - 1)));
+    setTo(taipeiToday());
+  };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4">
-      <div>
-        <h1 className="text-2xl font-bold">📊 出席率報表</h1>
-        <p className="text-sm text-muted-foreground">
-          {report?.definition ||
-            "個人出席率 = 本人有簽到天數 ÷ 期間內全隊有簽到活動天數（台北日期）；全隊出席率 = 全員出席天數總和 ÷（活動天數 × 成員數）。"}
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="📊 出席率報表"
+        description={report?.definition ||
+          "個人出席率 = 本人有簽到天數 ÷ 期間內全隊有簽到活動天數（台北日期）；全隊出席率 = 全員出席天數總和 ÷（活動天數 × 成員數）。"}
+      />
 
       <section className="flex flex-wrap items-end gap-3 rounded-2xl border p-4">
         <label className="text-sm font-medium">
           起始日
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)}
-            className="mt-1 block rounded-lg border px-3 py-2 text-sm font-normal" />
+            className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         </label>
         <label className="text-sm font-medium">
           結束日
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)}
-            className="mt-1 block rounded-lg border px-3 py-2 text-sm font-normal" />
+            className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         </label>
         <div className="flex gap-2" role="tablist" aria-label="趨勢粒度">
           {([["week", "每週趨勢"], ["month", "每月趨勢"]] as const).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={granularity === id}
               onClick={() => setGranularity(id)}
-              className={`rounded-xl px-4 py-2 text-sm ${granularity === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
+              className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${granularity === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
               {label}
             </button>
           ))}
         </div>
-        <button onClick={() => void load()} disabled={loading}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+        <div className="flex flex-wrap gap-2" aria-label="快速期間">
+          {([[30, "近 30 天"], [90, "近 90 天"], [365, "近一年"]] as const).map(([days, label]) => (
+            <button key={days} type="button" onClick={() => applyPreset(days)}
+              className="min-h-11 rounded-xl border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {label}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => void load()} disabled={loading || !!rangeError}
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {loading ? "查詢中…" : "查詢"}
         </button>
         <button onClick={exportCsv} disabled={!report}
-          className="rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50">
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           匯出 CSV
         </button>
+        {rangeError && <p role="alert" className="w-full text-sm text-destructive">{rangeError}</p>}
+        <p className="w-full text-xs text-muted-foreground">改日期或粒度後按「查詢」才會重新計算；快速期間只填日期。</p>
       </section>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <LoadError message={error} onRetry={() => void load()} />}
+      {loading && !report && (
+        <div className="space-y-3" aria-label="出席率報表載入中">
+          <Skeleton className="h-40 w-full rounded-2xl" />
+          <Skeleton className="h-64 w-full rounded-2xl" />
+        </div>
+      )}
       {report && (
         <>
           <p className="text-sm text-muted-foreground">
@@ -117,13 +150,15 @@ export default function AttendanceReport() {
               全隊出席率趨勢（{report.granularity === "month" ? "每月" : "每週，週一起算"}）
             </h2>
             {report.trend.length === 0 && (
-              <p className="text-sm text-muted-foreground">期間內沒有簽到紀錄。</p>
+              <EmptyState title="期間內沒有簽到紀錄"
+                hint="換一段期間查詢，或確認成員是否已在「簽到」頁簽到。" />
             )}
             <div className="space-y-2">
               {report.trend.map((t) => (
                 <div key={t.bucket} className="flex items-center gap-3 text-sm">
                   <span className="w-28 shrink-0 font-mono">{t.bucket}</span>
-                  <div className="h-4 flex-1 overflow-hidden rounded bg-slate-200">
+                  <div className="h-4 flex-1 overflow-hidden rounded bg-slate-200" role="img"
+                    aria-label={`${t.bucket} 全隊出席率 ${t.teamRate == null ? "無資料" : `${t.teamRate}%`}`}>
                     <div className="h-full rounded bg-gradient-to-r from-blue-600 to-violet-600"
                       style={{ width: `${((t.teamRate || 0) / maxRate) * 100}%` }} />
                   </div>
@@ -136,23 +171,38 @@ export default function AttendanceReport() {
           </section>
 
           <section className="overflow-x-auto rounded-2xl border p-4">
-            <h2 className="mb-3 text-lg font-bold">個人出席率</h2>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-bold">個人出席率</h2>
+              <SearchField id="report-search" label="搜尋成員" placeholder="搜尋成員姓名"
+                value={query} onChange={setQuery} />
+              <label htmlFor="report-sort" className="sr-only">個人出席率排序</label>
+              <select id="report-sort" value={sort}
+                onChange={(e) => setSort(e.target.value as typeof sort)}
+                className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <option value="rate">出席率高到低</option>
+                <option value="days">出席天數多到少</option>
+                <option value="name">姓名</option>
+              </select>
+            </div>
             <table className="w-full min-w-[640px] border-collapse text-sm">
+              <caption className="sr-only">個人出席率，期間 {report.from} 到 {report.to}</caption>
               <thead>
                 <tr>
-                  <th className="border px-2 py-1 text-left">姓名</th>
-                  <th className="border px-2 py-1 text-left">角色</th>
-                  <th className="border px-2 py-1 text-left">出席天數</th>
-                  <th className="border px-2 py-1 text-left">簽到次數</th>
-                  <th className="border px-2 py-1 text-left">在場時間</th>
-                  <th className="border px-2 py-1 text-left">出席率</th>
+                  <th scope="col" className="border px-2 py-2 text-left">姓名</th>
+                  <th scope="col" className="border px-2 py-2 text-left">角色</th>
+                  <th scope="col" className="border px-2 py-2 text-left">出席天數</th>
+                  <th scope="col" className="border px-2 py-2 text-left">簽到次數</th>
+                  <th scope="col" className="border px-2 py-2 text-left">在場時間</th>
+                  <th scope="col" className="border px-2 py-2 text-left">出席率</th>
                 </tr>
               </thead>
               <tbody>
-                {report.members.length === 0 && (
-                  <tr><td colSpan={6} className="border px-2 py-1">尚無成員資料。</td></tr>
+                {members.length === 0 && (
+                  <tr><td colSpan={6} className="border px-2 py-3">
+                    {query ? "沒有符合搜尋的成員，清除搜尋可看全部。" : "尚無成員資料。"}
+                  </td></tr>
                 )}
-                {report.members.map((m) => (
+                {members.map((m) => (
                   <tr key={m.name}>
                     <td className="border px-2 py-1">{m.name}</td>
                     <td className="border px-2 py-1">
