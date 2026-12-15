@@ -273,3 +273,16 @@ export async function fetchSiteContent(): Promise<SiteContent> {
   } catch { /* fallback 預設內容 */ }
   return DEFAULT_SITE_CONTENT;
 }
+
+/** 草稿預覽：幹部/管理員登入後以 /?preview=draft 開官網，讀未發布草稿。
+ * 未登入/無權限回 null，呼叫端改顯示已發布內容並提示。 */
+export async function fetchDraftPreviewContent(): Promise<SiteContent | null> {
+  try {
+    const d = await apiGet<{ published: SiteContent | null; draft: SiteContent | null }>(
+      "/api/admin/site-content");
+    const c = d.draft || d.published;
+    return c && typeof c === "object" ? { ...DEFAULT_SITE_CONTENT, ...c } : null;
+  } catch {
+    return null;
+  }
+}

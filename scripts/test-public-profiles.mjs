@@ -11,7 +11,7 @@ import { seedSession, authHeaders } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = ["0001_init.sql", "0002_team.sql", "0005_auth.sql", "0006_approval.sql",
-  "0011_team_ops.sql", "0012_public_profiles.sql"]
+  "0011_team_ops.sql", "0012_public_profiles.sql", "0016_enrollment_year.sql"]
   .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
 
 let passed = 0, failed = 0;
@@ -47,7 +47,8 @@ async function call(method, path, body, headers = {}) {
 
 const now = new Date().toISOString();
 for (const [id, name, role] of [["admin1", "管理者", "admin"], ["off1", "幹部", "student"],
-  ["stu1", "學員甲", "student"], ["stu2", "學員乙", "student"], ["pend1", "待核准", "student"]]) {
+  ["stu1", "學員甲", "student"], ["stu2", "學員乙", "student"], ["pend1", "待核准", "student"],
+  ["stu3", "學員丙", "student"], ["stu4", "學員丁", "student"]]) {
   db.prepare("INSERT INTO profiles (id,name,email,role,created_at) VALUES (?,?,?,?,?)")
     .run(id, name, `${id}@test.local`, role, now);
   seedSession(db, id);
@@ -61,7 +62,7 @@ const base = {
   isPublic: true, displayName: "小明", bio: "喜歡機器人 <script>alert(1)</script>",
   groups: ["programming-electrical", "pr-admin"], officerTitle: "隊長",
   socials: [{ platform: "instagram", url: "https://www.instagram.com/example/" }],
-  photoData: jpeg,
+  photoData: jpeg, enrollmentYear: 2024,
 };
 
 // 未登入：公開目錄可讀且初始為空；設定端點 401
@@ -80,6 +81,9 @@ check("公開 API 不含 email/學號/登入資訊",
   !JSON.stringify(r.data).includes("@test.local") && !JSON.stringify(r.data).includes("S002") &&
   !("email" in m) && !("student_id" in m));
 check("多組選擇保留", JSON.stringify(m.groups) === JSON.stringify(["programming-electrical", "pr-admin"]));
+check("公開目錄含入學年份（屆次）", m.enrollmentYear === 2024);
+r = await call("GET", "/api/public-profile/me", undefined, authHeaders("stu1"));
+check("本人設定讀回入學年份", r.status === 200 && r.data.profile.enrollmentYear === 2024);
 
 // 預設不公開：stu2 只存不公開
 await call("POST", "/api/public-profile/me", { ...base, isPublic: false, displayName: "乙" }, authHeaders("stu2"));
@@ -95,6 +99,10 @@ for (const [name, patch] of [
   ["超大照片被擋", { photoData: "data:image/jpeg;base64," + "A".repeat(700000) }],
   ["非法分組被擋", { groups: ["hacking"] }],
   ["過長自介被擋", { bio: "x".repeat(501) }],
+  ["入學年份太早（2014）被擋", { enrollmentYear: 2014 }],
+  ["入學年份太晚（2036）被擋", { enrollmentYear: 2036 }],
+  ["入學年份非整數被擋", { enrollmentYear: 2024.5 }],
+  ["入學年份字串被擋", { enrollmentYear: "2024" }],
 ]) {
   const res = await call("POST", "/api/public-profile/me", { ...base, ...patch }, authHeaders("stu1"));
   check(name, res.status === 400);
@@ -122,6 +130,50 @@ r = await call("POST", "/api/admin/mentors", { action: "delete", id: mentorId },
 check("管理員可刪除指導老師", r.status === 200);
 r = await call("GET", "/api/public/members");
 check("刪除後目錄無指導老師", r.data.mentors.length === 0);
+
+// ---- 入學年份（屆次）分組/排序/opt-in/幹部代改 ----
+await call("POST", "/api/public-profile/me", { ...base, displayName: "甲", enrollmentYear: 2024 }, authHeaders("stu1"));
+await call("POST", "/api/public-profile/me", { ...base, displayName: "丙", enrollmentYear: 2026 }, authHeaders("stu3"));
+await call("POST", "/api/public-profile/me", { ...base, displayName: "丁", enrollmentYear: null }, authHeaders("stu4"));
+await call("POST", "/api/public-profile/me", { ...base, isPublic: false, displayName: "乙", enrollmentYear: 2025 }, authHeaders("stu2"));
+r = await call("GET", "/api/public/members");
+check("目錄依屆次新到舊、未填最後",
+  JSON.stringify(r.data.members.map((x) => x.enrollmentYear)) === JSON.stringify([2026, 2024, null]),
+  JSON.stringify(r.data.members.map((x) => [x.name, x.enrollmentYear])));
+check("未公開者屆次不外洩（opt-in）", !r.data.members.some((x) => x.name === "乙"));
+
+// 幹部代改：學員不可、未登入 401、幹部可改且不動公開開關
+check("未登入代改屆次回 401",
+  (await call("POST", "/api/admin/public-profiles/stu4/enrollment-year", { enrollmentYear: 2023 })).status === 401);
+check("學員不能代改他人屆次",
+  (await call("POST", "/api/admin/public-profiles/stu4/enrollment-year", { enrollmentYear: 2023 }, authHeaders("stu1"))).status === 403);
+check("代改非法年份被擋",
+  (await call("POST", "/api/admin/public-profiles/stu4/enrollment-year", { enrollmentYear: 2000 }, authHeaders("off1"))).status === 400);
+check("代改不存在隊員回 404",
+  (await call("POST", "/api/admin/public-profiles/nobody/enrollment-year", { enrollmentYear: 2023 }, authHeaders("off1"))).status === 404);
+r = await call("POST", "/api/admin/public-profiles/stu4/enrollment-year", { enrollmentYear: 2023 }, authHeaders("off1"));
+check("幹部可代改入學年份", r.status === 200 && r.data.enrollmentYear === 2023);
+r = await call("GET", "/api/public/members");
+check("代改後目錄屆次更新且排序正確",
+  JSON.stringify(r.data.members.map((x) => x.enrollmentYear)) === JSON.stringify([2026, 2024, 2023]));
+r = await call("POST", "/api/admin/public-profiles/stu2/enrollment-year", { enrollmentYear: 2025 }, authHeaders("off1"));
+check("幹部代改未公開者年份成功", r.status === 200);
+r = await call("GET", "/api/public/members");
+check("代改不開啟公開（仍 opt-in）", !r.data.members.some((x) => x.name === "乙"));
+r = await call("GET", "/api/public-profile/me", undefined, authHeaders("stu2"));
+check("本人讀回幹部代改年份", r.data.profile.enrollmentYear === 2025 && r.data.profile.isPublic === false);
+r = await call("POST", "/api/admin/public-profiles/stu4/enrollment-year", { enrollmentYear: null }, authHeaders("admin1"));
+check("管理員可清除屆次", r.status === 200 && r.data.enrollmentYear === null);
+r = await call("GET", "/api/admin/mentors", undefined, authHeaders("off1"));
+const stu4Row = r.data.memberPages.find((x) => x.profileId === "stu4");
+check("幹部清單含隊員屆次欄位", !!stu4Row && stu4Row.enrollmentYear === null && stu4Row.hasProfile === true);
+
+// 指導老師不適用屆次：就算傳入年份也不儲存/不回傳
+r = await call("POST", "/api/admin/mentors", { ...mentor, enrollmentYear: 2020 }, authHeaders("off1"));
+check("幹部新增指導老師（帶年份欄位）", r.status === 200);
+r = await call("GET", "/api/public/members");
+check("指導老師公開資料無屆次欄位",
+  r.data.mentors.length === 1 && !("enrollmentYear" in r.data.mentors[0]));
 
 console.log(`\n公開個人資料頁測試：${passed} 通過、${failed} 失敗` + (failures.length ? `（${failures.join("；")}）` : ""));
 process.exit(failed ? 1 : 0);

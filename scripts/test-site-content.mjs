@@ -9,7 +9,7 @@ import { seedSession, authHeaders } from "./auth-test-helper.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = ["0001_init.sql", "0002_team.sql", "0005_auth.sql", "0006_approval.sql",
   "0011_team_ops.sql", "0012_public_profiles.sql", "0013_site_content.sql",
-  "0014_doc_uploads.sql", "0015_site_content_seed.sql"]
+  "0014_doc_uploads.sql", "0015_site_content_seed.sql", "0016_enrollment_year.sql"]
   .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
 let passed = 0, failed = 0;
 const check = (name, ok) => { ok ? passed++ : failed++; console.log(`  ${ok ? "✓" : "✗"} ${name}`); };

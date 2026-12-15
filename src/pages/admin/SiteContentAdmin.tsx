@@ -155,6 +155,15 @@ export default function SiteContentAdmin() {
     await apiPost("/api/admin/site-content/draft", { content });
     toast.success("草稿已儲存（尚未發布，官網不受影響）"); await load();
   });
+  // 預覽草稿：先存草稿，再開官網草稿預覽（訪客看不到未發布內容）。
+  const previewDraft = () => run(async () => {
+    const win = window.open("", "_blank");
+    await apiPost("/api/admin/site-content/draft", { content });
+    toast.success("草稿已儲存，正在開啟草稿預覽");
+    if (win) win.location.href = "/?preview=draft";
+    else window.location.href = "/?preview=draft";
+    await load();
+  });
   const publish = () => run(async () => {
     if (!window.confirm("確定發布目前內容到官網？發布後訪客立刻看得到。")) return;
     await apiPost("/api/admin/site-content/publish", { content });
@@ -172,7 +181,7 @@ export default function SiteContentAdmin() {
       <div>
         <h1 className="text-2xl font-black">官網內容管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          改完先按「儲存草稿」→「預覽」確認 →「發布」才會上官網。改錯可在「版本與備份」一鍵回復。
+          改完先按「儲存草稿」→「預覽草稿」確認（訪客看不到草稿）→「發布到官網」才會上官網。改錯可在「版本與備份」一鍵回復。
         </p>
       </div>
       <nav className="flex flex-wrap gap-2" aria-label="內容管理分頁">
@@ -562,7 +571,7 @@ export default function SiteContentAdmin() {
               <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
                 尚未設定 AI 金鑰，助理暫停使用（人工內容管理不受影響）。
                 {isAdmin ? "請在下方貼上 Gemini API 金鑰完成設定（金鑰加密保存、不會顯示在畫面上）。"
-                  : "請請管理員在「AI 助理」頁設定 Gemini 金鑰。"}
+                  : "請管理員在「AI 助理」頁設定 Gemini 金鑰。"}
               </p>)}
             <Textarea rows={3} value={aiInstruction}
               placeholder="例：首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點"
@@ -742,13 +751,14 @@ export default function SiteContentAdmin() {
       {tab === "guide" && (
         <Card><CardHeader><CardTitle className="text-lg">維護說明（給後代幹部）</CardTitle></CardHeader>
           <CardContent className="grid gap-3 text-sm leading-relaxed">
-            <p><b>更新官網三步驟：</b>登入 → 左側「官網內容管理」→ 改內容 →「儲存草稿」→「預覽官網」檢查 →「發布到官網」。發布前訪客看不到草稿。</p>
+            <p><b>更新官網三步驟：</b>登入 → 左側「官網內容管理」→ 改內容 →「儲存草稿」→「預覽草稿」檢查 →「發布到官網」。發布前訪客看不到草稿。</p>
             <p><b>常用操作：</b>改招募狀態在「內容」分頁的「招募狀態與說明」；加消息在「消息/贊助/FAQ」→ 最新消息；換照片在照片牆或消息照片上傳。英文欄位可留空，自動顯示中文。</p>
             <p><b>改錯了怎麼辦：</b>「版本與備份」找到上一版，按「回復此版」（管理員）即可一鍵還原。</p>
             <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。沒金鑰時請管理員在該頁設定 Gemini 金鑰。</p>
             <p><b>文件辨識：</b>「文件辨識」上傳贊助企劃、賽季資料等 PDF/Word/簡報/Excel/圖片，AI 擷取後逐項勾選才成草稿。文件會送 AI 服務辨識，勿傳個資與內部機密；數字日期請對照來源頁碼核對。</p>
             <p><b>交接：</b>畢業前請管理員在「版本與備份」匯出備份交給下一屆，並在帳號管理把新幹部設為管理員/幹部、更新加入金鑰。內容備份檔不要公開分享。</p>
             <p><b>隱私原則：</b>官網不放學生電話、學號、名單；隊員公開頁由本人開啟才顯示。</p>
+            <p><b>隊員屆次：</b>屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員在帳號頁自行設定，幹部可在「公開個人資料管理」代改或修正；官網隊員目錄依屆次由新到舊分組，未填者歸「未填屆次」，指導老師不顯示屆次。</p>
           </CardContent></Card>
       )}
 
@@ -757,7 +767,7 @@ export default function SiteContentAdmin() {
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
             disabled={busy} onClick={saveDraft}>儲存草稿</Button>
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
-            onClick={() => window.open("/", "_blank")}>預覽官網</Button>
+            disabled={busy} onClick={previewDraft}>預覽草稿</Button>
           <Button type="button" className="min-h-12 flex-1 rounded-full"
             disabled={busy} onClick={publish}>發布到官網</Button>
         </div>

@@ -27,6 +27,8 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
   { group: "公開與帳號", feature: "改自己姓名（個人資料）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "Email 為登入帳號不可自改，需管理員處理" },
   { group: "公開與帳號", feature: "自助改密碼（驗舊密碼）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "改後其他裝置 session 失效；舊密碼錯誤次數鎖定" },
   { group: "公開與帳號", feature: "輸入管理員授權碼（admin code）升管理員", guest: "—", student: "✓", officer: "✓", admin: "—", note: "需正確授權碼，錯誤次數鎖定" },
+  { group: "公開與帳號", feature: "公開個人資料頁設定（本人 opt-in，含入學年份屆次）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "預設不公開；email/學號永不公開" },
+  { group: "公開與帳號", feature: "指導老師公開資料管理、下架隊員公開頁、代改隊員入學年份", guest: "—", student: "—", officer: "✓", admin: "✓", note: "代改年份不開啟公開；指導老師無屆次" },
   // ---- 三主線與判題 ----
   { group: "三主線與判題", feature: "程式／繪圖／加工主線課程與自己進度", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "進度只能寫自己" },
   { group: "三主線與判題", feature: "線上判題 OJ 作答與自己紀錄", guest: "—", student: "✓", officer: "✓", admin: "✓" },

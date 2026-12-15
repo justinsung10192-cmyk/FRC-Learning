@@ -22,12 +22,16 @@ export interface PublicSocial { platform: string; url: string }
 export interface PublicMember {
   id: string; name: string; bio: string; groups: string[];
   officerTitle: string; socials: PublicSocial[]; photoData: string | null;
+  /** 入學年份（屆次）：隊員未填為 null；指導老師不適用、無此欄位。 */
+  enrollmentYear?: number | null;
 }
 export interface MyPublicProfile {
   isPublic: boolean; displayName: string; bio: string; groups: string[];
   officerTitle: string; socials: PublicSocial[]; photoData: string | null;
+  /** 入學年份（屆次以入學年份顯示，如 2024 屆）；未填 null。 */
+  enrollmentYear: number | null;
 }
-export interface MentorProfile extends Omit<MyPublicProfile, "displayName"> {
+export interface MentorProfile extends Omit<MyPublicProfile, "displayName" | "enrollmentYear"> {
   id: string; name: string; sortOrder: number;
 }
 
@@ -41,14 +45,18 @@ export async function fetchPublicMembers(): Promise<{ members: PublicMember[]; m
 }
 export async function fetchMyPublicProfile(): Promise<MyPublicProfile> {
   const d = await apiGet<{ profile: MyPublicProfile }>("/api/public-profile/me");
-  return d.profile;
+  return { ...d.profile, enrollmentYear: d.profile.enrollmentYear ?? null };
 }
 export async function saveMyPublicProfile(p: MyPublicProfile): Promise<void> {
   await apiPost("/api/public-profile/me", p);
 }
+export interface MemberPageAdmin {
+  profileId: string; name: string; isPublic: boolean;
+  enrollmentYear: number | null; hasProfile: boolean;
+}
 export async function fetchMentorAdmin(): Promise<{
   mentors: MentorProfile[];
-  memberPages: { profileId: string; name: string; isPublic: boolean }[];
+  memberPages: MemberPageAdmin[];
 }> {
   return apiGet("/api/admin/mentors");
 }
@@ -58,6 +66,10 @@ export async function saveMentor(m: Partial<MentorProfile> & { name: string }): 
 }
 export async function deleteMentor(id: string): Promise<void> {
   await apiPost("/api/admin/mentors", { action: "delete", id });
+}
+/** 幹部代改隊員入學年份（屆次）；null 清除。只改年份，不動公開開關。 */
+export async function setMemberEnrollmentYear(profileId: string, enrollmentYear: number | null): Promise<void> {
+  await apiPost(`/api/admin/public-profiles/${encodeURIComponent(profileId)}/enrollment-year`, { enrollmentYear });
 }
 export async function takedownMemberPage(profileId: string): Promise<void> {
   await apiPost(`/api/admin/public-profiles/${encodeURIComponent(profileId)}/takedown`, {});

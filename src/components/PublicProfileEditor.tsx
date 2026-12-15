@@ -1,6 +1,6 @@
 // 公開個人資料編輯表單（隊員本人 / 幹部編輯指導老師共用）。
 // 預設不公開，開啟後才出現在官網；可隨時關閉。
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Globe, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -13,13 +13,16 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
 export default function PublicProfileEditor({
-  initial, nameLabel, onSave,
+  initial, nameLabel, onSave, showEnrollmentYear = true,
 }: {
   initial: MyPublicProfile;
   nameLabel: string;
   onSave: (p: MyPublicProfile) => Promise<void>;
+  /** 入學年份（屆次）只適用隊員；指導老師表單傳 false 隱藏。 */
+  showEnrollmentYear?: boolean;
 }) {
   const [form, setForm] = useState<MyPublicProfile>(initial);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,6 +41,11 @@ export default function PublicProfileEditor({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (showEnrollmentYear && form.enrollmentYear !== null &&
+        (!Number.isInteger(form.enrollmentYear) || form.enrollmentYear < 2015 || form.enrollmentYear > 2035)) {
+      setError("入學年份請填 2015–2035 的整數年份，或留空。");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -64,13 +72,25 @@ export default function PublicProfileEditor({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <Label>{nameLabel}</Label>
-          <Input value={form.displayName} maxLength={60} onChange={(e) => set({ displayName: e.target.value })}
+          <Label htmlFor={`${uid}-display-name`}>{nameLabel}</Label>
+          <Input id={`${uid}-display-name`} value={form.displayName} maxLength={60} onChange={(e) => set({ displayName: e.target.value })}
             placeholder="官網上顯示的名稱" />
         </div>
+        {showEnrollmentYear && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${uid}-enrollment-year`}>入學年份（屆次，選填）</Label>
+            <Input id={`${uid}-enrollment-year`} type="number" inputMode="numeric" min={2015} max={2035} step={1}
+              value={form.enrollmentYear ?? ""}
+              onChange={(e) => set({ enrollmentYear: e.target.value === "" ? null : Number(e.target.value) })}
+              placeholder="例如：2024" />
+            <p className="text-xs text-muted-foreground">
+              屆次以入學年份顯示（例如 2024 入學顯示「2024 屆」）；留空不顯示屆次，官網依屆次由新到舊分組。
+            </p>
+          </div>
+        )}
         <div className="grid gap-1.5">
-          <Label>幹部職稱（選填）</Label>
-          <Input value={form.officerTitle} maxLength={60} onChange={(e) => set({ officerTitle: e.target.value })}
+          <Label htmlFor={`${uid}-officer-title`}>幹部職稱（選填）</Label>
+          <Input id={`${uid}-officer-title`} value={form.officerTitle} maxLength={60} onChange={(e) => set({ officerTitle: e.target.value })}
             placeholder="例如：隊長、公關組長" />
         </div>
       </div>
@@ -89,8 +109,8 @@ export default function PublicProfileEditor({
       </div>
 
       <div className="grid gap-1.5">
-        <Label>自我介紹（最多 500 字）</Label>
-        <textarea value={form.bio} maxLength={500} rows={4} onChange={(e) => set({ bio: e.target.value })}
+        <Label htmlFor={`${uid}-bio`}>自我介紹（最多 500 字）</Label>
+        <textarea id={`${uid}-bio`} value={form.bio} maxLength={500} rows={4} onChange={(e) => set({ bio: e.target.value })}
           className="w-full rounded-xl border bg-background px-3 py-2 text-sm" placeholder="介紹一下自己在隊伍裡做什麼" />
       </div>
 
@@ -124,8 +144,8 @@ export default function PublicProfileEditor({
           ? <img src={form.photoData} alt="公開照片預覽" className="h-20 w-20 rounded-2xl object-cover" />
           : <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-muted text-xs text-muted-foreground">無照片</div>}
         <div className="grid gap-2">
-          <Label htmlFor="public-photo">公開照片（JPG/PNG/WebP，會自動縮圖）</Label>
-          <input id="public-photo" type="file" accept="image/jpeg,image/png,image/webp"
+          <Label htmlFor={`${uid}-public-photo`}>公開照片（JPG/PNG/WebP，會自動縮圖）</Label>
+          <input id={`${uid}-public-photo`} type="file" accept="image/jpeg,image/png,image/webp"
             onChange={(e) => handlePhoto(e.target.files?.[0])} className="text-sm" />
           {form.photoData && (
             <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => set({ photoData: null })}>

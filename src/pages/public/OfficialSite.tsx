@@ -18,7 +18,7 @@ import { useProfile } from "@/context/ProfileContext";
 import { fetchSeasonTeamEvents, type SeasonTeamEvent } from "@/lib/features-api";
 import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/public-profile-api";
 import { countdownParts, teamEventStartMs } from "@/lib/season";
-import { fetchSiteContent, pick, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
+import { fetchSiteContent, fetchDraftPreviewContent, pick, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
@@ -611,6 +611,8 @@ function MembersSection({ lang }: { lang: Lang }) {
   const [members, setMembers] = useState<PublicMember[]>([]);
   const [mentors, setMentors] = useState<PublicMember[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
+  // 屆次篩選：以入學年份為主，新到舊；"none" = 未填屆次。
+  const [yearFilter, setYearFilter] = useState<number | "none" | "all">("all");
   useEffect(() => {
     let cancelled = false;
     fetchPublicMembers().then((d) => {
@@ -632,6 +634,11 @@ function MembersSection({ lang }: { lang: Lang }) {
           <div className="min-w-0">
             <h3 className="truncate text-lg font-black">{m.name}</h3>
             {m.officerTitle && <p className="text-sm font-semibold text-blue-800 dark:text-sky-300">{m.officerTitle}</p>}
+            {m.enrollmentYear && (
+              <p className="mt-0.5 text-sm font-bold text-muted-foreground">
+                {lang === "zh" ? `${m.enrollmentYear} 屆` : `Enrolled ${m.enrollmentYear}`}
+              </p>
+            )}
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
               {m.groups.map((g) => <li key={g} className={chip}>{groupLabel(g)}</li>)}
             </ul>
@@ -672,9 +679,52 @@ function MembersSection({ lang }: { lang: Lang }) {
           </>
         )}
         <h3 className="mt-12 text-xl font-black">{L(lang, "隊員", "Members")}</h3>
-        {members.length > 0
-          ? <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{members.map(card)}</div>
-          : <p className="mt-6 text-center text-muted-foreground">
+        {members.length > 0 ? (() => {
+          // 依入學年份（屆次）分組，新到舊；未填者歸最後一組，不編造年份。
+          const years = [...new Set(members.map((m) => m.enrollmentYear).filter((y): y is number => !!y))]
+            .sort((a, b) => b - a);
+          const hasUnfilled = members.some((m) => !m.enrollmentYear);
+          const visible = yearFilter === "all" ? members
+            : members.filter((m) => yearFilter === "none" ? !m.enrollmentYear : m.enrollmentYear === yearFilter);
+          const groups: { key: string; label: string; items: PublicMember[] }[] = years.length === 0
+            ? [{ key: "all", label: "", items: visible }]
+            : [
+                ...years.map((y) => ({
+                  key: String(y),
+                  label: lang === "zh" ? `${y} 屆` : `Enrolled ${y}`,
+                  items: visible.filter((m) => m.enrollmentYear === y),
+                })),
+                ...(hasUnfilled ? [{
+                  key: "none",
+                  label: L(lang, "未填屆次", "Enrollment year not listed"),
+                  items: visible.filter((m) => !m.enrollmentYear),
+                }] : []),
+              ].filter((g) => g.items.length > 0);
+          const filterBtn = (value: number | "none" | "all", label: string) => (
+            <button key={String(value)} type="button" onClick={() => setYearFilter(value)}
+              aria-pressed={yearFilter === value}
+              className={`rounded-full px-4 py-2 text-sm font-bold transition-colors ${yearFilter === value
+                ? "bg-blue-700 text-white" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
+              {label}
+            </button>
+          );
+          return (<>
+            {years.length > 0 && (
+              <div className="mt-6 flex flex-wrap gap-2" role="group"
+                aria-label={L(lang, "依屆次篩選", "Filter by enrollment year")}>
+                {filterBtn("all", L(lang, "全部屆次", "All years"))}
+                {years.map((y) => filterBtn(y, lang === "zh" ? `${y} 屆` : `Enrolled ${y}`))}
+                {hasUnfilled && filterBtn("none", L(lang, "未填屆次", "Not listed"))}
+              </div>
+            )}
+            {groups.map((g) => (
+              <div key={g.key}>
+                {g.label && <h4 className="mt-8 text-lg font-black">{g.label}</h4>}
+                <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{g.items.map(card)}</div>
+              </div>
+            ))}
+          </>);
+        })() : <p className="mt-6 text-center text-muted-foreground">
               {L(lang, "隊員公開資料陸續更新中，敬請期待。", "Member profiles are being added — stay tuned.")}
             </p>}
       </div>
@@ -771,13 +821,39 @@ export default function OfficialSite() {
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const [cms, setCms] = useState<SiteContent>(DEFAULT_SITE_CONTENT);
-  useEffect(() => { let c = false; fetchSiteContent().then((d) => { if (!c) setCms(d); }); return () => { c = true; }; }, []);
+  // 草稿預覽模式（/?preview=draft）：幹部登入後預覽未發布草稿，訪客看不到。
+  const [previewState, setPreviewState] = useState<"off" | "draft" | "denied">("off");
+  useEffect(() => {
+    let c = false;
+    const wantDraft = new URLSearchParams(window.location.search).get("preview") === "draft";
+    (async () => {
+      if (wantDraft) {
+        const draft = await fetchDraftPreviewContent();
+        if (c) return;
+        if (draft) { setCms(draft); setPreviewState("draft"); return; }
+        setPreviewState("denied");
+      }
+      const d = await fetchSiteContent();
+      if (!c) setCms(d);
+    })();
+    return () => { c = true; };
+  }, []);
   useEffect(() => {
     if (cms.seo?.title) document.title = cms.seo.title;
     const setMeta = (sel: string, val?: string) => { const el = document.querySelector(sel); if (el && val) el.setAttribute("content", val); };
     setMeta('meta[name="description"]', cms.seo?.description);
     setMeta('meta[property="og:title"]', cms.seo?.ogTitle);
     setMeta('meta[property="og:description"]', cms.seo?.ogDescription);
+  }, [cms]);
+  // 直達錨點（例如 /#members）：內容非同步載入後再捲到目標區塊。
+  const hashScrolledRef = useRef(false);
+  useEffect(() => {
+    if (hashScrolledRef.current || !window.location.hash) return;
+    const el = document.querySelector(window.location.hash);
+    if (el) {
+      hashScrolledRef.current = true;
+      requestAnimationFrame(() => el.scrollIntoView({ behavior: "instant" as ScrollBehavior }));
+    }
   }, [cms]);
   // 區塊開關/排序（CMS 設定驅動，版面骨架不動）
   useEffect(() => {
@@ -911,6 +987,13 @@ export default function OfficialSite() {
       <div ref={progressRef} aria-hidden
         className="fixed left-0 top-0 z-50 h-1 w-full origin-left bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600"
         style={{ transform: "scaleX(0)" }} />
+      {previewState !== "off" && (
+        <div role="status" className="sticky top-0 z-50 bg-amber-400 px-4 py-2 text-center text-sm font-black text-amber-950">
+          {previewState === "draft"
+            ? L(lang, "草稿預覽（尚未發布，訪客看不到這個版本）", "Draft preview (not published yet)")
+            : L(lang, "無法載入草稿（需幹部/管理員登入），以下顯示已發布內容", "Could not load draft (officer/admin login required); showing published content")}
+        </div>
+      )}
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
           <a href="#top" className="flex items-center gap-3">

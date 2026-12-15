@@ -4,9 +4,10 @@ import { Globe, Plus, ShieldOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import PublicProfileEditor from "@/components/PublicProfileEditor";
 import {
-  deleteMentor, fetchMentorAdmin, saveMentor, takedownMemberPage,
-  type MentorProfile,
+  deleteMentor, fetchMentorAdmin, saveMentor, setMemberEnrollmentYear, takedownMemberPage,
+  type MemberPageAdmin, type MentorProfile,
 } from "@/lib/public-profile-api";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -17,7 +18,8 @@ const blankMentor = (): MentorProfile => ({
 
 export default function PublicProfilesAdmin() {
   const [mentors, setMentors] = useState<MentorProfile[]>([]);
-  const [memberPages, setMemberPages] = useState<{ profileId: string; name: string; isPublic: boolean }[]>([]);
+  const [memberPages, setMemberPages] = useState<MemberPageAdmin[]>([]);
+  const [yearDrafts, setYearDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<MentorProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,7 +78,8 @@ export default function PublicProfilesAdmin() {
             <div className="rounded-2xl border bg-muted/30 p-4">
               <PublicProfileEditor
                 key={editing.id || "new"}
-                initial={{ ...editing, displayName: editing.name }}
+                initial={{ ...editing, displayName: editing.name, enrollmentYear: null }}
+                showEnrollmentYear={false}
                 nameLabel="指導老師姓名"
                 onSave={async (p) => {
                   await saveMentor({
@@ -96,15 +99,44 @@ export default function PublicProfilesAdmin() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>隊員公開頁</CardTitle>
-          <CardDescription>目前已設定公開資料的隊員；下架只關閉公開，不刪除本人設定。</CardDescription>
+          <CardTitle>隊員公開頁與屆次</CardTitle>
+          <CardDescription>
+            屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員可在帳號頁自行設定，幹部可在此代改或修正（留空清除）。
+            下架只關閉公開，不刪除本人設定。
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           {memberPages.map((m) => (
             <div key={m.profileId} className="flex flex-wrap items-center gap-3 rounded-2xl border p-4">
-              <div className="flex-1">
+              <div className="min-w-32 flex-1">
                 <p className="font-bold">{m.name}</p>
-                <p className="text-sm text-muted-foreground">{m.isPublic ? "已公開" : "未公開"}</p>
+                <p className="text-sm text-muted-foreground">
+                  {m.enrollmentYear ? `${m.enrollmentYear} 屆` : "未填屆次"}・{m.isPublic ? "已公開" : "未公開"}
+                  {!m.hasProfile && "・尚未設定公開資料"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input type="number" inputMode="numeric" min={2015} max={2035} step={1}
+                  aria-label={`${m.name} 入學年份`} placeholder="入學年份"
+                  className="w-28"
+                  value={yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")}
+                  onChange={(e) => setYearDrafts((d) => ({ ...d, [m.profileId]: e.target.value }))} />
+                <Button variant="outline" size="sm" onClick={async () => {
+                  const raw = (yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")).trim();
+                  const year = raw === "" ? null : Number(raw);
+                  if (year !== null && (!Number.isInteger(year) || year < 2015 || year > 2035)) {
+                    toast.error("入學年份請填 2015–2035 的整數年份，或留空清除");
+                    return;
+                  }
+                  try {
+                    await setMemberEnrollmentYear(m.profileId, year);
+                    toast.success(year ? `已將「${m.name}」設為 ${year} 屆` : `已清除「${m.name}」的屆次`);
+                    setYearDrafts((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
+                    void load();
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "儲存失敗，請稍後再試");
+                  }
+                }}>儲存屆次</Button>
               </div>
               {m.isPublic && (
                 <Button variant="outline" size="sm" onClick={async () => {
@@ -116,7 +148,7 @@ export default function PublicProfilesAdmin() {
               )}
             </div>
           ))}
-          {memberPages.length === 0 && <p className="text-sm text-muted-foreground">尚無隊員設定公開資料。</p>}
+          {memberPages.length === 0 && <p className="text-sm text-muted-foreground">尚無隊員帳號。</p>}
         </CardContent>
       </Card>
     </div>

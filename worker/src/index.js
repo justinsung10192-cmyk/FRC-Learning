@@ -570,8 +570,20 @@ function validatePhotoData(v) {
       head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50);
   return magicOk ? { ok: true, value: v } : { ok: false };
 }
-function validatePublicProfileFields(body) {
+// 入學年份（屆次）：null/未填 = 未填屆次；有填須為 2015–2035 整數。
+// 回傳 { ok, value }；指導老師不適用，呼叫端不帶入此欄位。
+const ENROLLMENT_YEAR_MIN = 2015;
+const ENROLLMENT_YEAR_MAX = 2035;
+function validateEnrollmentYear(v) {
+  if (v == null || v === "") return { ok: true, value: null };
+  if (!Number.isInteger(v) || v < ENROLLMENT_YEAR_MIN || v > ENROLLMENT_YEAR_MAX) return { ok: false };
+  return { ok: true, value: v };
+}
+function validatePublicProfileFields(body, { allowEnrollmentYear = false } = {}) {
   if (!isJsonObject(body)) return null;
+  const enrollment = allowEnrollmentYear
+    ? validateEnrollmentYear(body.enrollmentYear) : { ok: true, value: null };
+  if (!enrollment.ok) return null;
   const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
   const bio = typeof body.bio === "string" ? body.bio.trim() : "";
   const officerTitle = typeof body.officerTitle === "string" ? body.officerTitle.trim() : "";
@@ -593,9 +605,11 @@ function validatePublicProfileFields(body) {
   return {
     isPublic: body.isPublic === true ? 1 : 0,
     displayName, bio, officerTitle, groups, socials, photoData: photo.value,
+    enrollmentYear: enrollment.value,
   };
 }
-function publicMemberView(row, fallbackName) {
+// 公開目錄單筆：隊員含入學年份（未填 null），指導老師不含屆次欄位。
+function publicMemberView(row, fallbackName, { includeEnrollmentYear = false } = {}) {
   return {
     id: row.profile_id || row.id,
     name: (row.display_name || row.name || fallbackName || "").trim(),
@@ -604,6 +618,7 @@ function publicMemberView(row, fallbackName) {
     officerTitle: row.officer_title || row.title || "",
     socials: parseJsonText(row.socials_json, []),
     photoData: row.photo_data || null,
+    ...(includeEnrollmentYear ? { enrollmentYear: row.enrollment_year ?? null } : {}),
   };
 }
 
@@ -4553,11 +4568,11 @@ async function handleFetch(request, env) {
   if (request.method === "GET" && path === "/api/public/members") {
     const members = await env.DB.prepare(
       `SELECT pp.profile_id, pp.display_name, pp.bio, pp.groups_json, pp.officer_title,
-              pp.socials_json, pp.photo_data, p.name AS account_name
+              pp.socials_json, pp.photo_data, pp.enrollment_year, p.name AS account_name
        FROM public_profiles pp JOIN profiles p ON p.id = pp.profile_id
        LEFT JOIN account_status a ON a.profile_id = p.id
        WHERE pp.is_public = 1 AND p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
-       ORDER BY pp.updated_at ASC`
+       ORDER BY pp.enrollment_year IS NULL ASC, pp.enrollment_year DESC, pp.updated_at ASC`
     ).all();
     const mentors = await env.DB.prepare(
       `SELECT id, name, bio, groups_json, title, socials_json, photo_data
@@ -4565,7 +4580,7 @@ async function handleFetch(request, env) {
     ).all();
     return jsonResponse({
       ok: true,
-      members: members.results.map((r) => publicMemberView(r, r.account_name)),
+      members: members.results.map((r) => publicMemberView(r, r.account_name, { includeEnrollmentYear: true })),
       mentors: mentors.results.map((r) => publicMemberView(r)),
     }, 200, request);
   }
@@ -4586,7 +4601,8 @@ async function handleFetch(request, env) {
         officerTitle: row.officer_title,
         socials: parseJsonText(row.socials_json, []),
         photoData: row.photo_data,
-      } : { isPublic: false, displayName: "", bio: "", groups: [], officerTitle: "", socials: [], photoData: null },
+        enrollmentYear: row.enrollment_year ?? null,
+      } : { isPublic: false, displayName: "", bio: "", groups: [], officerTitle: "", socials: [], photoData: null, enrollmentYear: null },
     }, 200, request);
   }
 
@@ -4595,16 +4611,18 @@ async function handleFetch(request, env) {
     const { caller, error } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
-    const fields = validatePublicProfileFields(body);
-    if (!fields) return errorResponse("公開資料格式不正確（分組/社群連結/照片/長度限制）。", 400, request);
+    const fields = validatePublicProfileFields(body, { allowEnrollmentYear: true });
+    if (!fields) return errorResponse("公開資料格式不正確（入學年份須為 2015–2035 整數或留空；分組/社群連結/照片/長度限制）。", 400, request);
     await env.DB.prepare(
-      `INSERT INTO public_profiles (profile_id, is_public, display_name, bio, groups_json, officer_title, socials_json, photo_data, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO public_profiles (profile_id, is_public, display_name, bio, groups_json, officer_title, socials_json, photo_data, enrollment_year, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(profile_id) DO UPDATE SET is_public = excluded.is_public, display_name = excluded.display_name,
          bio = excluded.bio, groups_json = excluded.groups_json, officer_title = excluded.officer_title,
-         socials_json = excluded.socials_json, photo_data = excluded.photo_data, updated_at = excluded.updated_at`
+         socials_json = excluded.socials_json, photo_data = excluded.photo_data,
+         enrollment_year = excluded.enrollment_year, updated_at = excluded.updated_at`
     ).bind(caller.id, fields.isPublic, fields.displayName, fields.bio, JSON.stringify(fields.groups),
-      fields.officerTitle, JSON.stringify(fields.socials), fields.photoData, new Date().toISOString()).run();
+      fields.officerTitle, JSON.stringify(fields.socials), fields.photoData, fields.enrollmentYear,
+      new Date().toISOString()).run();
     await auditLog(env, caller, "public_profile.update", "public_profile", caller.id,
       { isPublic: fields.isPublic === 1 });
     return jsonResponse({ ok: true, isPublic: fields.isPublic === 1 }, 200, request);
@@ -4628,6 +4646,38 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
+  // 幹部/管理員代改隊員入學年份（屆次）：只改年份，不動本人其他公開設定與公開開關；
+  // 尚無公開資料列者先建一列預設未公開，本人之後在帳號頁可再改。
+  const yearMatch = path.match(/^\/api\/admin\/public-profiles\/([^/]+)\/enrollment-year$/);
+  if (request.method === "POST" && yearMatch) {
+    const { caller, error } = await requireModerator(request, env);
+    if (error) return error;
+    const targetId = decodeURIComponent(yearMatch[1]);
+    const body = await readJson(request);
+    const year = isJsonObject(body) ? validateEnrollmentYear(body.enrollmentYear) : { ok: false };
+    if (!year.ok) return errorResponse("入學年份須為 2015–2035 整數，或留空清除。", 400, request);
+    const target = await env.DB.prepare(
+      "SELECT id FROM profiles WHERE id = ? AND approval_status = 'approved'"
+    ).bind(targetId).first();
+    if (!target) return errorResponse("找不到這位隊員。", 404, request);
+    await env.DB.prepare(
+      `INSERT INTO public_profiles (profile_id, enrollment_year, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(profile_id) DO UPDATE SET enrollment_year = excluded.enrollment_year,
+         updated_at = excluded.updated_at`
+    ).bind(targetId, year.value, new Date().toISOString()).run();
+    await auditLog(env, caller, "public_profile.enrollment_year", "public_profile", targetId,
+      { enrollmentYear: year.value });
+    if (targetId !== caller.id) {
+      await notifyProfiles(env, [targetId], {
+        kind: "security", title: "入學年份（屆次）已由幹部更新",
+        body: year.value ? `幹部已將你的入學年份設為 ${year.value}（${year.value} 屆），可在帳號頁確認或修改。`
+          : "幹部已清除你的入學年份（屆次），可在帳號頁重新設定。",
+        url: "/account",
+      });
+    }
+    return jsonResponse({ ok: true, enrollmentYear: year.value }, 200, request);
+  }
+
   // 指導老師管理（幹部/管理員）：老師不需帳號，公開與否由幹部控制。
   if (request.method === "GET" && path === "/api/admin/mentors") {
     const { error } = await requireModerator(request, env);
@@ -4635,9 +4685,16 @@ async function handleFetch(request, env) {
     const rows = await env.DB.prepare(
       "SELECT * FROM mentor_profiles ORDER BY sort_order ASC, updated_at ASC"
     ).all();
+    // 隊員清單（含尚未設定公開資料者）：幹部可代改入學年份與下架公開頁。
+    // 只回姓名/公開狀態/入學年份，不含 email/學號。
     const pub = await env.DB.prepare(
-      `SELECT pp.profile_id, pp.is_public, p.name FROM public_profiles pp
-       JOIN profiles p ON p.id = pp.profile_id ORDER BY pp.updated_at ASC`
+      `SELECT p.id AS profile_id, COALESCE(pp.is_public, 0) AS is_public, p.name,
+              pp.enrollment_year, (pp.profile_id IS NOT NULL) AS has_profile
+       FROM profiles p
+       LEFT JOIN public_profiles pp ON pp.profile_id = p.id
+       LEFT JOIN account_status a ON a.profile_id = p.id
+       WHERE p.approval_status = 'approved' AND COALESCE(a.disabled, 0) = 0
+       ORDER BY pp.enrollment_year IS NULL ASC, pp.enrollment_year DESC, p.name ASC`
     ).all();
     return jsonResponse({
       ok: true,
@@ -4649,6 +4706,7 @@ async function handleFetch(request, env) {
       })),
       memberPages: pub.results.map((r) => ({
         profileId: r.profile_id, name: r.name, isPublic: r.is_public === 1,
+        enrollmentYear: r.enrollment_year ?? null, hasProfile: r.has_profile === 1,
       })),
     }, 200, request);
   }
