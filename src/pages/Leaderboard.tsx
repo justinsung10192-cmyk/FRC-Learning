@@ -8,7 +8,7 @@ import {
 } from "@/lib/features-api";
 import { CertificateCard, TrackCertificateCard } from "@/components/certificate-card";
 import { getTrackLessons } from "@/lib/track-courses";
-import { LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type SortKey =
@@ -82,10 +82,10 @@ export default function Leaderboard() {
       />
       {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
       {!data && !error && (
-        <div className="space-y-3" aria-label="排行榜載入中">
+        <LoadingState label="排行榜載入中…">
           <Skeleton className="h-10 w-full rounded-2xl" />
           <Skeleton className="h-64 w-full rounded-2xl" />
-        </div>
+        </LoadingState>
       )}
 
       {data && (

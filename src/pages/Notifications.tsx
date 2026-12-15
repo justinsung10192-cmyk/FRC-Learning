@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCheck } from "lucide-react";
 import { toast } from "sonner";
-import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { EmptyState, LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -131,10 +131,10 @@ export default function Notifications() {
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
-        <div className="space-y-3">
+        <LoadingState label="通知載入中…">
           <Skeleton className="h-20 rounded-2xl" />
           <Skeleton className="h-20 rounded-2xl" />
-        </div>
+        </LoadingState>
       ) : loadError ? null : filtered.length === 0 ? (
         <EmptyState
           title={query || kind !== "all" ? "沒有符合篩選的通知" : unreadOnly ? "沒有未讀通知" : "訊息匣是空的"}

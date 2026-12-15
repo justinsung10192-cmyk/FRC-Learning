@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Pin, PinOff, Plus, Archive, ArchiveRestore, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
-import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { EmptyState, LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -172,10 +172,10 @@ export default function Announcements() {
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
-        <div className="space-y-3">
+        <LoadingState label="公告載入中…">
           <Skeleton className="h-24 rounded-2xl" />
           <Skeleton className="h-24 rounded-2xl" />
-        </div>
+        </LoadingState>
       ) : loadError ? null : filtered.length === 0 ? (
         <EmptyState
           title={query ? "沒有符合搜尋的公告" : "目前沒有公告"}

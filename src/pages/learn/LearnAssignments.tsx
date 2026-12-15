@@ -133,7 +133,7 @@ export default function LearnAssignments() {
         </div>
       )}
       {error && <LoadError message={error} onRetry={() => void load()} />}
-      {loading && <p className="text-sm text-muted-foreground">作業載入中…</p>}
+      {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">作業載入中…</p>}
       {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 
       {canModerate && (

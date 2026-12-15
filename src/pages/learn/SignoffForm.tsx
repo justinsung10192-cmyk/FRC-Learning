@@ -2,6 +2,7 @@
 // 分段上傳元件 upload-progress / drive-upload）或貼上 https 連結。
 // 同課已有 pending 時後端更新該筆；退回後可修改重交。
 import { useId, useRef, useState } from "react";
+import { NewWindowHint } from "@/components/external-link";
 import { apiPost } from "@/lib/api";
 import {
   startDriveUpload,
@@ -41,8 +42,8 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
       {submission.fileUrl && (
         <p>
           附件：
-          <a href={submission.fileUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">
-            {submission.fileName || submission.fileUrl}
+          <a href={submission.fileUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">
+            {submission.fileName || submission.fileUrl}<NewWindowHint />
           </a>
         </p>
       )}

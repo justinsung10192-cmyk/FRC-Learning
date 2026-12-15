@@ -22,7 +22,8 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { EmptyState, LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { NewWindowHint } from "@/components/external-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -555,10 +556,10 @@ export default function Assignments() {
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
-        <div className="space-y-3">
+        <LoadingState label="作業載入中…">
           <Skeleton className="h-28 w-full rounded-2xl" />
           <Skeleton className="h-28 w-full rounded-2xl" />
-        </div>
+        </LoadingState>
       ) : loadError ? null : filtered.length === 0 ? (
         <EmptyState
           title={query || filter !== "all" ? "沒有符合條件的作業" : "尚無作業"}
@@ -923,11 +924,11 @@ export default function Assignments() {
                         <a
                           href={s.github_url}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
                         >
                           <ExternalLink className="h-4 w-4" />
-                          GitHub 連結
+                          GitHub 連結<NewWindowHint />
                         </a>
                         {s.github_branch && (
                           <Badge variant="secondary">
@@ -1126,11 +1127,11 @@ export default function Assignments() {
                     <a
                       href={githubFileUrl(githubRepo ?? "", previewing?.github_branch ?? "", previewPath) ?? undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
                     >
                       <ExternalLink className="h-4 w-4" />
-                      在 GitHub 開啟
+                      在 GitHub 開啟<NewWindowHint />
                     </a>
                   )}
                 </div>

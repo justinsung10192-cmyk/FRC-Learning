@@ -9,7 +9,7 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { EmptyState, LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -250,11 +250,11 @@ export default function Meetings() {
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (
-        <div className="space-y-3">
+        <LoadingState label="會議載入中…">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-24 w-full rounded-2xl" />
           ))}
-        </div>
+        </LoadingState>
       ) : loadError ? null : filtered.length === 0 ? (
         <EmptyState
           title={query || when !== "all" ? "沒有符合條件的會議" : "尚無會議紀錄"}

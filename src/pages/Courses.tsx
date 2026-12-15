@@ -13,7 +13,8 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { useUserRole } from "@/hooks/use-user-role";
-import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { EmptyState, LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { NewWindowHint } from "@/components/external-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -298,11 +299,11 @@ export default function Courses() {
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <LoadingState label="課程載入中…" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-48 w-full rounded-2xl" />
           ))}
-        </div>
+        </LoadingState>
       ) : loadError ? null : filtered.length === 0 ? (
         <EmptyState
           title={query || filter !== "all" ? "沒有符合條件的教材" : "尚無課程"}
@@ -544,12 +545,12 @@ export default function Courses() {
             <a
               href={driveUrls.download}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2"
             >
               <Button variant="outline" size="sm" className="rounded-xl">
                 <Download className="mr-2 h-4 w-4" />
-                下載檔案
+                下載檔案<NewWindowHint />
               </Button>
             </a>
           )}

@@ -20,6 +20,7 @@ import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/publ
 import { countdownParts } from "@/lib/season";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
+import { NewWindowHint, isExternalHref } from "@/components/external-link";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
 const FB_URL = "https://www.facebook.com/FRC7526";
@@ -37,7 +38,10 @@ const clamp = (v: unknown, min: number, max: number, fallback: number) => {
 };
 /** 外部連結屬性：只有 http(s) 才開新分頁，錨點/mailto 不加。 */
 const extProps = (href: string) =>
-  /^https:/i.test(href) ? { target: "_blank", rel: "noreferrer" } as const : {};
+  /^https:/i.test(href) ? { target: "_blank", rel: "noopener noreferrer" } as const : {};
+/** 外部連結才附「另開新視窗」sr-only 提示（與 extProps 同條件）。 */
+const extHint = (href: string, lang: Lang) =>
+  isExternalHref(href) ? <NewWindowHint en={lang === "en"} /> : null;
 
 /* ---------- 視覺元件（精簡、transform/opacity only） ---------- */
 
@@ -730,7 +734,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
             return (
               <a key={s.platform + s.url} href={href} {...extProps(href)}
                 className="inline-flex min-h-11 items-center gap-1 break-all text-sm font-bold capitalize text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
-                {s.platform}<ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                {s.platform}<ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />{extHint(href, lang)}
               </a>
             );
           })}
@@ -753,7 +757,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           title={T("membersTitle", "隊員與指導老師", "Members & Mentors")}
           desc={T("membersDesc", "以下為自願公開資料的隊員與指導老師；每位隊員都可以自行決定是否公開。", "Members and mentors who chose to share their profiles publicly.")} />
         {loading && (
-          <p role="status" className="mt-10 text-center text-muted-foreground">
+          <p role="status" aria-busy="true" className="mt-10 text-center text-muted-foreground">
             {L(lang, "隊員資料載入中…", "Loading member profiles…")}
           </p>
         )}
@@ -902,7 +906,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
                 const href = safeHref(b.href);
                 return (
                   <Button key={i} asChild size="lg" className="min-h-11 rounded-full px-7">
-                    <a href={href} {...extProps(href)}>{pick(b.label, lang)}</a>
+                    <a href={href} {...extProps(href)}>{pick(b.label, lang)}{extHint(href, lang)}</a>
                   </Button>
                 );
               })}
@@ -1344,7 +1348,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
                 aria-current={activeNav === item.href ? "true" : undefined}
                 className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
-                {item.label}
+                {item.label}{extHint(item.href, lang)}
               </a>
             ))}
             <span ref={indicatorRef} aria-hidden
@@ -1396,7 +1400,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.nav.map((item, i) => (
                 <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)} onClick={() => setMenuOpen(false)}
                   aria-current={activeNav === item.href ? "true" : undefined}
-                  className={`flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : ""}`}>{item.label}</a>
+                  className={`flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : ""}`}>{item.label}{extHint(item.href, lang)}</a>
               ))}
               {!profile && (
                 <Link to="/account?mode=register" onClick={() => setMenuOpen(false)}
@@ -1439,19 +1443,19 @@ export default function OfficialSite({ previewContent, previewLang }: {
             )}
             <div className="official-hero-in mt-9 flex flex-wrap gap-3" style={{ animationDelay: "420ms" }}>
               <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
-                <a href={heroHrefs[0]} {...extProps(heroHrefs[0])}>{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" /></a>
+                <a href={heroHrefs[0]} {...extProps(heroHrefs[0])}>{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" aria-hidden />{extHint(heroHrefs[0], lang)}</a>
               </Button>
               <Button asChild size="lg" variant="outline"
                 className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                <a href={heroHrefs[1]} {...extProps(heroHrefs[1])}>{t.heroAbout}</a>
+                <a href={heroHrefs[1]} {...extProps(heroHrefs[1])}>{t.heroAbout}{extHint(heroHrefs[1], lang)}</a>
               </Button>
               <Button asChild size="lg" variant="outline"
                 className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                <a href={heroHrefs[2]} {...extProps(heroHrefs[2])}>{t.heroSponsor}</a>
+                <a href={heroHrefs[2]} {...extProps(heroHrefs[2])}>{t.heroSponsor}{extHint(heroHrefs[2], lang)}</a>
               </Button>
               <Button asChild size="lg" variant="ghost"
                 className="min-h-12 rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
-                <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}</a>
+                <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
             </div>
             <p className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
@@ -1493,7 +1497,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
                     <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}{extHint(safeHref(card.href, "#join"), lang)}</p>
                     <span className="mt-3 inline-flex items-center text-sm font-bold text-blue-800 dark:text-sky-200">
                       {T("visitorGoLabel", "前往", "Go")}<ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-1" />
                     </span>
@@ -1717,11 +1721,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   </ul>
                   <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                     <span className="font-mono font-bold text-muted-foreground">{t.verifyLabel}:</span>
-                    <a href={TBA_URL} target="_blank" rel="noreferrer" className="font-semibold text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
-                      {T("verifyTbaLabel", "The Blue Alliance", "The Blue Alliance")}<ExternalLink className="ml-1 inline h-3.5 w-3.5" />
+                    <a href={TBA_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
+                      {T("verifyTbaLabel", "The Blue Alliance", "The Blue Alliance")}<ExternalLink className="ml-1 inline h-3.5 w-3.5" aria-hidden /><NewWindowHint en={lang === "en"} />
                     </a>
-                    <a href={FIRST_URL} target="_blank" rel="noreferrer" className="font-semibold text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
-                      {T("verifyFirstLabel", "FIRST FRC Events", "FIRST FRC Events")}<ExternalLink className="ml-1 inline h-3.5 w-3.5" />
+                    <a href={FIRST_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
+                      {T("verifyFirstLabel", "FIRST FRC Events", "FIRST FRC Events")}<ExternalLink className="ml-1 inline h-3.5 w-3.5" aria-hidden /><NewWindowHint en={lang === "en"} />
                     </a>
                   </p>
                 </div>
@@ -1877,11 +1881,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <p className="mx-auto mt-3 max-w-xl leading-relaxed text-slate-200">{t.sponsorCtaDesc}</p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
-                    <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{t.sponsorCtaBtn}</a>
+                    <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{t.sponsorCtaBtn}<NewWindowHint en={lang === "en"} /></a>
                   </Button>
                   <Button asChild size="lg" variant="outline"
                     className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                    <a href={contactFb} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("sponsorFbBtn", "Facebook", "Facebook")}</a>
+                    <a href={contactFb} target="_blank" rel="noopener noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("sponsorFbBtn", "Facebook", "Facebook")}<NewWindowHint en={lang === "en"} /></a>
                   </Button>
                   <Button asChild size="lg" variant="outline"
                     className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
@@ -1930,10 +1934,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </div>
             <div className="mt-10 flex flex-wrap justify-center gap-3">
               <Button asChild size="lg" className={gradBtn}>
-                <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}</a>
+                <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
-                <a href={contactFb} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("joinFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}</a>
+                <a href={contactFb} target="_blank" rel="noopener noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("joinFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
@@ -1994,7 +1998,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-3">
               <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
-                <a href={contactIg} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}</a>
+                <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
               <Button asChild size="lg" variant="outline" className="min-h-12 rounded-full px-7">
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
@@ -2015,7 +2019,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
                     <h3 className="mt-3 inline-flex items-center gap-1.5 font-black tracking-tight">{card.title}<ExternalLink className="h-4 w-4 opacity-60" /></h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}{extHint(safeHref(card.href), lang)}</p>
                   </a>
                 </Reveal>
               ))}
@@ -2093,7 +2097,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.nav.map((item, i) => (
                 <li key={`${item.href}-${i}`}>
                   <a href={item.href} {...extProps(item.href)}
-                    className="inline-flex min-h-9 items-center py-1 transition-colors hover:text-white">{item.label}</a>
+                    className="inline-flex min-h-9 items-center py-1 transition-colors hover:text-white">{item.label}{extHint(item.href, lang)}</a>
                 </li>
               ))}
             </ul>
@@ -2102,23 +2106,23 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <h3 className="font-bold text-white">{t.footerContact}</h3>
             <ul className="mt-3 grid text-sm">
               <li>
-                <a href={contactIg} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
-                  <Instagram className="h-4 w-4" />{T("footerIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}
+                <a href={contactIg} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                  <Instagram className="h-4 w-4" />{T("footerIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <a href={contactFb} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
-                  <Facebook className="h-4 w-4" />{T("footerFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}
+                <a href={contactFb} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                  <Facebook className="h-4 w-4" />{T("footerFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <a href={TBA_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
-                  <Trophy className="h-4 w-4" />{T("footerTbaLabel", "The Blue Alliance — Team 7526", "The Blue Alliance — Team 7526")}
+                <a href={TBA_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                  <Trophy className="h-4 w-4" />{T("footerTbaLabel", "The Blue Alliance — Team 7526", "The Blue Alliance — Team 7526")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>
-                <a href={FIRST_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
-                  <Award className="h-4 w-4" />{T("footerFirstLabel", "FIRST FRC Events — Team 7526", "FIRST FRC Events — Team 7526")}
+                <a href={FIRST_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 py-1 transition-colors hover:text-white">
+                  <Award className="h-4 w-4" />{T("footerFirstLabel", "FIRST FRC Events — Team 7526", "FIRST FRC Events — Team 7526")}<NewWindowHint en={lang === "en"} />
                 </a>
               </li>
               <li>

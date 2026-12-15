@@ -57,6 +57,24 @@ export function LoadError({
   );
 }
 
+/** 載入狀態：role=status + aria-busy + sr-only 說明，骨架屏本身 aria-hidden。 */
+export function LoadingState({
+  label,
+  className = "space-y-3",
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div role="status" aria-busy="true" className={className}>
+      <span className="sr-only">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 /** 空狀態：標題 + 下一步指引 + 可選動作。 */
 export function EmptyState({
   title,

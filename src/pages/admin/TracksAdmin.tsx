@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { useProfile } from "@/context/ProfileContext";
 import { getTrackLessons, trackLessonTitle } from "@/lib/track-courses";
 import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
+import { NewWindowHint } from "@/components/external-link";
 import { formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LESSONS } from "@/data/robot-course";
@@ -265,10 +266,10 @@ export function SignoffReviewAdmin() {
                 <a
                   href={submission.fileUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-blue-600 underline"
                 >
-                  {submission.fileName || submission.fileUrl}
+                  {submission.fileName || submission.fileUrl}<NewWindowHint />
                 </a>
               </p>
             )}
