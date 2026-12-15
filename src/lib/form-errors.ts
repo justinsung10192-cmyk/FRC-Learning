@@ -114,3 +114,17 @@ export function signoffErrorFieldSuffix(message: string | null): string | null {
   if (/^檔案上傳失敗/.test(message)) return "file";
   return null;
 }
+
+/**
+ * 幹部代改入學年份（PublicProfilesAdmin 逐列欄位）：回傳錯誤文案或 null。
+ * 留空代表清除屆次，合法；文案與原本 toast 完全相同，只是改 inline 顯示。
+ */
+export function enrollmentYearError(raw: string): string | null {
+  const v = raw.trim();
+  if (v === "") return null;
+  const year = Number(v);
+  if (!Number.isInteger(year) || year < 2015 || year > 2035) {
+    return "入學年份請填 2015–2035 的整數年份，或留空清除";
+  }
+  return null;
+}

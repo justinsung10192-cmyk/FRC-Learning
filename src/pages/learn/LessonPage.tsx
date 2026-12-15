@@ -243,7 +243,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
           送出測驗成績
         </button>
         {submitted && score != null && (
-          <span className="text-sm text-muted-foreground">
+          <span role="status" className="text-sm text-muted-foreground">
             答對 {correctCount} / {quiz.length} 題，得分 {score} 分
           </span>
         )}
@@ -263,7 +263,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
       <p className="text-xs text-muted-foreground">
         測驗是選做練習，不影響本課驗收完成；答錯可以按「重新作答」再試，成績以最後一次送出為準。{QUIZ_KEYBOARD_HINT}
       </p>
-      {error && <p className="text-sm text-amber-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{error}</p>}
     </section>
   );
 }
@@ -600,7 +600,7 @@ function JudgeSection({
             請先建立帳號，判題與完成進度才會記在你的帳號上。
           </p>
         )}
-        {saveError && <p className="mt-2 text-sm text-red-600">{saveError}</p>}
+        {saveError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{saveError}</p>}
       </div>
       {problemIds.map((id, i) => (
         <JudgeProblemCard
@@ -1123,8 +1123,8 @@ function SimTaskSection({
           </span>
         )}
       </div>
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {saveError && <p className="text-sm text-red-600">{saveError}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+      {saveError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{saveError}</p>}
       {result && (
         <div
           role="status"
@@ -1351,7 +1351,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
       >
         {busy ? "匯出中…" : "下載 WPILib 專案 (.zip)"}
       </button>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
     </section>
   );
 }

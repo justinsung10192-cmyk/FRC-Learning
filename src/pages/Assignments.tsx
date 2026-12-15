@@ -1039,7 +1039,7 @@ export default function Assignments() {
               src={driveImageThumbnail(zoomImage)}
               alt="繳交圖片放大檢視"
               decoding="async"
-              className="max-h-[70vh] w-full rounded-2xl border object-contain"
+              className="aspect-video max-h-[70vh] w-full rounded-2xl border object-contain"
             />
           )}
           <DialogFooter>
@@ -1113,7 +1113,7 @@ export default function Assignments() {
               ) : fileError ? (
                 <p className="text-sm text-destructive">{fileError}</p>
               ) : previewImageUrl ? (
-                <img src={previewImageUrl} alt={previewPath} decoding="async" className="max-w-full rounded-lg" />
+                <img src={previewImageUrl} alt={previewPath} decoding="async" className="max-h-[50vh] min-h-48 w-full rounded-lg object-contain" />
               ) : previewText != null ? (
                 <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
                   {previewText}

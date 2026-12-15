@@ -521,7 +521,7 @@ export default function Courses() {
               src={driveUrls.thumbnail}
               alt={watching?.title || "課程圖片"}
               decoding="async"
-              className="max-h-[60vh] w-full rounded-2xl border object-contain"
+              className="aspect-video max-h-[60vh] w-full rounded-2xl border object-contain"
             />
           )}
           {driveUrls && isPdf && (

@@ -77,7 +77,7 @@ function PhotoField({ label, value, onChange }: {
   return (
     <div className="grid gap-2">
       <Label>{label}（jpg/png/webp，會自動縮圖）</Label>
-      {value && <img src={value} alt={label} loading="lazy" decoding="async" className="h-28 w-auto rounded-xl border object-cover" />}
+      {value && <img src={value} alt={label} loading="lazy" decoding="async" className="h-28 w-40 max-w-full rounded-xl border bg-muted/40 object-contain" />}
       <div className="flex flex-wrap gap-2">
         <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-bold">
           上傳圖片

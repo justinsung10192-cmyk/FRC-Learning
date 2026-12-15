@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, LoadError } from "@/components/page-header";
+import { enrollmentYearError } from "@/lib/form-errors";
 
 const blankMentor = (): MentorProfile => ({
   id: "", name: "", isPublic: false, bio: "", groups: [], officerTitle: "指導老師",
@@ -23,6 +24,7 @@ export default function PublicProfilesAdmin() {
   const [activeCount, setActiveCount] = useState<number | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [yearDrafts, setYearDrafts] = useState<Record<string, string>>({});
+  const [yearErrors, setYearErrors] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<MentorProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,28 +148,42 @@ export default function PublicProfilesAdmin() {
                 }}>
                 {m.isActiveMember ? "在隊中" : "不在隊"}
               </Button>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
                 <Input type="number" inputMode="numeric" min={2015} max={2035} step={1}
+                  id={`enrollment-year-${m.profileId}`}
                   aria-label={`${m.name} 入學年份`} placeholder="入學年份"
+                  aria-invalid={yearErrors[m.profileId] ? true : undefined}
+                  aria-describedby={yearErrors[m.profileId] ? `enrollment-year-error-${m.profileId}` : undefined}
                   className="w-28"
                   value={yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")}
-                  onChange={(e) => setYearDrafts((d) => ({ ...d, [m.profileId]: e.target.value }))} />
+                  onChange={(e) => {
+                    setYearDrafts((d) => ({ ...d, [m.profileId]: e.target.value }));
+                    setYearErrors((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
+                  }} />
                 <Button variant="outline" size="sm" onClick={async () => {
                   const raw = (yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")).trim();
-                  const year = raw === "" ? null : Number(raw);
-                  if (year !== null && (!Number.isInteger(year) || year < 2015 || year > 2035)) {
-                    toast.error("入學年份請填 2015–2035 的整數年份，或留空清除");
+                  const invalid = enrollmentYearError(raw);
+                  if (invalid) {
+                    setYearErrors((d) => ({ ...d, [m.profileId]: invalid }));
                     return;
                   }
+                  const year = raw === "" ? null : Number(raw);
                   try {
                     await setMemberEnrollmentYear(m.profileId, year);
                     toast.success(year ? `已將「${m.name}」設為 ${year} 屆` : `已清除「${m.name}」的屆次`);
                     setYearDrafts((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
+                    setYearErrors((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
                     void load();
                   } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "儲存失敗，請稍後再試");
+                    setYearErrors((d) => ({ ...d, [m.profileId]: err instanceof Error ? err.message : "儲存失敗，請稍後再試" }));
                   }
                 }}>儲存屆次</Button>
+                </div>
+                {yearErrors[m.profileId] && (
+                  <p id={`enrollment-year-error-${m.profileId}`} role="alert"
+                    className="max-w-64 text-sm text-red-600 dark:text-red-400">{yearErrors[m.profileId]}</p>
+                )}
               </div>
               {m.isPublic && (
                 <Button variant="outline" size="sm" onClick={async () => {

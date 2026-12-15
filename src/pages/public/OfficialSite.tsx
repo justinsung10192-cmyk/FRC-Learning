@@ -876,7 +876,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           {c.type === "image-text" && (
             <div className="mt-10 grid items-center gap-8 lg:grid-cols-2">
               {c.photoData && <img src={c.photoData} alt={pick(c.title, lang)} loading="lazy" decoding="async"
-                className="official-card max-h-[32rem] w-full rounded-3xl border object-cover" />}
+                className="official-card aspect-[4/3] max-h-[32rem] w-full rounded-3xl border object-cover" />}
               <p className="whitespace-pre-line break-words leading-relaxed text-muted-foreground">{pick(c.body, lang)}</p>
             </div>)}
           {c.type === "cards" && (
@@ -1861,7 +1861,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <li key={`${sp.name}-${i}`} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
                     {sp.logoData && (
                       <img src={sp.logoData} alt={sp.name} loading="lazy" decoding="async"
-                        className="max-h-12 w-auto max-w-[10rem] object-contain" />
+                        className="h-12 w-40 max-w-full object-contain" />
                     )}
                     {sp.name && <span className="break-words text-center">{sp.name}</span>}
                   </li>

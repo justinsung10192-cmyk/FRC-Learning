@@ -438,8 +438,8 @@ export default function TrackLessonPage() {
         </div>
         {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
         {loadError && <LoadError message={loadError} onRetry={() => { setLoadError(""); setLoading(true); reload().catch((err: Error) => setLoadError(err.message || "讀取進度失敗。")).finally(() => setLoading(false)); }} />}
-        {recordNotice && <p className="text-sm font-medium text-green-700">{recordNotice}</p>}
-        {recordError && <p className="text-sm text-red-600">{recordError}</p>}
+        {recordNotice && <p role="status" className="text-sm font-medium text-green-700 dark:text-green-400">{recordNotice}</p>}
+        {recordError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{recordError}</p>}
       </div>
 
       <section className="space-y-3 rounded-2xl border p-4">
@@ -562,7 +562,7 @@ export default function TrackLessonPage() {
                     {geometryFileName && (
                       <p className="text-xs text-muted-foreground">檔案：{geometryFileName}</p>
                     )}
-                    {geometryError && <p className="text-sm text-red-600">{geometryError}</p>}
+                    {geometryError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{geometryError}</p>}
                     {geometryResult && (
                       <div
                         className={`space-y-2 rounded-xl border p-3 text-sm ${
