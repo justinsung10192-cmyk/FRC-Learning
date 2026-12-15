@@ -2407,7 +2407,7 @@ async function handleFetch(request, env) {
   }
 
   if (!env.DB) {
-    return errorResponse("資料庫尚未設定，請先建立 D1 資料庫並綁定。", 500, request);
+    return errorResponse("伺服器尚未完成設定，請稍後再試；若持續發生請聯絡管理者。", 500, request);
   }
   // ---- 登入系統 ----
   if (request.method === "GET" && path === "/api/auth/status") {
@@ -2638,7 +2638,7 @@ async function handleFetch(request, env) {
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email) || typeof (body && body.adminCode) !== "string" || !body.adminCode) {
-      return errorResponse("格式不正確。", 400, request);
+      return errorResponse("Email 或授權碼格式不正確，請檢查後再試。", 400, request);
     }
     if (isLocked(await authRateRow(env, email, "bootstrap"))) {
       return errorResponse("嘗試次數過多，請稍後再試。", 429, request);
@@ -2684,7 +2684,7 @@ async function handleFetch(request, env) {
         return errorResponse("金鑰需為 10–64 個字且不能含空白（太短容易被猜中）。", 400, request);
       }
     } else {
-      return errorResponse("請提供 action=regenerate 或自訂 teamKey。", 400, request);
+      return errorResponse("請選擇重新產生金鑰，或輸入自訂金鑰。", 400, request);
     }
     await storeTeamKey(env, key);
     await auditLog(env, caller,
@@ -2826,7 +2826,7 @@ async function handleFetch(request, env) {
       });
       if (request.method === "GET") return jsonResponse({ ok: true, aiSettings: view() }, 200, request);
       const body = await readJson(request);
-      if (!isPlainObject(body)) return errorResponse("格式不正確。", 400, request);
+      if (!isPlainObject(body)) return errorResponse("AI 設定格式不正確，請重新整理後再試。", 400, request);
       if (body.action === "delete") {
         await env.DB.prepare("DELETE FROM officer_ai_settings WHERE profile_id = ?")
           .bind(caller.id).run();
@@ -2846,7 +2846,7 @@ async function handleFetch(request, env) {
       if (provider === "custom") {
         baseUrl = validateAiBaseUrl(body.baseUrl || "");
         if (!baseUrl) {
-          return errorResponse("自訂端點網址不正確：限 https 公開網址，不可為內網/本機位址（防 SSRF）。", 400, request);
+          return errorResponse("自訂端點網址不正確：限 https 公開網址，不可為內網/本機位址，請重新設定。", 400, request);
         }
       }
       const newKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
@@ -3013,7 +3013,7 @@ async function handleFetch(request, env) {
   const roleMatch = path.match(/^\/api\/profiles\/([^/]+)\/role$/);
   if (request.method === "POST" && roleMatch) {
     const body = await readJson(request);
-    if (!body || (body.role !== "admin" && body.role !== "student")) return errorResponse("角色必須是 admin 或 student。", 400, request);
+    if (!body || (body.role !== "admin" && body.role !== "student")) return errorResponse("角色格式不正確，請重新整理後再試。", 400, request);
     const { caller: roleCaller, error: authError } = await requireAdmin(request, env);
     if (authError) return authError;
     const target = await env.DB.prepare("SELECT id, role FROM profiles WHERE id = ?").bind(roleMatch[1]).first();
@@ -4348,12 +4348,12 @@ async function handleFetch(request, env) {
       return errorResponse(`程式碼太長（上限 ${ROBOT_CODE_MAX_CHARS} 字）。`, 400, request);
     }
     if (body.passed !== undefined && typeof body.passed !== "boolean") {
-      return errorResponse("passed 必須是布林值。", 400, request);
+      return errorResponse("完成狀態格式不正確，請重新整理後再試。", 400, request);
     }
     const metricsProvided = body.metrics !== undefined;
     if (metricsProvided && body.metrics !== null &&
         (!isJsonObject(body.metrics) || JSON.stringify(body.metrics).length > ROBOT_METRICS_MAX_CHARS)) {
-      return errorResponse("metrics 格式不正確。", 400, request);
+      return errorResponse("驗收數據格式不正確，請重新整理後再試。", 400, request);
     }
     let passed = body.passed === true ? 1 : 0;
     // 階段一（前 5 課）由伺服器判題：passed 須有該課全部 rb 題 AC 紀錄佐證，
@@ -4564,12 +4564,12 @@ async function handleFetch(request, env) {
       return errorResponse("本課為幹部簽核課，需提交簽核並經幹部核准才算通過。", 403, request);
     }
     if (body.passed !== undefined && typeof body.passed !== "boolean") {
-      return errorResponse("passed 必須是布林值。", 400, request);
+      return errorResponse("完成狀態格式不正確，請重新整理後再試。", 400, request);
     }
     const metricsProvided = body.metrics !== undefined;
     if (metricsProvided && body.metrics !== null &&
         (!isJsonObject(body.metrics) || JSON.stringify(body.metrics).length > TRACK_METRICS_MAX_CHARS)) {
-      return errorResponse("metrics 格式不正確。", 400, request);
+      return errorResponse("驗收數據格式不正確，請重新整理後再試。", 400, request);
     }
     const status = body.passed === true ? "passed" : "attempted";
     const now = new Date().toISOString();
@@ -5262,9 +5262,9 @@ async function handleFetch(request, env) {
     const { caller, error } = await requireModerator(request, env);
     if (error) return error;
     const body = await readJson(request);
-    if (!isJsonObject(body)) return errorResponse("格式不正確。", 400, request);
+    if (!isJsonObject(body)) return errorResponse("指導老師資料格式不正確，請檢查後再試。", 400, request);
     if (body.action === "delete") {
-      if (!isNonEmptyString(body.id, 128)) return errorResponse("缺少指導老師 id。", 400, request);
+      if (!isNonEmptyString(body.id, 128)) return errorResponse("缺少指導老師編號，請重新整理後再試。", 400, request);
       const del = await env.DB.prepare("DELETE FROM mentor_profiles WHERE id = ?").bind(body.id).run();
       if (!del.meta || del.meta.changes === 0) return errorResponse("找不到這位指導老師。", 404, request);
       await auditLog(env, caller, "mentor.delete", "mentor", body.id, {});
@@ -5311,7 +5311,7 @@ async function handleFetch(request, env) {
     const to = url.searchParams.get("to") || today;
     const granularity = url.searchParams.get("granularity") === "month" ? "month" : "week";
     if (!isValidDateOnly(from) || !isValidDateOnly(to) || from > to) {
-      return errorResponse("期間格式不正確（from/to 需為 YYYY-MM-DD 且 from 不可晚於 to）。", 400, request);
+      return errorResponse("期間格式不正確（起訖日期需為 YYYY-MM-DD，且開始日不可晚於結束日）。", 400, request);
     }
     const report = await attendanceReport(env, from, to, granularity);
     return jsonResponse({ ok: true, report }, 200, request);
@@ -5675,7 +5675,7 @@ async function handleFetch(request, env) {
     const stamp = new Date().toISOString().slice(0, 10);
     if (format === "csv") {
       if (!existingTables.has(dataset)) {
-        return errorResponse("這個資料集目前不存在（migration 尚未套用）。", 404, request);
+        return errorResponse("這個資料集目前不存在，請重新整理後再試；若持續發生請聯絡管理者。", 404, request);
       }
       const rows = (await env.DB.prepare(
         `${EXPORT_TABLES[dataset]} LIMIT ${EXPORT_LIMIT + 1}`).all()).results;
@@ -5731,5 +5731,5 @@ async function handleFetch(request, env) {
     }, 200, request);
   }
 
-  return errorResponse("找不到這個 API 路徑。", 404, request);
+  return errorResponse("找不到這個功能路徑，請重新整理後再試。", 404, request);
 }

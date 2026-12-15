@@ -5,6 +5,7 @@
 import { Worker } from "node:worker_threads";
 import { ROBOT_TASKS, ROBOT_TASK_ORDER, ROBOT_TICK_SEC } from "../src/lib/robot-sim.ts";
 import {
+  SIM_CODE_TASKS,
   SIM_CODE_WORKER_SOURCE,
   transpileStudentJava
 } from "../src/lib/sim-code.ts";
@@ -154,6 +155,15 @@ for (const lessonId of ROBOT_TASK_ORDER) {
     task.sensorNames.map((n) => "double " + n).join(", ") + ") { return 0; }";
   const zero = runTask(task, zeroSrc);
   check(lessonId + " 全零輸出達不成", zero.done && !zero.passed, zero.message);
+}
+
+console.log("\n== 五種模擬寫程式任務（SIM_CODE_TASKS）starter 簽名 ==");
+for (const type of ["chassis", "flywheel", "autonomous", "shooter", "limelight"]) {
+  const task = SIM_CODE_TASKS[type];
+  const { params, fields } = transpileStudentJava(task.starter);
+  check(type + " starter 參數=感測器順序", params.join(",") === task.sensorNames.join(","));
+  check(type + " starter 含輸出欄位",
+    (task.outputFields || []).every((f) => fields.includes(f)));
 }
 
 console.log("\n================ 結果 ================");

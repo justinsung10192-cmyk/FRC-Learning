@@ -283,3 +283,118 @@ export class StudentCodeRunner {
     try { this.worker.terminate(); } catch { /* 已終止 */ }
   }
 }
+
+// 五種模擬「寫程式控制」任務定義（2026-12-16 補齊：sim-code-panel 已引用
+// SIM_CODE_TASKS 但此匯出缺失，導致 tsc/build 失敗；感測器與輸出欄位依
+// simulations.ts 各 codeReset/codeStep 的實際定義）。
+export interface SimCodeTask {
+  goal: string;
+  sensorNames: string[];
+  outputFields?: string[];
+  starter: string;
+  apiDoc: string[];
+  hint: string;
+}
+
+export const SIM_CODE_TASKS: Record<string, SimCodeTask> = {
+  chassis: {
+    goal: "寫程式駕駛底盤到目標點（距離小於 30 判定到達，限時 20 秒）。",
+    sensorNames: ["distance", "headingError", "speed"],
+    outputFields: ["throttle", "turn"],
+    starter:
+      "// 輸出欄位：throttle 前進（-1~1）、turn 轉向（-1~1）\n" +
+      "double throttle = 0;\n" +
+      "double turn = 0;\n\n" +
+      "double calculate(double distance, double headingError, double speed) {\n" +
+      "  // TODO：依 headingError 轉向、依 distance 調整油門\n" +
+      "  throttle = 0;\n" +
+      "  turn = 0;\n" +
+      "  return 0;\n" +
+      "}\n",
+    apiDoc: [
+      "distance：到目標點的距離（像素）",
+      "headingError：目標方向與車頭的夾角（度，左正右負）",
+      "speed：目前速度",
+      "輸出欄位 throttle（-1~1）、turn（-1~1）"
+    ],
+    hint: "先 turn = headingError * 0.02 轉向目標，再 throttle 依距離給值，接近時減速避免衝過頭。"
+  },
+  flywheel: {
+    goal: "寫 PID 讓飛輪穩定在目標轉速 ±50 RPM 內持續 1 秒（限時 15 秒）。",
+    sensorNames: ["targetRpm", "currentRpm"],
+    starter:
+      "// 回傳電壓 0~12（V）；integral 等欄位會跨 tick 保存\n" +
+      "double integral = 0;\n" +
+      "double prevError = 0;\n\n" +
+      "double calculate(double targetRpm, double currentRpm) {\n" +
+      "  double error = targetRpm - currentRpm;\n" +
+      "  // TODO：加上 P / I / D 項（前饋約 targetRpm / 473）\n" +
+      "  prevError = error;\n" +
+      "  return 0;\n" +
+      "}\n",
+    apiDoc: [
+      "targetRpm：目標轉速（RPM）",
+      "currentRpm：目前轉速（RPM）",
+      "回傳值：馬達電壓 0~12（V）"
+    ],
+    hint: "前饋 targetRpm / 473 先給約略電壓，再用 P 項修誤差、I 項消除穩態誤差。"
+  },
+  autonomous: {
+    goal: "寫自動模式程式依序到達兩個路徑點（取球→射擊點），完成射球得分（限時 15 秒）。",
+    sensorNames: ["distance", "headingError", "waypointIndex"],
+    outputFields: ["throttle", "turn"],
+    starter:
+      "// 輸出欄位：throttle 前進（-1~1）、turn 轉向（-1~1）\n" +
+      "double throttle = 0;\n" +
+      "double turn = 0;\n\n" +
+      "double calculate(double distance, double headingError, double waypointIndex) {\n" +
+      "  // TODO：轉向目前路徑點並前進，接近時減速\n" +
+      "  throttle = 0;\n" +
+      "  turn = 0;\n" +
+      "  return 0;\n" +
+      "}\n",
+    apiDoc: [
+      "distance：到目前路徑點的距離（像素）",
+      "headingError：路徑點方向與車頭的夾角（度，左正右負）",
+      "waypointIndex：目前路徑點編號（0 取球、1 射擊點）",
+      "輸出欄位 throttle（-1~1）、turn（-1~1）"
+    ],
+    hint: "跟底盤駕駛相同：先對準 headingError 再前進；到達射擊點後射球由模擬自動進行。"
+  },
+  shooter: {
+    goal: "控制飛輪電壓並在轉速接近目標時射球，3 球全進內側目標（限時 20 秒）。",
+    sensorNames: ["targetRpm", "currentRpm", "ballsRemaining"],
+    outputFields: ["shoot"],
+    starter:
+      "// 回傳電壓 0~12（V）；shoot 欄位 >= 1 時射出一球\n" +
+      "double shoot = 0;\n\n" +
+      "double calculate(double targetRpm, double currentRpm, double ballsRemaining) {\n" +
+      "  double error = targetRpm - currentRpm;\n" +
+      "  // TODO：控制電壓讓轉速接近目標，誤差夠小時 shoot = 1\n" +
+      "  shoot = 0;\n" +
+      "  return 0;\n" +
+      "}\n",
+    apiDoc: [
+      "targetRpm：目標轉速（RPM）",
+      "currentRpm：目前轉速（RPM）",
+      "ballsRemaining：剩餘球數",
+      "回傳值：飛輪電壓 0~12（V）；輸出欄位 shoot（>=1 射球）"
+    ],
+    hint: "射出瞬間轉速要在目標 ±100 RPM 內才命中；射後轉速會掉約 500 RPM，要等回穩再射下一球。"
+  },
+  limelight: {
+    goal: "用 Limelight tx 偏移角寫轉向控制，穩定對準目標 0.5 秒（限時 10 秒）。",
+    sensorNames: ["tx"],
+    starter:
+      "// 回傳轉向輸出 -1~1（正值向右轉，tx 會減小）\n" +
+      "double calculate(double tx) {\n" +
+      "  // TODO：依 tx 給比例轉向輸出\n" +
+      "  return 0;\n" +
+      "}\n",
+    apiDoc: [
+      "tx：目標水平偏移角（度，目標在右為正）",
+      "回傳值：轉向輸出 -1~1"
+    ],
+    hint: "return tx * 0.05 這類 P 控制即可；增益太大會左右震盪，對不準穩定判定。"
+  }
+};
