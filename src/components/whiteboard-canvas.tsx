@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import {
   useCallback,
   useEffect,
@@ -362,14 +363,14 @@ export function WhiteboardCanvas({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border bg-card p-2.5">
         {canEdit ? (
           <>
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="繪圖工具">
-              {TOOLS.map(({ id, label, Icon }) => (
+            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="繪圖工具" onKeyDown={radioGroupKeyDown}>
+              {TOOLS.map(({ id, label, Icon }, toolIdx) => (
                 <Button
                   key={id}
                   type="button"
                   size="sm"
                   variant={tool === id ? "default" : "outline"}
-                  aria-pressed={tool === id}
+                  role="radio" aria-checked={tool === id} tabIndex={radioTabIndex(toolIdx, TOOLS.findIndex((t) => t.id === tool))}
                   title={label}
                   className="h-9 rounded-xl px-2.5"
                   onClick={() => setTool(id)}
@@ -380,11 +381,14 @@ export function WhiteboardCanvas({
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5" role="group" aria-label="顏色">
-              {PRESET_COLORS.map((c) => (
+            <div className="flex items-center gap-1.5" role="radiogroup" aria-label="顏色" onKeyDown={radioGroupKeyDown}>
+              {PRESET_COLORS.map((c, colorIdx) => (
                 <button
                   key={c}
                   type="button"
+                  role="radio"
+                  aria-checked={color === c}
+                  tabIndex={radioTabIndex(colorIdx, PRESET_COLORS.indexOf(color) >= 0 ? PRESET_COLORS.indexOf(color) : null)}
                   aria-label={`顏色 ${c}`}
                   title={c}
                   onClick={() => setColor(c)}

@@ -2,6 +2,8 @@
 // radiogroup 慣例——方向鍵循環切換、Home/End 跳首尾，焦點與選取同步移動。
 // 純函式，LessonPage（button 型選項）與 TrackLessonPage（原生 radio 補 Home/End）共用，
 // 方便 scripts/test-keyboard-ux.mjs 直接驗證，不改變作答/判分邏輯。
+// 全站單選按鈕群（篩選/模擬器選項/季節切換等）共用 radioGroupKeyDown；
+// 多選與獨立切換維持 aria-pressed 逐一 Tab，不套用此模式。
 
 export const QUIZ_KEYBOARD_HINT = "鍵盤可用方向鍵切換選項，Home／End 跳到第一／最後一個。";
 
@@ -31,4 +33,29 @@ export function nextRadioIndex(key: string, current: number, count: number): num
 export function radioTabIndex(index: number, chosen: number | null | undefined): 0 | -1 {
   const tabbable = chosen == null ? 0 : chosen;
   return index === tabbable ? 0 : -1;
+}
+
+/**
+ * 單選按鈕群（role=radiogroup 容器 + role=radio 按鈕）的共用鍵盤處理：
+ * 方向鍵/Home/End 移動焦點並選取（selection follows focus），
+ * 直接觸發目標按鈕既有的 onClick，不改各頁的選取/篩選邏輯。
+ * 多選或獨立切換（aria-pressed）不適用，維持逐一 Tab。
+ */
+export function radioGroupKeyDown(e: {
+  key: string;
+  preventDefault: () => void;
+  currentTarget: HTMLElement;
+  target: EventTarget | null;
+}): void {
+  const items = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not([disabled])'),
+  );
+  const from = e.target instanceof HTMLElement ? e.target.closest('[role="radio"]') : null;
+  const current = from ? items.indexOf(from as HTMLButtonElement) : -1;
+  if (current < 0) return;
+  const next = nextRadioIndex(e.key, current, items.length);
+  if (next == null) return;
+  e.preventDefault();
+  items[next].focus();
+  items[next].click();
 }

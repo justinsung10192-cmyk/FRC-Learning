@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Lightbulb,
@@ -358,18 +359,21 @@ export default function Brainstorming() {
           <div className="flex flex-wrap items-center gap-2">
             <SearchField id="idea-search" label="搜尋提案" placeholder="搜尋標題或標籤"
               value={query} onChange={(v) => { setQuery(v); setVisibleIdeas(24); setVisibleThreads(20); }} />
-            {STATUS_FILTERS.map((f) => (
+            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="提案狀態篩選" onKeyDown={radioGroupKeyDown}>
+            {STATUS_FILTERS.map((f, fIdx) => (
               <Button
                 key={f.value}
                 variant={filter === f.value ? "default" : "outline"}
                 size="sm"
                 className="min-h-11 rounded-full"
-                aria-pressed={filter === f.value}
+                role="radio" aria-checked={filter === f.value}
+                tabIndex={radioTabIndex(fIdx, STATUS_FILTERS.findIndex((x) => x.value === filter) >= 0 ? STATUS_FILTERS.findIndex((x) => x.value === filter) : null)}
                 onClick={() => { setFilter(f.value); setVisibleIdeas(24); }}
               >
                 {f.label}
               </Button>
             ))}
+            </div>
             <label htmlFor="idea-sort" className="sr-only">提案排序</label>
             <select id="idea-sort" value={sort}
               onChange={(e) => setSort(e.target.value as typeof sort)}

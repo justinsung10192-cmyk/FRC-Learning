@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 // 繪圖（Fusion）概念模擬器第二批（2026-12-14）：草圖入門、特徵參數、
 // 軸配合、支架孔位、鈑金折彎、齒輪嚙合、三視圖、輸出格式、FRC 規範。
 // 誠實標示：瀏覽器概念模擬，不是真 Fusion；判定公式在 fusion-sim-logic2.ts
@@ -66,12 +67,12 @@ function ChoiceRow({
   return (
     <div>
       <p className="mb-2 text-sm font-medium">{label}</p>
-      <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
-        {options.map((o) => (
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label} onKeyDown={radioGroupKeyDown}>
+        {options.map((o, oIdx) => (
           <button
             key={o.id}
             type="button"
-            aria-pressed={value === o.id}
+            role="radio" aria-checked={value === o.id} tabIndex={radioTabIndex(oIdx, options.findIndex((x) => x.id === value) >= 0 ? options.findIndex((x) => x.id === value) : null)}
             onClick={() => onChange(o.id)}
             className={`min-h-11 rounded-xl border px-3 py-2 text-sm ${
               value === o.id ? "border-blue-600 bg-blue-50 font-bold dark:bg-blue-950" : ""

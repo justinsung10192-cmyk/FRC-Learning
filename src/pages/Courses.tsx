@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Clock,
@@ -267,29 +268,31 @@ export default function Courses() {
         <SearchField id="course-search" label="搜尋教材" placeholder="搜尋標題、說明或檔名"
           value={query} onChange={(v) => { setQuery(v); setVisible(24); }} />
         {categories.length > 1 && (
-          <>
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="教材分類篩選" onKeyDown={radioGroupKeyDown}>
             <Button
               variant={filter === "all" ? "default" : "outline"}
               size="sm"
               className="min-h-11 rounded-full"
-              aria-pressed={filter === "all"}
+              role="radio" aria-checked={filter === "all"}
+              tabIndex={radioTabIndex(0, filter === "all" ? 0 : categories.indexOf(filter) + 1)}
               onClick={() => { setFilter("all"); setVisible(24); }}
             >
               全部
             </Button>
-            {categories.map((cat) => (
+            {categories.map((cat, catIdx) => (
               <Button
                 key={cat}
                 variant={filter === cat ? "default" : "outline"}
                 size="sm"
                 className="min-h-11 rounded-full"
-                aria-pressed={filter === cat}
+                role="radio" aria-checked={filter === cat}
+                tabIndex={radioTabIndex(catIdx + 1, filter === "all" ? 0 : categories.indexOf(filter) + 1)}
                 onClick={() => { setFilter(cat); setVisible(24); }}
               >
                 {cat}
               </Button>
             ))}
-          </>
+          </div>
         )}
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}

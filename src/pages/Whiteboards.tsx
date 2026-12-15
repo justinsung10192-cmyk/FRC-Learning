@@ -1,3 +1,4 @@
+import { radioGroupKeyDown } from "@/lib/quiz-keyboard";
 import {
   useCallback,
   useEffect,
@@ -428,13 +429,14 @@ export default function Whiteboards() {
               )}
               <div
                 className="flex rounded-xl border bg-card p-0.5"
-                role="group"
+                role="radiogroup"
                 aria-label="白板模式"
+                onKeyDown={radioGroupKeyDown}
               >
                 <Button
                   size="sm"
                   variant={mode === "notes" ? "default" : "ghost"}
-                  aria-pressed={mode === "notes"}
+                  role="radio" aria-checked={mode === "notes"} tabIndex={mode === "notes" ? 0 : -1}
                   className="h-8 rounded-lg"
                   onClick={() => setMode("notes")}
                 >
@@ -444,7 +446,7 @@ export default function Whiteboards() {
                 <Button
                   size="sm"
                   variant={mode === "canvas" ? "default" : "ghost"}
-                  aria-pressed={mode === "canvas"}
+                  role="radio" aria-checked={mode === "canvas"} tabIndex={mode === "canvas" ? 0 : -1}
                   className="h-8 rounded-lg"
                   onClick={() => setMode("canvas")}
                 >
@@ -532,13 +534,16 @@ export default function Whiteboards() {
         <div className="flex flex-wrap items-center gap-2">
           <SearchField id="board-search" label="搜尋白板" placeholder="搜尋白板名稱或活動標籤"
             value={query} onChange={(v) => { setQuery(v); setVisible(24); }} />
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="白板類型篩選" onKeyDown={radioGroupKeyDown}>
           {([["all", "全部"], ["personal", "個人白板"], ["shared", "共享白板"]] as const).map(([id, label]) => (
             <Button key={id} size="sm" variant={typeFilter === id ? "default" : "outline"}
-              className="min-h-11 rounded-lg" aria-pressed={typeFilter === id}
+              className="min-h-11 rounded-lg" role="radio" aria-checked={typeFilter === id}
+              tabIndex={typeFilter === id ? 0 : -1}
               onClick={() => { setTypeFilter(id); setVisible(24); }}>
               {label}
             </Button>
           ))}
+          </div>
         </div>
         {loadError && !loading && <LoadError message={loadError} onRetry={() => void loadBoards()} />}
         {loading ? (

@@ -1,3 +1,4 @@
+import { radioGroupKeyDown } from "@/lib/quiz-keyboard";
 // 站內通知中心（訊息匣，2026-12-14）：簽核結果、作業截止提醒、公告、
 // 推播與 Discord 公告同步進這裡；未讀標示、點按標記已讀並前往連結。
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -98,20 +99,22 @@ export default function Notifications() {
         )}
       />
       <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="通知篩選" onKeyDown={radioGroupKeyDown}>
         <Button
           size="sm" variant={unreadOnly ? "outline" : "default"} className="min-h-11 rounded-lg"
-          aria-pressed={!unreadOnly}
+          role="radio" aria-checked={!unreadOnly} tabIndex={!unreadOnly ? 0 : -1}
           onClick={() => { setUnreadOnly(false); setVisible(30); }}
         >
           全部
         </Button>
         <Button
           size="sm" variant={unreadOnly ? "default" : "outline"} className="min-h-11 rounded-lg"
-          aria-pressed={unreadOnly}
+          role="radio" aria-checked={unreadOnly} tabIndex={unreadOnly ? 0 : -1}
           onClick={() => { setUnreadOnly(true); setVisible(30); }}
         >
           只看未讀{unreadCount > 0 ? `（${unreadCount}）` : ""}
         </Button>
+        </div>
         <SearchField id="notif-search" label="搜尋通知" placeholder="搜尋標題或內容"
           value={query} onChange={(v) => { setQuery(v); setVisible(30); }} />
         {kinds.length > 1 && (

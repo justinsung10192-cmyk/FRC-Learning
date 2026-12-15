@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
@@ -539,13 +540,18 @@ export default function Assignments() {
       <div className="flex flex-wrap items-center gap-2">
         <SearchField id="assign-search" label="搜尋作業" placeholder="搜尋作業標題或說明"
           value={query} onChange={(v) => { setQuery(v); setVisible(20); }} />
-        {!canModerate && ([["all", "全部"], ["todo", "未繳交"], ["done", "已繳交"], ["overdue", "已逾期未繳"]] as const).map(([id, label]) => (
+        {!canModerate && (
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="作業狀態篩選" onKeyDown={radioGroupKeyDown}>
+          {([["all", "全部"], ["todo", "未繳交"], ["done", "已繳交"], ["overdue", "已逾期未繳"]] as const).map(([id, label], idIdx, arr) => (
           <Button key={id} size="sm" variant={filter === id ? "default" : "outline"}
-            className="min-h-11 rounded-lg" aria-pressed={filter === id}
+            className="min-h-11 rounded-lg" role="radio" aria-checked={filter === id}
+            tabIndex={radioTabIndex(idIdx, arr.findIndex(([x]) => x === filter) >= 0 ? arr.findIndex(([x]) => x === filter) : null)}
             onClick={() => { setFilter(id); setVisible(20); }}>
             {label}
           </Button>
-        ))}
+          ))}
+          </div>
+        )}
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (

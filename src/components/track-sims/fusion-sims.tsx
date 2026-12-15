@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 // 繪圖（Fusion）概念模擬器（2026-12-14）：草圖約束/尺寸驅動、拉伸/旋轉
 // Canvas 3D 預覽、組裝干涉概念。誠實標示：這是瀏覽器概念模擬，不是真 Fusion；
 // DOF 模型為教學簡化（見 sim-logic.ts），實作仍要在 Fusion 裡完成並以
@@ -386,17 +387,17 @@ export function ExtrudePreviewSim({ onPass, onAttempt }: SimProps) {
         role="img"
         aria-label={mode === "extrude" ? "拉伸特徵 3D 預覽" : "旋轉特徵 3D 預覽"}
       />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="特徵選擇">
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="特徵選擇" onKeyDown={radioGroupKeyDown}>
         {(
           [
             { id: "extrude", label: "拉伸 Extrude" },
             { id: "revolve", label: "旋轉 Revolve" },
           ] as Array<{ id: ExtrudeMode; label: string }>
-        ).map((option) => (
+        ).map((option, optionIdx) => (
           <button
             key={option.id}
             type="button"
-            aria-pressed={mode === option.id}
+            role="radio" aria-checked={mode === option.id} tabIndex={radioTabIndex(optionIdx, mode === "extrude" ? 0 : 1)}
             onClick={() => setMode(option.id)}
             className={`min-h-11 rounded-xl border px-4 py-2 text-sm ${
               mode === option.id ? "border-blue-600 bg-blue-50 font-bold dark:bg-blue-950" : ""

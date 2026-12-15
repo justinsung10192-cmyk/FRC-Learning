@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   CalendarDays,
@@ -236,13 +237,16 @@ export default function Meetings() {
       <div className="flex flex-wrap items-center gap-2">
         <SearchField id="meeting-search" label="搜尋會議" placeholder="搜尋標題、分類、內容或與會者"
           value={query} onChange={(v) => { setQuery(v); setVisible(20); }} />
-        {([["all", "全部"], ["upcoming", "即將舉行"], ["past", "已結束"]] as const).map(([id, label]) => (
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="會議時間篩選" onKeyDown={radioGroupKeyDown}>
+        {([["all", "全部"], ["upcoming", "即將舉行"], ["past", "已結束"]] as const).map(([id, label], idIdx, arr) => (
           <Button key={id} size="sm" variant={when === id ? "default" : "outline"}
-            className="min-h-11 rounded-lg" aria-pressed={when === id}
+            className="min-h-11 rounded-lg" role="radio" aria-checked={when === id}
+            tabIndex={radioTabIndex(idIdx, arr.findIndex(([x]) => x === when))}
             onClick={() => { setWhen(id); setVisible(20); }}>
             {label}
           </Button>
         ))}
+        </div>
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (

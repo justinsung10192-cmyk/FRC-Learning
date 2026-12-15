@@ -1,3 +1,4 @@
+import { radioGroupKeyDown } from "@/lib/quiz-keyboard";
 // FRC 7526 官方網站（公開頁，未登入可看），中英雙語 + 互動。
 // 公開事實以資料盤點結論（2026-12-15 交叉核對使用者最新事實、Drive 最新公開文件、
 // TBA / FIRST 官方 / IG / 學校新聞）為準；個資與內部資料不上本頁。
@@ -786,7 +787,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               ].filter((g) => g.items.length > 0);
           const filterBtn = (value: number | "none" | "all", label: string) => (
             <button key={String(value)} type="button" onClick={() => setYearFilter(value)}
-              aria-pressed={yearFilter === value}
+              role="radio" aria-checked={yearFilter === value} tabIndex={yearFilter === value ? 0 : -1}
               className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition-colors ${yearFilter === value
                 ? "bg-blue-700 text-white" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
               {label}
@@ -794,7 +795,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           );
           return (<>
             {years.length > 0 && (
-              <div className="mt-6 flex flex-wrap gap-2" role="group"
+              <div className="mt-6 flex flex-wrap gap-2" role="radiogroup" onKeyDown={radioGroupKeyDown}
                 aria-label={T("memberFilterLabel", "依屆次篩選", "Filter by enrollment year")}>
                 {filterBtn("all", T("memberAllYears", "全部屆次", "All years"))}
                 {years.map((y) => filterBtn(y, cohort(y)))}
@@ -1672,10 +1673,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
                   <div aria-hidden className="absolute left-0 top-5 h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500"
                     style={{ width: "100%", transform: `scaleX(${t.seasons.length > 1 ? safeSeasonIdx / (t.seasons.length - 1) : 0})` }} />
-                  <div className="relative flex justify-between" role="group" aria-label={t.seasonsTitle}>
+                  <div className="relative flex justify-between" role="radiogroup" aria-label={t.seasonsTitle} onKeyDown={radioGroupKeyDown}>
                     {t.seasons.map((seasonItem, i) => (
                       <button key={`${seasonItem.year}-${i}`} type="button" onClick={() => setSeasonIdx(i)}
-                        aria-pressed={i === safeSeasonIdx}
+                        role="radio" aria-checked={i === safeSeasonIdx} tabIndex={i === safeSeasonIdx ? 0 : -1}
                         aria-label={`${seasonItem.year} ${seasonItem.title}`.trim()}
                         className="group flex min-h-11 min-w-11 flex-col items-center gap-2 px-1">
                         <span aria-hidden className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all ${i === safeSeasonIdx ? "scale-110 border-transparent bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/40" : i < safeSeasonIdx ? "border-blue-700/50 bg-blue-700/10 text-blue-800 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>

@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 // 加工模擬器第二批（2026-12-14）：PPE/緊急處置、公差判定、手工具、
 // 沉孔沉頭、板材下料、車床、銑床、依圖排工序、品檢。
 // 判定純函式在 machining-sim-logic2.ts（參數查證註記在該檔檔頭）；
@@ -56,12 +57,12 @@ function OptionButtons({
           </span>
         )}
       </legend>
-      <div className="flex flex-wrap gap-2">
-        {options.map((option) => (
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label} onKeyDown={radioGroupKeyDown}>
+        {options.map((option, optionIdx) => (
           <button
             key={option.id}
             type="button"
-            aria-pressed={value === option.id}
+            role="radio" aria-checked={value === option.id} tabIndex={radioTabIndex(optionIdx, options.findIndex((x) => x.id === value) >= 0 ? options.findIndex((x) => x.id === value) : null)}
             onClick={() => onChange(option.id)}
             className={`min-h-11 rounded-xl border px-3 py-2 text-left text-sm ${
               value === option.id
@@ -1235,14 +1236,15 @@ export function QualityInspectionSim({ onPass, onAttempt }: SimProps) {
                 </span>
               )}
             </span>
+            <span className="flex flex-wrap gap-2" role="radiogroup" aria-label={`${item.label} 判定`} onKeyDown={radioGroupKeyDown}>
             {[
               { id: "pass", label: "合格" },
               { id: "fail", label: "不合格" },
-            ].map((option) => (
+            ].map((option, optionIdx) => (
               <button
                 key={option.id}
                 type="button"
-                aria-pressed={judgments[item.id] === option.id}
+                role="radio" aria-checked={judgments[item.id] === option.id} tabIndex={radioTabIndex(optionIdx, judgments[item.id] === "pass" ? 0 : judgments[item.id] === "fail" ? 1 : null)}
                 onClick={() => setJudgments((p) => ({ ...p, [item.id]: option.id }))}
                 className={`min-h-11 rounded-xl border px-4 py-2 ${
                   judgments[item.id] === option.id
@@ -1253,6 +1255,7 @@ export function QualityInspectionSim({ onPass, onAttempt }: SimProps) {
                 {option.label}
               </button>
             ))}
+            </span>
           </div>
         ))}
       </div>

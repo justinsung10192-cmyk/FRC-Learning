@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CalendarCheck, Flag, LogIn, LogOut, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -232,13 +233,16 @@ export default function Attendance() {
       <div className="flex flex-wrap items-center gap-2">
         <SearchField id="att-search" label="搜尋簽到紀錄" placeholder={canModerate ? "搜尋成員姓名或備註" : "搜尋備註"}
           value={query} onChange={(v) => { setQuery(v); setVisible(30); }} />
-        {([["all", "全部"], ["ongoing", "進行中"], ...(canModerate ? [["flagged", "異常"], ["mine", "只看我的"]] as const : [])] as const).map(([id, label]) => (
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="簽到紀錄篩選" onKeyDown={radioGroupKeyDown}>
+        {([["all", "全部"], ["ongoing", "進行中"], ...(canModerate ? [["flagged", "異常"], ["mine", "只看我的"]] as const : [])] as const).map(([id, label], idIdx, arr) => (
           <Button key={id} size="sm" variant={filter === id ? "default" : "outline"}
-            className="min-h-11 rounded-lg" aria-pressed={filter === id}
+            className="min-h-11 rounded-lg" role="radio" aria-checked={filter === id}
+            tabIndex={radioTabIndex(idIdx, arr.findIndex(([x]) => x === filter) >= 0 ? arr.findIndex(([x]) => x === filter) : null)}
             onClick={() => { setFilter(id); setVisible(30); }}>
             {label}
           </Button>
         ))}
+        </div>
       </div>
       {loadError && !loading && <LoadError message={loadError} onRetry={() => void load()} />}
       {loading ? (

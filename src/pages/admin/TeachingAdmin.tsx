@@ -1,3 +1,4 @@
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 // 教學管理：總覽、出作業、批改、簽核、權限總覽（幹部以上可進）；
 // 賽季日曆、帳號角色、環境設定分頁限管理員（後端同步把關）。
 import { useCallback, useEffect, useState } from "react";
@@ -450,13 +451,16 @@ export default function TeachingAdmin() {
           <div className="flex flex-wrap items-center gap-2">
             <SearchField id="grading-search" label="搜尋繳交" placeholder="搜尋學員或作業標題"
               value={gradingQuery} onChange={(v) => { setGradingQuery(v); setVisibleGrading(20); }} />
-            {([["ungraded", "待批改"], ["graded", "已批改"], ["all", "全部"]] as const).map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={gradingFilter === id}
+            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="批改狀態篩選" onKeyDown={radioGroupKeyDown}>
+            {([["ungraded", "待批改"], ["graded", "已批改"], ["all", "全部"]] as const).map(([id, label], idIdx, arr) => (
+              <button key={id} type="button" role="radio" aria-checked={gradingFilter === id}
+                tabIndex={radioTabIndex(idIdx, arr.findIndex(([x]) => x === gradingFilter))}
                 onClick={() => { setGradingFilter(id); setVisibleGrading(20); }}
                 className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${gradingFilter === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
                 {label}
               </button>
             ))}
+            </div>
           </div>
           {visibleSubmissions.length === 0 ? (
             <EmptyState
