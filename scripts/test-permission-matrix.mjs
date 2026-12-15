@@ -140,7 +140,7 @@ await matrix("排行榜", (r) => call("GET", "/api/leaderboard", undefined, H[r]
 await matrix("自己證書資格", (r) => call("GET", "/api/certificate", undefined, H[r]), LOGIN);
 await matrix("待簽核清單", (r) => call("GET", "/api/admin/signoffs", undefined, H[r]), MOD);
 await matrix("提交簽核（自己）", (r) => call("POST", "/api/tracks/signoff",
-  { track: "fusion", lessonId: "fusion-8", content: "完成" }, H[r]), LOGIN);
+  { track: "machining", lessonId: "machining-3", content: "完成" }, H[r]), LOGIN);
 check("幹部不可簽核自己", (await call("POST", "/api/admin/signoffs/so-off/review",
   { decision: "approved" }, H.officer)).status === 403);
 check("學員不可簽核", (await call("POST", "/api/admin/signoffs/so-stu/review",

@@ -77,7 +77,7 @@ export default function PublicProfileEditor({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor={`${uid}-display-name`}>{nameLabel}</Label>
-          <Input id={`${uid}-display-name`} value={form.displayName} maxLength={60} onChange={(e) => set({ displayName: e.target.value })}
+          <Input id={`${uid}-display-name`} autoComplete="name" value={form.displayName} maxLength={60} onChange={(e) => set({ displayName: e.target.value })}
             placeholder="官網上顯示的名稱" />
         </div>
         {showEnrollmentYear && (
@@ -95,7 +95,7 @@ export default function PublicProfileEditor({
         )}
         <div className="grid gap-1.5">
           <Label htmlFor={`${uid}-officer-title`}>幹部職稱（選填）</Label>
-          <Input id={`${uid}-officer-title`} value={form.officerTitle} maxLength={60} onChange={(e) => set({ officerTitle: e.target.value })}
+          <Input id={`${uid}-officer-title`} autoComplete="organization-title" value={form.officerTitle} maxLength={60} onChange={(e) => set({ officerTitle: e.target.value })}
             placeholder="例如：隊長、公關組長" />
         </div>
       </div>
@@ -128,7 +128,7 @@ export default function PublicProfileEditor({
               className="rounded-xl border bg-background px-2 py-2 text-sm">
               {SOCIAL_PLATFORMS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
             </select>
-            <Input value={s.url} placeholder="https://…" className="flex-1"
+            <Input type="url" autoComplete="off" value={s.url} placeholder="https://…" className="flex-1"
               onChange={(e) => set({ socials: form.socials.map((x, j) => j === i ? { ...x, url: e.target.value } : x) })} />
             <Button type="button" variant="ghost" size="icon" aria-label="移除社群連結"
               onClick={() => set({ socials: form.socials.filter((_, j) => j !== i) })}>
@@ -146,7 +146,7 @@ export default function PublicProfileEditor({
 
       <div className="flex items-center gap-4">
         {form.photoData
-          ? <img src={form.photoData} alt="公開照片預覽" decoding="async" className="h-20 w-20 rounded-2xl object-cover" />
+          ? <img src={form.photoData} alt="公開照片預覽" loading="eager" decoding="async" className="h-20 w-20 rounded-2xl object-cover" />
           : <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-muted text-xs text-muted-foreground">無照片</div>}
         <div className="grid gap-2">
           <Label htmlFor={`${uid}-public-photo`}>公開照片（JPG/PNG/WebP，會自動縮圖）</Label>

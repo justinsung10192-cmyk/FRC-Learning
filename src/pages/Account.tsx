@@ -266,7 +266,7 @@ export default function Account() {
                       {...fieldErrorProps(nameError, "account-name-error", "account-display-name", nameError ? "account-display-name" : null)}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      className="rounded-xl" />
+                      className="rounded-xl" autoComplete="name" />
                   </div>
                   {nameError && <p id="account-name-error" role="alert" className="text-sm text-destructive">{nameError}</p>}
                   <Button type="submit" aria-busy={savingName} className="w-full rounded-xl"
@@ -293,8 +293,7 @@ export default function Account() {
                       placeholder="例如：110123"
                       value={studentId}
                       onChange={(e) => setStudentId(e.target.value)}
-                      className="rounded-xl"
-                    />
+                      className="rounded-xl" autoComplete="off" />
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="account-avatar-url">頭像網址</Label>
@@ -305,8 +304,7 @@ export default function Account() {
                       placeholder="https://…"
                       value={avatarUrl}
                       onChange={(e) => setAvatarUrl(e.target.value)}
-                      className="rounded-xl"
-                    />
+                      className="rounded-xl" autoComplete="photo" />
                   </div>
                   {memberError && <p id="account-member-error" role="alert" className="text-sm text-destructive">{memberError}</p>}
                   <Button type="submit" aria-busy={savingMember} className="w-full rounded-xl" disabled={savingMember}>

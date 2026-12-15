@@ -465,8 +465,7 @@ export default function TrackLessonPage() {
                   playsInline
                   poster={video.poster}
                   src={video.src}
-                  className="h-auto w-full max-w-full rounded-xl border bg-black"
-                />
+                  className="h-auto w-full max-w-full rounded-xl border bg-black" aria-label={video.title} />
                 <p className="text-xs text-muted-foreground">
                   本影片為 AI 生成示範，畫面與實際設備可能有差異；實際操作以幹部指導與隊內設備規定為準。
                 </p>

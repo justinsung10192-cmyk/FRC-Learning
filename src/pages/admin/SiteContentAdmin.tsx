@@ -62,11 +62,11 @@ function BiField({ label, value, onChange, rows = 2, anchor }: {
         </div>
       </div>
       <Textarea rows={rows} value={value?.zh || ""} placeholder="中文（必填）"
-        onChange={(e) => onChange({ zh: e.target.value, en: value?.en || "" })} />
+        onChange={(e) => onChange({ zh: e.target.value, en: value?.en || "" })} aria-label={`${label}中文`} />
       {showEn && (
         <Textarea rows={rows} value={value?.en || ""} placeholder="English（未填自動顯示中文）"
           aria-label={`${label}英文`}
-          onChange={(e) => onChange({ zh: value?.zh || "", en: e.target.value })} />
+          onChange={(e) => onChange({ zh: value?.zh || "", en: e.target.value })} lang="en" />
       )}
     </div>
   );
@@ -632,7 +632,7 @@ export default function SiteContentAdmin() {
         <div className="relative">
           <Input value={searchQ} aria-label="搜尋欄位或功能"
             placeholder="搜尋要改的東西（例如：招募、頁尾、照片、倒數、金鑰）"
-            className="min-h-11" onChange={(e) => setSearchQ(e.target.value)} />
+            className="min-h-11" onChange={(e) => setSearchQ(e.target.value)} type="search" autoComplete="off" />
           {searchResults.length > 0 && (
             <div className="absolute inset-x-0 top-full z-40 mt-1 grid max-h-80 overflow-y-auto rounded-xl border bg-background shadow-lg">
               {searchResults.map((r, i) => (
@@ -795,7 +795,7 @@ export default function SiteContentAdmin() {
                 <Label>按鈕連結（#區塊 或 https://）</Label>
                 <Input value={b.href} onChange={(e) => {
                   const buttons = clone(content.hero.buttons); buttons[i].href = e.target.value;
-                  set({ hero: { ...content.hero, buttons } }); }} />
+                  set({ hero: { ...content.hero, buttons } }); }} inputMode="url" autoComplete="off" />
               </div>))}
           </CardContent></Card>
         )}
@@ -817,7 +817,7 @@ export default function SiteContentAdmin() {
               <div key={i} className="grid gap-2 rounded-xl border p-3">
                 <Label>數字</Label>
                 <Input type="number" value={s.value} onChange={(e) => {
-                  const stats = clone(content.stats); stats[i].value = Number(e.target.value) || 0; set({ stats }); }} />
+                  const stats = clone(content.stats); stats[i].value = Number(e.target.value) || 0; set({ stats }); }} inputMode="numeric" />
                 <BiField label="單位" value={s.suffix} rows={1} onChange={(v) => {
                   const stats = clone(content.stats); stats[i].suffix = v; set({ stats }); }} />
                 <BiField label="說明" value={s.label} rows={1} onChange={(v) => {
@@ -885,7 +885,7 @@ export default function SiteContentAdmin() {
             {tab === "all" && (
               <Input value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
                 aria-label="搜尋文字欄位" className="min-h-11"
-                onChange={(e) => setTextSearch(e.target.value)} />
+                onChange={(e) => setTextSearch(e.target.value)} type="search" autoComplete="off" />
             )}
             {[...new Set(TEXT_FIELDS.map((f) => f.group))].map((group) => {
               const fields = TEXT_FIELDS.filter((f) => f.group === group &&
@@ -915,7 +915,7 @@ export default function SiteContentAdmin() {
                   const nav = clone(content.nav); nav[i].label = v; set({ nav }); }} />
                 <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
                   <Input value={n.href} onChange={(e) => {
-                    const nav = clone(content.nav); nav[i].href = e.target.value; set({ nav }); }} /></div>
+                    const nav = clone(content.nav); nav[i].href = e.target.value; set({ nav }); }} inputMode="url" autoComplete="off" /></div>
                 <RowTools onUp={() => set({ nav: move(content.nav, i, -1) })}
                   onDown={() => set({ nav: move(content.nav, i, 1) })}
                   onDelete={() => set({ nav: content.nav.filter((_, j) => j !== i) })} />
@@ -932,16 +932,16 @@ export default function SiteContentAdmin() {
             {(["email", "instagram", "facebook"] as const).map((k) => (
               <div key={k} className="grid gap-2"><Label>{k === "email" ? "聯絡信箱" : k}</Label>
                 <Input value={content.contact[k]} onChange={(e) =>
-                  set({ contact: { ...content.contact, [k]: e.target.value } })} /></div>
+                  set({ contact: { ...content.contact, [k]: e.target.value } })} type={k === "email" ? "email" : "url"} autoComplete="off" /></div>
             ))}
             <div className="grid gap-2"><Label>搜尋標題（SEO）</Label>
               <Input value={content.seo.title} onChange={(e) => set({ seo: { ...content.seo, title: e.target.value } })} /></div>
             <div className="grid gap-2"><Label>搜尋描述</Label>
-              <Textarea value={content.seo.description} onChange={(e) => set({ seo: { ...content.seo, description: e.target.value } })} /></div>
+              <Textarea value={content.seo.description} onChange={(e) => set({ seo: { ...content.seo, description: e.target.value } })} aria-label="搜尋描述" /></div>
             <div className="grid gap-2"><Label>分享標題</Label>
               <Input value={content.seo.ogTitle} onChange={(e) => set({ seo: { ...content.seo, ogTitle: e.target.value } })} /></div>
             <div className="grid gap-2"><Label>分享描述</Label>
-              <Textarea value={content.seo.ogDescription} onChange={(e) => set({ seo: { ...content.seo, ogDescription: e.target.value } })} /></div>
+              <Textarea value={content.seo.ogDescription} onChange={(e) => set({ seo: { ...content.seo, ogDescription: e.target.value } })} aria-label="分享描述" /></div>
             <PhotoField label="分享圖" value={content.seo.imageData}
               onChange={(v) => set({ seo: { ...content.seo, imageData: v } })} />
             <PhotoField label="Logo" value={content.logoData} onChange={(v) => set({ logoData: v })} />
@@ -1007,7 +1007,7 @@ export default function SiteContentAdmin() {
             <div className="grid gap-2"><Label>主題色票</Label>
               <select className="min-h-11 rounded-md border bg-background px-3" value={content.style.accent}
                 onChange={(e) => set({ style: { ...content.style, accent: e.target.value },
-                  theme: { accent: e.target.value } })}>
+                  theme: { accent: e.target.value } })} aria-label="主題色票">
                 {[["blue-violet", "藍紫（預設）"], ["deep-blue", "深藍科技"], ["sky", "天空藍"],
                   ["emerald", "翠綠"], ["rose", "玫瑰紅"], ["amber", "琥珀橘"],
                   ["violet-esports", "紫色電競"], ["orange-campus", "暖橙校園"], ["mono", "黑白極簡"],
@@ -1027,13 +1027,13 @@ export default function SiteContentAdmin() {
             ))}
             <div className="grid gap-2"><Label>卡片樣式</Label>
               <select className="min-h-11 rounded-md border bg-background px-3" value={content.style.cardStyle}
-                onChange={(e) => set({ style: { ...content.style, cardStyle: e.target.value as SiteContent["style"]["cardStyle"] } })}>
+                onChange={(e) => set({ style: { ...content.style, cardStyle: e.target.value as SiteContent["style"]["cardStyle"] } })} aria-label="卡片樣式">
                 {[["border", "邊框"], ["plain", "簡潔"], ["glow", "發光"], ["glass", "玻璃"]].map(([v, l]) =>
                   <option key={v} value={v}>{l}</option>)}
               </select></div>
             <div className="grid gap-2"><Label>動畫效果</Label>
               <select className="min-h-11 rounded-md border bg-background px-3" value={content.animation.effect}
-                onChange={(e) => set({ animation: { ...content.animation, effect: e.target.value as SiteContent["animation"]["effect"] } })}>
+                onChange={(e) => set({ animation: { ...content.animation, effect: e.target.value as SiteContent["animation"]["effect"] } })} aria-label="動畫效果">
                 {[["fade", "淡入"], ["slide", "滑入"], ["glow", "發光"], ["float", "浮動"], ["none", "無動畫"]].map(([v, l]) =>
                   <option key={v} value={v}>{l}</option>)}
               </select></div>
@@ -1045,7 +1045,7 @@ export default function SiteContentAdmin() {
             ))}
             <div className="grid gap-2"><Label>動畫觸發方式</Label>
               <select className="min-h-11 rounded-md border bg-background px-3" value={content.animation.trigger}
-                onChange={(e) => set({ animation: { ...content.animation, trigger: e.target.value as "scroll" | "load" } })}>
+                onChange={(e) => set({ animation: { ...content.animation, trigger: e.target.value as "scroll" | "load" } })} aria-label="動畫觸發方式">
                 <option value="scroll">捲動到才播</option><option value="load">進站就播</option>
               </select></div>
           </CardContent></Card>
@@ -1077,7 +1077,7 @@ export default function SiteContentAdmin() {
               <div className="grid gap-2"><Label>版型</Label>
                 <select className="min-h-11 rounded-md border bg-background px-3" value={c.type}
                   onChange={(e) => { const cs = clone(content.customSections);
-                    cs[i].type = e.target.value as typeof c.type; set({ customSections: cs }); }}>
+                    cs[i].type = e.target.value as typeof c.type; set({ customSections: cs }); }} aria-label={`自訂區塊 ${i + 1} 版型`}>
                   {[["text", "純文字"], ["image-text", "圖文"], ["cards", "卡片列表"],
                     ["faq", "問答"], ["buttons", "連結按鈕"]].map(([v, l]) =>
                     <option key={v} value={v}>{l}</option>)}
@@ -1122,7 +1122,7 @@ export default function SiteContentAdmin() {
                       const cs = clone(content.customSections); cs[i].buttons[j].label = v; set({ customSections: cs }); }} />
                     <Input value={b.href} placeholder="https:// 或 #區塊" onChange={(e) => {
                       const cs = clone(content.customSections); cs[i].buttons[j].href = e.target.value;
-                      set({ customSections: cs }); }} />
+                      set({ customSections: cs }); }} inputMode="url" autoComplete="off" />
                   </div>))}
                 <Button type="button" variant="outline" className="min-h-11 rounded-full" onClick={() => {
                   const cs = clone(content.customSections);
@@ -1155,7 +1155,7 @@ export default function SiteContentAdmin() {
                   {cfg.href && (
                     <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
                       <Input value={item.href} onChange={(e) => {
-                        const next = clone(items); next[i].href = e.target.value; update(next); }} /></div>
+                        const next = clone(items); next[i].href = e.target.value; update(next); }} inputMode="url" autoComplete="off" /></div>
                   )}
                   {cfg.points && (
                     <div className="grid gap-2">
@@ -1168,7 +1168,7 @@ export default function SiteContentAdmin() {
                           next[i].points = zhLines.map((zh, j) =>
                             ({ zh, en: next[i].points?.[j]?.en || "" }));
                           update(next);
-                        }} />
+                        }} aria-label={`${cfg.points}（中文）`} />
                       <Textarea rows={3} placeholder="English points (one per line; blank = show Chinese)"
                         value={(item.points || []).map((x) => x.en).join("\n")}
                         onChange={(e) => {
@@ -1177,7 +1177,7 @@ export default function SiteContentAdmin() {
                           next[i].points = (next[i].points || []).map((x, j) =>
                             ({ zh: x.zh, en: enLines[j] || "" }));
                           update(next);
-                        }} />
+                        }} aria-label={`${cfg.points}（英文）`} lang="en" />
                     </div>
                   )}
                   <RowTools onUp={() => update(move(items, i, -1))}
@@ -1260,7 +1260,7 @@ export default function SiteContentAdmin() {
               <div className="grid gap-2"><Label>賽事（每行一項）</Label>
                 <Textarea value={s.events.join("\n")} onChange={(e) => {
                   const seasons = clone(content.seasons);
-                  seasons[i].events = e.target.value.split("\n").filter(Boolean); set({ seasons }); }} /></div>
+                  seasons[i].events = e.target.value.split("\n").filter(Boolean); set({ seasons }); }} aria-label="賽事（每行一項）" /></div>
               <BiField label="說明/結果" value={s.desc} onChange={(v) => {
                 const seasons = clone(content.seasons); seasons[i].desc = v; set({ seasons }); }} />
               <RowTools onUp={() => set({ seasons: move(content.seasons, i, -1) })}
@@ -1353,7 +1353,7 @@ export default function SiteContentAdmin() {
               <Input value={m.title} placeholder="名稱" onChange={(e) => {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].title = e.target.value; set({ mediaLinks }); }} />
               <Input value={m.url} placeholder="https://" onChange={(e) => {
-                const mediaLinks = clone(content.mediaLinks); mediaLinks[i].url = e.target.value; set({ mediaLinks }); }} />
+                const mediaLinks = clone(content.mediaLinks); mediaLinks[i].url = e.target.value; set({ mediaLinks }); }} inputMode="url" autoComplete="off" />
               <BiField label="說明" value={m.desc} rows={1} onChange={(v) => {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].desc = v; set({ mediaLinks }); }} />
               <RowTools onUp={() => set({ mediaLinks: move(content.mediaLinks, i, -1) })}
@@ -1379,7 +1379,7 @@ export default function SiteContentAdmin() {
               </p>)}
             <Textarea rows={3} value={aiInstruction}
               placeholder="例：首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點"
-              onChange={(e) => setAiInstruction(e.target.value)} />
+              onChange={(e) => setAiInstruction(e.target.value)} aria-label="AI 修改指令" />
             <div className="flex flex-wrap gap-2">
               {["首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點",
                 "新增一則南科模擬賽消息，中英版",
@@ -1435,15 +1435,15 @@ export default function SiteContentAdmin() {
                   ))}
                 </select></div>
               <div className="grid gap-2"><Label>模型（可選預設或自行填寫）</Label>
-                <Input value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} /></div>
+                <Input value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} autoComplete="off" /></div>
               {aiProvider === "custom" && (
                 <div className="grid gap-2"><Label>自訂端點網址（https 公開網址，例 https://api.example.com/v1）</Label>
-                  <Input value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} /></div>
+                  <Input value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} type="url" autoComplete="off" /></div>
               )}
               <div className="grid gap-2"><Label>我的 API 金鑰（加密保存、永不回傳顯示）</Label>
                 <Input type="password" value={aiKey}
                   placeholder={aiConfigured ? "已設定（留空保留原金鑰，輸入新金鑰可更換）" : "貼上你自己的金鑰"}
-                  onChange={(e) => setAiKey(e.target.value)} /></div>
+                  onChange={(e) => setAiKey(e.target.value)} autoComplete="off" /></div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" className="min-h-11 rounded-full" disabled={busy}
                   onClick={() => run(async () => {

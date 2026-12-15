@@ -292,7 +292,7 @@ export default function LearnIndex() {
         <label className="block text-sm font-medium">
           搜尋技能主線課程（標題、摘要、內容關鍵字；多個詞用空白分隔）
           <input
-            type="search"
+            type="search" autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="例如：PID、草圖約束、攻牙、陀螺儀"

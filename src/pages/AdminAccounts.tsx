@@ -642,8 +642,7 @@ export default function AdminAccounts() {
               placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
               onChange={(e) => setCustomKey(e.target.value)}
-              className="flex-1 rounded-xl"
-            />
+              className="flex-1 rounded-xl" autoComplete="off" />
             <Button type="submit" aria-busy={teamKeyBusy} variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
               {teamKeyBusy ? "處理中…" : "改用自訂金鑰"}
             </Button>

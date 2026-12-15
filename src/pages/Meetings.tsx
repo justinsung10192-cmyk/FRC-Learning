@@ -480,8 +480,7 @@ export default function Meetings() {
                 placeholder="記錄會議重點與決議…"
                 value={form.content_markdown}
                 onChange={(e) => setForm({ ...form, content_markdown: e.target.value })}
-                className="rounded-xl"
-              />
+                className="rounded-xl" spellCheck={false} />
             </div>
 
             <div className="space-y-2">

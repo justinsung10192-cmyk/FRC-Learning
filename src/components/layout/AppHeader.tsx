@@ -84,7 +84,7 @@ export function AppHeader() {
               aria-label={`開啟使用者選單（${displayName}）`}
             >
               <Avatar className="h-9 w-9 border">
-                <AvatarImage src={profile?.avatar_url ?? undefined} />
+                <AvatarImage src={profile?.avatar_url ?? undefined} alt="" />
                 <AvatarFallback className="bg-primary/15 text-sm font-bold text-primary">
                   {initials}
                 </AvatarFallback>

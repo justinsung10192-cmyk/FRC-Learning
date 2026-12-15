@@ -150,7 +150,7 @@ export default function TrackIndex({ track }: { track: TrackId }) {
       <label className="block text-sm font-medium">
         搜尋本主線課程（標題/關鍵字）
         <input
-          type="search"
+          type="search" autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="例如：草圖、干涉、攻牙、量測"

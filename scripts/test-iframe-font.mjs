@@ -58,7 +58,22 @@ check("影片 iframe title 帶類型前綴", courses.includes("課程影片：")
 check("PDF iframe title 帶類型前綴", courses.includes("課程文件（PDF）："));
 check("影片 iframe allow 含 fullscreen", courses.includes('allow="autoplay; encrypted-media; fullscreen"'));
 check("影片 iframe allowFullScreen", courses.includes("allowFullScreen"));
-check("全站無 <video>/<audio>/<embed>/<object>", tsxFiles("src").every((f) => !/<(video|audio|embed|object)[\s>]/.test(read(f))));
+// 2026-12-15 加工批新增成形 AI 示範 <video>（TrackLessonPage）：原生 controls、
+// preload="none" 不預載、playsInline、poster、aria-label 帶影片標題、figcaption 標示 AI 生成；
+// 仍不得出現 <audio>/<embed>/<object>。
+const videoFiles = tsxFiles("src").filter((f) => /<video[\s>]/.test(read(f)));
+check("全站 <video> 僅 TrackLessonPage 1 處", videoFiles.join() === "src/pages/learn/TrackLessonPage.tsx"
+  && (read(videoFiles[0]).match(/<video[\s>]/g) || []).length === 1, videoFiles.join());
+const videoTag = tagsOf(read("src/pages/learn/TrackLessonPage.tsx"), "video")[0] || "";
+check("video 有原生 controls（鍵盤可操作）", /\bcontrols\b/.test(videoTag));
+check('video preload="none"（不預載流量）', videoTag.includes('preload="none"'));
+check("video playsInline（iPhone 不強制全螢幕）", videoTag.includes("playsInline"));
+check("video aria-label 帶影片標題", videoTag.includes("aria-label={video.title}"));
+check("video 有 poster", videoTag.includes("poster={video.poster}"));
+check("video 無 autoPlay（不自動播放）", !/autoPlay/.test(videoTag));
+check("video figcaption 標示 AI 生成示範影片",
+  read("src/pages/learn/TrackLessonPage.tsx").includes("AI 生成示範影片"));
+check("全站無 <audio>/<embed>/<object>", tsxFiles("src").every((f) => !/<(audio|embed|object)[\s>]/.test(read(f))));
 
 console.log("\n== 字型載入盤點 ==");
 const indexHtml = read("index.html");
