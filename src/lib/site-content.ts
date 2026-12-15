@@ -16,6 +16,9 @@ export interface GroupItem { title: Bi; desc: Bi; work: Bi; skills: string[]; fi
 export interface HistoryItem { year: string; text: Bi }
 export interface CardItem { tag: Bi; title: Bi; desc: Bi }
 export interface MediaLink { title: string; url: string; desc: Bi }
+/** 通用清單項目（卡片/步驟/條列）：依清單種類使用 tag/title/desc/href/points。 */
+export interface ListItem { tag: Bi; title: Bi; desc: Bi; href: string; points: Bi[] }
+export interface NavItem { href: string; label: Bi }
 export interface CustomSection {
   id: string; type: "text" | "image-text" | "cards" | "faq" | "buttons";
   title: Bi; body: Bi; photoData: string | null;
@@ -50,8 +53,15 @@ export interface SiteContent {
     imageData: string | null;
     buttons: { label: Bi; href: string }[];
   };
-  stats: { value: number; suffix: Bi; label: Bi }[];
+  /** auto="activeMembers"：目前在隊成員數，系統自動計算、不可手填（幹部在公開個人資料管理設定在隊狀態）。 */
+  stats: { value: number; suffix: Bi; label: Bi; auto?: "activeMembers" }[];
+  /** 後端即時計算的在隊人數（公開 API 只回數字）；null=後端異常，前端顯示「—」。 */
+  activeMemberCount?: number | null;
   texts: Record<string, Bi>;
+  /** 導覽列（標籤雙語、連結可改；順序可調） */
+  nav: NavItem[];
+  /** 各區塊卡片/步驟/條列清單（見 LIST_FIELDS） */
+  lists: Record<string, ListItem[]>;
   history: HistoryItem[];
   groups: GroupItem[];
   seasons: SeasonItem[];
@@ -74,24 +84,158 @@ export const SECTION_LABELS: Record<string, string> = {
   media: "媒體紀錄", platform: "隊員平台入口", news: "最新消息", photos: "照片牆",
 };
 
-export const TEXT_FIELDS: { key: string; label: string }[] = [
-  { key: "aboutTitle", label: "關於我們標題" }, { key: "aboutDesc", label: "關於我們內文" },
-  { key: "cultureTitle", label: "隊伍理念標題" }, { key: "cultureDesc", label: "隊伍理念內文" },
-  { key: "teamsTitle", label: "組別區標題" }, { key: "teamsDesc", label: "組別區說明" },
-  { key: "seasonsTitle", label: "賽季區標題" }, { key: "seasonsDesc", label: "賽季區說明" },
-  { key: "outreachTitle", label: "推廣區標題" }, { key: "outreachDesc", label: "推廣區說明" },
-  { key: "sponsorTitle", label: "贊助區標題" }, { key: "sponsorDesc", label: "贊助區說明" },
-  { key: "sponsorWallTitle", label: "感謝牆標題" }, { key: "sponsorWallNote", label: "感謝牆說明" },
-  { key: "joinTitle", label: "加入我們標題" }, { key: "joinDesc", label: "招募狀態與說明" },
-  { key: "faqTitle", label: "FAQ 標題" },
-  { key: "mediaTitle", label: "媒體區標題" }, { key: "mediaDesc", label: "媒體區說明" },
-  { key: "footerDesc", label: "頁尾介紹" }, { key: "footerNote", label: "頁尾備註" },
-  { key: "platformTitle", label: "隊員平台標題" }, { key: "platformDesc", label: "隊員平台說明" },
-  { key: "newsTitle", label: "最新消息標題" }, { key: "photosTitle", label: "照片牆標題" },
+export const TEXT_FIELDS: { key: string; label: string; group: string }[] = [
+  { key: "brandSub", label: "頁首品牌副標", group: "頁首與導覽" },
+  { key: "skipToContent", label: "跳到主要內容（無障礙）", group: "頁首與導覽" },
+  { key: "memberLogin", label: "隊員登入按鈕", group: "頁首與導覽" },
+  { key: "registerApply", label: "註冊申請按鈕", group: "頁首與導覽" },
+  { key: "enterPlatform", label: "進入隊員平台按鈕", group: "頁首與導覽" },
+  { key: "viewStatus", label: "查看申請狀態按鈕", group: "頁首與導覽" },
+  { key: "heroHudLeft", label: "Hero 左上裝飾字", group: "主視覺 Hero" },
+  { key: "heroHudRight", label: "Hero 右上裝飾字", group: "主視覺 Hero" },
+  { key: "heroWatermark", label: "Hero 背景大字", group: "主視覺 Hero" },
+  { key: "heroMarquee", label: "Hero 下方跑馬燈文字", group: "主視覺 Hero" },
+  { key: "heroIgLabel", label: "Hero Instagram 按鈕文字", group: "主視覺 Hero" },
+  { key: "eyebrowVisitor", label: "訪客分流小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowAbout", label: "關於我們小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowCulture", label: "隊伍理念小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowTeams", label: "組別介紹小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowSkill", label: "技能樹小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowSeasons", label: "賽季歷程小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowCountdown", label: "2027 展望小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowOutreach", label: "推廣活動小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowSponsors", label: "贊助我們小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowMembers", label: "隊員與老師小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowJoin", label: "加入我們小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowFaq", label: "FAQ 小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowMedia", label: "媒體紀錄小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowNews", label: "最新消息小標籤", group: "各區塊小標籤與背景字" },
+  { key: "eyebrowPhotos", label: "照片牆小標籤", group: "各區塊小標籤與背景字" },
+  { key: "platformEyebrow", label: "隊員平台小標籤", group: "各區塊小標籤與背景字" },
+  { key: "watermarkAbout", label: "關於我們背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkCulture", label: "隊伍理念背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkTeams", label: "組別介紹背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkSeasons", label: "賽季歷程背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkOutreach", label: "推廣活動背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkSponsor", label: "贊助我們背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkMembers", label: "隊員與老師背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkJoin", label: "加入我們背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkFaq", label: "FAQ 背景大字", group: "各區塊小標籤與背景字" },
+  { key: "watermarkMedia", label: "媒體紀錄背景大字", group: "各區塊小標籤與背景字" },
+  { key: "visitorTitle", label: "訪客分流標題", group: "訪客分流" },
+  { key: "visitorDesc", label: "訪客分流說明", group: "訪客分流" },
+  { key: "visitorGoLabel", label: "訪客卡片前往文字", group: "訪客分流" },
+  { key: "aboutTitle", label: "關於我們標題", group: "關於我們" },
+  { key: "aboutDesc", label: "關於我們內文", group: "關於我們" },
+  { key: "historyTitle", label: "歷史沿革標題", group: "關於我們" },
+  { key: "cultureTitle", label: "隊伍理念標題", group: "隊伍理念" },
+  { key: "cultureDesc", label: "隊伍理念內文", group: "隊伍理念" },
+  { key: "teamsTitle", label: "組別區標題", group: "組別介紹" },
+  { key: "teamsDesc", label: "組別區說明", group: "組別介紹" },
+  { key: "workLabel", label: "組別卡片「工作內容」標籤", group: "組別介紹" },
+  { key: "skillsLabel", label: "組別卡片「會學到的技能」標籤", group: "組別介紹" },
+  { key: "fitLabel", label: "組別卡片「適合對象」標籤", group: "組別介紹" },
+  { key: "skillTitle", label: "技能樹標題", group: "技能樹" },
+  { key: "skillDesc", label: "技能樹說明", group: "技能樹" },
+  { key: "seasonsTitle", label: "賽季區標題", group: "賽季歷程與成績" },
+  { key: "seasonsDesc", label: "賽季區說明", group: "賽季歷程與成績" },
+  { key: "recordOfficialTitle", label: "官方紀錄標題", group: "賽季歷程與成績" },
+  { key: "recordSimTitle", label: "模擬賽紀錄標題", group: "賽季歷程與成績" },
+  { key: "recordSimNote", label: "模擬賽紀錄說明", group: "賽季歷程與成績" },
+  { key: "verifyLabel", label: "查證連結標籤", group: "賽季歷程與成績" },
+  { key: "verifyTbaLabel", label: "查證連結 TBA 文字", group: "賽季歷程與成績" },
+  { key: "verifyFirstLabel", label: "查證連結 FIRST 文字", group: "賽季歷程與成績" },
+  { key: "robotTitle", label: "機構演進標題", group: "賽季歷程與成績" },
+  { key: "robotDesc", label: "機構演進說明", group: "賽季歷程與成績" },
+  { key: "countdownTitle", label: "2027 展望標題", group: "2027 展望與倒數" },
+  { key: "countdownDesc", label: "2027 展望說明", group: "2027 展望與倒數" },
+  { key: "countdownNextLabel", label: "下一個隊伍日期標籤", group: "2027 展望與倒數" },
+  { key: "countdownEmptyTitle", label: "無日期時標題", group: "2027 展望與倒數" },
+  { key: "countdownEmptyDesc", label: "無日期時說明", group: "2027 展望與倒數" },
+  { key: "unitDays", label: "倒數單位：天", group: "2027 展望與倒數" },
+  { key: "unitHours", label: "倒數單位：小時", group: "2027 展望與倒數" },
+  { key: "unitMinutes", label: "倒數單位：分鐘", group: "2027 展望與倒數" },
+  { key: "unitSeconds", label: "倒數單位：秒", group: "2027 展望與倒數" },
+  { key: "outreachTitle", label: "推廣區標題", group: "推廣活動" },
+  { key: "outreachDesc", label: "推廣區說明", group: "推廣活動" },
+  { key: "sponsorTitle", label: "贊助區標題", group: "贊助我們" },
+  { key: "sponsorDesc", label: "贊助區說明", group: "贊助我們" },
+  { key: "sponsorReturnTitle", label: "我們的感謝標題", group: "贊助我們" },
+  { key: "sponsorTierNote", label: "贊助說明備註", group: "贊助我們" },
+  { key: "sponsorNeedsTitle", label: "物資需求清單標題", group: "贊助我們" },
+  { key: "sponsorUseTitle", label: "經費用途標題", group: "贊助我們" },
+  { key: "sponsorCtaTitle", label: "贊助邀請標題", group: "贊助我們" },
+  { key: "sponsorCtaDesc", label: "贊助邀請說明", group: "贊助我們" },
+  { key: "sponsorCtaBtn", label: "贊助 IG 按鈕文字", group: "贊助我們" },
+  { key: "sponsorFbBtn", label: "贊助 FB 按鈕文字", group: "贊助我們" },
+  { key: "sponsorWallTitle", label: "感謝牆標題", group: "贊助我們" },
+  { key: "sponsorWallNote", label: "感謝牆說明", group: "贊助我們" },
+  { key: "membersTitle", label: "隊員與老師標題", group: "隊員與指導老師" },
+  { key: "membersDesc", label: "隊員與老師說明", group: "隊員與指導老師" },
+  { key: "mentorsHeading", label: "指導老師小標題", group: "隊員與指導老師" },
+  { key: "membersHeading", label: "隊員小標題", group: "隊員與指導老師" },
+  { key: "membersEmpty", label: "尚無公開隊員時文字", group: "隊員與指導老師" },
+  { key: "memberExpand", label: "卡片展開文字", group: "隊員與指導老師" },
+  { key: "memberCollapse", label: "卡片收合文字", group: "隊員與指導老師" },
+  { key: "memberAllYears", label: "全部屆次篩選文字", group: "隊員與指導老師" },
+  { key: "memberUnfilled", label: "未填屆次文字", group: "隊員與指導老師" },
+  { key: "memberFilterLabel", label: "屆次篩選標籤（無障礙）", group: "隊員與指導老師" },
+  { key: "cohortFormat", label: "屆次顯示格式（{year} 為入學年份）", group: "隊員與指導老師" },
+  { key: "groupLabel1", label: "隊員卡組別標籤：程式配電", group: "隊員與指導老師" },
+  { key: "groupLabel2", label: "隊員卡組別標籤：加工繪圖", group: "隊員與指導老師" },
+  { key: "groupLabel3", label: "隊員卡組別標籤：公關行政", group: "隊員與指導老師" },
+  { key: "joinTitle", label: "加入我們標題", group: "加入我們" },
+  { key: "joinDesc", label: "招募狀態與說明", group: "加入我們" },
+  { key: "joinRhythmTitle", label: "學期培訓節奏標題", group: "加入我們" },
+  { key: "joinIgLabel", label: "加入區 IG 連結文字", group: "加入我們" },
+  { key: "joinFbLabel", label: "加入區 FB 連結文字", group: "加入我們" },
+  { key: "faqTitle", label: "FAQ 標題", group: "常見問題" },
+  { key: "mediaTitle", label: "媒體區標題", group: "媒體紀錄" },
+  { key: "mediaDesc", label: "媒體區說明", group: "媒體紀錄" },
+  { key: "platformTitle", label: "隊員平台標題", group: "隊員平台入口" },
+  { key: "platformDesc", label: "隊員平台說明", group: "隊員平台入口" },
+  { key: "platformHud", label: "隊員平台裝飾字", group: "隊員平台入口" },
+  { key: "platformNote", label: "隊員平台備註", group: "隊員平台入口" },
+  { key: "newsTitle", label: "最新消息標題", group: "最新消息與照片牆" },
+  { key: "photosTitle", label: "照片牆標題", group: "最新消息與照片牆" },
+  { key: "footerBrandTitle", label: "頁尾品牌主標", group: "頁尾" },
+  { key: "footerBrandSub", label: "頁尾品牌副標", group: "頁尾" },
+  { key: "footerDesc", label: "頁尾介紹", group: "頁尾" },
+  { key: "footerNav", label: "頁尾網站導覽標題", group: "頁尾" },
+  { key: "footerContact", label: "頁尾聯絡我們標題", group: "頁尾" },
+  { key: "footerIgLabel", label: "頁尾 IG 連結文字", group: "頁尾" },
+  { key: "footerFbLabel", label: "頁尾 FB 連結文字", group: "頁尾" },
+  { key: "footerTbaLabel", label: "頁尾 TBA 連結文字", group: "頁尾" },
+  { key: "footerFirstLabel", label: "頁尾 FIRST 連結文字", group: "頁尾" },
+  { key: "privacy", label: "隱私權政策連結文字", group: "頁尾" },
+  { key: "footerCopyright", label: "頁尾版權文字（年份自動）", group: "頁尾" },
+  { key: "footerNote", label: "頁尾備註", group: "頁尾" },
+];
+
+export interface ListFieldCfg {
+  key: string; label: string; group: string;
+  tag?: string; title?: string; desc?: string; href?: boolean; points?: string;
+}
+export const LIST_FIELDS: ListFieldCfg[] = [
+  { key: "visitorCards", label: "訪客分流卡片", group: "訪客分流", title: "卡片標題", desc: "卡片說明", href: true },
+  { key: "aboutCards", label: "關於我們卡片", group: "關於我們", title: "卡片標題", desc: "卡片內文" },
+  { key: "cultureCards", label: "隊伍理念卡片", group: "隊伍理念", title: "卡片標題", desc: "卡片內文" },
+  { key: "skillStages", label: "技能樹階段", group: "技能樹", tag: "階段標籤（如 LV.1）", title: "階段標題", points: "階段要點（一行一項）" },
+  { key: "recordOfficial", label: "FIRST 官方紀錄條列", group: "賽季歷程與成績", title: "紀錄文字" },
+  { key: "recordSim", label: "模擬賽紀錄條列", group: "賽季歷程與成績", title: "紀錄文字" },
+  { key: "robotSteps", label: "機構演進節點", group: "賽季歷程與成績", tag: "年份", desc: "節點說明" },
+  { key: "sponsorWays", label: "贊助支持方式卡片", group: "贊助我們", title: "卡片標題", desc: "卡片說明", points: "卡片要點（一行一項）" },
+  { key: "sponsorReturns", label: "我們的感謝條列", group: "贊助我們", title: "條列文字" },
+  { key: "sponsorNeeds", label: "物資需求清單", group: "贊助我們", title: "需求項目" },
+  { key: "sponsorUses", label: "經費用途清單", group: "贊助我們", title: "用途項目" },
+  { key: "joinSteps", label: "加入流程步驟", group: "加入我們", tag: "步驟編號", title: "步驟標題", desc: "步驟說明" },
+  { key: "joinRhythm", label: "培訓節奏卡片", group: "加入我們", title: "卡片標題", desc: "卡片說明" },
+  { key: "platformTags", label: "隊員平台標籤", group: "隊員平台入口", title: "標籤文字" },
 ];
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   version: 1,
+  activeMemberCount: null,
   theme: { accent: "blue-violet" },
   style: { accent: "blue-violet", heroDark: false, titleScale: 1, fontScale: 1, radius: 24, spacing: 1, cardStyle: "border", bgIntensity: 0.6 },
   animation: { effect: "fade", speed: 1, intensity: 0.6, trigger: "scroll" },
@@ -115,7 +259,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     { value: 2018, suffix: bi(""), label: bi("隊伍成立", "Founded") },
     { value: 2019, suffix: bi(""), label: bi("FIRST Rookie Year", "FIRST Rookie Year") },
     { value: 5, suffix: bi(" 賽季"), label: bi("官方賽參賽賽季", "Official seasons played") },
-    { value: 3, suffix: bi(" 組"), label: bi("程式配電／加工繪圖／公關行政", "Programming & Electrical / Fabrication & Design / PR & Admin") },
+    { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" },
   ],
   texts: {
     aboutTitle: bi("關於我們", "About Us"),
@@ -155,6 +299,202 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       "Three equal learning tracks — programming (Java), CAD (Fusion), and machining — plus the online judge and team management live in the member platform, for members only."),
     newsTitle: bi("最新消息", "Latest News"),
     photosTitle: bi("照片牆", "Photo Wall"),
+    historyTitle: bi("歷史沿革", "Our History"),
+    workLabel: bi("工作內容", "What we do"),
+    skillsLabel: bi("會學到的技能", "Skills you will learn"),
+    fitLabel: bi("適合對象", "Who it suits"),
+    skillTitle: bi("技能樹：從入門到賽季實戰", "Skill Tree: From Basics to the Field"),
+    skillDesc: bi("教學平台三主線（程式、繪圖、加工）配合 SOP 文件與學長姐帶練進行知識傳承，新成員沿著三個階段逐步成長。", "The three learning tracks — programming, CAD, and machining — are passed down through SOP documents and senior-led practice, in three stages."),
+    recordOfficialTitle: bi("FIRST 官方紀錄", "Official FIRST Record"),
+    recordSimTitle: bi("模擬賽／off-season 隊伍紀錄", "Simulation / Off-Season Team Records"),
+    recordSimNote: bi("以下為模擬賽與 off-season 賽事成績，屬於隊伍紀錄，並非 FIRST 官方獎項。", "The results below come from simulation and off-season events. They are team records, not official FIRST awards."),
+    verifyLabel: bi("查證連結", "Verify our record"),
+    robotTitle: bi("機構演進（整理中）", "Mechanism Evolution (in progress)"),
+    robotDesc: bi("歷年機器人機構紀錄陸續整理中，先公開已確認的節點；未確認的名稱與規格不臆測補寫。", "We are still compiling our mechanism history. Below are confirmed milestones only — no guessed names or specs."),
+    sponsorReturnTitle: bi("我們的感謝", "Our Gratitude"),
+    sponsorTierNote: bi("不論金額或形式，支持學生隊伍的心意都一樣珍貴。想了解更多，歡迎與我們聯繫。", "Whatever the amount or form, supporting a student team means the world to us. Contact us to learn more."),
+    sponsorNeedsTitle: bi("物資需求清單", "Material Needs"),
+    sponsorUseTitle: bi("經費用途", "How Funds Are Used"),
+    sponsorCtaTitle: bi("想成為 7526 的贊助夥伴？", "Become a 7526 Sponsor"),
+    sponsorCtaDesc: bi("歡迎寫信到 frc7526@gmail.com，或透過 Instagram、Facebook 私訊與我們聯繫。", "Email us at frc7526@gmail.com, or message us on Instagram or Facebook."),
+    sponsorCtaBtn: bi("@kskgfrc_7526 私訊聯繫", "Message @kskgfrc_7526"),
+    joinRhythmTitle: bi("學期培訓節奏", "Training Rhythm"),
+    visitorTitle: bi("你想從哪裡開始？", "Where Would You Like to Start?"),
+    visitorDesc: bi("第一次認識 7526？依你的身分，快速找到需要的資訊。", "New to 7526? Jump straight to what matters for you."),
+    skipToContent: bi("跳到主要內容", "Skip to content"),
+    platformEyebrow: bi("Member Platform", ""),
+    enterPlatform: bi("進入隊員平台", "Enter Member Platform"),
+    viewStatus: bi("查看申請狀態", "View Application Status"),
+    memberLogin: bi("隊員登入", "Member Login"),
+    registerApply: bi("註冊申請", "Apply to Register"),
+    platformNote: bi("未登入無法進入教學、判題與隊務功能", "Learning, judge, and team features require sign-in"),
+    footerNav: bi("網站導覽", "Site Map"),
+    footerContact: bi("聯絡我們", "Contact"),
+    privacy: bi("隱私權政策", "Privacy Policy"),
+    brandSub: bi("Welcome to Team", ""),
+    heroHudLeft: bi("SYS.ONLINE // TEAM_7526", ""),
+    heroHudRight: bi("KAOHSIUNG, TW", ""),
+    heroWatermark: bi("7526", ""),
+    heroMarquee: bi("WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦", ""),
+    heroIgLabel: bi("@kskgfrc_7526", ""),
+    eyebrowVisitor: bi("Start Here", ""),
+    eyebrowAbout: bi("About Us", ""),
+    eyebrowCulture: bi("Our Culture", ""),
+    eyebrowTeams: bi("Our Teams", ""),
+    eyebrowSkill: bi("Skill Tree", ""),
+    eyebrowSeasons: bi("Seasons", ""),
+    eyebrowOutreach: bi("Outreach", ""),
+    eyebrowSponsors: bi("Sponsor Us", ""),
+    eyebrowJoin: bi("Join Us", ""),
+    eyebrowFaq: bi("FAQ", ""),
+    eyebrowMedia: bi("Media", ""),
+    eyebrowMembers: bi("Members & Mentors", ""),
+    eyebrowNews: bi("News", ""),
+    eyebrowPhotos: bi("Gallery", ""),
+    eyebrowCountdown: bi("Season Countdown", ""),
+    watermarkAbout: bi("ABOUT", ""),
+    watermarkCulture: bi("WTT", ""),
+    watermarkTeams: bi("TEAMS", ""),
+    watermarkSeasons: bi("SEASONS", ""),
+    watermarkOutreach: bi("OUTREACH", ""),
+    watermarkSponsor: bi("SPONSOR", ""),
+    watermarkJoin: bi("JOIN US", ""),
+    watermarkFaq: bi("FAQ", ""),
+    watermarkMedia: bi("MEDIA", ""),
+    watermarkMembers: bi("MEMBERS", ""),
+    verifyTbaLabel: bi("The Blue Alliance", ""),
+    verifyFirstLabel: bi("FIRST FRC Events", ""),
+    sponsorFbBtn: bi("Facebook", ""),
+    joinIgLabel: bi("Instagram @kskgfrc_7526", ""),
+    joinFbLabel: bi("Facebook「FRC Team7526」", "Facebook \"FRC Team7526\""),
+    visitorGoLabel: bi("前往", "Go"),
+    membersTitle: bi("隊員與指導老師", "Members & Mentors"),
+    membersDesc: bi("以下為自願公開資料的隊員與指導老師；每位隊員都可以自行決定是否公開。", "Members and mentors who chose to share their profiles publicly."),
+    mentorsHeading: bi("指導老師", "Mentors"),
+    membersHeading: bi("隊員", "Members"),
+    membersEmpty: bi("隊員公開資料陸續更新中，敬請期待。", "Member profiles are being added — stay tuned."),
+    memberExpand: bi("展開", "Show more"),
+    memberCollapse: bi("收合", "Show less"),
+    memberAllYears: bi("全部屆次", "All years"),
+    memberUnfilled: bi("未填屆次", "Not listed"),
+    memberFilterLabel: bi("依屆次篩選", "Filter by enrollment year"),
+    cohortFormat: bi("{year} 屆", "Enrolled {year}"),
+    groupLabel1: bi("程式配電", "Programming & Electrical"),
+    groupLabel2: bi("加工繪圖", "Fabrication & Design"),
+    groupLabel3: bi("公關行政", "PR & Administration"),
+    countdownTitle: bi("2027 展望", "2027 Outlook"),
+    countdownDesc: bi("2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "In 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed."),
+    countdownNextLabel: bi("下一個隊伍日期", "Next Team Date"),
+    countdownEmptyTitle: bi("南科模擬賽日期公布後更新", "Simulation dates will be posted once announced"),
+    countdownEmptyDesc: bi("敬請關注我們的社群消息。", "Follow our social channels for updates."),
+    unitDays: bi("天", "Days"),
+    unitHours: bi("小時", "Hours"),
+    unitMinutes: bi("分鐘", "Minutes"),
+    unitSeconds: bi("秒", "Seconds"),
+    platformHud: bi("MEMBERS_ONLY // JOIN_KEY_REQUIRED", ""),
+    footerBrandTitle: bi("FRC Team 7526", ""),
+    footerBrandSub: bi("Welcome to Team", ""),
+    footerIgLabel: bi("Instagram @kskgfrc_7526", ""),
+    footerFbLabel: bi("Facebook「FRC Team7526」", "Facebook \"FRC Team7526\""),
+    footerTbaLabel: bi("The Blue Alliance — Team 7526", ""),
+    footerFirstLabel: bi("FIRST FRC Events — Team 7526", ""),
+    footerCopyright: bi("FRC Team 7526 — Welcome to Team", ""),
+  },
+  nav: [
+    { href: "#about", label: bi("關於我們", "About") },
+    { href: "#teams", label: bi("組別介紹", "Teams") },
+    { href: "#seasons", label: bi("賽季成績", "Seasons") },
+    { href: "#outreach", label: bi("推廣活動", "Outreach") },
+    { href: "#season-calendar", label: bi("賽季倒數", "Countdown") },
+    { href: "#sponsors", label: bi("贊助我們", "Sponsor") },
+    { href: "#members", label: bi("隊員與老師", "Members") },
+    { href: "#join", label: bi("加入我們", "Join Us") },
+    { href: "#media", label: bi("媒體紀錄", "Media") },
+    { href: "#faq", label: bi("FAQ", "") },
+  ],
+  lists: {
+    aboutCards: [
+      { title: bi("什麼是 FRC？", "What is FRC?"), desc: bi("FIRST Robotics Competition 是全球高中生參與的機器人競賽。每年公布新的賽季主題，隊伍必須在短時間內完成設計、製造與程式，並在賽場上與其他隊伍組成聯盟合作競技。", "The FIRST Robotics Competition is a global high-school robotics program. With a new game every year, teams design, manufacture, and program a robot in a short build season, then compete in alliances with other teams."), tag: bi(""), href: "", points: [] },
+      { title: bi("兩校聯隊", "A Two-School Team"), desc: bi("7526 由雄中與雄女學生跨校組成。不同學校、不同專長的成員在同一支隊伍裡分工合作，在程式配電、加工繪圖、公關行政三組中一起完成每一台機器人。", "Team 7526 unites students from two schools. Members with different strengths work side by side in three teams — programming & electrical, fabrication & design, and PR & administration — to build every robot together."), tag: bi(""), href: "", points: [] },
+      { title: bi("學的不只是機器人", "More Than Robots"), desc: bi("除了工程實作，隊員也在賽季中練習專案管理、知識傳承與對外溝通：拉贊助、辦推廣活動、寫公關信，把一支學生隊伍真正運作起來。", "Beyond engineering, members practice project management, mentorship, and outreach: raising sponsorship, running outreach, and writing to partners — learning to truly run a student team."), tag: bi(""), href: "", points: [] },
+    ],
+    cultureCards: [
+      { title: bi("天生我材必有用", "Every Talent Has Its Place"), desc: bi("程式配電、加工繪圖、公關行政——每種專長都是機器人不可或缺的一環。我們相信每個人都有能發揮的位置，重點是找到它、並把它做到最好。", "Programming & electrical, fabrication & design, PR & administration — every skill is essential to the robot. Everyone has a place to shine; the journey is finding it and doing it well."), tag: bi(""), href: "", points: [] },
+      { title: bi("包容・創新・合作", "Inclusion · Innovation · Teamwork"), desc: bi("跨校組成的隊伍，讓我們習慣聆聽不同背景的想法；賽季的壓力，則逼我們大膽創新、緊密合作。包容、創新、合作，是 7526 的日常工作方式。", "A two-school team teaches us to listen across backgrounds; season pressure pushes us to innovate boldly and cooperate closely. Inclusion, innovation, and teamwork are how 7526 works every day."), tag: bi(""), href: "", points: [] },
+      { title: bi("實作精神", "Learning by Building"), desc: bi("我們不只在課堂裡學 STEM，更親手把想法做成機器人：畫圖、加工、接線、寫程式，在試錯與迭代中學會真正的工程。", "We do not just study STEM in class — we build it. Drawing, machining, wiring, and coding, we learn real engineering through trial, error, and iteration."), tag: bi(""), href: "", points: [] },
+      { title: bi("互助與感恩", "Mutual Help & Gratitude"), desc: bi("學長姐把知識一代代傳下去，隊員在賽場上互相支援；我們也感謝學校、家長、贊助夥伴與聯盟隊伍，讓學生隊伍能走得更遠。", "Senior members pass knowledge down, teammates support each other on and off the field, and we are grateful to our schools, families, sponsors, and alliance partners who help a student team go further."), tag: bi(""), href: "", points: [] },
+    ],
+    visitorCards: [
+      { title: bi("想加入的學生", "Students Who Want to Join"), desc: bi("加入方式與培訓節奏，先看加入流程與 FAQ，再私訊我們。", "How to join and the training rhythm — start with the steps and FAQ, then message us."), href: "#join", tag: bi(""), points: [] },
+      { title: bi("贊助夥伴", "Sponsors & Partners"), desc: bi("支持方式與經費用途，一次看懂如何幫助學生隊伍。", "Ways to support and how funds are used — all in one place."), href: "#sponsors", tag: bi(""), points: [] },
+      { title: bi("家長", "Parents"), desc: bi("時間投入與考試週安排，常見疑問都在 FAQ。", "Time commitment and exam-week arrangements — answered in the FAQ."), href: "#faq", tag: bi(""), points: [] },
+      { title: bi("他隊與 FRC 社群", "Other Teams & the FRC Community"), desc: bi("賽季歷程與官方查證連結，認識我們的機器人與成績。", "Season history with official verification links — see our robots and results."), href: "#seasons", tag: bi(""), points: [] },
+    ],
+    skillStages: [
+      { tag: bi("LV.1", ""), title: bi("入門", "Foundations"), points: [bi("基礎課程與工具安全", "Core lessons & tool safety"), bi("跟著學長姐實作練習", "Guided hands-on practice"), bi("認識賽制與隊伍分工", "Game format & team roles")], desc: bi(""), href: "" },
+      { tag: bi("LV.2", ""), title: bi("進階", "Advanced"), points: [bi("專題實作與子系統負責", "Projects & subsystem ownership"), bi("撰寫與維護 SOP 文件", "Writing & maintaining SOPs"), bi("帶領新成員練習", "Mentoring newer members")], desc: bi(""), href: "" },
+      { tag: bi("LV.3", ""), title: bi("賽季實戰", "Season Ready"), points: [bi("六週建置期衝刺", "Six-week build sprint"), bi("賽場維修與策略執行", "Pit repairs & match strategy"), bi("對外推廣與活動帶領", "Outreach & leading events")], desc: bi(""), href: "" },
+    ],
+    robotSteps: [
+      { tag: bi("2020", ""), desc: bi("懸吊式爬升機構，挑戰賽季爬升任務。", "A suspension-style climbing mechanism for the season's climb task."), title: bi(""), href: "", points: [] },
+      { tag: bi("2025", ""), desc: bi("機構培訓方向：Intake 進料、Elevator 升降、藻球處理與 Cage 爬升，作為培訓與設計練習主軸。", "Training focus: intake, elevator, algae handling, and cage climbing mechanisms."), title: bi(""), href: "", points: [] },
+    ],
+    sponsorWays: [
+      { title: bi("經費支持", "Financial Support"), desc: bi("協助隊伍負擔競賽報名、機器人材料與加工、參賽交通等費用，讓賽季計畫順利推進。", "Help cover competition entry, robot materials and machining, and travel so our season plan moves forward."), points: [bi("競賽報名費", "Competition entry fees"), bi("材料與加工", "Materials & machining"), bi("參賽交通", "Travel"), bi("推廣活動", "Outreach")], tag: bi(""), href: "" },
+      { title: bi("物資與技術", "Materials & Expertise"), desc: bi("材料、零件、加工資源或技術指導，都是隊伍非常需要的支持形式。", "Materials, parts, machining resources, or technical mentorship are all forms of support we deeply value."), points: [bi("材料與零件", "Materials & parts"), bi("加工資源", "Machining access"), bi("工具與設備", "Tools & equipment"), bi("技術指導", "Technical mentorship")], tag: bi(""), href: "" },
+      { title: bi("陪伴與指導", "Mentorship & Company"), desc: bi("業界經驗分享、參訪交流或長期陪伴隊伍成長，都是對學生最珍貴的支持。", "Sharing industry experience, visits, and long-term mentorship are among the most valuable support for our students."), points: [bi("經驗分享", "Experience sharing"), bi("參訪交流", "Visits & exchange"), bi("長期陪伴", "Long-term mentorship")], tag: bi(""), href: "" },
+    ],
+    joinSteps: [
+      { tag: bi("01", ""), title: bi("私訊詢問", "Message Us"), desc: bi("透過 IG @kskgfrc_7526、FB「FRC Team7526」私訊，或寫信到 frc7526@gmail.com，告訴我們你的學校與有興趣的組別。", "Message @kskgfrc_7526 on Instagram, or email frc7526@gmail.com with your school and the group you are interested in."), href: "", points: [] },
+      { tag: bi("02", ""), title: bi("認識組別", "Meet the Groups"), desc: bi("我們會回覆目前的加入方式與培訓節奏，也歡迎先看本頁的組別介紹與 FAQ。", "We will reply with how joining currently works and the training rhythm. The group introductions and FAQ on this page are a good start."), href: "", points: [] },
+      { tag: bi("03", ""), title: bi("一起做機器人", "Build Robots With Us"), desc: bi("加入組別後，跟著學長姐從基礎課程一路練到賽季實戰。", "After joining a group, train with senior members from the basics to season-ready skills."), href: "", points: [] },
+    ],
+    joinRhythm: [
+      { title: bi("平時培訓", "Regular Training"), desc: bi("學期中依組別進行課程與實作練習，沿技能樹逐步進階。", "During the semester, teams run lessons and hands-on practice along the skill tree."), tag: bi(""), href: "", points: [] },
+      { title: bi("考試週暫停", "Exam Weeks Pause"), desc: bi("段考等考試週暫停隊務活動，讓隊員專心準備學業——學業與機器人，我們都認真。", "Team activities pause during exam weeks so members can focus on schoolwork — we take both seriously."), tag: bi(""), href: "", points: [] },
+      { title: bi("六週建置期", "Six-Week Build"), desc: bi("賽季公布題目後進入六週建置期，全隊衝刺完成設計、加工、配電與程式。", "Once the season game is revealed, the six-week build sprint covers design, fabrication, wiring, and code."), tag: bi(""), href: "", points: [] },
+    ],
+    recordOfficial: [
+      { tag: bi(""), title: bi("2019 年 Rookie 賽季首度參賽", "Rookie season in 2019"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("累計 5 個賽季、5 場 FIRST 官方賽事", "5 seasons, 5 official FIRST events"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2022 New Taipei City x Hon Hai Regional：Rank 16 / 35", "2022 New Taipei City x Hon Hai Regional: Rank 16 of 35"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2025 New Taipei City Regional：Rank 27 / 37，第五聯盟", "2025 New Taipei City Regional: Rank 27 of 37, Alliance 5"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2023 San Francisco Regional Judges' Award：與 8169 聯隊參賽，獎項登記於 8169 名下", "2023 San Francisco Regional Judges' Award: won jointly with Team 8169, registered under 8169"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2026 與 8169 聯隊赴土耳其參賽，未得名", "2026: competed in Türkiye jointly with Team 8169; no placement"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("FIRST 官方獎項（7526 名下）：目前 0 座——這是我們持續努力的目標", "Official FIRST awards under Team 7526: none yet — a goal we keep working toward"), desc: bi(""), href: "", points: [] },
+    ],
+    recordSim: [
+      { tag: bi(""), title: bi("2019 Taiwan Off-Season：第四聯盟隊長", "2019 Taiwan Off-Season: Alliance 4 captain"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2020 科學園區 5G 數位區域賽（模擬賽）：聯盟總冠軍", "2020 Science Park 5G Digital Regional (simulation): Alliance Champion"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2021 南科模擬賽：冠軍（隊伍紀錄・模擬賽）", "2021 STSP simulation: Champion (team record, simulation)"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("2025 南科模擬賽：冠軍（隊伍紀錄・模擬賽）", "2025 STSP simulation: Champion (team record, simulation)"), desc: bi(""), href: "", points: [] },
+    ],
+    sponsorReturns: [
+      { tag: bi(""), title: bi("每一份支持，我們都心懷感謝", "We are grateful for every form of support"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("捐款可由學校開立捐款證明或感謝狀", "Donation receipts or certificates can be issued through the school"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("支持的廠商與單位會列在下方感謝牆", "Supporting companies and organizations are listed on the wall below"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("歡迎與我們保持聯繫，看見學生一步步成長", "Stay in touch and watch our students grow, step by step"), desc: bi(""), href: "", points: [] },
+    ],
+    sponsorNeeds: [
+      { tag: bi(""), title: bi("鋁材、螺絲與結構材料", "Aluminum, fasteners & structural materials"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("馬達、感測器與電子零件", "Motors, sensors & electronics"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("加工與切割資源", "Machining & cutting access"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("手工具、卡尺與刀具", "Hand tools, calipers & cutting tools"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("參賽運輸支援", "Competition transport support"), desc: bi(""), href: "", points: [] },
+    ],
+    sponsorUses: [
+      { tag: bi(""), title: bi("競賽報名費", "Competition entry"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("機器人材料與加工", "Robot materials & machining"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("參賽交通與住宿", "Competition travel & lodging"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("STEM 推廣活動", "STEM outreach"), desc: bi(""), href: "", points: [] },
+    ],
+    platformTags: [
+      { tag: bi(""), title: bi("程式主線", "Programming Track"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("繪圖主線（Fusion）", "CAD Track (Fusion)"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("加工主線", "Machining Track"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("線上判題", "Online Judge"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("簽到與集會", "Attendance & Meetings"), desc: bi(""), href: "", points: [] },
+    ],
   },
   history: [
     { year: "2018", text: bi("隊伍成立，雄中與雄女學生共同組成 7526。", "Team founded by students from both schools.") },
@@ -264,12 +604,28 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   customSections: [],
 };
 
+/** 舊已發布內容缺新欄位時，以預設（現行官網文字）補齊，幹部編輯後以發布版為準。 */
+export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): SiteContent {
+  const base = DEFAULT_SITE_CONTENT;
+  if (!c || typeof c !== "object") return base;
+  return {
+    ...base, ...c,
+    texts: { ...base.texts, ...(c.texts || {}) },
+    nav: c.nav?.length ? c.nav : base.nav,
+    lists: { ...base.lists, ...(c.lists || {}) },
+    hero: { ...base.hero, ...(c.hero || {}) },
+    contact: { ...base.contact, ...(c.contact || {}) },
+    seo: { ...base.seo, ...(c.seo || {}) },
+  };
+}
+
 export async function fetchSiteContent(): Promise<SiteContent> {
   try {
-    const d = await apiGet<{ content: SiteContent | null }>("/api/public/site-content");
+    const d = await apiGet<{ content: SiteContent | null; activeMemberCount?: number | null }>("/api/public/site-content");
     if (d.content && typeof d.content === "object") {
-      return { ...DEFAULT_SITE_CONTENT, ...d.content };
+      return { ...mergeSiteContent(d.content), activeMemberCount: d.activeMemberCount ?? null };
     }
+    return { ...DEFAULT_SITE_CONTENT, activeMemberCount: d.activeMemberCount ?? null };
   } catch { /* fallback 預設內容 */ }
   return DEFAULT_SITE_CONTENT;
 }
@@ -278,10 +634,11 @@ export async function fetchSiteContent(): Promise<SiteContent> {
  * 未登入/無權限回 null，呼叫端改顯示已發布內容並提示。 */
 export async function fetchDraftPreviewContent(): Promise<SiteContent | null> {
   try {
-    const d = await apiGet<{ published: SiteContent | null; draft: SiteContent | null }>(
+    const d = await apiGet<{ published: SiteContent | null; draft: SiteContent | null; activeMemberCount?: number | null }>(
       "/api/admin/site-content");
     const c = d.draft || d.published;
-    return c && typeof c === "object" ? { ...DEFAULT_SITE_CONTENT, ...c } : null;
+    return c && typeof c === "object"
+      ? { ...mergeSiteContent(c), activeMemberCount: d.activeMemberCount ?? null } : null;
   } catch {
     return null;
   }

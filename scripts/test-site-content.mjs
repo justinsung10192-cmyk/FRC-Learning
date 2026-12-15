@@ -9,12 +9,16 @@ import { seedSession, authHeaders } from "./auth-test-helper.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = ["0001_init.sql", "0002_team.sql", "0005_auth.sql", "0006_approval.sql",
   "0011_team_ops.sql", "0012_public_profiles.sql", "0013_site_content.sql",
-  "0014_doc_uploads.sql", "0015_site_content_seed.sql", "0016_enrollment_year.sql"]
+  "0014_doc_uploads.sql", "0015_site_content_seed.sql", "0016_enrollment_year.sql",
+  "0017_active_member.sql"]
   .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
 let passed = 0, failed = 0;
 const check = (name, ok) => { ok ? passed++ : failed++; console.log(`  ${ok ? "✓" : "✗"} ${name}`); };
 const db = new DatabaseSync(":memory:");
 db.exec(migration);
+// 全站舊金鑰遷移刪除（0018）
+db.prepare("INSERT INTO app_settings (key,value,updated_at) VALUES ('ai_gemini_key','plain:old-shared-key',?)").run(new Date().toISOString());
+db.exec(readFileSync(join(root, "migrations", "0018_officer_ai_settings.sql"), "utf8"));
 const env = { DB: { prepare(sql) {
   const stmt = db.prepare(sql);
   const bound = (...p) => ({
@@ -32,12 +36,13 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data };
 }
 const now = new Date().toISOString();
-for (const [id, role] of [["admin1", "admin"], ["off1", "student"], ["stu1", "student"]]) {
+for (const [id, role] of [["admin1", "admin"], ["off1", "student"], ["off2", "student"], ["stu1", "student"]]) {
   db.prepare("INSERT INTO profiles (id,name,email,role,created_at) VALUES (?,?,?,?,?)")
     .run(id, id, `${id}@test.local`, role, now);
   seedSession(db, id);
 }
 db.prepare("INSERT INTO team_members (profile_id,student_id,team_role,updated_at) VALUES ('off1','S1','officer',?)").run(now);
+db.prepare("INSERT INTO team_members (profile_id,student_id,team_role,updated_at) VALUES ('off2','S2','officer',?)").run(now);
 const H = (id) => authHeaders(id);
 
 // 種子與公開 API
@@ -129,13 +134,102 @@ r = await call("GET", "/api/admin/site-content/export", undefined, H("admin1"));
 check("管理員匯出備份", r.status === 200 && !!r.data.content);
 r = await call("POST", "/api/admin/site-content/import", { content: { role: "admin" } }, H("admin1"));
 check("匯入驗證擋壞資料", r.status === 400);
-// AI 金鑰不回傳
-r = await call("POST", "/api/admin/site-content/ai-key", { apiKey: "test-key-1234567890" }, H("off1"));
-check("幹部不能設 AI 金鑰", r.status === 403);
-r = await call("POST", "/api/admin/site-content/ai-key", { apiKey: "test-key-1234567890" }, H("admin1"));
-check("管理員設金鑰且不回傳", r.status === 200 && !JSON.stringify(r.data).includes("test-key"));
+// ---- 個人 AI 設定（各幹部自備金鑰）+ 自動翻譯 ----
+check("全站舊金鑰已刪除", !db.prepare("SELECT value FROM app_settings WHERE key='ai_gemini_key'").get());
+r = await call("GET", "/api/admin/site-content/ai-settings", undefined, H("stu1"));
+check("一般隊員不能進 AI 設定", r.status === 403);
+r = await call("GET", "/api/admin/site-content/ai-settings", undefined, H("off1"));
+check("幹部初始未設定自己的金鑰", r.status === 200 && r.data.aiSettings.configured === false &&
+  r.data.aiSettings.providers.some((x) => x.key === "deepseek"));
+r = await call("POST", "/api/admin/site-content/translate",
+  { items: [{ id: "a", zh: "加入我們" }] }, H("off1"));
+check("翻譯無金鑰降級 503 中文說明", r.status === 503 && /自己的 AI 金鑰/.test(r.data.error));
+// SSRF
+for (const bad of ["http://api.example.com/v1", "https://localhost/v1", "https://127.0.0.1/v1",
+  "https://192.168.1.1/v1", "https://10.0.0.5/v1", "https://172.16.0.1/v1",
+  "https://[::1]/v1", "https://user:pass@api.example.com/v1"]) {
+  r = await call("POST", "/api/admin/site-content/ai-settings",
+    { provider: "custom", model: "m1", baseUrl: bad, apiKey: "test-key-123456" }, H("off1"));
+  check(`自訂端點擋 ${bad}`, r.status === 400);
+}
+// 幹部 A 設定 DeepSeek 金鑰（不回傳）
+r = await call("POST", "/api/admin/site-content/ai-settings",
+  { provider: "deepseek", model: "deepseek-chat", apiKey: "deepseek-key-AAAA1111" }, H("off1"));
+check("幹部設定自己的 DeepSeek 金鑰且不回傳",
+  r.status === 200 && r.data.aiSettings.configured === true &&
+  !JSON.stringify(r.data).includes("deepseek-key"));
+// 幹部 B / 管理員用不到 A 的金鑰、看不到
+r = await call("GET", "/api/admin/site-content/ai-settings", undefined, H("off2"));
+check("幹部 B 看不到 A 的金鑰且自己未設定",
+  r.data.aiSettings.configured === false && !JSON.stringify(r.data).includes("deepseek-key"));
 r = await call("GET", "/api/admin/site-content", undefined, H("admin1"));
-check("金鑰狀態只回布林", r.data.aiConfigured === true && !JSON.stringify(r.data).includes("test-key"));
+check("管理員 aiConfigured 只看自己（未設定）", r.data.aiConfigured === false);
+r = await call("POST", "/api/admin/site-content/translate",
+  { items: [{ id: "a", zh: "加入我們" }] }, H("off2"));
+check("幹部 B 用不到 A 的金鑰（翻譯降級）", r.status === 503);
+// DeepSeek 不支援圖片/PDF 明確提示
+r = await call("POST", "/api/admin/site-content/doc-recognize",
+  { fileName: "a.pdf", mime: "application/pdf", size: 100, dataBase64: "AAAA" }, H("off1"));
+check("DeepSeek PDF 辨識明確提示不支援", r.status === 502 && /不支援 PDF/.test(r.data.error));
+r = await call("POST", "/api/admin/site-content/doc-recognize",
+  { fileName: "a.png", mime: "image/png", size: 100, dataBase64: "AAAA" }, H("off1"));
+check("DeepSeek 圖片辨識明確提示不支援", r.status === 502 && /不支援圖片/.test(r.data.error));
+
+// 假供應商回應：翻譯補空白、測試連線、供應商切換
+const realFetch = globalThis.fetch;
+let lastAuth = "";
+globalThis.fetch = async (url, init) => {
+  lastAuth = (init.headers && (init.headers.Authorization || init.headers["x-goog-api-key"] || init.headers["x-api-key"])) || "";
+  const body = JSON.parse(init.body);
+  const prompt = JSON.stringify(body);
+  let text = "OK";
+  if (prompt.includes("待翻譯項目")) {
+    text = JSON.stringify({ translations: [
+      { id: "a", en: "Join Us" }, { id: "b", en: "FRC Team 7526 — Active members" }] });
+  }
+  if (String(url).includes("generativelanguage")) {
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+  if (String(url).includes("anthropic")) {
+    return new Response(JSON.stringify({ content: [{ type: "text", text }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+  return new Response(JSON.stringify({ choices: [{ message: { content: text } }] }),
+    { status: 200, headers: { "Content-Type": "application/json" } });
+};
+r = await call("POST", "/api/admin/site-content/translate",
+  { items: [{ id: "a", zh: "加入我們" }, { id: "b", zh: "FRC Team 7526 目前在隊成員" }] }, H("off1"));
+check("自動翻譯回譯文（專有名詞保留）", r.status === 200 &&
+  r.data.translations.length === 2 && r.data.translations[1].en.includes("FRC Team 7526"));
+check("翻譯用本人金鑰呼叫供應商", String(lastAuth).includes("deepseek-key-AAAA1111"));
+r = await call("POST", "/api/admin/site-content/ai-settings",
+  { action: "test", provider: "deepseek", model: "deepseek-chat", apiKey: "" }, H("off1"));
+check("測試連線成功（用已保存本人金鑰）", r.status === 200 && /連線成功/.test(r.data.message));
+// 切換供應商需重新填金鑰
+r = await call("POST", "/api/admin/site-content/ai-settings",
+  { provider: "gemini", model: "gemini-2.5-flash", apiKey: "" }, H("off1"));
+check("切換供應商未填金鑰被擋", r.status === 400);
+r = await call("POST", "/api/admin/site-content/ai-settings",
+  { provider: "gemini", model: "gemini-2.5-flash", apiKey: "gemini-key-BBBB2222" }, H("off1"));
+check("切換 Gemini 供應商成功", r.status === 200 && r.data.aiSettings.provider === "gemini");
+r = await call("POST", "/api/admin/site-content/ai-settings",
+  { action: "test", provider: "gemini", model: "gemini-2.5-flash", apiKey: "" }, H("off1"));
+check("Gemini 測試連線成功", r.status === 200);
+// 刪除金鑰後 AI 停用
+r = await call("POST", "/api/admin/site-content/ai-settings", { action: "delete" }, H("off1"));
+check("刪除自己的金鑰", r.status === 200 && r.data.aiSettings.configured === false);
+r = await call("POST", "/api/admin/site-content/translate",
+  { items: [{ id: "a", zh: "加入我們" }] }, H("off1"));
+check("刪除金鑰後翻譯停用降級", r.status === 503);
+// 降權刪金鑰：off2 設定後被管理員移除幹部身分
+await call("POST", "/api/admin/site-content/ai-settings",
+  { provider: "openai", model: "gpt-4o-mini", apiKey: "openai-key-CCCC3333" }, H("off2"));
+r = await call("POST", "/api/team/members/off2/role", { teamRole: "member" }, H("admin1"));
+check("管理員移除幹部身分", r.status === 200);
+check("降權後個人金鑰已刪除",
+  !db.prepare("SELECT profile_id FROM officer_ai_settings WHERE profile_id='off2'").get());
+globalThis.fetch = realFetch;
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

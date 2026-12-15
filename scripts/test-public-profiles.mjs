@@ -11,7 +11,7 @@ import { seedSession, authHeaders } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = ["0001_init.sql", "0002_team.sql", "0005_auth.sql", "0006_approval.sql",
-  "0011_team_ops.sql", "0012_public_profiles.sql", "0016_enrollment_year.sql"]
+  "0011_team_ops.sql", "0012_public_profiles.sql", "0016_enrollment_year.sql", "0017_active_member.sql"]
   .map((f) => readFileSync(join(root, "migrations", f), "utf8")).join("\n");
 
 let passed = 0, failed = 0;
@@ -174,6 +174,43 @@ check("幹部新增指導老師（帶年份欄位）", r.status === 200);
 r = await call("GET", "/api/public/members");
 check("指導老師公開資料無屆次欄位",
   r.data.mentors.length === 1 && !("enrollmentYear" in r.data.mentors[0]));
+
+
+// ---- 在隊狀態（幹部設定）與目前在隊成員自動統計 ----
+// 已核准帳號：admin1/off1/stu1/stu2/stu3/stu4 共 6 人（pend1 待核准不計），預設在隊
+r = await call("GET", "/api/public/members");
+check("公開 API 回在隊人數（預設全在隊、待核准不計）", r.data.activeMemberCount === 6,
+  String(r.data.activeMemberCount));
+check("公開 API 在隊統計只有數字、不洩漏名單",
+  typeof r.data.activeMemberCount === "number" &&
+  !JSON.stringify(r.data).includes("isActiveMember") &&
+  !JSON.stringify(r.data).includes("@test.local"));
+check("未登入切換在隊狀態回 401",
+  (await call("POST", "/api/admin/public-profiles/stu1/active-member", { isActiveMember: false })).status === 401);
+check("一般隊員不能改自己在隊狀態",
+  (await call("POST", "/api/admin/public-profiles/stu1/active-member", { isActiveMember: false }, authHeaders("stu1"))).status === 403);
+check("一般隊員不能改他人在隊狀態",
+  (await call("POST", "/api/admin/public-profiles/stu2/active-member", { isActiveMember: false }, authHeaders("stu1"))).status === 403);
+check("在隊狀態非布林被擋",
+  (await call("POST", "/api/admin/public-profiles/stu1/active-member", { isActiveMember: "no" }, authHeaders("off1"))).status === 400);
+check("切換不存在隊員回 404",
+  (await call("POST", "/api/admin/public-profiles/nobody/active-member", { isActiveMember: false }, authHeaders("off1"))).status === 404);
+check("切換待核准帳號回 404",
+  (await call("POST", "/api/admin/public-profiles/pend1/active-member", { isActiveMember: false }, authHeaders("off1"))).status === 404);
+r = await call("POST", "/api/admin/public-profiles/stu1/active-member", { isActiveMember: false }, authHeaders("off1"));
+check("幹部可設不在隊並回最新人數", r.status === 200 && r.data.isActiveMember === false && r.data.activeMemberCount === 5);
+r = await call("GET", "/api/public/members");
+check("公開人數即時更新為 5", r.data.activeMemberCount === 5);
+r = await call("GET", "/api/admin/mentors", undefined, authHeaders("off1"));
+const stu1Row = r.data.memberPages.find((x) => x.profileId === "stu1");
+check("幹部清單含在隊狀態與人數", !!stu1Row && stu1Row.isActiveMember === false && r.data.activeMemberCount === 5);
+r = await call("POST", "/api/admin/public-profiles/stu1/active-member", { isActiveMember: true }, authHeaders("admin1"));
+check("管理員可設回在隊", r.status === 200 && r.data.activeMemberCount === 6);
+// 停用帳號不計入
+db.prepare("INSERT INTO account_status (profile_id, disabled, updated_at) VALUES ('stu2',1,?) ON CONFLICT(profile_id) DO UPDATE SET disabled=1").run(now);
+r = await call("GET", "/api/public/members");
+check("停用帳號不計入在隊人數", r.data.activeMemberCount === 5);
+db.prepare("UPDATE account_status SET disabled=0 WHERE profile_id='stu2'").run();
 
 console.log(`\n公開個人資料頁測試：${passed} 通過、${failed} 失敗` + (failures.length ? `（${failures.join("；")}）` : ""));
 process.exit(failed ? 1 : 0);

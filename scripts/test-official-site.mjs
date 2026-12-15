@@ -84,7 +84,7 @@ check("聯絡連結齊全（IG/FB/TBA/FIRST 官方），不公開個資",
   site.includes("https://www.facebook.com/FRC7526") &&
   site.includes("https://www.thebluealliance.com/team/7526") &&
   site.includes("frc-events.firstinspires.org/team/7526") &&
-  !/(09\d{2}[- ]?\d{3}[- ]?\d{3})/.test(site) && site.includes("mailto:frc7526@gmail.com"));
+  !/(09\d{2}[- ]?\d{3}[- ]?\d{3})/.test(site) && (site.includes("mailto:frc7526@gmail.com") || site.includes("mailto:${cms.contact?.email")));
 check("官網無營隊內容（2026-12-14 使用者指示全移除，中英同步）",
   !site.includes("營隊") && !/\bcamp\b/i.test(site.replaceAll("camp:", "")) &&
   !site.includes('id="camp"') && !site.includes("#camp"));

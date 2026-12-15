@@ -4,7 +4,7 @@ import { Globe, Plus, ShieldOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import PublicProfileEditor from "@/components/PublicProfileEditor";
 import {
-  deleteMentor, fetchMentorAdmin, saveMentor, setMemberEnrollmentYear, takedownMemberPage,
+  deleteMentor, fetchMentorAdmin, saveMentor, setMemberActiveStatus, setMemberEnrollmentYear, takedownMemberPage,
   type MemberPageAdmin, type MentorProfile,
 } from "@/lib/public-profile-api";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,8 @@ const blankMentor = (): MentorProfile => ({
 export default function PublicProfilesAdmin() {
   const [mentors, setMentors] = useState<MentorProfile[]>([]);
   const [memberPages, setMemberPages] = useState<MemberPageAdmin[]>([]);
+  const [activeCount, setActiveCount] = useState<number | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [yearDrafts, setYearDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<MentorProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +31,7 @@ export default function PublicProfilesAdmin() {
       const d = await fetchMentorAdmin();
       setMentors(d.mentors);
       setMemberPages(d.memberPages);
+      setActiveCount(d.activeMemberCount ?? null);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "載入失敗（限幹部/管理員）");
@@ -99,8 +102,10 @@ export default function PublicProfilesAdmin() {
 
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle>隊員公開頁與屆次</CardTitle>
+          <CardTitle>隊員公開頁、屆次與在隊狀態</CardTitle>
           <CardDescription>
+            目前在隊成員 {activeCount === null ? "—" : activeCount} 人（官網首頁統計自動計算、不可手填）。
+            在隊狀態由幹部設定：畢業或離隊請切換為「不在隊」，官網人數即時更新；新加入隊員預設在隊。
             屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員可在帳號頁自行設定，幹部可在此代改或修正（留空清除）。
             下架只關閉公開，不刪除本人設定。
           </CardDescription>
@@ -111,10 +116,35 @@ export default function PublicProfilesAdmin() {
               <div className="min-w-32 flex-1">
                 <p className="font-bold">{m.name}</p>
                 <p className="text-sm text-muted-foreground">
-                  {m.enrollmentYear ? `${m.enrollmentYear} 屆` : "未填屆次"}・{m.isPublic ? "已公開" : "未公開"}
+                  {m.isActiveMember ? "在隊" : "不在隊"}・{m.enrollmentYear ? `${m.enrollmentYear} 屆` : "未填屆次"}・{m.isPublic ? "已公開" : "未公開"}
                   {!m.hasProfile && "・尚未設定公開資料"}
                 </p>
               </div>
+              <Button type="button" variant={m.isActiveMember ? "default" : "outline"} size="sm"
+                className="min-h-11 rounded-full px-4"
+                aria-pressed={m.isActiveMember}
+                aria-label={`${m.name} 在隊狀態，目前${m.isActiveMember ? "在隊" : "不在隊"}，點按切換`}
+                disabled={togglingId === m.profileId}
+                onClick={async () => {
+                  const next = !m.isActiveMember;
+                  setTogglingId(m.profileId);
+                  // 樂觀更新：先切換畫面與人數，失敗再回復
+                  setMemberPages((rows) => rows.map((r) => r.profileId === m.profileId ? { ...r, isActiveMember: next } : r));
+                  setActiveCount((c) => c === null ? c : c + (next ? 1 : -1));
+                  try {
+                    const count = await setMemberActiveStatus(m.profileId, next);
+                    if (count !== null) setActiveCount(count);
+                    toast.success(`已將「${m.name}」設為${next ? "在隊" : "不在隊"}，官網人數已更新`);
+                  } catch (err) {
+                    setMemberPages((rows) => rows.map((r) => r.profileId === m.profileId ? { ...r, isActiveMember: m.isActiveMember } : r));
+                    setActiveCount((c) => c === null ? c : c + (next ? -1 : 1));
+                    toast.error(err instanceof Error ? err.message : "切換失敗，請稍後再試");
+                  } finally {
+                    setTogglingId(null);
+                  }
+                }}>
+                {m.isActiveMember ? "在隊中" : "不在隊"}
+              </Button>
               <div className="flex items-center gap-2">
                 <Input type="number" inputMode="numeric" min={2015} max={2035} step={1}
                   aria-label={`${m.name} 入學年份`} placeholder="入學年份"

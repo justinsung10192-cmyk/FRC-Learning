@@ -52,11 +52,14 @@ export async function saveMyPublicProfile(p: MyPublicProfile): Promise<void> {
 }
 export interface MemberPageAdmin {
   profileId: string; name: string; isPublic: boolean;
+  /** 在隊狀態（幹部設定）：影響官網「目前在隊成員」自動統計。 */
+  isActiveMember: boolean;
   enrollmentYear: number | null; hasProfile: boolean;
 }
 export async function fetchMentorAdmin(): Promise<{
   mentors: MentorProfile[];
   memberPages: MemberPageAdmin[];
+  activeMemberCount: number | null;
 }> {
   return apiGet("/api/admin/mentors");
 }
@@ -70,6 +73,12 @@ export async function deleteMentor(id: string): Promise<void> {
 /** 幹部代改隊員入學年份（屆次）；null 清除。只改年份，不動公開開關。 */
 export async function setMemberEnrollmentYear(profileId: string, enrollmentYear: number | null): Promise<void> {
   await apiPost(`/api/admin/public-profiles/${encodeURIComponent(profileId)}/enrollment-year`, { enrollmentYear });
+}
+/** 幹部設定隊員在隊狀態；回傳最新在隊人數。 */
+export async function setMemberActiveStatus(profileId: string, isActiveMember: boolean): Promise<number | null> {
+  const d = await apiPost<{ activeMemberCount: number | null }>(
+    `/api/admin/public-profiles/${encodeURIComponent(profileId)}/active-member`, { isActiveMember });
+  return d.activeMemberCount ?? null;
 }
 export async function takedownMemberPage(profileId: string): Promise<void> {
   await apiPost(`/api/admin/public-profiles/${encodeURIComponent(profileId)}/takedown`, {});

@@ -243,7 +243,7 @@ function content(lang: Lang) {
       { value: 2018, suffix: "", label: L(lang, "隊伍成立", "Founded") },
       { value: 2019, suffix: "", label: "FIRST Rookie Year" },
       { value: 5, suffix: zh ? " 賽季" : "", label: L(lang, "官方賽參賽賽季", "Official seasons played") },
-      { value: 3, suffix: zh ? " 組" : "", label: L(lang, "程式配電／加工繪圖／公關行政", "Programming & Electrical / Fabrication & Design / PR & Admin") },
+      { value: -1, suffix: zh ? " 人" : "", label: L(lang, "目前在隊成員", "Active members") },
     ],
     aboutTitle: L(lang, "關於我們", "About Us"),
     aboutDesc: L(lang,
@@ -534,7 +534,8 @@ function Watermark({ text, className = "" }: { text: string; className?: string 
 
 /** 賽季倒數（2026-12-15 定案）：2027 僅參與南科模擬賽、完善教學與傳承，
  * 不指向官方 Regional；倒數只讀管理員設定的隊伍日期，未定不編日期。 */
-function SeasonCountdown({ lang }: { lang: Lang }) {
+function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
+  const T = (k: string, zh: string, en: string) => pick(cms.texts?.[k], lang) || L(lang, zh, en);
   const [teamEvents, setTeamEvents] = useState<SeasonTeamEvent[]>([]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -549,10 +550,10 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
     .sort((a, b) => a.startMs - b.startMs)[0];
   const parts = upcoming ? countdownParts(upcoming.startMs, now) : null;
   const units = parts ? [
-    { value: parts.days, label: L(lang, "天", "Days") },
-    { value: parts.hours, label: L(lang, "小時", "Hours") },
-    { value: parts.minutes, label: L(lang, "分鐘", "Minutes") },
-    { value: parts.seconds, label: L(lang, "秒", "Seconds") },
+    { value: parts.days, label: T("unitDays", "天", "Days") },
+    { value: parts.hours, label: T("unitHours", "小時", "Hours") },
+    { value: parts.minutes, label: T("unitMinutes", "分鐘", "Minutes") },
+    { value: parts.seconds, label: T("unitSeconds", "秒", "Seconds") },
   ] : [];
   return (
     <section id="season-calendar" className="relative scroll-mt-20 overflow-hidden bg-slate-950 py-20 text-white sm:py-24">
@@ -561,14 +562,13 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
       <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
         <Reveal className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300">
-            <span className="font-mono text-sky-300/70">{"// "}</span>2027 Outlook
+            <span className="font-mono text-sky-300/70">{"// "}</span>{T("eyebrowCountdown", "2027 Outlook", "2027 Outlook")}
           </p>
           <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
-            {L(lang, "2027 展望", "2027 Outlook")}
+            {T("countdownTitle", "2027 展望", "2027 Outlook")}
           </h2>
           <p className="mt-3 leading-relaxed text-slate-300">
-            {L(lang, "2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。",
-              "For 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed.")}
+            {T("countdownDesc", "2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "For 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed.")}
           </p>
         </Reveal>
         {upcoming && parts ? (
@@ -576,7 +576,7 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
             <div className="official-gradient-border rounded-3xl bg-slate-900/80 p-6 text-center backdrop-blur sm:p-8" style={{ ["--gb-bg" as string]: "rgb(15 23 42)" }}>
               <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium">
                 <CalendarClock className="h-4 w-4 text-sky-300" />
-                {L(lang, "下一個隊伍日期", "Next Team Date")}：{lang === "zh" ? upcoming.e.titleZh : (upcoming.e.titleEn || upcoming.e.titleZh)}
+                {T("countdownNextLabel", "下一個隊伍日期", "Next Team Date")}：{lang === "zh" ? upcoming.e.titleZh : (upcoming.e.titleEn || upcoming.e.titleZh)}
               </p>
               <div className="mt-6 grid grid-cols-4 gap-3" role="timer">
                 {units.map((u) => (
@@ -594,9 +594,9 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
           <Reveal dir="zoom" className="mx-auto mt-10 max-w-xl">
             <div className="rounded-3xl border border-dashed border-white/25 bg-white/[0.04] p-6 text-center">
               <CalendarClock className="mx-auto h-8 w-8 text-sky-300" />
-              <p className="mt-3 font-bold">{L(lang, "南科模擬賽日期公布後更新", "Simulation dates will be posted once announced")}</p>
+              <p className="mt-3 font-bold">{T("countdownEmptyTitle", "南科模擬賽日期公布後更新", "Simulation dates will be posted once announced")}</p>
               <p className="mt-1 text-sm text-slate-300">
-                {L(lang, "敬請關注我們的社群消息。", "Follow our social channels for updates.")}
+                {T("countdownEmptyDesc", "敬請關注我們的社群消息。", "Follow our social channels for updates.")}
               </p>
             </div>
           </Reveal>
@@ -607,7 +607,9 @@ function SeasonCountdown({ lang }: { lang: Lang }) {
 }
 
 /** 隊員與指導老師公開目錄（opt-in 公開者才出現；資料來自公開 API）。 */
-function MembersSection({ lang }: { lang: Lang }) {
+function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
+  const T = (k: string, zh: string, en: string) => pick(cms.texts?.[k], lang) || L(lang, zh, en);
+  const cohort = (y: number) => T("cohortFormat", "{year} 屆", "Enrolled {year}").replace("{year}", String(y));
   const [members, setMembers] = useState<PublicMember[]>([]);
   const [mentors, setMentors] = useState<PublicMember[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -622,7 +624,9 @@ function MembersSection({ lang }: { lang: Lang }) {
   }, []);
   const groupLabel = (key: string) => {
     const g = PUBLIC_GROUPS.find((x) => x.key === key);
-    return g ? (lang === "zh" ? g.zh : g.en) : key;
+    if (!g) return key;
+    const idx = PUBLIC_GROUPS.findIndex((x) => x.key === key) + 1;
+    return T(`groupLabel${idx}`, g.zh, g.en);
   };
   const card = (m: PublicMember) => (
     <Reveal key={m.id} dir="up">
@@ -636,7 +640,7 @@ function MembersSection({ lang }: { lang: Lang }) {
             {m.officerTitle && <p className="text-sm font-semibold text-blue-800 dark:text-sky-300">{m.officerTitle}</p>}
             {m.enrollmentYear && (
               <p className="mt-0.5 text-sm font-bold text-muted-foreground">
-                {lang === "zh" ? `${m.enrollmentYear} 屆` : `Enrolled ${m.enrollmentYear}`}
+                {cohort(m.enrollmentYear)}
               </p>
             )}
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -657,7 +661,7 @@ function MembersSection({ lang }: { lang: Lang }) {
           {m.bio && m.bio.length > 90 && (
             <button onClick={() => setOpenId(openId === m.id ? null : m.id)}
               className="text-sm font-bold text-muted-foreground hover:text-foreground">
-              {openId === m.id ? L(lang, "收合", "Show less") : L(lang, "展開", "Show more")}
+              {openId === m.id ? T("memberCollapse", "收合", "Show less") : T("memberExpand", "展開", "Show more")}
             </button>
           )}
         </div>
@@ -666,19 +670,18 @@ function MembersSection({ lang }: { lang: Lang }) {
   );
   return (
     <section id="members" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
-      <Watermark text="MEMBERS" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+      <Watermark text={T("watermarkMembers", "MEMBERS", "MEMBERS")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
       <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <SectionHeading eyebrow="Members & Mentors"
-          title={L(lang, "隊員與指導老師", "Members & Mentors")}
-          desc={L(lang, "以下為自願公開資料的隊員與指導老師；每位隊員都可以自行決定是否公開。",
-            "Members and mentors who chose to share their profiles publicly.")} />
+        <SectionHeading eyebrow={T("eyebrowMembers", "Members & Mentors", "Members & Mentors")}
+          title={T("membersTitle", "隊員與指導老師", "Members & Mentors")}
+          desc={T("membersDesc", "以下為自願公開資料的隊員與指導老師；每位隊員都可以自行決定是否公開。", "Members and mentors who chose to share their profiles publicly.")} />
         {mentors.length > 0 && (
           <>
-            <h3 className="mt-12 text-xl font-black">{L(lang, "指導老師", "Mentors")}</h3>
+            <h3 className="mt-12 text-xl font-black">{T("mentorsHeading", "指導老師", "Mentors")}</h3>
             <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{mentors.map(card)}</div>
           </>
         )}
-        <h3 className="mt-12 text-xl font-black">{L(lang, "隊員", "Members")}</h3>
+        <h3 className="mt-12 text-xl font-black">{T("membersHeading", "隊員", "Members")}</h3>
         {members.length > 0 ? (() => {
           // 依入學年份（屆次）分組，新到舊；未填者歸最後一組，不編造年份。
           const years = [...new Set(members.map((m) => m.enrollmentYear).filter((y): y is number => !!y))]
@@ -691,12 +694,12 @@ function MembersSection({ lang }: { lang: Lang }) {
             : [
                 ...years.map((y) => ({
                   key: String(y),
-                  label: lang === "zh" ? `${y} 屆` : `Enrolled ${y}`,
+                  label: cohort(y),
                   items: visible.filter((m) => m.enrollmentYear === y),
                 })),
                 ...(hasUnfilled ? [{
                   key: "none",
-                  label: L(lang, "未填屆次", "Enrollment year not listed"),
+                  label: T("memberUnfilled", "未填屆次", "Enrollment year not listed"),
                   items: visible.filter((m) => !m.enrollmentYear),
                 }] : []),
               ].filter((g) => g.items.length > 0);
@@ -711,10 +714,10 @@ function MembersSection({ lang }: { lang: Lang }) {
           return (<>
             {years.length > 0 && (
               <div className="mt-6 flex flex-wrap gap-2" role="group"
-                aria-label={L(lang, "依屆次篩選", "Filter by enrollment year")}>
-                {filterBtn("all", L(lang, "全部屆次", "All years"))}
-                {years.map((y) => filterBtn(y, lang === "zh" ? `${y} 屆` : `Enrolled ${y}`))}
-                {hasUnfilled && filterBtn("none", L(lang, "未填屆次", "Not listed"))}
+                aria-label={T("memberFilterLabel", "依屆次篩選", "Filter by enrollment year")}>
+                {filterBtn("all", T("memberAllYears", "全部屆次", "All years"))}
+                {years.map((y) => filterBtn(y, cohort(y)))}
+                {hasUnfilled && filterBtn("none", T("memberUnfilled", "未填屆次", "Not listed"))}
               </div>
             )}
             {groups.map((g) => (
@@ -725,7 +728,7 @@ function MembersSection({ lang }: { lang: Lang }) {
             ))}
           </>);
         })() : <p className="mt-6 text-center text-muted-foreground">
-              {L(lang, "隊員公開資料陸續更新中，敬請期待。", "Member profiles are being added — stay tuned.")}
+              {T("membersEmpty", "隊員公開資料陸續更新中，敬請期待。", "Member profiles are being added — stay tuned.")}
             </p>}
       </div>
     </section>
@@ -740,7 +743,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
     {news.length > 0 && (
       <section id="news" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
         <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <SectionHeading eyebrow="News" title={pick(cms.texts.newsTitle, lang) || "最新消息"} desc="" />
+          <SectionHeading eyebrow={pick(cms.texts?.eyebrowNews, lang) || "News"} title={pick(cms.texts.newsTitle, lang) || "最新消息"} desc="" />
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {news.map((n) => (
               <article key={n.id} className="official-card overflow-hidden rounded-3xl border bg-card">
@@ -757,7 +760,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
     {(cms.photos || []).length > 0 && (
       <section id="photos" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
         <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <SectionHeading eyebrow="Gallery" title={pick(cms.texts.photosTitle, lang) || "照片牆"} desc="" />
+          <SectionHeading eyebrow={pick(cms.texts?.eyebrowPhotos, lang) || "Gallery"} title={pick(cms.texts.photosTitle, lang) || "照片牆"} desc="" />
           <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {cms.photos.map((ph, i) => (
               <figure key={i} className="official-card overflow-hidden rounded-3xl border bg-card">
@@ -873,6 +876,21 @@ export default function OfficialSite() {
     if (cms.hero.buttons?.[2]) t.heroSponsor = pick(cms.hero.buttons[2].label, lang) || t.heroSponsor;
   }
   if (cms.stats?.length) t.stats = cms.stats.map((x) => ({ value: x.value, suffix: pick(x.suffix, lang), label: pick(x.label, lang) }));
+  // 目前在隊成員：自動計算、不可手填。取代 CMS 的 auto 項或舊版「3 組」項；
+  // 數字由後端依幹部設定的在隊狀態即時計算，後端異常顯示「—」不編造。
+  {
+    const activeStat = {
+      value: typeof cms.activeMemberCount === "number" ? cms.activeMemberCount : -1,
+      suffix: lang === "zh" ? " 人" : "",
+      label: L(lang, "目前在隊成員", "Active members"),
+    };
+    const idx = (cms.stats || []).findIndex((x) => x.auto === "activeMembers"
+      || (x.suffix?.zh || "").trim() === "組"
+      || (x.label?.zh || "").includes("程式配電／加工繪圖"));
+    if (idx >= 0 && t.stats[idx]) t.stats[idx] = activeStat;
+    else if (t.stats.length >= 4) t.stats[3] = activeStat;
+    else t.stats = [...t.stats, activeStat];
+  }
   for (const k of ["aboutTitle","aboutDesc","cultureTitle","cultureDesc","teamsTitle","teamsDesc","seasonsTitle","seasonsDesc","outreachTitle","outreachDesc","sponsorTitle","sponsorDesc","sponsorWallTitle","sponsorWallNote","joinTitle","joinDesc","faqTitle","mediaTitle","mediaDesc","footerDesc","footerNote"] as const) {
     const v = cms.texts?.[k]; if (v && pick(v, lang)) (t as Record<string, unknown>)[k] = pick(v, lang);
   }
@@ -892,6 +910,49 @@ export default function OfficialSite() {
   if (cms.mediaLinks?.length) t.mediaCards = cms.mediaLinks.map((m, i) => ({
     icon: t.mediaCards[i % t.mediaCards.length].icon, title: m.title, desc: pick(m.desc, lang), href: m.url,
   })) as typeof t.mediaCards;
+  // 全欄位 CMS 覆寫（2026-12-15 盤點補齊）：texts 標量、nav、lists 卡片/條列。
+  const T = (k: string, zh: string, en: string) => pick(cms.texts?.[k], lang) || L(lang, zh, en);
+  for (const k of ["historyTitle","workLabel","skillsLabel","fitLabel","skillTitle","skillDesc",
+    "recordOfficialTitle","recordSimTitle","recordSimNote","verifyLabel","robotTitle","robotDesc",
+    "sponsorReturnTitle","sponsorTierNote","sponsorNeedsTitle","sponsorUseTitle","sponsorCtaTitle",
+    "sponsorCtaDesc","sponsorCtaBtn","joinRhythmTitle","visitorTitle","visitorDesc","skipToContent",
+    "platformEyebrow","enterPlatform","viewStatus","memberLogin","registerApply","platformNote",
+    "footerNav","footerContact","privacy"] as const) {
+    const v = cms.texts?.[k]; if (v && pick(v, lang)) (t as Record<string, unknown>)[k] = pick(v, lang);
+  }
+  if (cms.nav?.length) t.nav = cms.nav.map((n) => ({ href: n.href, label: pick(n.label, lang) }));
+  {
+    const lists = cms.lists || {};
+    const cards = <K extends "aboutCards" | "cultureCards" | "visitorCards" | "joinRhythm">(key: K) => {
+      const items = lists[key]; if (!items?.length) return;
+      (t as Record<string, unknown>)[key] = items.map((x, i) => ({
+        ...(t[key][i] || t[key][0] || {}),
+        title: pick(x.title, lang), desc: pick(x.desc, lang),
+        ...(key === "visitorCards" ? { href: x.href || "#join" } : {}),
+      }));
+    };
+    cards("aboutCards"); cards("cultureCards"); cards("visitorCards"); cards("joinRhythm");
+    if (lists.skillStages?.length) t.skillStages = lists.skillStages.map((x) => ({
+      stage: pick(x.tag, lang), title: pick(x.title, lang),
+      points: (x.points || []).map((p) => pick(p, lang)),
+    }));
+    if (lists.recordOfficial?.length) t.recordOfficial = lists.recordOfficial.map((x) => pick(x.title, lang));
+    if (lists.recordSim?.length) t.recordSim = lists.recordSim.map((x) => pick(x.title, lang));
+    if (lists.robotSteps?.length) t.robotSteps = lists.robotSteps.map((x) => ({
+      year: pick(x.tag, lang), text: pick(x.desc, lang),
+    }));
+    if (lists.sponsorWays?.length) t.sponsorWays = lists.sponsorWays.map((x) => ({
+      title: pick(x.title, lang), desc: pick(x.desc, lang),
+      points: (x.points || []).map((p) => pick(p, lang)),
+    }));
+    if (lists.sponsorReturns?.length) t.sponsorReturns = lists.sponsorReturns.map((x) => pick(x.title, lang));
+    if (lists.sponsorNeeds?.length) t.sponsorNeeds = lists.sponsorNeeds.map((x) => pick(x.title, lang));
+    if (lists.sponsorUses?.length) t.sponsorUses = lists.sponsorUses.map((x) => pick(x.title, lang));
+    if (lists.joinSteps?.length) t.joinSteps = lists.joinSteps.map((x) => ({
+      step: pick(x.tag, lang), title: pick(x.title, lang), desc: pick(x.desc, lang),
+    }));
+    if (lists.platformTags?.length) t.platformTags = lists.platformTags.map((x) => pick(x.title, lang));
+  }
   const approved = !!profile && (!profile.approval_status || profile.approval_status === "approved");
   const pendingOrRejected = !!profile && !approved;
 
@@ -1002,7 +1063,7 @@ export default function OfficialSite() {
             </span>
             <span className="leading-tight">
               <span className="block font-black tracking-tight">{cms.hero?.title2 || "FRC Team 7526"}</span>
-              <span className="block text-xs text-muted-foreground">Welcome to Team</span>
+              <span className="block text-xs text-muted-foreground">{T("brandSub", "Welcome to Team", "Welcome to Team")}</span>
             </span>
           </a>
           <nav ref={navRef} className="relative ml-2 hidden items-center gap-0.5 lg:flex" aria-label="Official site">
@@ -1066,16 +1127,16 @@ export default function OfficialSite() {
           <HeroCanvas />
           <div aria-hidden className="official-orb absolute -right-24 -top-24 h-96 w-96 rounded-full bg-blue-600/40 blur-3xl" />
           <div aria-hidden className="official-orb-slow absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-violet-500/30 blur-3xl" />
-          <div aria-hidden className="official-float pointer-events-none absolute -right-4 bottom-0 select-none text-[11rem] font-black leading-none tracking-tighter text-white/[0.05] sm:text-[17rem]">7526</div>
-          <span aria-hidden className="official-hud absolute left-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">SYS.ONLINE // TEAM_7526</span>
-          <span aria-hidden className="official-hud-r absolute right-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">KAOHSIUNG, TW</span>
+          <div aria-hidden className="official-float pointer-events-none absolute -right-4 bottom-0 select-none text-[11rem] font-black leading-none tracking-tighter text-white/[0.05] sm:text-[17rem]">{T("heroWatermark", "7526", "7526")}</div>
+          <span aria-hidden className="official-hud absolute left-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudLeft", "SYS.ONLINE // TEAM_7526", "SYS.ONLINE // TEAM_7526")}</span>
+          <span aria-hidden className="official-hud-r absolute right-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudRight", "KAOHSIUNG, TW", "KAOHSIUNG, TW")}</span>
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-20 pt-16 sm:px-6 sm:pb-28 sm:pt-24">
             <p className="official-hero-in inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium backdrop-blur">
               <Sparkles className="h-4 w-4 text-sky-300" />{t.heroBadge}
             </p>
             <h1 className="mt-6 max-w-3xl text-4xl font-black leading-tight tracking-tight sm:text-6xl">
               <span className="official-hero-in block" style={{ animationDelay: "80ms" }}>{cms.hero?.title1 || "Welcome to Team"}</span>
-              <span className="official-gradient-text official-hero-in mt-2 block" style={{ animationDelay: "180ms" }}>FRC Team 7526</span>
+              <span className="official-gradient-text official-hero-in mt-2 block" style={{ animationDelay: "180ms" }}>{cms.hero?.title2 || "FRC Team 7526"}</span>
             </h1>
             <p className="official-hero-in mt-4 font-mono text-sm font-semibold tracking-wide text-sky-200 sm:text-base" style={{ animationDelay: "260ms" }}>
               {t.heroSlogan}
@@ -1095,14 +1156,14 @@ export default function OfficialSite() {
               </Button>
               <Button asChild size="lg" variant="ghost"
                 className="rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
-                <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />@kskgfrc_7526</a>
+                <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}</a>
               </Button>
             </div>
             <dl className="mt-14 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {t.stats.map((stat, i) => (
                 <div key={stat.label} className="official-card official-hero-in rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur"
                   style={{ animationDelay: `${500 + i * 90}ms` }}>
-                  <dd className="font-mono text-2xl font-black tracking-tight sm:text-3xl"><CountUp value={stat.value} suffix={stat.suffix} /></dd>
+                  <dd className="font-mono text-2xl font-black tracking-tight sm:text-3xl">{stat.value < 0 ? "—" : <CountUp value={stat.value} suffix={stat.suffix} />}</dd>
                   <dt className="mt-1 block text-sm text-slate-200">{stat.label}</dt>
                 </div>
               ))}
@@ -1113,7 +1174,7 @@ export default function OfficialSite() {
               {[0, 1].map((n) => (
                 <span key={n} className="flex gap-8">
                   {Array.from({ length: 6 }).map((_, i) => (
-                    <span key={i}>WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦</span>
+                    <span key={i}>{T("heroMarquee", "WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦", "WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦")}</span>
                   ))}
                 </span>
               ))}
@@ -1124,7 +1185,7 @@ export default function OfficialSite() {
         {/* Visitor routing (borrowed pattern: identity-based entry cards) */}
         <section id="visitor" aria-label={t.visitorTitle} className="relative overflow-hidden py-14 sm:py-16">
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Start Here" title={t.visitorTitle} desc={t.visitorDesc} />
+            <SectionHeading eyebrow={T("eyebrowVisitor", "Start Here", "Start Here")} title={t.visitorTitle} desc={t.visitorDesc} />
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {t.visitorCards.map((card, i) => (
                 <Reveal key={card.title} delay={i * 100} dir="up">
@@ -1133,7 +1194,7 @@ export default function OfficialSite() {
                     <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
                     <span className="mt-3 inline-flex items-center text-sm font-bold text-blue-800 dark:text-sky-200">
-                      {L(lang, "前往", "Go")}<ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-1" />
+                      {T("visitorGoLabel", "前往", "Go")}<ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-1" />
                     </span>
                   </a>
                 </Reveal>
@@ -1144,9 +1205,9 @@ export default function OfficialSite() {
 
         {/* About */}
         <section id="about" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
-          <Watermark text="ABOUT" className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkAbout", "ABOUT", "ABOUT")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="About Us" title={t.aboutTitle} desc={t.aboutDesc} />
+            <SectionHeading eyebrow={T("eyebrowAbout", "About Us", "About Us")} title={t.aboutTitle} desc={t.aboutDesc} />
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
               {t.aboutCards.map((card, i) => (
                 <Reveal key={card.title} delay={i * 120} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
@@ -1174,10 +1235,10 @@ export default function OfficialSite() {
           <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.08]"
             style={{ backgroundImage: "linear-gradient(to right, rgb(148 163 184) 1px, transparent 1px), linear-gradient(to bottom, rgb(148 163 184) 1px, transparent 1px)", backgroundSize: "44px 44px" }} />
           <div aria-hidden className="official-orb absolute -left-24 top-0 h-80 w-80 rounded-full bg-violet-600/25 blur-3xl" />
-          <Watermark text="WTT" className="-bottom-6 left-0 text-white/[0.04]" />
+          <Watermark text={T("watermarkCulture", "WTT", "WTT")} className="-bottom-6 left-0 text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <Reveal className="mx-auto max-w-2xl text-center">
-              <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300"><span className="font-mono text-sky-300/70">{"// "}</span>Our Culture</p>
+              <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300"><span className="font-mono text-sky-300/70">{"// "}</span>{T("eyebrowCulture", "Our Culture", "Our Culture")}</p>
               <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.cultureTitle}</h2>
               <p className="mt-3 leading-relaxed text-slate-300">{t.cultureDesc}</p>
             </Reveal>
@@ -1204,9 +1265,9 @@ export default function OfficialSite() {
 
         {/* Teams + skill tree */}
         <section id="teams" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
-          <Watermark text="TEAMS" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkTeams", "TEAMS", "TEAMS")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Our Teams" title={t.teamsTitle} desc={t.teamsDesc} />
+            <SectionHeading eyebrow={T("eyebrowTeams", "Our Teams", "Our Teams")} title={t.teamsTitle} desc={t.teamsDesc} />
             <Reveal className="mt-12">
               <div className="flex flex-wrap justify-center gap-2" role="tablist" aria-label={t.teamsTitle}>
                 {t.groups.map((g, i) => {
@@ -1250,7 +1311,7 @@ export default function OfficialSite() {
             </Reveal>
 
             <Reveal className="mx-auto mt-16 max-w-2xl text-center">
-              <p className={eyebrowCls}><Route className="mr-1.5 inline h-4 w-4" />Skill Tree</p>
+              <p className={eyebrowCls}><Route className="mr-1.5 inline h-4 w-4" />{T("eyebrowSkill", "Skill Tree", "Skill Tree")}</p>
               <h3 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{t.skillTitle}</h3>
               <p className="mt-3 leading-relaxed text-muted-foreground">{t.skillDesc}</p>
             </Reveal>
@@ -1282,9 +1343,9 @@ export default function OfficialSite() {
 
         {/* Seasons + tiered records + robot evolution */}
         <section id="seasons" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
-          <Watermark text="SEASONS" className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkSeasons", "SEASONS", "SEASONS")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Seasons" title={t.seasonsTitle} desc={t.seasonsDesc} />
+            <SectionHeading eyebrow={T("eyebrowSeasons", "Seasons", "Seasons")} title={t.seasonsTitle} desc={t.seasonsDesc} />
             <Reveal className="mx-auto mt-12 max-w-4xl">
               <div className="relative">
                 <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
@@ -1330,10 +1391,10 @@ export default function OfficialSite() {
                   <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                     <span className="font-mono font-bold text-muted-foreground">{t.verifyLabel}:</span>
                     <a href={TBA_URL} target="_blank" rel="noreferrer" className="font-semibold text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
-                      The Blue Alliance<ExternalLink className="ml-1 inline h-3.5 w-3.5" />
+                      {T("verifyTbaLabel", "The Blue Alliance", "The Blue Alliance")}<ExternalLink className="ml-1 inline h-3.5 w-3.5" />
                     </a>
                     <a href={FIRST_URL} target="_blank" rel="noreferrer" className="font-semibold text-blue-800 underline-offset-4 hover:underline dark:text-sky-200">
-                      FIRST FRC Events<ExternalLink className="ml-1 inline h-3.5 w-3.5" />
+                      {T("verifyFirstLabel", "FIRST FRC Events", "FIRST FRC Events")}<ExternalLink className="ml-1 inline h-3.5 w-3.5" />
                     </a>
                   </p>
                 </div>
@@ -1376,9 +1437,9 @@ export default function OfficialSite() {
 
         {/* Outreach */}
         <section id="outreach" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
-          <Watermark text="OUTREACH" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkOutreach", "OUTREACH", "OUTREACH")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Outreach" title={t.outreachTitle} desc={t.outreachDesc} />
+            <SectionHeading eyebrow={T("eyebrowOutreach", "Outreach", "Outreach")} title={t.outreachTitle} desc={t.outreachDesc} />
             <div className="mt-10 grid gap-6 md:grid-cols-2">
               {t.outreachCards.map((item, i) => (
                 <Reveal key={item.title} delay={i * 110} dir={i ? "right" : "left"}>
@@ -1395,13 +1456,13 @@ export default function OfficialSite() {
           </div>
         </section>
 
-        <SeasonCountdown lang={lang} />
+        <SeasonCountdown lang={lang} cms={cms} />
 
         {/* Sponsors */}
         <section id="sponsors" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
-          <Watermark text="SPONSOR" className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkSponsor", "SPONSOR", "SPONSOR")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Sponsor Us" title={t.sponsorTitle} desc={t.sponsorDesc} />
+            <SectionHeading eyebrow={T("eyebrowSponsors", "Sponsor Us", "Sponsor Us")} title={t.sponsorTitle} desc={t.sponsorDesc} />
             <div className="mt-12 grid gap-6 md:grid-cols-3">
               {t.sponsorWays.map((way, i) => (
                 <Reveal key={way.title} delay={i * 110} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
@@ -1488,7 +1549,7 @@ export default function OfficialSite() {
                   </Button>
                   <Button asChild size="lg" variant="outline"
                     className="rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
-                    <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />Facebook</a>
+                    <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("sponsorFbBtn", "Facebook", "Facebook")}</a>
                   </Button>
                 </div>
               </div>
@@ -1496,13 +1557,13 @@ export default function OfficialSite() {
           </div>
         </section>
 
-        <MembersSection lang={lang} />
+        <MembersSection lang={lang} cms={cms} />
 
         {/* Join */}
         <section id="join" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
-          <Watermark text="JOIN US" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkJoin", "JOIN US", "JOIN US")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Join Us" title={t.joinTitle} desc={t.joinDesc} />
+            <SectionHeading eyebrow={T("eyebrowJoin", "Join Us", "Join Us")} title={t.joinTitle} desc={t.joinDesc} />
             <div className="mx-auto mt-12 grid max-w-4xl gap-6 sm:grid-cols-3">
               {t.joinSteps.map((item, i) => (
                 <Reveal key={item.step} delay={i * 130} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
@@ -1533,13 +1594,13 @@ export default function OfficialSite() {
             </div>
             <div className="mt-10 flex flex-wrap justify-center gap-3">
               <Button asChild size="lg" className={gradBtn}>
-                <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />Instagram @kskgfrc_7526</a>
+                <a href={IG_URL} target="_blank" rel="noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}</a>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
-                <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />Facebook「FRC Team7526」</a>
+                <a href={FB_URL} target="_blank" rel="noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("joinFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}</a>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full px-7">
-                <a href="mailto:frc7526@gmail.com"><Mail className="mr-1.5 h-4 w-4" />frc7526@gmail.com</a>
+                <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
               </Button>
             </div>
           </div>
@@ -1547,9 +1608,9 @@ export default function OfficialSite() {
 
         {/* FAQ */}
         <section id="faq" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
-          <Watermark text="FAQ" className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkFaq", "FAQ", "FAQ")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-3xl px-4 sm:px-6">
-            <SectionHeading eyebrow="FAQ" title={t.faqTitle} />
+            <SectionHeading eyebrow={T("eyebrowFaq", "FAQ", "FAQ")} title={t.faqTitle} />
             <div className="mt-10 space-y-3">
               {t.faqs.map((faq, i) => (
                 <Reveal key={faq.q} delay={Math.min(i, 4) * 70} dir={i % 2 ? "right" : "left"}>
@@ -1573,9 +1634,9 @@ export default function OfficialSite() {
 
         {/* Media & public records */}
         <section id="media" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
-          <Watermark text="MEDIA" className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkMedia", "MEDIA", "MEDIA")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="Media" title={t.mediaTitle} desc={t.mediaDesc} />
+            <SectionHeading eyebrow={T("eyebrowMedia", "Media", "Media")} title={t.mediaTitle} desc={t.mediaDesc} />
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {t.mediaCards.map((card, i) => (
                 <Reveal key={card.title} delay={i * 100} dir="up">
@@ -1595,7 +1656,7 @@ export default function OfficialSite() {
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
             <Reveal className="official-hud-card relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-blue-800 via-blue-700 to-violet-800 p-8 text-white sm:p-12" dir="zoom">
               <div aria-hidden className="official-orb absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/15 blur-3xl" />
-              <span aria-hidden className="absolute right-5 top-5 hidden font-mono text-xs tracking-widest text-white/70 sm:block">MEMBERS_ONLY // JOIN_KEY_REQUIRED</span>
+              <span aria-hidden className="absolute right-5 top-5 hidden font-mono text-xs tracking-widest text-white/70 sm:block">{T("platformHud", "MEMBERS_ONLY // JOIN_KEY_REQUIRED", "MEMBERS_ONLY // JOIN_KEY_REQUIRED")}</span>
               <div className="relative grid items-center gap-8 lg:grid-cols-[1fr_auto]">
                 <div>
                   <p className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-white/85">
@@ -1648,8 +1709,8 @@ export default function OfficialSite() {
                 <Bot className="h-6 w-6" />
               </span>
               <span className="leading-tight">
-                <span className="block font-black tracking-tight text-white">FRC Team 7526</span>
-                <span className="block text-xs text-slate-400">Welcome to Team</span>
+                <span className="block font-black tracking-tight text-white">{T("footerBrandTitle", "FRC Team 7526", "FRC Team 7526")}</span>
+                <span className="block text-xs text-slate-400">{T("footerBrandSub", "Welcome to Team", "Welcome to Team")}</span>
               </span>
             </div>
             <p className="mt-4 text-sm leading-relaxed">{t.footerDesc}</p>
@@ -1667,22 +1728,22 @@ export default function OfficialSite() {
             <ul className="mt-4 grid gap-2 text-sm">
               <li>
                 <a href={IG_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
-                  <Instagram className="h-4 w-4" />Instagram @kskgfrc_7526
+                  <Instagram className="h-4 w-4" />{T("footerIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}
                 </a>
               </li>
               <li>
                 <a href={FB_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
-                  <Facebook className="h-4 w-4" />Facebook「FRC Team7526」
+                  <Facebook className="h-4 w-4" />{T("footerFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}
                 </a>
               </li>
               <li>
                 <a href={TBA_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
-                  <Trophy className="h-4 w-4" />The Blue Alliance — Team 7526
+                  <Trophy className="h-4 w-4" />{T("footerTbaLabel", "The Blue Alliance — Team 7526", "The Blue Alliance — Team 7526")}
                 </a>
               </li>
               <li>
                 <a href={FIRST_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
-                  <Award className="h-4 w-4" />FIRST FRC Events — Team 7526
+                  <Award className="h-4 w-4" />{T("footerFirstLabel", "FIRST FRC Events — Team 7526", "FIRST FRC Events — Team 7526")}
                 </a>
               </li>
               <li>
@@ -1696,7 +1757,7 @@ export default function OfficialSite() {
         </div>
         <div className="border-t border-white/10">
           <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-5 text-xs text-slate-400 sm:px-6">
-            <p>© {new Date().getFullYear()} FRC Team 7526 — Welcome to Team</p>
+            <p>© {new Date().getFullYear()} {T("footerCopyright", "FRC Team 7526 — Welcome to Team", "FRC Team 7526 — Welcome to Team")}</p>
             <p>{t.footerNote}</p>
           </div>
         </div>

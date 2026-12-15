@@ -1,12 +1,12 @@
 // 官網內容管理（幹部可編輯發布、管理員回復/備份）：內容/造型/動畫/區塊/
 // 自訂區塊/AI 介面助理/文件辨識/版本/維護說明。介面全中文、不用寫程式。
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import {
-  DEFAULT_SITE_CONTENT, SECTION_LABELS, TEXT_FIELDS, bi,
-  type Bi, type SiteContent,
+  DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, TEXT_FIELDS, bi, mergeSiteContent,
+  type Bi, type ListItem, type SiteContent,
 } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,12 +21,36 @@ interface DocOp { path: string; value: unknown; summary: string; source: string;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : "操作失敗，請檢查網路後再試。");
 
+/** 自動翻譯（單欄）：由 SiteContentAdmin 提供；沒金鑰時後端回中文說明。 */
+const TranslateCtx = createContext<((zh: string) => Promise<string>) | null>(null);
+
 function BiField({ label, value, onChange, rows = 2 }: {
   label: string; value: Bi; onChange: (v: Bi) => void; rows?: number;
 }) {
+  const translate = useContext(TranslateCtx);
+  const [translating, setTranslating] = useState(false);
   return (
     <div className="grid gap-2">
-      <Label>{label}</Label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label>{label}</Label>
+        {translate && (
+          <Button type="button" variant="outline" size="sm" className="min-h-9 rounded-full"
+            disabled={translating || !(value?.zh || "").trim()}
+            onClick={async () => {
+              if ((value?.en || "").trim() &&
+                  !window.confirm(`「${label}」英文已有內容，自動翻譯會覆蓋目前英文，確定？`)) return;
+              setTranslating(true);
+              try {
+                const en = await translate(value.zh);
+                onChange({ zh: value.zh, en });
+                toast.success(`「${label}」已自動翻譯，請檢查後儲存草稿`);
+              } catch (err) { toast.error(errMsg(err)); }
+              finally { setTranslating(false); }
+            }}>
+            {translating ? "翻譯中…" : "自動翻譯英文"}
+          </Button>
+        )}
+      </div>
       <Textarea rows={rows} value={value?.zh || ""} placeholder="中文（必填）"
         onChange={(e) => onChange({ zh: e.target.value, en: value?.en || "" })} />
       <Textarea rows={rows} value={value?.en || ""} placeholder="English（未填自動顯示中文）"
@@ -70,12 +94,12 @@ const move = <T,>(arr: T[], i: number, d: number): T[] => {
   if (j < 0 || j >= n.length) return arr;
   [n[i], n[j]] = [n[j], n[i]]; return n;
 };
-function RowTools({ onUp, onDown, onDelete }: { onUp: () => void; onDown: () => void; onDelete: () => void }) {
+function RowTools({ onUp, onDown, onDelete }: { onUp: () => void; onDown: () => void; onDelete?: () => void }) {
   return (
     <div className="flex gap-2">
       <Button type="button" size="sm" variant="outline" className="min-h-10" onClick={onUp}>↑ 上移</Button>
       <Button type="button" size="sm" variant="outline" className="min-h-10" onClick={onDown}>↓ 下移</Button>
-      <Button type="button" size="sm" variant="destructive" className="min-h-10" onClick={onDelete}>刪除</Button>
+      {onDelete && <Button type="button" size="sm" variant="destructive" className="min-h-10" onClick={onDelete}>刪除</Button>}
     </div>
   );
 }
@@ -117,6 +141,32 @@ const fileToBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
+interface BiPath { path: (string | number)[]; zh: string; en: string }
+const isBiNode = (v: unknown): v is Bi =>
+  !!v && typeof v === "object" && !Array.isArray(v) &&
+  Object.keys(v as object).length === 2 &&
+  typeof (v as Bi).zh === "string" && typeof (v as Bi).en === "string";
+function collectBiPaths(root: unknown, path: (string | number)[] = [], out: BiPath[] = []): BiPath[] {
+  if (isBiNode(root)) { out.push({ path, zh: root.zh, en: root.en }); return out; }
+  if (Array.isArray(root)) root.forEach((v, i) => collectBiPaths(v, [...path, i], out));
+  else if (root && typeof root === "object") {
+    for (const [k, v] of Object.entries(root)) {
+      if (k === "photoData" || k === "imageData" || k === "logoData") continue;
+      collectBiPaths(v, [...path, k], out);
+    }
+  }
+  return out;
+}
+const pathLabel = (path: (string | number)[]) => {
+  const textKey = path[0] === "texts" && typeof path[1] === "string"
+    ? TEXT_FIELDS.find((f) => f.key === path[1]) : undefined;
+  if (textKey) return `${textKey.group}・${textKey.label}`;
+  const listKey = path[0] === "lists" && typeof path[1] === "string"
+    ? LIST_FIELDS.find((f) => f.key === path[1]) : undefined;
+  if (listKey) return `${listKey.group}・${listKey.label}`;
+  return path.join(" › ");
+};
+
 export default function SiteContentAdmin() {
   const [content, setContent] = useState<SiteContent>(clone(DEFAULT_SITE_CONTENT));
   const [versions, setVersions] = useState<VersionMeta[]>([]);
@@ -128,6 +178,15 @@ export default function SiteContentAdmin() {
   const [aiInstruction, setAiInstruction] = useState("");
   const [aiSummary, setAiSummary] = useState<string[]>([]);
   const [aiKey, setAiKey] = useState("");
+  const [aiProvider, setAiProvider] = useState("gemini");
+  const [aiModel, setAiModel] = useState("gemini-2.5-flash");
+  const [aiBaseUrl, setAiBaseUrl] = useState("");
+  const [aiUsage, setAiUsage] = useState<{ today: number; limit: number } | null>(null);
+  const [aiProviders, setAiProviders] = useState<
+    { key: string; label: string; defaultModel: string; image: boolean; pdf: boolean }[]>([]);
+  const [textSearch, setTextSearch] = useState("");
+  const [pendingTr, setPendingTr] = useState<
+    { path: (string | number)[]; zh: string; oldEn: string; newEn: string; checked: boolean }[] | null>(null);
   const [docOps, setDocOps] = useState<DocOp[]>([]);
   const [docChecked, setDocChecked] = useState<boolean[]>([]);
   const [docNotes, setDocNotes] = useState<string[]>([]);
@@ -140,8 +199,33 @@ export default function SiteContentAdmin() {
     try {
       const d = await apiGet<{ published: SiteContent | null; draft: SiteContent | null;
         versions: VersionMeta[]; aiConfigured: boolean; isAdmin: boolean }>("/api/admin/site-content");
-      setContent(clone(d.draft || d.published || DEFAULT_SITE_CONTENT));
+      const loaded = clone(mergeSiteContent(d.draft || d.published || DEFAULT_SITE_CONTENT));
+      delete loaded.activeMemberCount; // 自動計算值不進草稿
+      // 舊版「3 組」統計改為目前在隊成員自動項（不可手填）
+      loaded.stats = (loaded.stats || []).map((x) =>
+        x.auto === "activeMembers" || (x.suffix?.zh || "").trim() === "組"
+          || (x.label?.zh || "").includes("程式配電／加工繪圖")
+          ? { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" as const }
+          : x);
+      if (!loaded.stats.some((x) => x.auto === "activeMembers")) {
+        loaded.stats = [...loaded.stats,
+          { value: 0, suffix: bi(" 人"), label: bi("目前在隊成員", "Active members"), auto: "activeMembers" as const }];
+      }
+      setContent(loaded);
       setVersions(d.versions || []); setAiConfigured(!!d.aiConfigured); setIsAdmin(!!d.isAdmin);
+      try {
+        const a = await apiGet<{ aiSettings: {
+          configured: boolean; provider: string; model: string; baseUrl: string;
+          usageToday: number; dailyLimit: number;
+          providers: { key: string; label: string; defaultModel: string; image: boolean; pdf: boolean }[];
+        } }>("/api/admin/site-content/ai-settings");
+        setAiConfigured(a.aiSettings.configured);
+        setAiProvider(a.aiSettings.provider);
+        setAiModel(a.aiSettings.model);
+        setAiBaseUrl(a.aiSettings.baseUrl || "");
+        setAiUsage({ today: a.aiSettings.usageToday, limit: a.aiSettings.dailyLimit });
+        setAiProviders(a.aiSettings.providers || []);
+      } catch { /* AI 設定載入失敗不擋內容管理 */ }
       setError(null);
     } catch (e) { setError(errMsg(e)); }
   }, []);
@@ -171,12 +255,60 @@ export default function SiteContentAdmin() {
   });
   const set = (patch: Partial<SiteContent>) => setContent((c) => ({ ...c, ...patch }));
 
+  // 英文自動翻譯：只產生譯文對照，幹部勾選確認後才套用到目前編輯內容（草稿），不直接發布。
+  const translateItems = useCallback(async (items: { id: string; zh: string }[]) => {
+    const out = new Map<string, string>();
+    for (let i = 0; i < items.length; i += 60) {
+      const d = await apiPost<{ translations: { id: string; en: string }[] }>(
+        "/api/admin/site-content/translate", { items: items.slice(i, i + 60) });
+      for (const t of d.translations || []) out.set(t.id, t.en);
+    }
+    return out;
+  }, []);
+  const translateOne = useCallback(async (zh: string) => {
+    const m = await translateItems([{ id: "single", zh }]);
+    const en = m.get("single");
+    if (!en) throw new Error("AI 未回傳譯文，未套用任何翻譯。");
+    return en;
+  }, [translateItems]);
+  const missingEn = useMemo(() =>
+    collectBiPaths(content).filter((x) => x.zh.trim() && !x.en.trim()), [content]);
+  const translateAll = (overwrite: boolean) => run(async () => {
+    const targets = collectBiPaths(content)
+      .filter((x) => x.zh.trim() && (overwrite || !x.en.trim()));
+    if (!targets.length) { toast.success("沒有需要翻譯的欄位（英文都已填寫）"); return; }
+    if (overwrite && !window.confirm(
+      `將重新翻譯全部 ${targets.length} 個英文欄位，包含已手動填寫的英文。譯文會先顯示對照，你勾選確認後才套用到草稿，不會直接發布。確定？`)) return;
+    const m = await translateItems(targets.map((x, i) => ({ id: String(i), zh: x.zh })));
+    const rows = targets
+      .map((x, i) => ({ path: x.path, zh: x.zh, oldEn: x.en, newEn: m.get(String(i)) || "", checked: true }))
+      .filter((x) => x.newEn && x.newEn !== x.oldEn);
+    if (!rows.length) { toast.success("譯文與現有英文相同，沒有需要套用的變更"); return; }
+    setPendingTr(rows);
+    toast.success(`已翻譯 ${rows.length} 項，請檢查對照後套用到草稿`);
+  });
+  const applyTranslations = () => {
+    if (!pendingTr) return;
+    const next = clone(content) as unknown as Record<string, unknown>;
+    let applied = 0;
+    for (const row of pendingTr) {
+      if (!row.checked) continue;
+      let cur: unknown = next;
+      for (const k of row.path) cur = (cur as Record<string, unknown>)[k as string];
+      if (isBiNode(cur)) { (cur as Bi).en = row.newEn; applied++; }
+    }
+    setContent(next as unknown as SiteContent);
+    setPendingTr(null);
+    toast.success(`已套用 ${applied} 項譯文到編輯內容，請按「儲存草稿」→「預覽草稿」檢查後再發布`);
+  };
+
   if (error) return <p className="p-6 font-medium text-destructive">{error}（此頁限幹部/管理員）</p>;
   const tabs = [["content", "內容"], ["style", "造型與動畫"], ["sections", "區塊與自訂"],
-    ["lists", "消息/贊助/FAQ"], ["ai", "AI 助理"], ["doc", "文件辨識"],
+    ["lists", "卡片/清單/消息"], ["ai", "AI 助理"], ["doc", "文件辨識"],
     ["versions", "版本與備份"], ["guide", "維護說明"]] as const;
 
   return (
+    <TranslateCtx.Provider value={translateOne}>
     <div className="mx-auto grid w-full max-w-4xl gap-6 p-4 pb-28 sm:p-6">
       <div>
         <h1 className="text-2xl font-black">官網內容管理</h1>
@@ -190,6 +322,52 @@ export default function SiteContentAdmin() {
             className="min-h-11 rounded-full" onClick={() => setTab(id)}>{label}</Button>
         ))}
       </nav>
+
+      <Card><CardHeader><CardTitle className="text-lg">英文自動翻譯</CardTitle>
+        <CardDescription>
+          英文欄位可手動編輯，也可自動翻譯：每個欄位有「自動翻譯英文」按鈕。
+          一鍵翻譯只補空白英文，不覆蓋手動填寫的內容；譯文先顯示對照，勾選確認後才套用到草稿，不直接發布。
+          {aiConfigured ? "" : "（你尚未設定自己的 AI 金鑰：請到「AI 助理」分頁「我的 AI 設定」填入你自己的金鑰，人工編輯不受影響）"}
+        </CardDescription></CardHeader>
+        <CardContent className="grid gap-3">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="min-h-11 rounded-full" disabled={busy}
+              onClick={() => translateAll(false)}>
+              一鍵翻譯未填英文（{missingEn.length} 項）
+            </Button>
+            <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy}
+              onClick={() => translateAll(true)}>
+              重新翻譯全部英文（含已填，需確認）
+            </Button>
+          </div>
+          {pendingTr && (
+            <div className="grid gap-3 rounded-2xl border bg-muted/30 p-4">
+              <p className="font-bold">譯文對照（{pendingTr.length} 項）——勾選要套用的項目</p>
+              <div className="grid max-h-96 gap-3 overflow-y-auto pr-1">
+                {pendingTr.map((row, i) => (
+                  <label key={i} className="grid cursor-pointer gap-1 rounded-xl border bg-background p-3 text-sm">
+                    <span className="flex items-center gap-2 font-bold">
+                      <input type="checkbox" className="h-5 w-5" checked={row.checked}
+                        onChange={(e) => setPendingTr((rows) => rows?.map((r, j) =>
+                          j === i ? { ...r, checked: e.target.checked } : r) ?? null)} />
+                      {pathLabel(row.path)}
+                    </span>
+                    <span>中文：{row.zh}</span>
+                    {row.oldEn.trim() && <span className="text-muted-foreground">目前英文：{row.oldEn}</span>}
+                    <span>新譯文：{row.newEn}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" className="min-h-11 rounded-full" onClick={applyTranslations}>
+                  套用勾選譯文到草稿
+                </Button>
+                <Button type="button" variant="outline" className="min-h-11 rounded-full"
+                  onClick={() => setPendingTr(null)}>取消</Button>
+              </div>
+            </div>
+          )}
+        </CardContent></Card>
 
       {tab === "content" && (<div className="grid gap-6">
         <Card><CardHeader><CardTitle className="text-lg">主視覺 Hero</CardTitle>
@@ -219,9 +397,19 @@ export default function SiteContentAdmin() {
               </div>))}
           </CardContent></Card>
 
-        <Card><CardHeader><CardTitle className="text-lg">統計數字</CardTitle></CardHeader>
+        <Card><CardHeader><CardTitle className="text-lg">統計數字</CardTitle>
+          <CardDescription>「目前在隊成員」由系統依幹部設定的在隊狀態自動計算、不可手填（在「公開個人資料管理」切換在隊/不在隊）；其餘統計可自由編輯。</CardDescription></CardHeader>
           <CardContent className="grid gap-4">
-            {content.stats.map((s, i) => (
+            {content.stats.map((s, i) => s.auto === "activeMembers" ? (
+              <div key={i} className="grid gap-1 rounded-xl border border-dashed bg-muted/30 p-3">
+                <p className="font-bold">目前在隊成員（自動計算）</p>
+                <p className="text-sm text-muted-foreground">
+                  數字依隊員在隊狀態即時計算，不可在此手填。請到「公開個人資料管理」切換隊員在隊/不在隊（畢業、離隊設為不在隊）。
+                </p>
+                <RowTools onUp={() => set({ stats: move(content.stats, i, -1) })}
+                  onDown={() => set({ stats: move(content.stats, i, 1) })} />
+              </div>
+            ) : (
               <div key={i} className="grid gap-2 rounded-xl border p-3">
                 <Label>數字</Label>
                 <Input type="number" value={s.value} onChange={(e) => {
@@ -238,13 +426,44 @@ export default function SiteContentAdmin() {
               onClick={() => set({ stats: [...content.stats, { value: 0, suffix: bi(""), label: bi("") }] })}>＋ 新增統計</Button>
           </CardContent></Card>
 
-        <Card><CardHeader><CardTitle className="text-lg">各區塊文字</CardTitle>
-          <CardDescription>關於、組別、賽季、贊助、招募、頁尾等標題與說明。</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle className="text-lg">各區塊文字（全部可編輯）</CardTitle>
+          <CardDescription>官網每一處文字都在這裡，依區塊分組；可用搜尋找欄位。英文可手動改或按欄位旁「自動翻譯英文」。</CardDescription></CardHeader>
           <CardContent className="grid gap-5">
-            {TEXT_FIELDS.map((f) => (
-              <BiField key={f.key} label={f.label} value={content.texts[f.key] || bi("")}
-                onChange={(v) => set({ texts: { ...content.texts, [f.key]: v } })} />
-            ))}
+            <Input value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
+              aria-label="搜尋文字欄位" onChange={(e) => setTextSearch(e.target.value)} />
+            {[...new Set(TEXT_FIELDS.map((f) => f.group))].map((group) => {
+              const fields = TEXT_FIELDS.filter((f) => f.group === group &&
+                (!textSearch.trim() || f.label.includes(textSearch.trim()) || group.includes(textSearch.trim())));
+              if (!fields.length) return null;
+              return (
+                <div key={group} className="grid gap-4 rounded-2xl border p-4">
+                  <h3 className="font-black">{group}</h3>
+                  {fields.map((f) => (
+                    <BiField key={f.key} label={f.label} value={content.texts[f.key] || bi("")}
+                      onChange={(v) => set({ texts: { ...content.texts, [f.key]: v } })} />
+                  ))}
+                </div>
+              );
+            })}
+          </CardContent></Card>
+
+        <Card><CardHeader><CardTitle className="text-lg">導覽列</CardTitle>
+          <CardDescription>頁首與頁尾共用同一組導覽；標籤雙語、連結可改（#區塊 或 https://），可排序增刪。</CardDescription></CardHeader>
+          <CardContent className="grid gap-4">
+            {(content.nav || []).map((n, i) => (
+              <div key={i} className="grid gap-3 rounded-xl border p-3">
+                <BiField label={`導覽 ${i + 1} 標籤`} value={n.label} rows={1} onChange={(v) => {
+                  const nav = clone(content.nav); nav[i].label = v; set({ nav }); }} />
+                <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
+                  <Input value={n.href} onChange={(e) => {
+                    const nav = clone(content.nav); nav[i].href = e.target.value; set({ nav }); }} /></div>
+                <RowTools onUp={() => set({ nav: move(content.nav, i, -1) })}
+                  onDown={() => set({ nav: move(content.nav, i, 1) })}
+                  onDelete={() => set({ nav: content.nav.filter((_, j) => j !== i) })} />
+              </div>))}
+            <Button type="button" variant="outline" className="min-h-11 rounded-full"
+              onClick={() => set({ nav: [...(content.nav || []), { href: "#about", label: bi("") }] })}>
+              ＋ 新增導覽項目</Button>
           </CardContent></Card>
 
         <Card><CardHeader><CardTitle className="text-lg">聯絡方式與分享設定</CardTitle></CardHeader>
@@ -402,6 +621,58 @@ export default function SiteContentAdmin() {
       </div>)}
 
       {tab === "lists" && (<div className="grid gap-6">
+        {LIST_FIELDS.map((cfg) => {
+          const items = content.lists?.[cfg.key] || [];
+          const update = (next: ListItem[]) =>
+            set({ lists: { ...content.lists, [cfg.key]: next } });
+          return (
+            <ListShell key={cfg.key} title={`${cfg.group}・${cfg.label}`} addLabel="新增一項"
+              onAdd={() => update([...items,
+                { tag: bi(""), title: bi(""), desc: bi(""), href: "", points: [] }])}>
+              {items.map((item, i) => (
+                <div key={i} className="grid gap-3 rounded-xl border p-3">
+                  {cfg.tag && <BiField label={cfg.tag} value={item.tag} rows={1} onChange={(v) => {
+                    const next = clone(items); next[i].tag = v; update(next); }} />}
+                  {cfg.title && <BiField label={cfg.title} value={item.title} rows={1} onChange={(v) => {
+                    const next = clone(items); next[i].title = v; update(next); }} />}
+                  {cfg.desc && <BiField label={cfg.desc} value={item.desc} onChange={(v) => {
+                    const next = clone(items); next[i].desc = v; update(next); }} />}
+                  {cfg.href && (
+                    <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
+                      <Input value={item.href} onChange={(e) => {
+                        const next = clone(items); next[i].href = e.target.value; update(next); }} /></div>
+                  )}
+                  {cfg.points && (
+                    <div className="grid gap-2">
+                      <Label>{cfg.points}</Label>
+                      <Textarea rows={3} placeholder="中文要點（一行一項）"
+                        value={(item.points || []).map((x) => x.zh).join("\n")}
+                        onChange={(e) => {
+                          const zhLines = e.target.value.split("\n");
+                          const next = clone(items);
+                          next[i].points = zhLines.map((zh, j) =>
+                            ({ zh, en: next[i].points?.[j]?.en || "" }));
+                          update(next);
+                        }} />
+                      <Textarea rows={3} placeholder="English points (one per line; blank = show Chinese)"
+                        value={(item.points || []).map((x) => x.en).join("\n")}
+                        onChange={(e) => {
+                          const enLines = e.target.value.split("\n");
+                          const next = clone(items);
+                          next[i].points = (next[i].points || []).map((x, j) =>
+                            ({ zh: x.zh, en: enLines[j] || "" }));
+                          update(next);
+                        }} />
+                    </div>
+                  )}
+                  <RowTools onUp={() => update(move(items, i, -1))}
+                    onDown={() => update(move(items, i, 1))}
+                    onDelete={() => update(items.filter((_, j) => j !== i))} />
+                </div>))}
+            </ListShell>
+          );
+        })}
+
         <ListShell title="最新消息" addLabel="新增消息" onAdd={() => set({
           news: [{ id: `n${Date.now()}`, title: bi(""), body: bi(""), photoData: null,
             pinned: false, date: new Date().toISOString().slice(0, 10) }, ...content.news] })}>
@@ -569,9 +840,9 @@ export default function SiteContentAdmin() {
           <CardContent className="grid gap-4">
             {!aiConfigured && (
               <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                尚未設定 AI 金鑰，助理暫停使用（人工內容管理不受影響）。
-                {isAdmin ? "請在下方貼上 Gemini API 金鑰完成設定（金鑰加密保存、不會顯示在畫面上）。"
-                  : "請管理員在「AI 助理」頁設定 Gemini 金鑰。"}
+                你尚未設定自己的 AI 金鑰，AI 助理、文件辨識與自動翻譯停用中（人工內容管理不受影響）。
+                請在下方「我的 AI 設定」選擇供應商並填入你自己的金鑰——每位幹部自備，管理員不提供共用金鑰，
+                你的金鑰只有你能使用，別人（包含管理員）看不到也用不了。
               </p>)}
             <Textarea rows={3} value={aiInstruction}
               placeholder="例：首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點"
@@ -600,22 +871,64 @@ export default function SiteContentAdmin() {
                 <p className="mt-2 text-sm text-muted-foreground">
                   草稿已載入編輯區，可切到其他分頁檢查；確認無誤按下方「發布到官網」，不要就按「版本與備份」回復或重新載入。</p>
               </div>)}
-            {isAdmin && (
-              <div className="grid gap-2 rounded-xl border p-4">
-                <Label>Gemini API 金鑰（僅管理員；加密保存、永不回傳顯示）</Label>
-                <Input type="password" value={aiKey} placeholder={aiConfigured ? "已設定（輸入新金鑰可更換）" : "貼上金鑰"}
-                  onChange={(e) => setAiKey(e.target.value)} />
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" className="min-h-11 rounded-full" disabled={busy || !aiKey}
-                    onClick={() => run(async () => {
-                      await apiPost("/api/admin/site-content/ai-key", { apiKey: aiKey });
-                      setAiKey(""); toast.success("AI 金鑰已設定"); await load(); })}>儲存金鑰</Button>
-                  {aiConfigured && <Button type="button" variant="destructive" className="min-h-11 rounded-full"
-                    disabled={busy} onClick={() => run(async () => {
-                      await apiPost("/api/admin/site-content/ai-key", { action: "clear" });
-                      toast.success("AI 金鑰已清除，助理停用"); await load(); })}>清除金鑰</Button>}
-                </div>
-              </div>)}
+            <div className="grid gap-3 rounded-xl border p-4">
+              <p className="font-black">我的 AI 設定（各幹部自備金鑰）</p>
+              <p className="text-sm text-muted-foreground">
+                供應商可選 Gemini、OpenAI、Claude、DeepSeek、OpenRouter 或 OpenAI 相容自訂端點。
+                金鑰加密保存、永不回傳顯示，只能本人新增/更換/刪除；用量走你自己的額度。
+                Gemini 可在 Google AI Studio 免費申請；其他供應商到各自官網申請。
+                DeepSeek 不支援圖片/PDF 辨識（Word/Excel 文字辨識可用）；PDF 辨識請用 Gemini 或 Claude。
+                {aiUsage && ` 你今天已使用 AI ${aiUsage.today} 次（每日上限 ${aiUsage.limit} 次）。`}
+              </p>
+              <div className="grid gap-2"><Label>供應商</Label>
+                <select className="min-h-11 rounded-md border bg-background px-3" value={aiProvider}
+                  aria-label="AI 供應商"
+                  onChange={(e) => {
+                    setAiProvider(e.target.value);
+                    const meta = aiProviders.find((x) => x.key === e.target.value);
+                    if (meta?.defaultModel) setAiModel(meta.defaultModel);
+                  }}>
+                  {(aiProviders.length ? aiProviders : [
+                    { key: "gemini", label: "Gemini", defaultModel: "gemini-2.5-flash", image: true, pdf: true },
+                    { key: "openai", label: "OpenAI", defaultModel: "gpt-4o-mini", image: true, pdf: false },
+                    { key: "claude", label: "Claude", defaultModel: "claude-sonnet-4-5", image: true, pdf: true },
+                    { key: "deepseek", label: "DeepSeek", defaultModel: "deepseek-chat", image: false, pdf: false },
+                    { key: "openrouter", label: "OpenRouter", defaultModel: "openai/gpt-4o-mini", image: true, pdf: false },
+                    { key: "custom", label: "OpenAI 相容自訂端點", defaultModel: "", image: true, pdf: false },
+                  ]).map((x) => (
+                    <option key={x.key} value={x.key}>
+                      {x.label}{x.pdf ? "（支援 PDF/圖片）" : x.image ? "（支援圖片）" : "（不支援圖片/PDF）"}
+                    </option>
+                  ))}
+                </select></div>
+              <div className="grid gap-2"><Label>模型（可選預設或自行填寫）</Label>
+                <Input value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} /></div>
+              {aiProvider === "custom" && (
+                <div className="grid gap-2"><Label>自訂端點網址（https 公開網址，例 https://api.example.com/v1）</Label>
+                  <Input value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} /></div>
+              )}
+              <div className="grid gap-2"><Label>我的 API 金鑰（加密保存、永不回傳顯示）</Label>
+                <Input type="password" value={aiKey}
+                  placeholder={aiConfigured ? "已設定（留空保留原金鑰，輸入新金鑰可更換）" : "貼上你自己的金鑰"}
+                  onChange={(e) => setAiKey(e.target.value)} /></div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" className="min-h-11 rounded-full" disabled={busy}
+                  onClick={() => run(async () => {
+                    await apiPost("/api/admin/site-content/ai-settings",
+                      { provider: aiProvider, model: aiModel, baseUrl: aiBaseUrl, apiKey: aiKey });
+                    setAiKey(""); toast.success("你的 AI 設定已儲存"); await load(); })}>儲存我的 AI 設定</Button>
+                <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy}
+                  onClick={() => run(async () => {
+                    const d = await apiPost<{ message: string }>("/api/admin/site-content/ai-settings",
+                      { action: "test", provider: aiProvider, model: aiModel, baseUrl: aiBaseUrl, apiKey: aiKey });
+                    toast.success(d.message || "連線成功"); })}>測試連線</Button>
+                {aiConfigured && <Button type="button" variant="destructive" className="min-h-11 rounded-full"
+                  disabled={busy} onClick={() => run(async () => {
+                    if (!window.confirm("刪除你的 AI 金鑰？刪除後你的 AI 功能停用，人工管理不受影響。")) return;
+                    await apiPost("/api/admin/site-content/ai-settings", { action: "delete" });
+                    setAiKey(""); toast.success("你的 AI 金鑰已刪除，AI 功能停用"); await load(); })}>刪除我的金鑰</Button>}
+              </div>
+            </div>
           </CardContent></Card>
       )}
 
@@ -627,11 +940,11 @@ export default function SiteContentAdmin() {
           </CardDescription></CardHeader>
           <CardContent className="grid gap-4">
             <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-              ⚠ 文件將送到 AI 服務（Gemini）辨識。請勿上傳含個人資料（電話、身分證、名單）或內部機密的文件。
+              ⚠ 文件將送到你設定的 AI 供應商辨識。請勿上傳含個人資料（電話、身分證、名單）或內部機密的文件。
               辨識結果若疑似含個資會自動排除並警示。檔案上限 8MB，預設辨識後不保存。
             </p>
             {!aiConfigured && <p className="text-sm font-bold text-destructive">
-              尚未設定 AI 金鑰，文件辨識停用。請管理員先到「AI 助理」分頁設定金鑰。</p>}
+              你尚未設定自己的 AI 金鑰，文件辨識停用。請先到「AI 助理」分頁「我的 AI 設定」填入你自己的金鑰。</p>}
             <label className="flex min-h-11 items-center justify-between gap-3">
               辨識後保留檔案（不勾選＝不保存）
               <Switch checked={keepFile} onCheckedChange={setKeepFile} /></label>
@@ -754,10 +1067,13 @@ export default function SiteContentAdmin() {
             <p><b>更新官網三步驟：</b>登入 → 左側「官網內容管理」→ 改內容 →「儲存草稿」→「預覽草稿」檢查 →「發布到官網」。發布前訪客看不到草稿。</p>
             <p><b>常用操作：</b>改招募狀態在「內容」分頁的「招募狀態與說明」；加消息在「消息/贊助/FAQ」→ 最新消息；換照片在照片牆或消息照片上傳。英文欄位可留空，自動顯示中文。</p>
             <p><b>改錯了怎麼辦：</b>「版本與備份」找到上一版，按「回復此版」（管理員）即可一鍵還原。</p>
-            <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。沒金鑰時請管理員在該頁設定 Gemini 金鑰。</p>
+            <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。AI 金鑰各幹部自備：到「AI 助理」分頁「我的 AI 設定」選供應商（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/自訂端點）填自己的金鑰，可先按測試連線；沒設定自己的金鑰時 AI 功能停用，人工管理不受影響。管理員不提供共用金鑰，你的金鑰別人看不到也用不了。</p>
             <p><b>文件辨識：</b>「文件辨識」上傳贊助企劃、賽季資料等 PDF/Word/簡報/Excel/圖片，AI 擷取後逐項勾選才成草稿。文件會送 AI 服務辨識，勿傳個資與內部機密；數字日期請對照來源頁碼核對。</p>
-            <p><b>交接：</b>畢業前請管理員在「版本與備份」匯出備份交給下一屆，並在帳號管理把新幹部設為管理員/幹部、更新加入金鑰。內容備份檔不要公開分享。</p>
+            <p><b>英文自動翻譯：</b>每個雙語欄位旁有「自動翻譯英文」；上方「一鍵翻譯未填英文」只補空白、不覆蓋手動英文。譯文先顯示對照，勾選確認後套用到草稿，再預覽發布。英文也可隨時手動修改。</p>
+            <p><b>全部文字可編輯：</b>官網每一處文字（導覽、按鈕、標籤、卡片、頁尾等）都在「內容」分頁各區塊文字（可搜尋）與「卡片/清單/消息」分頁。唯一例外：目前在隊成員數自動計算（幹部在公開個人資料管理設定在隊狀態），以及登入/錯誤訊息等系統文字。</p>
+            <p><b>交接：</b>畢業前請管理員在「版本與備份」匯出備份交給下一屆，並在帳號管理把新幹部設為管理員/幹部、更新加入金鑰。新幹部請自己申請並設定自己的 AI 金鑰，不要交接個人金鑰。內容備份檔不要公開分享。</p>
             <p><b>隱私原則：</b>官網不放學生電話、學號、名單；隊員公開頁由本人開啟才顯示。</p>
+            <p><b>目前在隊成員：</b>首頁統計的人數自動計算、不可手填。在隊狀態由幹部在「公開個人資料管理」切換（畢業/離隊設為不在隊），新加入隊員預設在隊，官網人數即時更新。</p>
             <p><b>隊員屆次：</b>屆次以入學年份為主（例如 2024 入學顯示「2024 屆」），隊員在帳號頁自行設定，幹部可在「公開個人資料管理」代改或修正；官網隊員目錄依屆次由新到舊分組，未填者歸「未填屆次」，指導老師不顯示屆次。</p>
           </CardContent></Card>
       )}
@@ -773,5 +1089,6 @@ export default function SiteContentAdmin() {
         </div>
       </div>
     </div>
+    </TranslateCtx.Provider>
   );
 }
