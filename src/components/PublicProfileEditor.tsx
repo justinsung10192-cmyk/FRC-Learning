@@ -128,16 +128,16 @@ export default function PublicProfileEditor({
         <Label>社群媒體帳號（https 連結，最多 6 個）</Label>
         {form.socials.map((s, i) => (
           <div key={i} className="flex gap-2">
-            <select value={s.platform} aria-label="社群平台"
+            <select value={s.platform} aria-label={`第 ${i + 1} 個社群平台`}
               onChange={(e) => set({ socials: form.socials.map((x, j) => j === i ? { ...x, platform: e.target.value } : x) })}
               className="rounded-xl border bg-background px-2 py-2 text-sm">
               {SOCIAL_PLATFORMS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
             </select>
-            <Input type="url" autoComplete="off" value={s.url} placeholder="https://…" className="flex-1"
+            <Input type="url" autoComplete="off" value={s.url} placeholder="https://…" className="flex-1" aria-label={`第 ${i + 1} 個社群連結網址`}
               onChange={(e) => set({ socials: form.socials.map((x, j) => j === i ? { ...x, url: e.target.value } : x) })} />
-            <Button type="button" variant="ghost" size="icon" aria-label="移除社群連結"
+            <Button type="button" variant="ghost" size="icon" aria-label={`移除第 ${i + 1} 個社群連結${s.url ? `：${s.url}` : ""}`}
               onClick={() => set({ socials: form.socials.filter((_, j) => j !== i) })}>
-              <Trash2 className="h-4 w-4" />
+              <Trash2 aria-hidden className="h-4 w-4" />
             </Button>
           </div>
         ))}

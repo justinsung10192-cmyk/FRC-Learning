@@ -476,7 +476,7 @@ export default function Whiteboards() {
             />
           ) : (
           <div className="relative h-[70vh] overflow-hidden rounded-2xl border bg-muted/40">
-            {notes.map((note) => (
+            {notes.map((note, noteIdx) => (
               <div
                 key={note.id}
                 className="absolute flex flex-col overflow-hidden rounded-xl shadow-md"
@@ -502,9 +502,9 @@ export default function Whiteboards() {
                       type="button"
                       onClick={() => deleteNote(note.id)}
                       className="text-slate-400 hover:text-slate-700"
-                      aria-label="刪除便條"
+                      aria-label={`刪除便條 ${noteIdx + 1}${note.text ? `：${note.text.slice(0, 30)}` : ""}`}
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X aria-hidden className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
@@ -513,7 +513,7 @@ export default function Whiteboards() {
                   placeholder="輸入內容…"
                   disabled={!canEdit}
                   onChange={(e) => updateNoteText(note.id, e.target.value)}
-                  className="flex-1 w-full resize-none rounded bg-transparent px-2 pb-2 text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label="便條內容" />
+                  className="flex-1 w-full resize-none rounded bg-transparent px-2 pb-2 text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={`便條 ${noteIdx + 1} 內容`} />
               </div>
             ))}
             {notes.length === 0 && (

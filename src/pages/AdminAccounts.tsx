@@ -540,6 +540,7 @@ export default function AdminAccounts() {
                               variant="ghost"
                               size="sm"
                               disabled={busy || isSelf}
+                              aria-label={`恢復帳號：${u.name || u.email || "未命名"}`}
                               onClick={() =>
                                 void performAction("unban", u.id)
                               }
@@ -557,6 +558,7 @@ export default function AdminAccounts() {
                               variant="ghost"
                               size="sm"
                               disabled={busy || isSelf}
+                              aria-label={`停用帳號：${u.name || u.email || "未命名"}`}
                               onClick={() => void performAction("ban", u.id)}
                               className="min-h-11 rounded-lg text-destructive hover:text-destructive"
                             >
@@ -572,6 +574,7 @@ export default function AdminAccounts() {
                             variant="ghost"
                             size="sm"
                             disabled={busy}
+                            aria-label={`重設密碼：${u.name || u.email || "未命名"}`}
                             onClick={() => { setResetTarget(u); setResetPassword(""); }}
                             className="rounded-lg"
                           >

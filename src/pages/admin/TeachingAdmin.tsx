@@ -509,7 +509,7 @@ export default function TeachingAdmin() {
                   {isAdmin && (
                     <button type="button" onClick={() => void deleteSubmission(s)}
                       disabled={busyKey === `del-submission-${s.id}`}
-                      aria-label="刪除這筆繳交"
+                      aria-label={`刪除繳交：${p ? p.name : s.profile_id}${a ? `・${a.title}` : ""}`}
                       className="min-h-11 rounded-lg px-2 text-sm text-destructive hover:underline disabled:opacity-50">
                       {busyKey === `del-submission-${s.id}` ? "刪除中…" : "刪除繳交（管理員）"}
                     </button>

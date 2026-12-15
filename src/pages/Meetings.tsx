@@ -306,7 +306,7 @@ export default function Meetings() {
                       onClick={() => setDeleting(meeting)}
                       aria-label={`刪除會議：${meeting.title}`}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 aria-hidden className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
@@ -503,7 +503,7 @@ export default function Meetings() {
                 </Button>
               </div>
               <div className="space-y-2">
-                {actionItems.map((item) => (
+                {actionItems.map((item, itemIdx) => (
                   <div key={item.id} className="flex gap-2">
                     <Input
                       placeholder="待辦內容"
@@ -535,9 +535,9 @@ export default function Meetings() {
                       onClick={() =>
                         setActionItems((prev) => prev.filter((a) => a.id !== item.id))
                       }
-                      aria-label="移除待辦"
+                      aria-label={`移除待辦：${item.text || `第 ${itemIdx + 1} 項`}`}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 aria-hidden className="h-4 w-4" />
                     </Button>
                   </div>
                 ))}

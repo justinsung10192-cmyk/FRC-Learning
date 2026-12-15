@@ -87,7 +87,7 @@ function PhotoField({ label, value, onChange }: {
               try { onChange(await processPhotoFile(f)); toast.success(`「${label}」上傳成功，記得儲存草稿後發布`); } catch (err) { toast.error(errMsg(err)); }
             }} />
         </label>
-        {value && <Button type="button" variant="outline" className="min-h-11 rounded-full" onClick={() => onChange(null)}>移除</Button>}
+        {value && <Button type="button" variant="outline" className="min-h-11 rounded-full" aria-label={`移除${label}`} onClick={() => onChange(null)}>移除</Button>}
       </div>
     </div>
   );
@@ -110,12 +110,12 @@ const move = <T,>(arr: T[], i: number, d: number): T[] => {
   if (j < 0 || j >= n.length) return arr;
   [n[i], n[j]] = [n[j], n[i]]; return n;
 };
-function RowTools({ onUp, onDown, onDelete }: { onUp: () => void; onDown: () => void; onDelete?: () => void }) {
+function RowTools({ label, onUp, onDown, onDelete }: { label: string; onUp: () => void; onDown: () => void; onDelete?: () => void }) {
   return (
     <div className="flex gap-2">
-      <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onUp}>↑ 上移</Button>
-      <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onDown}>↓ 下移</Button>
-      {onDelete && <Button type="button" size="sm" variant="destructive" className="min-h-11" onClick={onDelete}>刪除</Button>}
+      <Button type="button" size="sm" variant="outline" className="min-h-11" aria-label={`上移：${label}`} onClick={onUp}><span aria-hidden>↑</span> 上移</Button>
+      <Button type="button" size="sm" variant="outline" className="min-h-11" aria-label={`下移：${label}`} onClick={onDown}><span aria-hidden>↓</span> 下移</Button>
+      {onDelete && <Button type="button" size="sm" variant="destructive" className="min-h-11" aria-label={`刪除：${label}`} onClick={onDelete}>刪除</Button>}
     </div>
   );
 }
@@ -810,7 +810,7 @@ export default function SiteContentAdmin() {
                 <p className="text-sm text-muted-foreground">
                   數字依隊員在隊狀態即時計算，不可在此手填。請到「公開個人資料管理」切換隊員在隊/不在隊（畢業、離隊設為不在隊）。
                 </p>
-                <RowTools onUp={() => set({ stats: move(content.stats, i, -1) })}
+                <RowTools label={s.auto === "activeMembers" ? "目前在隊成員統計" : (s.label.zh || `統計 ${i + 1}`)} onUp={() => set({ stats: move(content.stats, i, -1) })}
                   onDown={() => set({ stats: move(content.stats, i, 1) })} />
               </div>
             ) : (
@@ -822,7 +822,7 @@ export default function SiteContentAdmin() {
                   const stats = clone(content.stats); stats[i].suffix = v; set({ stats }); }} />
                 <BiField label="說明" value={s.label} rows={1} onChange={(v) => {
                   const stats = clone(content.stats); stats[i].label = v; set({ stats }); }} />
-                <RowTools onUp={() => set({ stats: move(content.stats, i, -1) })}
+                <RowTools label={s.auto === "activeMembers" ? "目前在隊成員統計" : (s.label.zh || `統計 ${i + 1}`)} onUp={() => set({ stats: move(content.stats, i, -1) })}
                   onDown={() => set({ stats: move(content.stats, i, 1) })}
                   onDelete={() => set({ stats: content.stats.filter((_, j) => j !== i) })} />
               </div>))}
@@ -916,7 +916,7 @@ export default function SiteContentAdmin() {
                 <div className="grid gap-2"><Label>連結（#區塊 或 https://）</Label>
                   <Input value={n.href} onChange={(e) => {
                     const nav = clone(content.nav); nav[i].href = e.target.value; set({ nav }); }} inputMode="url" autoComplete="off" /></div>
-                <RowTools onUp={() => set({ nav: move(content.nav, i, -1) })}
+                <RowTools label={n.label.zh || `導覽 ${i + 1}`} onUp={() => set({ nav: move(content.nav, i, -1) })}
                   onDown={() => set({ nav: move(content.nav, i, 1) })}
                   onDelete={() => set({ nav: content.nav.filter((_, j) => j !== i) })} />
               </div>))}
@@ -1062,9 +1062,11 @@ export default function SiteContentAdmin() {
                   onCheckedChange={(v) => { const sections = clone(content.sections);
                     sections[i].visible = v; set({ sections }); }} />
                 <Button type="button" size="sm" variant="outline" className="min-h-11"
-                  onClick={() => set({ sections: move(content.sections, i, -1) })}>↑</Button>
+                  aria-label={`上移區塊：${SECTION_LABELS[s.id] || s.id}`}
+                  onClick={() => set({ sections: move(content.sections, i, -1) })}><span aria-hidden>↑</span></Button>
                 <Button type="button" size="sm" variant="outline" className="min-h-11"
-                  onClick={() => set({ sections: move(content.sections, i, 1) })}>↓</Button>
+                  aria-label={`下移區塊：${SECTION_LABELS[s.id] || s.id}`}
+                  onClick={() => set({ sections: move(content.sections, i, 1) })}><span aria-hidden>↓</span></Button>
               </div>))}
           </CardContent></Card>
 
@@ -1128,7 +1130,7 @@ export default function SiteContentAdmin() {
                   const cs = clone(content.customSections);
                   cs[i].buttons.push({ label: bi(""), href: "#" }); set({ customSections: cs }); }}>＋ 新增按鈕</Button>
               </>)}
-              <RowTools onUp={() => set({ customSections: move(content.customSections, i, -1) })}
+              <RowTools label={c.title.zh || `自訂區塊 ${i + 1}`} onUp={() => set({ customSections: move(content.customSections, i, -1) })}
                 onDown={() => set({ customSections: move(content.customSections, i, 1) })}
                 onDelete={() => set({ customSections: content.customSections.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1180,7 +1182,7 @@ export default function SiteContentAdmin() {
                         }} aria-label={`${cfg.points}（英文）`} lang="en" />
                     </div>
                   )}
-                  <RowTools onUp={() => update(move(items, i, -1))}
+                  <RowTools label={item.title.zh || `${cfg.label} ${i + 1}`} onUp={() => update(move(items, i, -1))}
                     onDown={() => update(move(items, i, 1))}
                     onDelete={() => update(items.filter((_, j) => j !== i))} />
                 </div>))}
@@ -1207,7 +1209,7 @@ export default function SiteContentAdmin() {
                   const news = clone(content.news); news[i].pinned = v; set({ news }); }} /></label>
               <PhotoField label="消息照片" value={n.photoData} onChange={(v) => {
                 const news = clone(content.news); news[i].photoData = v; set({ news }); }} />
-              <RowTools onUp={() => set({ news: move(content.news, i, -1) })}
+              <RowTools label={n.title.zh || `消息 ${i + 1}`} onUp={() => set({ news: move(content.news, i, -1) })}
                 onDown={() => set({ news: move(content.news, i, 1) })}
                 onDelete={() => set({ news: content.news.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1223,7 +1225,7 @@ export default function SiteContentAdmin() {
                 const photos = clone(content.photos); photos[i].photoData = v || ""; set({ photos }); }} />
               <BiField label="說明（同時作為圖片替代文字）" value={ph.caption} rows={1} onChange={(v) => {
                 const photos = clone(content.photos); photos[i].caption = v; set({ photos }); }} />
-              <RowTools onUp={() => set({ photos: move(content.photos, i, -1) })}
+              <RowTools label={ph.caption.zh || `照片 ${i + 1}`} onUp={() => set({ photos: move(content.photos, i, -1) })}
                 onDown={() => set({ photos: move(content.photos, i, 1) })}
                 onDelete={() => set({ photos: content.photos.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1240,7 +1242,7 @@ export default function SiteContentAdmin() {
                   const sponsors = clone(content.sponsors); sponsors[i].name = e.target.value; set({ sponsors }); }} /></div>
               <PhotoField label="Logo（可不放，用文字牆）" value={s.logoData} onChange={(v) => {
                 const sponsors = clone(content.sponsors); sponsors[i].logoData = v; set({ sponsors }); }} />
-              <RowTools onUp={() => set({ sponsors: move(content.sponsors, i, -1) })}
+              <RowTools label={s.name || `贊助夥伴 ${i + 1}`} onUp={() => set({ sponsors: move(content.sponsors, i, -1) })}
                 onDown={() => set({ sponsors: move(content.sponsors, i, 1) })}
                 onDelete={() => set({ sponsors: content.sponsors.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1263,7 +1265,7 @@ export default function SiteContentAdmin() {
                   seasons[i].events = e.target.value.split("\n").filter(Boolean); set({ seasons }); }} aria-label="賽事（每行一項）" /></div>
               <BiField label="說明/結果" value={s.desc} onChange={(v) => {
                 const seasons = clone(content.seasons); seasons[i].desc = v; set({ seasons }); }} />
-              <RowTools onUp={() => set({ seasons: move(content.seasons, i, -1) })}
+              <RowTools label={`${s.year} ${s.title.zh}`.trim() || `賽季 ${i + 1}`} onUp={() => set({ seasons: move(content.seasons, i, -1) })}
                 onDown={() => set({ seasons: move(content.seasons, i, 1) })}
                 onDelete={() => set({ seasons: content.seasons.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1279,7 +1281,7 @@ export default function SiteContentAdmin() {
                 const history = clone(content.history); history[i].year = e.target.value; set({ history }); }} />
               <BiField label="內容" value={h.text} onChange={(v) => {
                 const history = clone(content.history); history[i].text = v; set({ history }); }} />
-              <RowTools onUp={() => set({ history: move(content.history, i, -1) })}
+              <RowTools label={h.year ? `${h.year} 沿革` : `沿革 ${i + 1}`} onUp={() => set({ history: move(content.history, i, -1) })}
                 onDown={() => set({ history: move(content.history, i, 1) })}
                 onDelete={() => set({ history: content.history.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1304,7 +1306,7 @@ export default function SiteContentAdmin() {
                   set({ groups }); }} /></div>
               <BiField label="適合誰" value={g.fit} onChange={(v) => {
                 const groups = clone(content.groups); groups[i].fit = v; set({ groups }); }} />
-              <RowTools onUp={() => set({ groups: move(content.groups, i, -1) })}
+              <RowTools label={g.title.zh || `組別 ${i + 1}`} onUp={() => set({ groups: move(content.groups, i, -1) })}
                 onDown={() => set({ groups: move(content.groups, i, 1) })}
                 onDelete={() => set({ groups: content.groups.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1322,7 +1324,7 @@ export default function SiteContentAdmin() {
                 const outreach = clone(content.outreach); outreach[i].title = v; set({ outreach }); }} />
               <BiField label="說明" value={o.desc} onChange={(v) => {
                 const outreach = clone(content.outreach); outreach[i].desc = v; set({ outreach }); }} />
-              <RowTools onUp={() => set({ outreach: move(content.outreach, i, -1) })}
+              <RowTools label={o.title.zh || `推廣活動 ${i + 1}`} onUp={() => set({ outreach: move(content.outreach, i, -1) })}
                 onDown={() => set({ outreach: move(content.outreach, i, 1) })}
                 onDelete={() => set({ outreach: content.outreach.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1338,7 +1340,7 @@ export default function SiteContentAdmin() {
                 const faqs = clone(content.faqs); faqs[i].q = v; set({ faqs }); }} />
               <BiField label="回答" value={f.a} onChange={(v) => {
                 const faqs = clone(content.faqs); faqs[i].a = v; set({ faqs }); }} />
-              <RowTools onUp={() => set({ faqs: move(content.faqs, i, -1) })}
+              <RowTools label={f.q.zh || `常見問題 ${i + 1}`} onUp={() => set({ faqs: move(content.faqs, i, -1) })}
                 onDown={() => set({ faqs: move(content.faqs, i, 1) })}
                 onDelete={() => set({ faqs: content.faqs.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1356,7 +1358,7 @@ export default function SiteContentAdmin() {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].url = e.target.value; set({ mediaLinks }); }} inputMode="url" autoComplete="off" />
               <BiField label="說明" value={m.desc} rows={1} onChange={(v) => {
                 const mediaLinks = clone(content.mediaLinks); mediaLinks[i].desc = v; set({ mediaLinks }); }} />
-              <RowTools onUp={() => set({ mediaLinks: move(content.mediaLinks, i, -1) })}
+              <RowTools label={m.title || `媒體連結 ${i + 1}`} onUp={() => set({ mediaLinks: move(content.mediaLinks, i, -1) })}
                 onDown={() => set({ mediaLinks: move(content.mediaLinks, i, 1) })}
                 onDelete={() => set({ mediaLinks: content.mediaLinks.filter((_, j) => j !== i) })} />
             </div>))}
@@ -1542,7 +1544,7 @@ export default function SiteContentAdmin() {
             {docFiles.map((f) => (
               <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm">
                 <span className="flex-1">{f.file_name}（{f.created_at.slice(0, 10)}）</span>
-                <Button type="button" size="sm" variant="destructive" className="min-h-11"
+                <Button type="button" size="sm" variant="destructive" className="min-h-11" aria-label={`刪除檔案：${f.file_name}`}
                   onClick={() => run(async () => {
                     await apiDelete(`/api/admin/site-content/doc-files/${f.id}`);
                     setDocFiles(docFiles.filter((x) => x.id !== f.id));

@@ -375,8 +375,8 @@ export function WhiteboardCanvas({
                   className="h-9 rounded-xl px-2.5"
                   onClick={() => setTool(id)}
                 >
-                  <Icon className="h-4 w-4 sm:mr-1.5" />
-                  <span className="hidden text-xs sm:inline">{label}</span>
+                  <Icon aria-hidden className="h-4 w-4 sm:mr-1.5" />
+                  <span className="sr-only text-xs sm:not-sr-only">{label}</span>
                 </Button>
               ))}
             </div>
@@ -456,7 +456,7 @@ export function WhiteboardCanvas({
                 disabled={history.past.length === 0}
                 onClick={undo}
               >
-                <Undo2 className="h-4 w-4" />
+                <Undo2 aria-hidden className="h-4 w-4" />
               </Button>
               <Button
                 type="button"
@@ -468,7 +468,7 @@ export function WhiteboardCanvas({
                 disabled={history.future.length === 0}
                 onClick={redo}
               >
-                <Redo2 className="h-4 w-4" />
+                <Redo2 aria-hidden className="h-4 w-4" />
               </Button>
               <Button
                 type="button"
@@ -480,7 +480,7 @@ export function WhiteboardCanvas({
                 disabled={strokes.length === 0}
                 onClick={() => setClearOpen(true)}
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 aria-hidden className="h-4 w-4" />
               </Button>
               <Button
                 type="button"
@@ -490,8 +490,8 @@ export function WhiteboardCanvas({
                 title="匯出 PNG"
                 onClick={exportPng}
               >
-                <Download className="h-4 w-4 sm:mr-1.5" />
-                <span className="hidden text-xs sm:inline">匯出 PNG</span>
+                <Download aria-hidden className="h-4 w-4 sm:mr-1.5" />
+                <span className="sr-only text-xs sm:not-sr-only">匯出 PNG</span>
               </Button>
             </div>
           </>
@@ -509,8 +509,8 @@ export function WhiteboardCanvas({
                 title="匯出 PNG"
                 onClick={exportPng}
               >
-                <Download className="h-4 w-4 sm:mr-1.5" />
-                <span className="hidden text-xs sm:inline">匯出 PNG</span>
+                <Download aria-hidden className="h-4 w-4 sm:mr-1.5" />
+                <span className="sr-only text-xs sm:not-sr-only">匯出 PNG</span>
               </Button>
             </div>
           </>
