@@ -20,7 +20,7 @@ import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/publ
 import { countdownParts } from "@/lib/season";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
-import { NewWindowHint, isExternalHref } from "@/components/external-link";
+import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
 const FB_URL = "https://www.facebook.com/FRC7526";
@@ -38,7 +38,7 @@ const clamp = (v: unknown, min: number, max: number, fallback: number) => {
 };
 /** 外部連結屬性：只有 http(s) 才開新分頁，錨點/mailto 不加。 */
 const extProps = (href: string) =>
-  /^https:/i.test(href) ? { target: "_blank", rel: "noopener noreferrer" } as const : {};
+  isExternalHref(href) ? { target: "_blank", rel: EXTERNAL_REL } as const : {};
 /** 外部連結才附「另開新視窗」sr-only 提示（與 extProps 同條件）。 */
 const extHint = (href: string, lang: Lang) =>
   isExternalHref(href) ? <NewWindowHint en={lang === "en"} /> : null;
@@ -1346,7 +1346,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             aria-label={L(lang, "官網導覽", "Official site navigation")}>
             {t.nav.map((item, i) => (
               <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
-                aria-current={activeNav === item.href ? "true" : undefined}
+                aria-current={activeNav === item.href ? "location" : undefined}
                 className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
                 {item.label}{extHint(item.href, lang)}
               </a>
@@ -1399,7 +1399,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <div className="grid gap-1">
               {t.nav.map((item, i) => (
                 <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)} onClick={() => setMenuOpen(false)}
-                  aria-current={activeNav === item.href ? "true" : undefined}
+                  aria-current={activeNav === item.href ? "location" : undefined}
                   className={`flex min-h-11 items-center rounded-xl px-3 py-2.5 font-medium transition-colors hover:bg-muted ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : ""}`}>{item.label}{extHint(item.href, lang)}</a>
               ))}
               {!profile && (
