@@ -1,0 +1,1 @@
+import{ht as e}from"./index-0nqlohb5.js";function t(){let{profile:t,isAdmin:n,canModerate:r}=e();return{role:t?.role===`admin`?`admin`:t?.teamRole===`officer`?`officer`:`member`,isAdmin:n,isOfficer:t?.teamRole===`officer`,canModerate:r}}export{t};
