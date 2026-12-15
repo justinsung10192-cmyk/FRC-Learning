@@ -405,15 +405,42 @@ export default function SiteContentAdmin() {
     setSavedSnap(clone(content));
     toast.success("草稿已儲存（尚未發布，官網不受影響）"); await load();
   });
-  // 預覽草稿：先存草稿，再開官網草稿預覽（訪客看不到未發布內容）。
-  const previewDraft = () => run(async () => {
-    const win = window.open("", "_blank");
-    await apiPost("/api/admin/site-content/draft", { content });
-    toast.success("草稿已儲存，正在開啟草稿預覽");
-    if (win) win.location.href = "/?preview=draft";
-    else window.location.href = "/?preview=draft";
-    await load();
-  });
+  // 全螢幕預覽：同頁全版覆蓋層顯示目前編輯內容（含未儲存修改，即時反映）。
+  // 不另開分頁——iOS Safari 對 window.open 後非同步跳轉常開空白頁/被擋，
+  // 且新分頁看不到未儲存內容。支援 Fullscreen API 時進真全螢幕，
+  // 不支援（iOS Safari）時覆蓋層本身即全版，功能一致。
+  const [fullPreview, setFullPreview] = useState(false);
+  const fullPreviewRef = useRef<HTMLDivElement>(null);
+  const nativeFsRef = useRef(false);
+  const openFullPreview = () => setFullPreview(true);
+  const closeFullPreview = useCallback(() => {
+    nativeFsRef.current = false;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    setFullPreview(false);
+  }, []);
+  useEffect(() => {
+    if (!fullPreview) return;
+    const el = fullPreviewRef.current;
+    // 嘗試真全螢幕；失敗（iOS Safari 等）維持全版覆蓋層，不報錯。
+    el?.requestFullscreen?.().then(() => { nativeFsRef.current = true; }).catch(() => {});
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeFullPreview(); };
+    const onFsChange = () => {
+      // 使用者在真全螢幕按 ESC/手勢退出時，同步關閉覆蓋層。
+      if (nativeFsRef.current && !document.fullscreenElement) {
+        nativeFsRef.current = false;
+        setFullPreview(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onFsChange);
+    };
+  }, [fullPreview, closeFullPreview]);
   const publish = () => run(async () => {
     if (!window.confirm("確定發布目前內容到官網？發布後訪客立刻看得到。")) return;
     await apiPost("/api/admin/site-content/publish", { content });
@@ -1603,6 +1630,8 @@ export default function SiteContentAdmin() {
                 onClick={() => setPreviewLang((v) => v === "zh" ? "en" : "zh")}>
                 {previewLang === "zh" ? "看英文版" : "看中文版"}
               </Button>
+              <Button type="button" size="sm" variant="outline" className="rounded-full"
+                onClick={openFullPreview}>全螢幕</Button>
             </div>
             <div ref={previewScrollRef}
               className="h-[70vh] overflow-y-auto overflow-x-hidden rounded-2xl border bg-background shadow-sm xl:h-[calc(100vh-220px)]">
@@ -1629,13 +1658,42 @@ export default function SiteContentAdmin() {
             {dirty ? "儲存草稿（有未儲存修改）" : "草稿已儲存"}
           </Button>
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
-            disabled={busy} onClick={previewDraft}>全螢幕預覽草稿</Button>
+            onClick={openFullPreview}>全螢幕預覽</Button>
           <Button type="button" className="min-h-12 flex-1 rounded-full"
             disabled={busy || changes.length === 0} onClick={publish}>
             {changes.length ? `發布到官網（${changes.length} 項變更）` : "無變更可發布"}
           </Button>
         </div>
       </div>
+      {fullPreview && (
+        <div ref={fullPreviewRef} role="dialog" aria-modal="true" aria-label="官網全螢幕預覽"
+          className="fixed inset-0 z-[100] flex flex-col bg-background">
+          <div className="flex flex-wrap items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur">
+            <p className="flex-1 text-sm font-black sm:text-base">
+              全螢幕預覽（草稿，未發布{dirty ? "，含未儲存修改" : ""}）
+            </p>
+            <Button type="button" size="sm" variant={previewWidth === "desktop" ? "default" : "outline"}
+              className="min-h-11 rounded-full" onClick={() => setPreviewWidth("desktop")}>電腦版</Button>
+            <Button type="button" size="sm" variant={previewWidth === "mobile" ? "default" : "outline"}
+              className="min-h-11 rounded-full" onClick={() => setPreviewWidth("mobile")}>手機版</Button>
+            <Button type="button" size="sm" variant="outline" className="min-h-11 rounded-full"
+              onClick={() => setPreviewLang((v) => v === "zh" ? "en" : "zh")}>
+              {previewLang === "zh" ? "看英文版" : "看中文版"}
+            </Button>
+            <Button type="button" size="sm" className="min-h-11 rounded-full"
+              onClick={closeFullPreview}>✕ 關閉預覽</Button>
+          </div>
+          <div data-full-preview-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+            <div style={previewWidth === "mobile"
+              ? { width: 390, maxWidth: "100%", margin: "0 auto" }
+              : { width: "100%" }}>
+              <Suspense fallback={<p className="p-6 text-sm">預覽載入中…</p>}>
+                <OfficialSitePreview previewContent={content} previewLang={previewLang} />
+              </Suspense>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </TranslateCtx.Provider>
   );
