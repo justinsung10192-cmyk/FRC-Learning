@@ -1,0 +1,74 @@
+// 路由標題與捲動行為（2026-12-15 全站體驗批次）：
+// SPA 換頁原本不更新 document.title（分頁/書籤/歷史紀錄全叫官網標題）、
+// 也不捲回頂部（從長頁面點連結會停在新頁中段）。此檔放純邏輯供測試，
+// 實際副作用在 components/RouteEffects.tsx。
+
+export const OFFICIAL_TITLE = "FRC Team 7526｜Welcome to Team 官方網站";
+const PLATFORM_SUFFIX = "｜FRC 7526 隊務與教學平台";
+
+const EXACT_TITLES: Record<string, string> = {
+  "/": OFFICIAL_TITLE,
+  "/account": `登入／註冊${PLATFORM_SUFFIX}`,
+  "/dashboard": `隊員首頁${PLATFORM_SUFFIX}`,
+  "/announcements": `站內公告${PLATFORM_SUFFIX}`,
+  "/notifications": `訊息匣${PLATFORM_SUFFIX}`,
+  "/learn": `三主線入口${PLATFORM_SUFFIX}`,
+  "/learn/fusion": `繪圖主線（Fusion）${PLATFORM_SUFFIX}`,
+  "/learn/machining": `加工主線${PLATFORM_SUFFIX}`,
+  "/learn/assignments": `課程作業${PLATFORM_SUFFIX}`,
+  "/ai": `AI 除錯${PLATFORM_SUFFIX}`,
+  "/oj": `線上判題${PLATFORM_SUFFIX}`,
+  "/attendance": `簽到${PLATFORM_SUFFIX}`,
+  "/leaderboard": `排行榜與徽章${PLATFORM_SUFFIX}`,
+  "/attendance-report": `出席報表${PLATFORM_SUFFIX}`,
+  "/courses": `教材檔案${PLATFORM_SUFFIX}`,
+  "/meetings": `集會${PLATFORM_SUFFIX}`,
+  "/whiteboards": `白板${PLATFORM_SUFFIX}`,
+  "/brainstorming": `集思廣益${PLATFORM_SUFFIX}`,
+  "/assignments": `作業${PLATFORM_SUFFIX}`,
+  "/admin": `帳號管理${PLATFORM_SUFFIX}`,
+  "/admin/tracks": `三主線管理${PLATFORM_SUFFIX}`,
+  "/admin/teaching": `教學管理${PLATFORM_SUFFIX}`,
+  "/admin/public-profiles": `公開資料管理${PLATFORM_SUFFIX}`,
+  "/admin/site-content": `官網內容管理${PLATFORM_SUFFIX}`,
+};
+
+/** 依 pathname 回傳分頁標題；未知路徑視為 404 頁。 */
+export function titleForPath(pathname: string): string {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const exact = EXACT_TITLES[path];
+  if (exact) return exact;
+  if (/^\/learn\/(fusion|machining)\/[^/]+$/.test(path)) {
+    return `主線課程${PLATFORM_SUFFIX}`;
+  }
+  if (/^\/learn\/[^/]+$/.test(path)) return `程式主線課程${PLATFORM_SUFFIX}`;
+  if (/^\/oj\/[^/]+$/.test(path)) return `線上判題題目${PLATFORM_SUFFIX}`;
+  return `找不到這個頁面${PLATFORM_SUFFIX}`;
+}
+
+export type ScrollDecision =
+  | { kind: "none" }
+  | { kind: "top" }
+  | { kind: "restore"; y: number };
+
+/**
+ * 換頁捲動決策：
+ * - 同頁面只改 hash（官網錨點）→ 不干預，交給瀏覽器錨點跳轉。
+ * - 前進/後退（POP）且有存過的位置 → 還原。
+ * - 其餘跨頁導覽 → 回頂部。
+ */
+export function scrollDecision(args: {
+  prevPathname: string | null;
+  pathname: string;
+  hash: string;
+  navigationType: "POP" | "PUSH" | "REPLACE";
+  savedY: number | null;
+}): ScrollDecision {
+  if (args.prevPathname === null) return { kind: "none" }; // 首次載入不動
+  if (args.prevPathname === args.pathname) return { kind: "none" };
+  if (args.hash) return { kind: "none" }; // 帶錨點進新頁，交給錨點定位
+  if (args.navigationType === "POP" && args.savedY !== null) {
+    return { kind: "restore", y: args.savedY };
+  }
+  return { kind: "top" };
+}

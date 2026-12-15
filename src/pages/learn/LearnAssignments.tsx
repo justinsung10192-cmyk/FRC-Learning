@@ -190,7 +190,7 @@ export default function LearnAssignments() {
                     rows={4}
                     value={contents[a.id] || ""}
                     onChange={(e) => setContents((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                    placeholder="貼上你的程式碼或寫下做法…"
+                    spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的程式碼或寫下做法…"
                     className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
                   />
                 </label>

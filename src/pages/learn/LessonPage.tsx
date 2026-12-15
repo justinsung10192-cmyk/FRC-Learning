@@ -83,6 +83,9 @@ function CodeEditor({
         }
       }}
       spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      autoComplete="off"
       rows={rows}
       aria-label={label}
       className="w-full rounded-lg border bg-slate-900 p-3 font-mono text-sm text-slate-100"

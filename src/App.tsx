@@ -4,6 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import RouteEffects from "@/components/RouteEffects";
+import OfflineBanner from "@/components/OfflineBanner";
 import OfficialSite from "./pages/public/OfficialSite";
 import Account from "./pages/Account";
 
@@ -59,7 +61,9 @@ const App = () => (
   <ErrorBoundary>
     <TooltipProvider>
       <Sonner />
+      <OfflineBanner />
       <BrowserRouter>
+        <RouteEffects />
         <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<OfficialSite />} />

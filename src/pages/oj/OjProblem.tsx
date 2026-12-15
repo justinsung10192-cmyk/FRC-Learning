@@ -231,6 +231,10 @@ export default function OjProblemPage() {
             onChange={(e) => updateCode(e.target.value)}
             onKeyDown={onEditorKeyDown}
             spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            aria-label="你的 Java 程式碼"
             className="h-80 w-full rounded-md border bg-background p-3 font-mono text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <div className="flex items-center gap-3">

@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
+import { scrollDecision, titleForPath } from "@/lib/route-meta";
+
+// 換頁副作用（2026-12-15）：更新分頁標題、跨頁回頂部、前進/後退還原
+// 捲動位置、把鍵盤/螢幕閱讀器焦點移到主要內容，並以 aria-live 播報
+// 新頁面名稱。首次載入不搶焦點、不動捲動（保留瀏覽器錨點行為）。
+export default function RouteEffects() {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const prevPathname = useRef<string | null>(null);
+  const scrollByKey = useRef(new Map<string, number>());
+  const [announcement, setAnnouncement] = useState("");
+
+  useEffect(() => {
+    const title = titleForPath(location.pathname);
+    // 官網首頁標題可由 CMS SEO 覆寫（OfficialSite 自己的 effect），
+    // 這裡先設預設值，避免從平台頁返回時殘留平台標題。
+    document.title = title;
+
+    const decision = scrollDecision({
+      prevPathname: prevPathname.current,
+      pathname: location.pathname,
+      hash: location.hash,
+      navigationType,
+      savedY: scrollByKey.current.get(location.key) ?? null,
+    });
+    const isFirst = prevPathname.current === null;
+    prevPathname.current = location.pathname;
+    if (isFirst) return;
+
+    setAnnouncement(title);
+    // 等新頁面渲染後再捲動/移焦點；lazy 頁面載入中時主內容可能還不存在，
+    // 用 rAF + 短延遲各試一次，找不到就只捲動。
+    const focusMain = (): boolean => {
+      const main = document.getElementById("main-content") ?? document.querySelector("main");
+      if (!(main instanceof HTMLElement)) return false;
+      // 使用者已點進輸入框等元素時不要搶焦點。
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== main) return true;
+      if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+      main.focus({ preventScroll: true });
+      return true;
+    };
+    let timer = 0;
+    const raf = requestAnimationFrame(() => {
+      if (decision.kind === "top") window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      else if (decision.kind === "restore") window.scrollTo({ top: decision.y, behavior: "instant" as ScrollBehavior });
+      // lazy 頁面還在載入時主內容不存在，稍後只補移焦點（不重捲）。
+      if (!focusMain()) timer = window.setTimeout(focusMain, 350);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [location.pathname, location.hash, location.key, navigationType]);
+
+  // 離開頁面前記下捲動位置，供前進/後退還原。
+  useEffect(() => {
+    const key = location.key;
+    const save = () => scrollByKey.current.set(key, window.scrollY);
+    window.addEventListener("scroll", save, { passive: true });
+    return () => window.removeEventListener("scroll", save);
+  }, [location.key]);
+
+  return (
+    <div aria-live="polite" role="status" className="sr-only">
+      {announcement}
+    </div>
+  );
+}

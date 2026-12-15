@@ -171,7 +171,7 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           要除錯的程式碼
-          <textarea value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} placeholder="貼上你的 Java 程式碼…" rows={8} className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
+          <textarea value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的 Java 程式碼…" rows={8} className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           問題描述
