@@ -199,9 +199,12 @@ await matrix("Drive 刪除", (r) => call("DELETE", "/api/drive/abcdefghij1234567
   { guest: 401, student: 403, officer: 503, admin: 503 });
 
 console.log("\n== 白板 / 腦力激盪 / 討論 ==");
-await matrix("白板列表（學員看不到他人私人）", async (r) => {
+await matrix("白板列表（學員/幹部看不到他人私人；管理員見中繼資料且內容遮罩）", async (r) => {
   const res = await call("GET", "/api/whiteboards", undefined, H[r]);
-  if (r !== "guest" && r !== "student" && res.data?.whiteboards?.some((w) => w.id === "wb-stu")) return { status: 599 };
+  const stuBoard = res.data?.whiteboards?.find((w) => w.id === "wb-stu");
+  if ((r === "officer") && stuBoard) return { status: 599 };
+  if (r === "admin" && (!stuBoard || stuBoard.scene_redacted !== 1
+    || (stuBoard.scene_data?.notes ?? []).length !== 0)) return { status: 598 };
   return res;
 }, LOGIN);
 await matrix("個人白板建立", (r) => call("POST", "/api/whiteboards", { title: `板-${r}`, boardType: "personal" }, H[r]), LOGIN);
@@ -210,8 +213,10 @@ check("幹部不可改他人私人白板", (await call("PUT", "/api/whiteboards/
   { sceneData: { notes: [] } }, H.officer)).status === 403);
 check("管理員不可改他人私人白板", (await call("PUT", "/api/whiteboards/wb-stu",
   { sceneData: { notes: [] } }, H.admin)).status === 403);
-check("學員不可改共享白板", (await call("PUT", "/api/whiteboards/wb-shared",
-  { sceneData: { notes: [] } }, H.student)).status === 403);
+check("學員可編輯共享白板", (await call("PUT", "/api/whiteboards/wb-shared",
+  { sceneData: { notes: [{ id: "n1", x: 0, y: 0, w: 100, h: 80, text: "學員編輯", color: "#fff" }] } }, H.student)).status === 200);
+check("學員不可把共享白板改成個人/關公開", (await call("PUT", "/api/whiteboards/wb-shared",
+  { boardType: "personal", isPublicView: false }, H.student)).status === 403);
 check("幹部可改共享白板", (await call("PUT", "/api/whiteboards/wb-shared",
   { sceneData: { notes: [] } }, H.officer)).status === 200);
 check("幹部不可刪他人白板", (await call("DELETE", "/api/whiteboards/wb-stu", undefined, H.officer)).status === 403);
@@ -224,6 +229,46 @@ await matrix("討論串留言", (r) => call("POST", "/api/discussions/d1/comment
   const comments = await call("GET", "/api/discussions/d1/comments", undefined, H.student);
   check("留言作者名以後端帳號為準（不可冒名）",
     comments.data.comments.every((c) => c.author_name !== "冒名管理員"));
+}
+
+console.log("\n== 內容刪除（管理員 moderation）==");
+db.prepare("INSERT INTO discussion_threads (id,title,content,author_id,author_name,created_at) VALUES ('d-del','待刪串','x','admin1','管理員甲',?)").run(now);
+db.prepare("INSERT INTO discussion_comments (id,thread_id,profile_id,author_name,content,created_at) VALUES ('dc-stu','d1','stu1','學員甲','留言',?),('dc-off','d1','officer1','幹部甲','留言',?),('dc-del','d-del','stu1','學員甲','留言',?)").run(now, now, now);
+db.prepare("INSERT INTO ideas (id,title,status,tags,blocks,author_id,upvotes_count,created_at) VALUES ('i-del','待刪提案','open','[]','{}','stu1',0,?),('i-own','自己提案','open','[]','{}','stu1',0,?)").run(now, now);
+db.prepare("INSERT INTO idea_comments (id,idea_id,profile_id,content,created_at) VALUES ('ic-stu','i1','stu1','留言',?),('ic-off','i1','officer1','留言',?)").run(now, now);
+db.prepare("INSERT INTO whiteboards (id,title,board_type,owner_id,scene_data,is_public_view,created_at,updated_at) VALUES ('wb-del','待刪私人','personal','stu1','{\"notes\":[]}',0,?,?)").run(now, now);
+db.prepare("INSERT INTO assignments (id,title,lesson_id,description,created_by,created_at) VALUES ('a-del','待刪作業','java-1','','officer1',?)").run(now);
+db.prepare("INSERT INTO submissions (id,assignment_id,profile_id,content,comment,created_at) VALUES ('sub-del','a-del','stu1','x','',?),('sub-del2','a1','stu1','x','',?)").run(now, now);
+db.prepare("INSERT INTO team_assignments (id,title,description,created_by,created_at) VALUES ('ta-del','待刪隊伍作業','','officer1',?)").run(now);
+db.prepare("INSERT INTO team_submissions (id,assignment_id,profile_id,text_content,submitted_at) VALUES ('tsub-del','ta-del','stu1','x',?),('tsub-del2','ta1','stu1','x',?)").run(now, now);
+await matrix("刪除討論串（僅管理員）", (r) => call("DELETE", "/api/discussions/d-del", undefined, H[r]),
+  { guest: 401, student: 403, officer: 403, admin: 200 });
+check("刪討論串連同留言", !db.prepare("SELECT id FROM discussion_comments WHERE id='dc-del'").get());
+check("幹部不可刪他人討論留言", (await call("DELETE", "/api/discussions/d1/comments/dc-stu", undefined, H.officer)).status === 403);
+check("作者可刪自己討論留言", (await call("DELETE", "/api/discussions/d1/comments/dc-stu", undefined, H.student)).status === 200);
+check("管理員可刪他人討論留言", (await call("DELETE", "/api/discussions/d1/comments/dc-off", undefined, H.admin)).status === 200);
+check("幹部不可刪他人提案", (await call("DELETE", "/api/ideas/i-del", undefined, H.officer)).status === 403);
+check("管理員可刪他人提案", (await call("DELETE", "/api/ideas/i-del", undefined, H.admin)).status === 200);
+check("作者可刪自己提案", (await call("DELETE", "/api/ideas/i-own", undefined, H.student)).status === 200);
+check("幹部不可刪他人提案留言", (await call("DELETE", "/api/ideas/i1/comments/ic-stu", undefined, H.officer)).status === 403);
+check("作者可刪自己提案留言", (await call("DELETE", "/api/ideas/i1/comments/ic-stu", undefined, H.student)).status === 200);
+check("管理員可刪他人提案留言", (await call("DELETE", "/api/ideas/i1/comments/ic-off", undefined, H.admin)).status === 200);
+check("管理員可刪他人個人白板", (await call("DELETE", "/api/whiteboards/wb-del", undefined, H.admin)).status === 200);
+await matrix("刪除課程作業（僅管理員）", (r) => call("DELETE", "/api/assignments/a-del", undefined, H[r]),
+  { guest: 401, student: 403, officer: 403, admin: 200 });
+check("刪課程作業連同繳交", !db.prepare("SELECT id FROM submissions WHERE id='sub-del'").get());
+check("幹部不可刪課程繳交", (await call("DELETE", "/api/submissions/sub-del2", undefined, H.officer)).status === 403);
+check("管理員可刪課程繳交", (await call("DELETE", "/api/submissions/sub-del2", undefined, H.admin)).status === 200);
+await matrix("刪除隊伍作業（僅管理員）", (r) => call("DELETE", "/api/team/assignments/ta-del", undefined, H[r]),
+  { guest: 401, student: 403, officer: 403, admin: 200 });
+check("刪隊伍作業連同繳交", !db.prepare("SELECT id FROM team_submissions WHERE id='tsub-del'").get());
+check("管理員可刪隊伍繳交", (await call("DELETE", "/api/team/submissions/tsub-del2", undefined, H.admin)).status === 200);
+{
+  const actions = db.prepare("SELECT action FROM audit_logs WHERE action LIKE '%.delete'").all().map((r) => r.action);
+  check("管理員刪除留審計", ["discussion.delete", "discussion_comment.delete", "idea.delete",
+    "idea_comment.delete", "whiteboard.delete", "assignment.delete", "submission.delete",
+    "team_assignment.delete", "team_submission.delete"].every((a) => actions.includes(a)),
+    actions.join(","));
 }
 
 console.log("\n== 帳號 / 金鑰 / 推播 / 設定 ==");

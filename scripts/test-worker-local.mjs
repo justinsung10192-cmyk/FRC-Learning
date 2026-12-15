@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
-import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
+import { applyAuthMigration, authHeaders, seedSession } from "./auth-test-helper.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = readFileSync(join(root, "migrations/0001_init.sql"), "utf8")
@@ -299,8 +299,13 @@ let boardId;
   boardId = r.data.id;
   const mine = await call("GET", "/api/whiteboards", undefined, { "Authorization": "Bearer test-token-u2" });
   check("本人看得到自己的私人白板", mine.data.whiteboards.some((w) => w.id === boardId));
-  const pub = await call("GET", "/api/whiteboards");
-  check("非擁有者只看得到公開白板（0 筆）", pub.data.whiteboards.length === 0);
+  seedProfile("u9wb", "學生乙", "s9wb@example.com", "student");
+  const pub = await call("GET", "/api/whiteboards", undefined, authHeaders("u9wb"));
+  check("非擁有者學員看不到他人私人白板", !pub.data.whiteboards.some((w) => w.id === boardId));
+  const adminList = await call("GET", "/api/whiteboards");
+  const redactedBoard = adminList.data.whiteboards.find((w) => w.id === boardId);
+  check("管理員見他人個人白板中繼資料但內容遮罩",
+    !!redactedBoard && redactedBoard.scene_redacted === 1 && redactedBoard.scene_data.notes.length === 0);
   check("他人更新白板回 403", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 1, y: 2, text: "hi" }] } }, { "Authorization": "Bearer test-token-u5" })).status === 403);
   check("擁有者更新 scene_data 回 200", (await call("PUT", `/api/whiteboards/${boardId}`, { sceneData: { notes: [{ id: "n1", x: 10, y: 20, w: 100, h: 100, text: "便利貼", color: "yellow" }] } }, { "Authorization": "Bearer test-token-u2" })).status === 200);
   const after = await call("GET", "/api/whiteboards", undefined, { "Authorization": "Bearer test-token-u2" });

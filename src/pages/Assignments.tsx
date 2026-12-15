@@ -14,6 +14,7 @@ import {
   Plus,
   Send,
   Settings2,
+  Trash2,
   Upload,
   ZoomIn,
 } from "lucide-react";
@@ -129,6 +130,8 @@ export default function Assignments() {
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [branchesError, setBranchesError] = useState("");
 
+  const [deleting, setDeleting] = useState<{ label: string; path: string; after?: () => void } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [reviewing, setReviewing] = useState<Assignment | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
@@ -491,6 +494,23 @@ export default function Assignments() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [assignments, mySubmissions, filter, query]);
 
+  async function handleDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await apiDelete(deleting.path);
+    } catch (e) {
+      setDeleteBusy(false);
+      toast.error(e instanceof Error ? e.message : "刪除失敗，請稍後再試");
+      return;
+    }
+    setDeleteBusy(false);
+    toast.success("已刪除");
+    deleting.after?.();
+    setDeleting(null);
+    void load();
+  }
+
   const existingImage = submitting ? mySubmissions[submitting.id]?.drive_images?.preview : undefined;
 
   return (
@@ -607,6 +627,13 @@ export default function Assignments() {
                     {canModerate && (
                       <Button variant="outline" size="sm" className="min-h-11 rounded-xl" aria-label={`檢視繳交：${assignment.title}`} onClick={() => void openReview(assignment)}>
                         檢視繳交
+                      </Button>
+                    )}
+                    {isAdmin && (
+                      <Button variant="ghost" size="sm" className="min-h-11 rounded-xl text-muted-foreground hover:text-destructive"
+                        aria-label={`刪除作業：${assignment.title}`}
+                        onClick={() => setDeleting({ label: `作業「${assignment.title}」與其全部繳交`, path: `/api/team/assignments/${encodeURIComponent(assignment.id)}` })}>
+                        <Trash2 className="mr-1.5 h-4 w-4" />刪除
                       </Button>
                     )}
                   </div>
@@ -870,7 +897,20 @@ export default function Assignments() {
                   <div key={s.id} className="rounded-xl border p-4">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-semibold">{name}</p>
-                      <p className="text-xs text-muted-foreground">{formatDate(s.submitted_at, true)}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs text-muted-foreground">{formatDate(s.submitted_at, true)}</p>
+                        {isAdmin && (
+                          <Button variant="ghost" size="sm" className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
+                            aria-label={`刪除 ${name} 的繳交`}
+                            onClick={() => setDeleting({
+                              label: `${name} 的這筆繳交`,
+                              path: `/api/team/submissions/${encodeURIComponent(s.id)}`,
+                              after: () => setSubmissions((prev) => prev.filter((x) => x.id !== s.id)),
+                            })}>
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />刪除繳交
+                          </Button>
+                        )}
+                      </div>
                     </div>
                     {s.github_url && (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -962,6 +1002,22 @@ export default function Assignments() {
               })
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* 刪除確認（管理員） */}
+      <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>確認刪除？</DialogTitle>
+            <DialogDescription>{deleting?.label}將被永久刪除，無法復原。</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>取消</Button>
+            <Button variant="destructive" disabled={deleteBusy} onClick={() => void handleDelete()}>
+              {deleteBusy ? "刪除中…" : "刪除"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

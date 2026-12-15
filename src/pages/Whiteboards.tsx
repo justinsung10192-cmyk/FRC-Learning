@@ -205,10 +205,11 @@ export default function Whiteboards() {
     }
   }, [boards]);
 
+  // 共享白板全隊（含一般學員）可編輯；個人白板僅擁有者。
   const canEdit = activeBoard
     ? activeBoard.board_type === "personal"
       ? activeBoard.owner_id === profile?.id
-      : canModerate
+      : true
     : false;
 
   function openBoard(board: Whiteboard) {
@@ -549,7 +550,7 @@ export default function Whiteboards() {
         ) : loadError ? null : filteredBoards.length === 0 ? (
         <EmptyState
           title={query || typeFilter !== "all" ? "沒有符合條件的白板" : "尚無白板"}
-          hint={query || typeFilter !== "all" ? "清除搜尋或切回「全部」看其他白板。" : "按右上角「新增白板」建立個人白板；共享白板由幹部建立、全隊可看。"}
+          hint={query || typeFilter !== "all" ? "清除搜尋或切回「全部」看其他白板。" : "按右上角「新增白板」建立個人白板；共享白板由幹部建立、全隊可編輯。"}
           action={query || typeFilter !== "all" ? (
             <Button variant="outline" className="mt-2 min-h-11 rounded-xl"
               onClick={() => { setQuery(""); setTypeFilter("all"); }}>清除篩選</Button>
@@ -562,7 +563,7 @@ export default function Whiteboards() {
             <Card
               key={board.id}
               className="cursor-pointer rounded-2xl transition-all hover:-translate-y-0.5 hover:shadow-md"
-              onClick={() => openBoard(board)}
+              onClick={() => { if (!board.scene_redacted) openBoard(board); }}
             >
               <CardContent className="p-5">
                 <div className="mb-3 flex items-center justify-between gap-2">
@@ -596,14 +597,14 @@ export default function Whiteboards() {
                   <button type="button"
                     className="min-h-11 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={`開啟白板：${board.title}`}
-                    onClick={(e) => { e.stopPropagation(); openBoard(board); }}>
+                    onClick={(e) => { e.stopPropagation(); if (!board.scene_redacted) openBoard(board); }}>
                     {board.title}
                   </button>
                 </h3>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {(board.scene_data?.notes ?? []).length} 張便條 ·{" "}
-                  {(board.scene_data?.drawing?.strokes ?? []).length} 筆畫作 ·{" "}
-                  {formatDate(board.updated_at, true)} 更新
+                  {board.scene_redacted
+                    ? `他人個人白板（內容不顯示，管理員可刪除）· ${formatDate(board.updated_at, true)} 更新`
+                    : `${(board.scene_data?.notes ?? []).length} 張便條 · ${(board.scene_data?.drawing?.strokes ?? []).length} 筆畫作 · ${formatDate(board.updated_at, true)} 更新`}
                 </p>
               </CardContent>
             </Card>

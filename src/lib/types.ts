@@ -158,6 +158,8 @@ export interface Whiteboard {
   owner_id: string;
   scene_data: { notes?: StickyNote[]; drawing?: DrawingData };
   is_public_view: boolean;
+  /** 管理員列表中他人未公開個人白板：內容遮罩，僅供刪除管理 */
+  scene_redacted?: number;
   created_at?: string;
   updated_at: string;
 }

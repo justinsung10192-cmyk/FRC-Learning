@@ -274,6 +274,17 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "settings.app_update": "app 設定變更",
   "season_calendar.update": "賽季日期編輯",
   "data.export": "資料匯出",
+  "whiteboard.delete": "刪除白板",
+  "discussion.delete": "刪除討論串",
+  "discussion_comment.delete": "刪除討論留言",
+  "idea.delete": "刪除提案",
+  "idea_comment.delete": "刪除提案留言",
+  "assignment.delete": "刪除課程作業",
+  "submission.delete": "刪除課程繳交",
+  "team_assignment.delete": "刪除隊伍作業",
+  "team_submission.delete": "刪除隊伍繳交",
+  "meeting.delete": "刪除集會",
+  "course.delete": "刪除教材",
 };
 
 export function AuditLogAdmin() {

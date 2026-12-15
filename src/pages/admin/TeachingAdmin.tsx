@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { LESSONS, getLesson } from "../../data/robot-course";
 import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
-import { apiGet, apiPost } from "../../lib/api";
+import { apiDelete, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 import { AuditLogAdmin, BadgesAdmin, DataExportAdmin, SeasonCalendarAdmin } from "./AdminExtras";
 import { SignoffReviewAdmin, TracksOverviewAdmin } from "./TracksAdmin";
@@ -237,6 +237,34 @@ export default function TeachingAdmin() {
     }
   };
 
+  const deleteAssignment = async (a: AssignmentRow) => {
+    if (!window.confirm(`刪除作業「${a.title}」與其全部繳交？此動作無法復原。`)) return;
+    setBusyKey(`del-assignment-${a.id}`);
+    try {
+      await apiDelete(`/api/assignments/${encodeURIComponent(a.id)}`);
+      setNotice("已刪除作業。");
+      await load();
+    } catch (err) {
+      setNotice("刪除作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  const deleteSubmission = async (s: SubmissionRow) => {
+    if (!window.confirm("刪除這筆繳交？此動作無法復原。")) return;
+    setBusyKey(`del-submission-${s.id}`);
+    try {
+      await apiDelete(`/api/submissions/${encodeURIComponent(s.id)}`);
+      setNotice("已刪除繳交。");
+      await load();
+    } catch (err) {
+      setNotice("刪除繳交失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setBusyKey("");
+    }
+  };
+
   const changeRole = async (target: ProfileRow, newRole: string) => {
     if (busyKey) return;
     setBusyKey(`role-${target.id}`);
@@ -400,8 +428,16 @@ export default function TeachingAdmin() {
             <EmptyState title="尚未建立作業" hint="在上方填標題與說明後按「建立作業」，學員就能在作業中心繳交。" />
           ) : (
             assignments.map((a) => (
-              <p key={a.id} className="text-sm">
-                <strong>{a.title}</strong>（{(getLesson(a.lesson_id) || {}).title || ""}）　截止：{a.due_date || "未設定"}
+              <p key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <span><strong>{a.title}</strong>（{(getLesson(a.lesson_id) || {}).title || ""}）　截止：{a.due_date || "未設定"}</span>
+                {isAdmin && (
+                  <button type="button" onClick={() => void deleteAssignment(a)}
+                    disabled={busyKey === `del-assignment-${a.id}`}
+                    aria-label={`刪除作業：${a.title}`}
+                    className="min-h-11 rounded-lg px-2 text-destructive hover:underline disabled:opacity-50">
+                    {busyKey === `del-assignment-${a.id}` ? "刪除中…" : "刪除作業"}
+                  </button>
+                )}
               </p>
             ))
           )}
@@ -465,6 +501,14 @@ export default function TeachingAdmin() {
                       className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
                     />
                   </label>
+                  {isAdmin && (
+                    <button type="button" onClick={() => void deleteSubmission(s)}
+                      disabled={busyKey === `del-submission-${s.id}`}
+                      aria-label="刪除這筆繳交"
+                      className="min-h-11 rounded-lg px-2 text-sm text-destructive hover:underline disabled:opacity-50">
+                      {busyKey === `del-submission-${s.id}` ? "刪除中…" : "刪除繳交（管理員）"}
+                    </button>
+                  )}
                   {s.profile_id === profile?.id ? (
                     <p className="text-sm text-muted-foreground">這是你的繳交，請由其他幹部或管理員批改。</p>
                   ) : (

@@ -7,6 +7,7 @@ import {
   RefreshCcw,
   Send,
   ThumbsUp,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
@@ -94,6 +95,8 @@ export default function Brainstorming() {
   const [visibleThreads, setVisibleThreads] = useState(20);
   const [voteBusyId, setVoteBusyId] = useState<string | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
+  const [deleting, setDeleting] = useState<{ label: string; path: string; after?: () => void } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [viewingThread, setViewingThread] = useState<DiscussionThread | null>(null);
   const [threadComments, setThreadComments] = useState<DiscussionComment[]>([]);
   const [threadCommentText, setThreadCommentText] = useState("");
@@ -294,6 +297,23 @@ export default function Brainstorming() {
     void load();
   }
 
+  async function handleDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await apiDelete(deleting.path);
+    } catch (e) {
+      setDeleteBusy(false);
+      toast.error(e instanceof Error ? e.message : "刪除失敗，請稍後再試");
+      return;
+    }
+    setDeleteBusy(false);
+    toast.success("已刪除");
+    deleting.after?.();
+    setDeleting(null);
+    void load();
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -430,6 +450,14 @@ export default function Brainstorming() {
                         </Button>
                       </div>
 
+                      {(isAdmin || idea.author_id === profile?.id) && (
+                        <Button variant="ghost" size="sm"
+                          className="mt-2 min-h-11 rounded-xl text-muted-foreground hover:text-destructive"
+                          aria-label={`刪除提案：${idea.title}`}
+                          onClick={() => setDeleting({ label: `提案「${idea.title}」`, path: `/api/ideas/${encodeURIComponent(idea.id)}` })}>
+                          <Trash2 className="mr-1.5 h-4 w-4" />刪除提案
+                        </Button>
+                      )}
                       {canModerate && (
                         <div className="mt-3">
                           <Select
@@ -507,6 +535,14 @@ export default function Brainstorming() {
                         <MessageSquare className="h-3.5 w-3.5" />
                         {threadCommentCounts[thread.id] ?? 0} 則留言
                       </span>
+                      {isAdmin && (
+                        <Button variant="ghost" size="sm"
+                          className="min-h-11 rounded-xl text-muted-foreground hover:text-destructive"
+                          aria-label={`刪除討論串：${thread.title}`}
+                          onClick={() => setDeleting({ label: `討論串「${thread.title}」與其全部留言`, path: `/api/discussions/${encodeURIComponent(thread.id)}` })}>
+                          <Trash2 className="mr-1.5 h-4 w-4" />刪除討論串
+                        </Button>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -624,7 +660,21 @@ export default function Brainstorming() {
               comments.map((c) => (
                 <div key={c.id} className="rounded-xl bg-muted p-3">
                   <p className="text-sm leading-relaxed">{c.content}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{formatDate(c.created_at, true)}</p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">{formatDate(c.created_at, true)}</p>
+                    {(isAdmin || c.profile_id === profile?.id) && viewing && (
+                      <Button variant="ghost" size="sm"
+                        className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
+                        aria-label="刪除這則留言"
+                        onClick={() => setDeleting({
+                          label: "這則留言",
+                          path: `/api/ideas/${encodeURIComponent(viewing.id)}/comments/${encodeURIComponent(c.id)}`,
+                          after: () => setComments((prev) => prev.filter((x) => x.id !== c.id)),
+                        })}>
+                        <Trash2 className="mr-1 h-3.5 w-3.5" />刪除
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -682,6 +732,20 @@ export default function Brainstorming() {
                     </p>
                   </div>
                   <p className="mt-1 text-sm leading-relaxed">{c.content}</p>
+                  {(isAdmin || c.profile_id === profile?.id) && viewingThread && (
+                    <div className="mt-1 flex justify-end">
+                      <Button variant="ghost" size="sm"
+                        className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
+                        aria-label="刪除這則留言"
+                        onClick={() => setDeleting({
+                          label: "這則留言",
+                          path: `/api/discussions/${encodeURIComponent(viewingThread.id)}/comments/${encodeURIComponent(c.id)}`,
+                          after: () => setThreadComments((prev) => prev.filter((x) => x.id !== c.id)),
+                        })}>
+                        <Trash2 className="mr-1 h-3.5 w-3.5" />刪除
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -705,6 +769,22 @@ export default function Brainstorming() {
               <Send className="h-4 w-4" />
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* 刪除確認 */}
+      <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>確認刪除？</DialogTitle>
+            <DialogDescription>{deleting?.label}將被永久刪除，無法復原。</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>取消</Button>
+            <Button variant="destructive" disabled={deleteBusy} onClick={() => void handleDelete()}>
+              {deleteBusy ? "刪除中…" : "刪除"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

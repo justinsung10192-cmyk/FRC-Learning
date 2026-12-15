@@ -3050,6 +3050,36 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 201, request);
   }
 
+  // 課程作業與繳交刪除：僅管理員（幹部維持出作業/批改，不刪他人內容），
+  // 連同繳交與截止提醒紀錄一併刪除，留審計。
+  const assignmentDeleteMatch = path.match(/^\/api\/assignments\/([^/]+)$/);
+  if (request.method === "DELETE" && assignmentDeleteMatch) {
+    const { error, caller } = await requireAdmin(request, env);
+    if (error) return error;
+    const assignmentId = decodeURIComponent(assignmentDeleteMatch[1]);
+    const assignment = await env.DB.prepare("SELECT * FROM assignments WHERE id = ?").bind(assignmentId).first();
+    if (!assignment) return errorResponse("找不到這份作業。", 404, request);
+    await env.DB.prepare("DELETE FROM submissions WHERE assignment_id = ?").bind(assignmentId).run();
+    await env.DB.prepare("DELETE FROM assignment_reminders WHERE assignment_kind = 'course' AND assignment_id = ?").bind(assignmentId).run();
+    await env.DB.prepare("DELETE FROM assignments WHERE id = ?").bind(assignmentId).run();
+    await auditLog(env, caller, "assignment.delete", "assignment", assignmentId,
+      { title: assignment.title, createdBy: assignment.created_by });
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const submissionDeleteMatch = path.match(/^\/api\/submissions\/([^/]+)$/);
+  if (request.method === "DELETE" && submissionDeleteMatch) {
+    const { error, caller } = await requireAdmin(request, env);
+    if (error) return error;
+    const submissionId = decodeURIComponent(submissionDeleteMatch[1]);
+    const submission = await env.DB.prepare("SELECT id, assignment_id, profile_id FROM submissions WHERE id = ?").bind(submissionId).first();
+    if (!submission) return errorResponse("找不到這筆繳交。", 404, request);
+    await env.DB.prepare("DELETE FROM submissions WHERE id = ?").bind(submissionId).run();
+    await auditLog(env, caller, "submission.delete", "submission", submissionId,
+      { assignmentId: submission.assignment_id, authorId: submission.profile_id });
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
   // ---- 繳交與批改 ----
   if (request.method === "GET" && path === "/api/submissions") {
     const { caller } = await requireCaller(request, env);
@@ -3504,10 +3534,12 @@ async function handleFetch(request, env) {
     const meeting = await env.DB.prepare("SELECT * FROM meetings WHERE id = ?").bind(meetingMatch[1]).first();
     if (!meeting) return errorResponse("找不到這場集會。", 404, request);
     // 集會編輯/刪除限幹部以上（與前端一致；被取消幹部身分者不再保留編輯權）。
-    const { error } = await requireModerator(request, env);
+    const { error, caller: meetingCaller } = await requireModerator(request, env);
     if (error) return error;
     if (request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM meetings WHERE id = ?").bind(meetingMatch[1]).run();
+      await auditLog(env, meetingCaller, "meeting.delete", "meeting", meeting.id,
+        { title: meeting.title });
       return jsonResponse({ ok: true }, 200, request);
     }
     const body = await readJson(request);
@@ -3533,11 +3565,24 @@ async function handleFetch(request, env) {
   // ---- 白板 ----
   if (request.method === "GET" && path === "/api/whiteboards") {
     const { caller } = await requireCaller(request, env);
-    const callerId = caller.id;
-    const rows = callerId
-      ? await env.DB.prepare("SELECT * FROM whiteboards WHERE owner_id = ? OR is_public_view = 1 ORDER BY updated_at DESC").bind(callerId).all()
-      : await env.DB.prepare("SELECT * FROM whiteboards WHERE is_public_view = 1 ORDER BY updated_at DESC").all();
-    return jsonResponse({ ok: true, whiteboards: rows.results.map((w) => ({ ...w, scene_data: parseJsonText(w.scene_data, { notes: [] }) })) }, 200, request);
+    // 管理員可列出全部白板以便刪除（moderation）；他人未公開的個人白板
+    // 只回中繼資料、內容遮罩（scene_redacted），不讀內容。一般成員看
+    // 自己的＋公開（含共享）白板。
+    const rows = caller.role === "admin"
+      ? await env.DB.prepare("SELECT * FROM whiteboards ORDER BY updated_at DESC").all()
+      : await env.DB.prepare("SELECT * FROM whiteboards WHERE owner_id = ? OR is_public_view = 1 ORDER BY updated_at DESC").bind(caller.id).all();
+    return jsonResponse({
+      ok: true,
+      whiteboards: rows.results.map((w) => {
+        const redacted = caller.role === "admin" && w.owner_id !== caller.id
+          && w.board_type !== "shared" && !w.is_public_view;
+        return {
+          ...w,
+          scene_data: redacted ? { notes: [] } : parseJsonText(w.scene_data, { notes: [] }),
+          scene_redacted: redacted ? 1 : 0,
+        };
+      }),
+    }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/whiteboards") {
@@ -3570,17 +3615,21 @@ async function handleFetch(request, env) {
     const { error, caller } = await requireCaller(request, env);
     if (error) return error;
     // 與前端一致：個人白板只有擁有者可編輯（幹部/管理者也不可看改他人私人白板）；
-    // 共享白板由幹部以上編輯；刪除限擁有者或管理者（管理者 moderation）。
+    // 共享白板所有登入隊員（含一般學員）都可編輯內容；刪除限擁有者或管理者。
     const moderator = caller.role === "admin" || (await isOfficer(env, caller.id));
-    const canEdit = board.board_type === "shared" ? moderator : caller.id === board.owner_id;
+    const canEdit = board.board_type === "shared" ? true : caller.id === board.owner_id;
     const canDelete = caller.id === board.owner_id || caller.role === "admin";
     if (request.method === "DELETE" ? !canDelete : !canEdit) {
       return errorResponse(request.method === "DELETE"
         ? "只有擁有者或管理者可以刪除白板。"
-        : "個人白板只有擁有者可以修改，共享白板由幹部修改。", 403, request);
+        : "個人白板只有擁有者可以修改。", 403, request);
     }
     if (request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM whiteboards WHERE id = ?").bind(whiteboardMatch[1]).run();
+      if (caller.role === "admin") {
+        await auditLog(env, caller, "whiteboard.delete", "whiteboard", board.id,
+          { title: board.title, boardType: board.board_type, ownerId: board.owner_id });
+      }
       return jsonResponse({ ok: true }, 200, request);
     }
     const body = await readJson(request);
@@ -3591,9 +3640,12 @@ async function handleFetch(request, env) {
     if (body.sceneData != null && !isJsonObject(body.sceneData)) return errorResponse("白板內容格式不正確。", 400, request);
     if (sceneDataTooLarge(body.sceneData)) return errorResponse("白板內容過大（上限約 1.5MB），請清除部分筆觸或便條。", 400, request);
     if (body.isPublicView != null && typeof body.isPublicView !== "boolean") return errorResponse("公開設定格式不正確。", 400, request);
-    // 學員不可把個人白板改成共享（繞過建立限制）；幹部可調整類型。
-    if (body.boardType === "shared" && board.board_type !== "shared" && !moderator) {
-      return errorResponse("只有管理者或幹部可以把白板改為共享。", 403, request);
+    // 學員可編輯共享白板內容，但不可改白板類型/公開設定（防把共享板
+    // 改成個人或關閉公開竄改全隊白板，也不可把個人板改成共享繞過建立限制）；
+    // 類型與公開設定調整限幹部以上。
+    if (!moderator && ((body.boardType != null && body.boardType !== board.board_type)
+      || (body.isPublicView != null && (body.isPublicView ? 1 : 0) !== (board.is_public_view ? 1 : 0)))) {
+      return errorResponse("只有管理者或幹部可以變更白板類型或公開設定。", 403, request);
     }
     await env.DB.prepare(
       "UPDATE whiteboards SET title = COALESCE(?, title), board_type = COALESCE(?, board_type), event_tag = COALESCE(?, event_tag), scene_data = COALESCE(?, scene_data), is_public_view = COALESCE(?, is_public_view), updated_at = ? WHERE id = ?"
@@ -3743,6 +3795,81 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true, id }, 201, request);
   }
 
+  // ---- 內容刪除（討論串／訊息／提案／留言）----
+  // 管理員可刪除任何討論串、訊息、提案與留言（moderation，留審計）；
+  // 作者可刪除自己的提案與留言；幹部不另給刪除他人內容的權限。
+  const discussionDeleteMatch = path.match(/^\/api\/discussions\/([^/]+)$/);
+  if (request.method === "DELETE" && discussionDeleteMatch) {
+    const { error, caller } = await requireAdmin(request, env);
+    if (error) return error;
+    const threadId = decodeURIComponent(discussionDeleteMatch[1]);
+    const thread = await env.DB.prepare("SELECT * FROM discussion_threads WHERE id = ?").bind(threadId).first();
+    if (!thread) return errorResponse("找不到這個討論串。", 404, request);
+    await env.DB.prepare("DELETE FROM discussion_comments WHERE thread_id = ?").bind(threadId).run();
+    await env.DB.prepare("DELETE FROM discussion_threads WHERE id = ?").bind(threadId).run();
+    await auditLog(env, caller, "discussion.delete", "discussion_thread", threadId,
+      { title: thread.title, authorId: thread.author_id });
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const discussionCommentDeleteMatch = path.match(/^\/api\/discussions\/([^/]+)\/comments\/([^/]+)$/);
+  if (request.method === "DELETE" && discussionCommentDeleteMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const commentId = decodeURIComponent(discussionCommentDeleteMatch[2]);
+    const comment = await env.DB.prepare("SELECT * FROM discussion_comments WHERE id = ? AND thread_id = ?")
+      .bind(commentId, decodeURIComponent(discussionCommentDeleteMatch[1])).first();
+    if (!comment) return errorResponse("找不到這則留言。", 404, request);
+    if (caller.role !== "admin" && comment.profile_id !== caller.id) {
+      return errorResponse("只有留言作者或管理者可以刪除留言。", 403, request);
+    }
+    await env.DB.prepare("DELETE FROM discussion_comments WHERE id = ?").bind(commentId).run();
+    if (caller.role === "admin") {
+      await auditLog(env, caller, "discussion_comment.delete", "discussion_comment", commentId,
+        { threadId: comment.thread_id, authorId: comment.profile_id });
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const ideaDeleteMatch = path.match(/^\/api\/ideas\/([^/]+)$/);
+  if (request.method === "DELETE" && ideaDeleteMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const ideaId = decodeURIComponent(ideaDeleteMatch[1]);
+    const idea = await env.DB.prepare("SELECT * FROM ideas WHERE id = ?").bind(ideaId).first();
+    if (!idea) return errorResponse("找不到這個提案。", 404, request);
+    if (caller.role !== "admin" && idea.author_id !== caller.id) {
+      return errorResponse("只有提案作者或管理者可以刪除提案。", 403, request);
+    }
+    await env.DB.prepare("DELETE FROM idea_comments WHERE idea_id = ?").bind(ideaId).run();
+    await env.DB.prepare("DELETE FROM idea_votes WHERE idea_id = ?").bind(ideaId).run();
+    await env.DB.prepare("DELETE FROM ideas WHERE id = ?").bind(ideaId).run();
+    if (caller.role === "admin") {
+      await auditLog(env, caller, "idea.delete", "idea", ideaId,
+        { title: idea.title, authorId: idea.author_id });
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const ideaCommentDeleteMatch = path.match(/^\/api\/ideas\/([^/]+)\/comments\/([^/]+)$/);
+  if (request.method === "DELETE" && ideaCommentDeleteMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const commentId = decodeURIComponent(ideaCommentDeleteMatch[2]);
+    const comment = await env.DB.prepare("SELECT * FROM idea_comments WHERE id = ? AND idea_id = ?")
+      .bind(commentId, decodeURIComponent(ideaCommentDeleteMatch[1])).first();
+    if (!comment) return errorResponse("找不到這則留言。", 404, request);
+    if (caller.role !== "admin" && comment.profile_id !== caller.id) {
+      return errorResponse("只有留言作者或管理者可以刪除留言。", 403, request);
+    }
+    await env.DB.prepare("DELETE FROM idea_comments WHERE id = ?").bind(commentId).run();
+    if (caller.role === "admin") {
+      await auditLog(env, caller, "idea_comment.delete", "idea_comment", commentId,
+        { ideaId: comment.idea_id, authorId: comment.profile_id });
+    }
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
   // ---- 課程檔案 metadata ----
   if (request.method === "GET" && path === "/api/courses") {
     const rows = await env.DB.prepare("SELECT * FROM courses ORDER BY created_at DESC").all();
@@ -3772,11 +3899,13 @@ async function handleFetch(request, env) {
 
   const courseMatch = path.match(/^\/api\/courses\/([^/]+)$/);
   if (request.method === "DELETE" && courseMatch) {
-    const { error } = await requireModerator(request, env);
+    const { error, caller: courseCaller } = await requireModerator(request, env);
     if (error) return error;
-    const course = await env.DB.prepare("SELECT id, drive_file_id FROM courses WHERE id = ?").bind(courseMatch[1]).first();
+    const course = await env.DB.prepare("SELECT id, title, drive_file_id FROM courses WHERE id = ?").bind(courseMatch[1]).first();
     if (!course) return errorResponse("找不到這門課程。", 404, request);
     await env.DB.prepare("DELETE FROM courses WHERE id = ?").bind(courseMatch[1]).run();
+    await auditLog(env, courseCaller, "course.delete", "course", course.id,
+      { title: course.title });
     // 附帶的 Drive 檔案盡力刪除（無憑證或失敗時不影響課程刪除結果）。
     if (course.drive_file_id) {
       try { await deleteDriveFile(env, course.drive_file_id); } catch { /* 忽略 */ }
@@ -3962,6 +4091,35 @@ async function handleFetch(request, env) {
       kind: "assignment_feedback", title: "📝 隊伍作業有新回饋",
       body: String(body.feedback).slice(0, 500), url: "/assignments",
     });
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // 隊伍作業與繳交刪除：僅管理員，連同繳交與截止提醒紀錄，留審計。
+  const teamAssignmentDeleteMatch = path.match(/^\/api\/team\/assignments\/([^/]+)$/);
+  if (request.method === "DELETE" && teamAssignmentDeleteMatch) {
+    const { error, caller } = await requireAdmin(request, env);
+    if (error) return error;
+    const assignmentId = decodeURIComponent(teamAssignmentDeleteMatch[1]);
+    const assignment = await env.DB.prepare("SELECT * FROM team_assignments WHERE id = ?").bind(assignmentId).first();
+    if (!assignment) return errorResponse("找不到這份作業。", 404, request);
+    await env.DB.prepare("DELETE FROM team_submissions WHERE assignment_id = ?").bind(assignmentId).run();
+    await env.DB.prepare("DELETE FROM assignment_reminders WHERE assignment_kind = 'team' AND assignment_id = ?").bind(assignmentId).run();
+    await env.DB.prepare("DELETE FROM team_assignments WHERE id = ?").bind(assignmentId).run();
+    await auditLog(env, caller, "team_assignment.delete", "team_assignment", assignmentId,
+      { title: assignment.title, createdBy: assignment.created_by });
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  const teamSubmissionDeleteMatch = path.match(/^\/api\/team\/submissions\/([^/]+)$/);
+  if (request.method === "DELETE" && teamSubmissionDeleteMatch) {
+    const { error, caller } = await requireAdmin(request, env);
+    if (error) return error;
+    const submissionId = decodeURIComponent(teamSubmissionDeleteMatch[1]);
+    const submission = await env.DB.prepare("SELECT id, assignment_id, profile_id FROM team_submissions WHERE id = ?").bind(submissionId).first();
+    if (!submission) return errorResponse("找不到這筆繳交。", 404, request);
+    await env.DB.prepare("DELETE FROM team_submissions WHERE id = ?").bind(submissionId).run();
+    await auditLog(env, caller, "team_submission.delete", "team_submission", submissionId,
+      { assignmentId: submission.assignment_id, authorId: submission.profile_id });
     return jsonResponse({ ok: true }, 200, request);
   }
 
