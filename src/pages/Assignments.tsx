@@ -90,10 +90,11 @@ function errorMessage(err: unknown): string {
 }
 
 // drive_images 存 Google Drive 檔案 ID（或舊的完整 URL）
-function driveImageThumbnail(value: string | undefined): string | undefined {
+// 縮圖（80–96px 顯示）只抓 w400，避免列表每張都下載 w2000 大圖；放大檢視才抓 w2000。
+function driveImageThumbnail(value: string | undefined, width = 400): string | undefined {
   if (!value) return value;
   if (/^https?:\/\//.test(value)) return value;
-  return `https://drive.google.com/thumbnail?id=${value}&sz=w2000`;
+  return `https://drive.google.com/thumbnail?id=${value}&sz=w${width}`;
 }
 
 function driveImageLink(value: string | undefined): string | undefined {
@@ -1037,8 +1038,10 @@ export default function Assignments() {
           </DialogHeader>
           {zoomImage && (
             <img
-              src={driveImageThumbnail(zoomImage)}
+              src={driveImageThumbnail(zoomImage, 2000)}
               alt="繳交圖片放大檢視"
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
               className="aspect-video max-h-[70vh] w-full rounded-2xl border object-contain"
             />
@@ -1114,7 +1117,7 @@ export default function Assignments() {
               ) : fileError ? (
                 <p className="text-sm text-destructive">{fileError}</p>
               ) : previewImageUrl ? (
-                <img src={previewImageUrl} alt={previewPath} decoding="async" className="max-h-[50vh] min-h-48 w-full rounded-lg object-contain" />
+                <img src={previewImageUrl} alt={previewPath} loading="eager" fetchPriority="high" decoding="async" className="max-h-[50vh] min-h-48 w-full rounded-lg object-contain" />
               ) : previewText != null ? (
                 <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
                   {previewText}

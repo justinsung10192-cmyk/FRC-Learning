@@ -521,6 +521,8 @@ export default function Courses() {
             <img
               src={driveUrls.thumbnail}
               alt={watching?.title || "課程圖片"}
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
               className="aspect-video max-h-[60vh] w-full rounded-2xl border object-contain"
             />
