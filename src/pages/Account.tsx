@@ -364,7 +364,7 @@ export default function Account() {
               <CardDescription>
                 {mode === "login"
                   ? "使用 Email 與密碼登入。忘記密碼請聯絡管理者在後台重設。"
-                  : "填姓名、Email、密碼與管理者提供的加入金鑰即可註冊並直接啟用；全站第一個註冊的帳號自動成為管理者且免金鑰。"}
+                  : "填姓名、Email、密碼與管理者提供的加入金鑰即可註冊並直接啟用。"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -399,7 +399,7 @@ export default function Account() {
                 {mode === "register" && (
                   <div className="space-y-2">
                     <Label htmlFor="account-team-key">加入金鑰</Label>
-                    <Input id="account-team-key" placeholder="向管理者取得的團隊金鑰（第一個註冊者免填）" value={teamKey}
+                    <Input id="account-team-key" placeholder="向管理者取得的團隊金鑰" value={teamKey}
                       onChange={(e) => setTeamKey(e.target.value)} className="rounded-xl" autoComplete="off" />
                   </div>
                 )}
@@ -419,8 +419,7 @@ export default function Account() {
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                全站第一個註冊的帳號會自動成為初始管理者並直接啟用，之後註冊需輸入加入金鑰；
-                管理者可在「帳號管理」查看或更換加入金鑰、調整角色、重設密碼或停用帳號。
+                註冊需輸入管理者提供的加入金鑰；忘記密碼請聯絡管理者重設。
               </p>
             </CardContent>
           </Card>
