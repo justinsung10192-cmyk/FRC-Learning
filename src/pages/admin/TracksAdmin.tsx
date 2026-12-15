@@ -190,7 +190,13 @@ export function SignoffReviewAdmin() {
           </>
         )}
       </div>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/50 p-4">
+          <p className="min-w-0 text-sm text-destructive">{error}</p>
+          <button type="button" onClick={() => void load(status)}
+            className="min-h-11 shrink-0 rounded-xl border px-4 py-2 text-sm font-medium">重新載入清單</button>
+        </div>
+      )}
       {notice && <p role="status" className="text-sm font-medium text-green-700">{notice}</p>}
       {loading && (
         <div className="space-y-3" aria-label="簽核清單載入中">

@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/page-header";
+import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 
 const LS_AI = "frc.ai";
 
@@ -171,15 +172,16 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           要除錯的程式碼
-          <textarea value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的 Java 程式碼…" rows={8} className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
+          <textarea value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={submitShortcutHandler(() => void ask())} spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的 Java 程式碼…" rows={8} className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           問題描述
-          <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="例如：飛輪轉速一直上不去，應該怎麼檢查？" rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={submitShortcutHandler(() => void ask())} placeholder="例如：飛輪轉速一直上不去，應該怎麼檢查？" rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
         </label>
         <button type="button" onClick={ask} disabled={thinking} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {thinking ? "思考中…（最長 60 秒）" : "送出除錯請求"}
         </button>
+        <span className="ml-2 text-xs text-muted-foreground">在程式碼或問題框內 {SUBMIT_SHORTCUT_HINT}。</span>
         {answer && <div role="status" aria-live="polite" className="whitespace-pre-wrap rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-900">{answer}</div>}
       </section>
     </div>

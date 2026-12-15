@@ -141,7 +141,7 @@ export default function PublicProfileEditor({
 
       <div className="flex items-center gap-4">
         {form.photoData
-          ? <img src={form.photoData} alt="公開照片預覽" className="h-20 w-20 rounded-2xl object-cover" />
+          ? <img src={form.photoData} alt="公開照片預覽" decoding="async" className="h-20 w-20 rounded-2xl object-cover" />
           : <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-muted text-xs text-muted-foreground">無照片</div>}
         <div className="grid gap-2">
           <Label htmlFor={`${uid}-public-photo`}>公開照片（JPG/PNG/WebP，會自動縮圖）</Label>

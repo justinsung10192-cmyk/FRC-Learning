@@ -18,6 +18,7 @@ import {
   type TrackLesson,
 } from "@/lib/tracks-api";
 import { signoffReadiness } from "@/lib/track-model";
+import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 
 export function SignoffStatusCard({ submission }: { submission: SignoffSubmission }) {
   const styles = {
@@ -223,6 +224,7 @@ export function SignoffForm({
         <textarea
           value={content}
           onChange={(e) => setContent(e.target.value)}
+          onKeyDown={submitShortcutHandler(() => void submit())}
           rows={4}
           maxLength={4000}
           placeholder="例如：完成支架加工，孔距量測 60.1 mm，附上成品照片。"
@@ -302,6 +304,7 @@ export function SignoffForm({
       >
         {busy ? "提交中…" : existing?.status === "pending" ? "更新待簽核內容" : "提交幹部簽核"}
       </button>
+      <span className="ml-2 text-xs text-muted-foreground">在提交說明框內 {SUBMIT_SHORTCUT_HINT}（檢查清單未完成時會提示缺項，不會直接送出）。</span>
     </div>
   );
 }

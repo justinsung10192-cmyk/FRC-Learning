@@ -19,6 +19,8 @@ import {
 } from "@/components/judge-help";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/code-draft";
 import { useProfile } from "@/context/ProfileContext";
+import { SUBMIT_SHORTCUT_HINT, isSubmitShortcut } from "@/lib/submit-shortcut";
+import { LoadError } from "@/components/page-header";
 
 interface OjProblem {
   id: string;
@@ -135,6 +137,11 @@ export default function OjProblemPage() {
   }
 
   function onEditorKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (isSubmitShortcut(e)) {
+      e.preventDefault();
+      void submit();
+      return;
+    }
     if (e.key !== "Tab") return;
     e.preventDefault();
     const el = e.currentTarget;
@@ -146,7 +153,7 @@ export default function OjProblemPage() {
     });
   }
 
-  if (error) return <p className="text-sm text-destructive">{error}</p>;
+  if (error) return <LoadError message={error} onRetry={() => { setError(""); load(); }} />;
   if (!problem) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -243,7 +250,7 @@ export default function OjProblemPage() {
                 ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> 判題中（約 5–15 秒）…</>
                 : <><Play className="mr-2 h-4 w-4" /> 送出判題</>}
             </Button>
-            <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。</span>
+            <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
             <Button
               variant="outline"
               onClick={() => {

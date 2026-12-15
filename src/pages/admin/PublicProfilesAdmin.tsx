@@ -10,6 +10,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState, LoadError } from "@/components/page-header";
 
 const blankMentor = (): MentorProfile => ({
   id: "", name: "", isPublic: false, bio: "", groups: [], officerTitle: "指導老師",
@@ -42,7 +43,7 @@ export default function PublicProfilesAdmin() {
   useEffect(() => { void load(); }, [load]);
 
   if (loading) return <p className="p-6 text-muted-foreground">載入中…</p>;
-  if (error) return <p className="p-6 font-medium text-destructive">{error}</p>;
+  if (error) return <div className="mx-auto w-full max-w-4xl p-4 sm:p-6"><LoadError message={error} onRetry={() => { setLoading(true); void load(); }} /></div>;
 
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6 p-4 sm:p-6">
@@ -61,7 +62,7 @@ export default function PublicProfilesAdmin() {
         <CardContent className="grid gap-3">
           {mentors.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center gap-3 rounded-2xl border p-4">
-              {m.photoData && <img src={m.photoData} alt="" className="h-12 w-12 rounded-xl object-cover" />}
+              {m.photoData && <img src={m.photoData} alt="" loading="lazy" decoding="async" className="h-12 w-12 rounded-xl object-cover" />}
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{m.name}</p>
                 <p className="text-sm text-muted-foreground">{m.officerTitle}・{m.isPublic ? "已公開" : "未公開"}</p>
@@ -73,7 +74,7 @@ export default function PublicProfilesAdmin() {
               }}><Trash2 className="mr-1 h-4 w-4" />刪除</Button>
             </div>
           ))}
-          {mentors.length === 0 && <p className="text-sm text-muted-foreground">尚未建立指導老師資料。</p>}
+          {mentors.length === 0 && <EmptyState title="尚未建立指導老師資料" hint="按下方「新增指導老師」建立，開啟公開後會出現在官網指導老師區。" />}
           <Button variant="outline" className="w-fit" onClick={() => setEditing(blankMentor())}>
             <Plus className="mr-1 h-4 w-4" />新增指導老師
           </Button>
@@ -178,7 +179,7 @@ export default function PublicProfilesAdmin() {
               )}
             </div>
           ))}
-          {memberPages.length === 0 && <p className="text-sm text-muted-foreground">尚無隊員帳號。</p>}
+          {memberPages.length === 0 && <EmptyState title="尚無隊員帳號" hint="隊員註冊並建立公開個人資料後，會出現在這裡供幹部管理在隊狀態與下架。" />}
         </CardContent>
       </Card>
     </div>

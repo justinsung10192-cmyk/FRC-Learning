@@ -1,6 +1,6 @@
 // 教學管理：總覽、出作業、批改、簽核、權限總覽（幹部以上可進）；
 // 賽季日曆、帳號角色、環境設定分頁限管理員（後端同步把關）。
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LESSONS, getLesson } from "../../data/robot-course";
 import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
 import { apiGet, apiPost } from "../../lib/api";
@@ -613,21 +613,26 @@ function RobotCourseAdmin() {
   const [sortKey, setSortKey] = useState<"completed" | "name" | "lastActivity" | "ojAc">("completed");
   const [sortAsc, setSortAsc] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadOverview = useCallback(() => {
+    setLoading(true);
+    setError("");
     apiGet("/api/admin/robot-overview")
       .then((data) => {
-        if (cancelled) return;
         const d = data as { students?: RobotOverviewStudent[]; totalLessons?: number };
         setStudents(d.students || []);
         if (d.totalLessons) setTotalLessons(d.totalLessons);
       })
       .catch((err: Error) => {
-        if (!cancelled) setError(err.message || "讀取機器人課程總覽失敗。");
+        setError(err.message || "讀取機器人課程總覽失敗。");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadOverview();
     apiGet("/api/oj/admin-summary")
       .then((data) => {
         const d = data as { totalProblems?: number };
@@ -639,7 +644,7 @@ function RobotCourseAdmin() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadOverview]);
 
   const openStudent = async (student: RobotOverviewStudent) => {
     setSelected(student);
@@ -769,7 +774,7 @@ function RobotCourseAdmin() {
         </span>
       </div>
       {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
-      {error && <p role="alert" className="text-sm text-red-600">載入失敗：{error}。請重新整理頁面再試。</p>}
+      {error && <LoadError message={error} onRetry={loadOverview} />}
       {!loading && !error && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">

@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { LESSONS, getLesson } from "../../data/robot-course";
 import { apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
+import { EmptyState, LoadError } from "../../components/page-header";
+import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "../../lib/submit-shortcut";
 
 function uid(): string {
   return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
@@ -44,6 +46,7 @@ export default function LearnAssignments() {
 
   const load = async () => {
     setLoading(true);
+    setError("");
     try {
       const [a, s] = await Promise.all([apiGet("/api/assignments"), apiGet("/api/submissions")]);
       setAssignments((a as { assignments?: AssignmentRow[] }).assignments || (Array.isArray(a) ? (a as AssignmentRow[]) : []));
@@ -129,7 +132,7 @@ export default function LearnAssignments() {
           </Link>
         </div>
       )}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <LoadError message={error} onRetry={() => void load()} />}
       {loading && <p className="text-sm text-muted-foreground">作業載入中…</p>}
       {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 
@@ -164,8 +167,8 @@ export default function LearnAssignments() {
         </section>
       )}
 
-      {loading ? null : assignments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">目前還沒有作業。幹部可以在教學管理出作業。</p>
+      {loading || error ? null : assignments.length === 0 ? (
+        <EmptyState title="目前還沒有作業" hint="幹部出作業後會出現在這裡；幹部可以在教學管理或上方「建立作業」出題。" />
       ) : (
         <div className="space-y-4">
           {assignments.map((a) => {
@@ -190,13 +193,17 @@ export default function LearnAssignments() {
                     rows={4}
                     value={contents[a.id] || ""}
                     onChange={(e) => setContents((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                    onKeyDown={submitShortcutHandler(() => void submit(a.id))}
                     spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的程式碼或寫下做法…"
                     className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
                   />
                 </label>
-                <button onClick={() => submit(a.id)} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-                  繳交作業
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button onClick={() => submit(a.id)} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+                    繳交作業
+                  </button>
+                  <span className="text-xs text-muted-foreground">在繳交內容框內 {SUBMIT_SHORTCUT_HINT}。</span>
+                </div>
               </div>
             );
           })}

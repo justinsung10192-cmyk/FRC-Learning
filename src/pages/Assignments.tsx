@@ -53,6 +53,7 @@ import {
 } from "@/lib/drive-upload";
 import { UploadProgressView } from "@/components/upload-progress";
 import { formatDate } from "@/lib/format";
+import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 import {
   fetchFileBlobUrl,
   fetchFileText,
@@ -783,6 +784,8 @@ export default function Assignments() {
                   <img
                     src={driveImageThumbnail(existingImage)}
                     alt="已上傳圖片"
+                    loading="lazy"
+                    decoding="async"
                     className="h-20 w-20 rounded-lg border object-cover"
                   />
                 )}
@@ -817,8 +820,10 @@ export default function Assignments() {
                   placeholder="說明你的作業內容…"
                   value={submitForm.text}
                   onChange={(e) => setSubmitForm({ ...submitForm, text: e.target.value })}
+                  onKeyDown={submitShortcutHandler(() => void doSubmit())}
                   className="rounded-xl"
                 />
+                <p className="text-xs text-muted-foreground">在文字說明框內 {SUBMIT_SHORTCUT_HINT}。</p>
               </div>
             )}
             <UploadProgressView
@@ -915,6 +920,8 @@ export default function Assignments() {
                               <img
                                 src={driveImageThumbnail(url)}
                                 alt={`${name} 的繳交圖片`}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-24 w-24 object-cover"
                               />
                               <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
@@ -969,6 +976,7 @@ export default function Assignments() {
             <img
               src={driveImageThumbnail(zoomImage)}
               alt="繳交圖片放大檢視"
+              decoding="async"
               className="max-h-[70vh] w-full rounded-2xl border object-contain"
             />
           )}
@@ -1043,7 +1051,7 @@ export default function Assignments() {
               ) : fileError ? (
                 <p className="text-sm text-destructive">{fileError}</p>
               ) : previewImageUrl ? (
-                <img src={previewImageUrl} alt={previewPath} className="max-w-full rounded-lg" />
+                <img src={previewImageUrl} alt={previewPath} decoding="async" className="max-w-full rounded-lg" />
               ) : previewText != null ? (
                 <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
                   {previewText}

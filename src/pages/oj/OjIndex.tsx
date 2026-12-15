@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
 import { apiGet } from "@/lib/api";
 import { OJ_LESSON_LINKS } from "@/data/oj-hints";
-import { PageHeader } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -44,14 +44,16 @@ export default function OjIndex() {
   const [error, setError] = useState("");
   const [category, setCategory] = useState("all");
   const [difficulty, setDifficulty] = useState("all");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setError("");
     apiGet<{ problems: OjProblemSummary[] }>("/api/oj/problems")
       .then((data) => { if (!cancelled) setProblems(data.problems); })
       .catch((err: Error) => { if (!cancelled) setError(err.message || "讀取題庫失敗。"); });
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadKey]);
 
   const filtered = useMemo(() => (problems ?? []).filter((p) =>
     (category === "all" || p.category === category) &&
@@ -87,7 +89,7 @@ export default function OjIndex() {
         </Select>
       </div>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
       {!problems && !error && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> 載入題庫中…
@@ -122,7 +124,9 @@ export default function OjIndex() {
           </Card>
         ))}
         {problems && filtered.length === 0 && (
-          <p className="text-sm text-muted-foreground">這個篩選條件下沒有題目。</p>
+          <EmptyState title="這個篩選條件下沒有題目" hint="換個分類或難度，或把篩選改回「全部」看完整題庫。"
+            action={<button type="button" onClick={() => { setCategory("all"); setDifficulty("all"); }}
+              className="mt-2 min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">清除篩選</button>} />
         )}
       </div>
     </div>

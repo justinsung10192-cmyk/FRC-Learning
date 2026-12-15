@@ -1326,7 +1326,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
             aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
             {cms.logoData
-              ? <img src={cms.logoData} alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-xl object-contain" />
+              ? <img src={cms.logoData} alt="" width={40} height={40} decoding="async" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
               : (
                 <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
                   <Bot className="h-6 w-6" />

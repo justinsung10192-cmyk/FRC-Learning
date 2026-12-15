@@ -38,6 +38,8 @@ import {
   type JudgeResultLike,
 } from "../../components/judge-help";
 import { clearDraft, loadDraft, saveDraft } from "../../lib/code-draft";
+import { SUBMIT_SHORTCUT_HINT, isSubmitShortcut } from "../../lib/submit-shortcut";
+import { LoadError } from "../../components/page-header";
 import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 
@@ -58,12 +60,15 @@ function CodeEditor({
   rows = 16,
   label,
   readOnly = false,
+  onSubmit,
 }: {
   value: string;
   onChange?: (v: string) => void;
   rows?: number;
   label: string;
   readOnly?: boolean;
+  /** Ctrl/Cmd+Enter 送出（與送出鈕等價，守衛在 onSubmit 內）。 */
+  onSubmit?: () => void;
 }) {
   return (
     <textarea
@@ -71,6 +76,11 @@ function CodeEditor({
       readOnly={readOnly}
       onChange={(e) => onChange?.(e.target.value)}
       onKeyDown={(e) => {
+        if (onSubmit && !readOnly && isSubmitShortcut(e)) {
+          e.preventDefault();
+          onSubmit();
+          return;
+        }
         if (e.key === "Tab" && !readOnly && onChange) {
           e.preventDefault();
           const el = e.currentTarget;
@@ -334,7 +344,7 @@ function JudgeProblemCard({
   useEffect(load, [load]);
 
   const submit = async () => {
-    if (judging) return;
+    if (judging || !problem) return;
     setJudging(true);
     setResult(null);
     setSubmitError("");
@@ -376,7 +386,7 @@ function JudgeProblemCard({
           </span>
         )}
       </div>
-      {loadError && <p className="mt-2 text-sm text-red-600">{loadError}</p>}
+      {loadError && <div className="mt-2"><LoadError message={loadError} onRetry={() => { setLoadError(""); load(); }} /></div>}
       {!problem && !loadError && (
         <p className="mt-2 text-sm text-muted-foreground">判題題目載入中…</p>
       )}
@@ -412,7 +422,7 @@ function JudgeProblemCard({
         判題程式（Java，class 名稱固定 Main，讀 stdin 印 stdout）
       </label>
       <div className="mt-1">
-        <CodeEditor value={code} onChange={onCodeChange} rows={12} label={`判題程式 ${problemId}`} />
+        <CodeEditor value={code} onChange={onCodeChange} onSubmit={() => void submit()} rows={12} label={`判題程式 ${problemId}`} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
@@ -422,7 +432,7 @@ function JudgeProblemCard({
         >
           {judging ? "判題中（約 5–15 秒）…" : "送出判題"}
         </button>
-        <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。</span>
+        <span className="text-xs text-muted-foreground">送出間隔至少 10 秒，每日上限 100 次。編輯會自動保存草稿。{SUBMIT_SHORTCUT_HINT}。</span>
         <button
           onClick={() => {
             if (window.confirm("還原範本會清掉這題目前的程式（草稿也會清除），確定嗎？")) {
@@ -1051,6 +1061,7 @@ function SimTaskSection({
         }}
         rows={22}
         label="子系統程式編輯器"
+        onSubmit={() => void run()}
       />
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -1083,7 +1094,7 @@ function SimTaskSection({
         >
           還原範本
         </button>
-        <span className="text-xs text-muted-foreground">編輯會自動保存草稿，重新整理不會消失。</span>
+        <span className="text-xs text-muted-foreground">編輯會自動保存草稿，重新整理不會消失。{SUBMIT_SHORTCUT_HINT}。</span>
         {!profileId && (
           <span className="text-xs text-amber-700">
             未登入可練習（瀏覽器備援），但驗收結果不會保存；請先建立帳號。

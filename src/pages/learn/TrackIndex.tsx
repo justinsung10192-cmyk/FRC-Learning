@@ -23,6 +23,7 @@ import {
 import { SIM_LABELS, isSimId } from "@/components/track-sims";
 import { TrackCertificateCard } from "@/components/certificate-card";
 import { pickContinueLesson, searchLessons } from "@/lib/teaching";
+import { LoadError } from "@/components/page-header";
 
 export default function TrackIndex({ track }: { track: TrackId }) {
   const lessons = useMemo(() => getTrackLessons(track), [track]);
@@ -32,10 +33,12 @@ export default function TrackIndex({ track }: { track: TrackId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError("");
     Promise.all([
       fetchMyTracksProgress(),
       fetchMySignoffs().catch(() => [] as SignoffSubmission[]),
@@ -54,7 +57,7 @@ export default function TrackIndex({ track }: { track: TrackId }) {
     return () => {
       cancelled = true;
     };
-  }, [track]);
+  }, [track, reloadKey]);
 
   const passedIds = passedLessonIds(progress, track);
   const byLesson = progressByLesson(progress, track);
@@ -97,7 +100,7 @@ export default function TrackIndex({ track }: { track: TrackId }) {
         </p>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
       {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
 
       <section className="space-y-3 rounded-2xl border p-4">

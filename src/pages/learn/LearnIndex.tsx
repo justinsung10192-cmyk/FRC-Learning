@@ -10,6 +10,7 @@ import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api
 import { WPILIB_LESSON_ORDER } from "../../lib/wpilib-export";
 import { useProfile } from "../../context/ProfileContext";
 import { CertificateCard, TrackCertificateCard } from "../../components/certificate-card";
+import { LoadError } from "../../components/page-header";
 import { getTrackLessons } from "../../lib/track-courses";
 import { pickContinueLesson, searchLessons } from "../../lib/teaching";
 import { isLessonLocked } from "../../lib/track-model";
@@ -32,6 +33,7 @@ export default function LearnIndex() {
   const [loading, setLoading] = useState(true);
   const [trackProgress, setTrackProgress] = useState<TrackProgressRow[]>([]);
   const [query, setQuery] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!profile) {
@@ -40,6 +42,7 @@ export default function LearnIndex() {
     }
     let cancelled = false;
     setLoading(true);
+    setLoadError("");
     fetchMyTracksProgress()
       .then((data) => {
         if (!cancelled) setTrackProgress(data.records);
@@ -62,7 +65,7 @@ export default function LearnIndex() {
     return () => {
       cancelled = true;
     };
-  }, [profile]);
+  }, [profile, reloadKey]);
 
   const isPassed = (lessonId: string) => Boolean(byLesson[lessonId]?.passed);
   const doneCount = LESSONS.filter((l) => isPassed(l.id)).length;
@@ -376,7 +379,7 @@ export default function LearnIndex() {
           </Link>
         </div>
       )}
-      {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {loadError && <LoadError message={loadError} onRetry={() => setReloadKey((k) => k + 1)} />}
       {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
 
       <section className="space-y-4 rounded-2xl border p-4">

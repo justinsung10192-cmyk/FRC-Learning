@@ -34,6 +34,7 @@ import {
   type GeometryCheckResult,
 } from "@/lib/stl-check";
 import { SignoffForm, SignoffStatusCard } from "./SignoffForm";
+import { LoadError } from "@/components/page-header";
 import { geometryNextSteps, quizGap } from "@/lib/track-model";
 
 export default function TrackLessonPage() {
@@ -416,7 +417,7 @@ export default function TrackLessonPage() {
           </p>
         </div>
         {loading && <p className="text-sm text-muted-foreground">進度載入中…</p>}
-        {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+        {loadError && <LoadError message={loadError} onRetry={() => { setLoadError(""); setLoading(true); reload().catch((err: Error) => setLoadError(err.message || "讀取進度失敗。")).finally(() => setLoading(false)); }} />}
         {recordNotice && <p className="text-sm font-medium text-green-700">{recordNotice}</p>}
         {recordError && <p className="text-sm text-red-600">{recordError}</p>}
       </div>
