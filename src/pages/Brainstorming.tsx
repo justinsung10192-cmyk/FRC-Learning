@@ -40,6 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { IDEA_STATUS_BADGE_CLASSES, IDEA_STATUS_LABELS } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import type {
   DiscussionComment,
   DiscussionThread,
@@ -388,7 +389,7 @@ export default function Brainstorming() {
             <label htmlFor="idea-sort" className="sr-only">提案排序</label>
             <select id="idea-sort" value={sort}
               onChange={(e) => setSort(e.target.value as typeof sort)}
-              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <option value="votes">票數最高</option>
               <option value="new">最新提出</option>
               <option value="comments">留言最多</option>
@@ -434,7 +435,7 @@ export default function Brainstorming() {
                       </div>
                       <h2 className="flex-1 font-bold leading-snug">{idea.title}</h2>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        {formatDate(idea.created_at)}
+                        <DateTime value={idea.created_at} />
                       </p>
 
                       <div className="mt-4 flex items-center gap-2">
@@ -546,7 +547,7 @@ export default function Brainstorming() {
                       )}
                     </button>
                     <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
-                      <span>{formatDate(thread.created_at)}</span>
+                      <span><DateTime value={thread.created_at} /></span>
                       <span className="inline-flex items-center gap-1">
                         <MessageSquare className="h-3.5 w-3.5" />
                         {threadCommentCounts[thread.id] ?? 0} 則留言
@@ -664,7 +665,7 @@ export default function Brainstorming() {
               )}
             </div>
             <DialogTitle>{viewing?.title}</DialogTitle>
-            <DialogDescription>{viewing ? formatDate(viewing.created_at) : ""}</DialogDescription>
+            <DialogDescription>{viewing ? <DateTime value={viewing.created_at} /> : ""}</DialogDescription>
           </DialogHeader>
 
           <div className="max-h-64 space-y-3 overflow-y-auto">
@@ -677,7 +678,7 @@ export default function Brainstorming() {
                 <div key={c.id} className="rounded-xl bg-muted p-3">
                   <p className="text-sm leading-relaxed">{c.content}</p>
                   <div className="mt-1 flex items-center justify-between gap-2">
-                    <p className="text-xs text-muted-foreground">{formatDate(c.created_at, true)}</p>
+                    <p className="text-xs text-muted-foreground"><DateTime value={c.created_at} withTime /></p>
                     {(isAdmin || c.profile_id === profile?.id) && viewing && (
                       <Button variant="ghost" size="sm"
                         className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
@@ -721,7 +722,7 @@ export default function Brainstorming() {
             </div>
             <DialogTitle>{viewingThread?.title}</DialogTitle>
             <DialogDescription>
-              {viewingThread ? formatDate(viewingThread.created_at) : ""}
+              {viewingThread ? <DateTime value={viewingThread.created_at} /> : ""}
             </DialogDescription>
           </DialogHeader>
 
@@ -744,7 +745,7 @@ export default function Brainstorming() {
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-semibold">{c.author_name ?? "成員"}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatDate(c.created_at, true)}
+                      <DateTime value={c.created_at} withTime />
                     </p>
                   </div>
                   <p className="mt-1 text-sm leading-relaxed">{c.content}</p>

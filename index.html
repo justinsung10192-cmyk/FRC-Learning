@@ -2,7 +2,8 @@
 <html lang="zh-Hant-TW">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover：讓畫面延伸到瀏海/Home 指示條區域，固定/黏性層以 env(safe-area-inset-*) 補償（見 globals.css 與各固定層）；保留使用者縮放 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#6696ff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1220" />
     <!-- API 在 workers.dev 子網域，先建連線省首屏資料等待 -->

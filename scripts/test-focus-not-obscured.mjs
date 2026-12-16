@@ -32,10 +32,10 @@ const css = read("src/globals.css");
 const count = (s, sub) => s.split(sub).length - 1;
 
 // --- 全域補償（globals.css） ---
-check("html scroll-padding-top 5rem 覆蓋 sticky header（min-h-16=64px）",
-  css.includes("scroll-padding-top: 5rem;"));
+check("html scroll-padding-top calc(5rem+safe-area) 覆蓋 sticky header（min-h-16=64px+上緣 inset）",
+  css.includes("scroll-padding-top: calc(5rem + env(safe-area-inset-top));"));
 const padBottom = [...css.matchAll(
-  /html:has\(\[([a-z-]+)\]\) \{ scroll-padding-bottom: ([\d.]+)rem; \}/g)]
+  /html:has\(\[([a-z-]+)\]\) \{ scroll-padding-bottom: calc\(([\d.]+)rem \+ env\(safe-area-inset-bottom\)\); \}/g)]
   .map((m) => [m[1], parseFloat(m[2])]);
 check("固定底欄 scroll-padding-bottom 補償規則齊全（離線/toast/官網CTA/CMS儲存列）",
   JSON.stringify(padBottom.map(([k]) => k)) === JSON.stringify(
@@ -46,7 +46,7 @@ check("補償值由小到大排列（多層同時存在取較大者）且皆 ≥
   padBottom.every(([, v], i) => v >= 5.5 && (i === 0 || v >= padBottom[i - 1][1])));
 check("CMS 工具列 scroll-padding-top 以量測變數補償、未量測保守 14rem",
   css.includes("html:has([data-cms-toolbar])")
-  && css.includes("scroll-padding-top: var(--cms-scroll-pad-top, 14rem);"));
+  && css.includes("scroll-padding-top: calc(var(--cms-scroll-pad-top, 14rem) + env(safe-area-inset-top));"));
 
 // --- 動態掃描：fixed 底欄必須有標記且有對應補償 ---
 const fixedBottom = [];
@@ -83,13 +83,18 @@ for (const [f, s] of all)
   for (const line of s.split("\n"))
     if (/\bsticky\b/.test(line) && line.includes("className"))
       stickyLines.push([f, line.trim()]);
-check("sticky 層恰 5 處（AppHeader/官網header/CMS工具列/區塊nav/預覽aside），新增須重新盤點",
-  stickyLines.length === 5, stickyLines.map(([f]) => f).join(" "));
-check("sticky top-0 恰 3 處且皆有補償（全域 5rem 或 CMS 量測變數）",
-  stickyLines.filter(([, l]) => l.includes("sticky top-0")).length === 3
+// 2026-12-17 重新盤點：12-16 遊戲獨立頁新增 GamePage sticky 工具列（第 6 處）。
+// 一般模式文件捲動、html scroll-padding-top 5rem 適用；全螢幕時 GamePage 根
+// 容器成為捲動容器，另以 scroll-pt calc(7rem+safe-area) 補償換行後工具列高度（約 113px）。
+check("sticky 層恰 6 處（AppHeader/官網header/CMS工具列/區塊nav/預覽aside/遊戲工具列），新增須重新盤點",
+  stickyLines.length === 6, stickyLines.map(([f]) => f).join(" "));
+check("sticky top-0 恰 4 處且皆有補償（全域 5rem、CMS 量測變數或遊戲容器 scroll-pt calc）",
+  stickyLines.filter(([, l]) => l.includes("sticky top-0")).length === 4
   && byPath["src/components/layout/AppHeader.tsx"].includes("sticky top-0 z-20")
   && byPath["src/pages/public/OfficialSite.tsx"].includes("sticky top-0 z-40")
-  && byPath["src/pages/admin/SiteContentAdmin.tsx"].includes("data-cms-toolbar"));
+  && byPath["src/pages/admin/SiteContentAdmin.tsx"].includes("data-cms-toolbar")
+  && byPath["src/pages/public/GamePage.tsx"].includes("sticky top-0 z-40")
+  && byPath["src/pages/public/GamePage.tsx"].includes("scroll-pt-[calc(7rem+env(safe-area-inset-top))] overflow-y-auto"));
 check("官網草稿預覽橫幅非 sticky（不再蓋住 sticky header 與其焦點）",
   !byPath["src/pages/public/OfficialSite.tsx"].includes("sticky top-0 z-50")
   && byPath["src/pages/public/OfficialSite.tsx"].includes("bg-amber-400 px-4 py-2"));
@@ -115,8 +120,8 @@ check("跳到主要內容目標可聚焦（main tabIndex=-1）且 skip link z �
   && official.includes("focus:z-[60]"));
 
 // --- 頁尾捲得出（最後焦點元素不被底欄永久蓋住） ---
-check("官網頁尾 pb-24（手機 CTA 存在時）/ CMS 頁面 pb-36（儲存列）",
-  official.includes('"pb-24 lg:pb-0"')
+check("官網頁尾 CTA 淨空 data 屬性（globals calc(6rem+safe-area)）/ CMS 頁面 pb-36（儲存列）",
+  official.includes("data-footer-cta-clearance")
   && byPath["src/pages/admin/SiteContentAdmin.tsx"].includes("pb-36"));
 check("CMS 預覽捲動容器 scroll-pt-20（內嵌官網 sticky header 不蓋焦點）",
   count(byPath["src/pages/admin/SiteContentAdmin.tsx"], "scroll-pt-20") === 2);

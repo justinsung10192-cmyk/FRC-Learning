@@ -68,10 +68,11 @@ const EMPTY_FORM = {
 
 function getDriveUrls(fileId: string | null | undefined) {
   if (!fileId) return null;
+  const id = encodeURIComponent(fileId);
   return {
-    download: `https://drive.google.com/uc?export=download&id=${fileId}`,
-    preview: `https://drive.google.com/file/d/${fileId}/preview`,
-    thumbnail: `https://drive.google.com/thumbnail?id=${fileId}&sz=w2000`,
+    download: `https://drive.google.com/uc?export=download&id=${id}`,
+    preview: `https://drive.google.com/file/d/${id}/preview`,
+    thumbnail: `https://drive.google.com/thumbnail?id=${id}&sz=w2000`,
   };
 }
 

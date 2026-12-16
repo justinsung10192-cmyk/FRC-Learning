@@ -22,6 +22,7 @@ import { signoffReadiness } from "@/lib/track-model";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 import { fieldErrorProps, signoffErrorFieldSuffix } from "@/lib/form-errors";
 import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 
 export function SignoffStatusCard({ submission }: { submission: SignoffSubmission }) {
   // 走共用 formatDate：後端時間若損壞顯示「—」而非英文 Invalid Date。
@@ -38,7 +39,7 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
         我的簽核狀態：{SIGNOFF_STATUS_LABEL[submission.status]}
         {submittedLabel !== "—" && (
           <span className="ml-2 text-xs font-normal text-muted-foreground">
-            提交於 {submittedLabel}
+            提交於 <DateTime value={submission.createdAt} withTime />
           </span>
         )}
       </p>
@@ -61,7 +62,7 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
       )}
       {reviewedLabel !== "—" && submission.status !== "pending" && (
         <p className="text-xs text-muted-foreground">
-          審核於 {reviewedLabel}
+          審核於 <DateTime value={submission.reviewedAt} withTime />
         </p>
       )}
       {submission.status === "pending" && (
@@ -237,7 +238,7 @@ export function SignoffForm({
           rows={4}
           maxLength={4000}
           placeholder="例如：完成支架加工，孔距量測 60.1 mm，附上成品照片。"
-          className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
+          className="mt-1 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
         />
       </label>
       <label className="block text-sm font-medium">
@@ -260,7 +261,7 @@ export function SignoffForm({
           value={link}
           onChange={(e) => setLink(e.target.value)}
           placeholder="https://…"
-          className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal"
+          className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
         />
       </label>
       <UploadProgressView

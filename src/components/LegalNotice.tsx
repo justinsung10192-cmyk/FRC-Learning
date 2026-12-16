@@ -11,6 +11,7 @@ import {
   LEGAL_VERSION,
   type LegalDocument,
 } from "@/lib/legal-documents";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 
 export function LegalDocumentBody({ doc }: { doc: LegalDocument }) {
   return (
@@ -33,6 +34,7 @@ export default function LegalNotice() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<LegalDocument["id"]>("terms");
   const agreeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef(false);
 
   useEffect(() => {
@@ -44,7 +46,41 @@ export default function LegalNotice() {
   }, [pathname]);
 
   useEffect(() => {
-    if (open) agreeRef.current?.focus();
+    if (!open) return;
+    const el = dialogRef.current;
+    // 焦點管理（aria-modal 自訂 dialog，比照 CMS 全螢幕預覽慣例）：
+    // 開啟時記下原焦點並移入同意鈕，Tab 圈閉在彈窗內（aria-modal
+    // 承諾背景不可操作，焦點跑到背景連結/按鈕會讓鍵盤與螢幕閱讀器
+    // 使用者在看不見的頁面上操作），關閉後回復原焦點；開啟期間鎖
+    // 背景捲動（手機底部彈窗滑動不帶動後方頁面）。
+    // 刻意不做 Esc 關閉：使用者指示按「我已閱讀並同意」才關閉，
+    // Esc 繞過等於沒同意就進入。
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    agreeRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !el) return;
+      const focusables = Array.from(el.querySelectorAll<HTMLElement>(
+        'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
+      )).filter((n) => n.getClientRects().length > 0);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !el.contains(active))) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && (active === last || !el.contains(active))) {
+        e.preventDefault(); first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+      if (previouslyFocused && document.contains(previouslyFocused)) previouslyFocused.focus();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -54,19 +90,20 @@ export default function LegalNotice() {
   const agree = () => setOpen(false);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+    <div ref={dialogRef} className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-6"
       role="dialog" aria-modal="true" aria-labelledby="legal-notice-title">
       <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:rounded-3xl">
-        <div className="border-b px-5 py-4 sm:px-7">
+        <div className="border-b py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:pl-[max(1.75rem,env(safe-area-inset-left))] sm:pr-[max(1.75rem,env(safe-area-inset-right))]">
           <h2 id="legal-notice-title" className="text-lg font-black sm:text-xl">
             📜 法律文件
           </h2>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
             進入網站前請閱讀使用條款、隱私權政策與免責聲明。版本 {LEGAL_VERSION}，{LEGAL_EFFECTIVE_DATE}生效；每次進入網站都會顯示，閱讀後按同意關閉。
           </p>
-          <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="法律文件">
-            {LEGAL_DOCUMENTS.map((d) => (
-              <button key={d.id} type="button" role="tab" aria-selected={tab === d.id}
+          <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="法律文件" onKeyDown={radioGroupKeyDown}>
+            {LEGAL_DOCUMENTS.map((d, dIdx) => (
+              <button key={d.id} type="button" role="radio" aria-checked={tab === d.id}
+                tabIndex={radioTabIndex(dIdx, LEGAL_DOCUMENTS.findIndex((x) => x.id === tab) >= 0 ? LEGAL_DOCUMENTS.findIndex((x) => x.id === tab) : null)}
                 onClick={() => setTab(d.id)}
                 className={`min-h-11 rounded-full px-4 text-sm font-bold transition-colors ${
                   tab === d.id
@@ -78,11 +115,11 @@ export default function LegalNotice() {
             ))}
           </div>
         </div>
-        <div className="overflow-y-auto px-5 py-4 sm:px-7" tabIndex={0}
+        <div className="overflow-y-auto py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:pl-[max(1.75rem,env(safe-area-inset-left))] sm:pr-[max(1.75rem,env(safe-area-inset-right))]" tabIndex={0}
           aria-label={`${doc.title}內容`}>
           <LegalDocumentBody doc={doc} />
         </div>
-        <div className="flex flex-wrap items-center gap-3 border-t px-5 py-4 sm:px-7">
+        <div className="flex flex-wrap items-center gap-3 border-t py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:pl-[max(1.75rem,env(safe-area-inset-left))] sm:pr-[max(1.75rem,env(safe-area-inset-right))]" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
           <Link to={`/legal#${doc.id}`} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-11 items-center text-sm font-bold text-primary underline-offset-4 hover:underline">
             在新分頁開啟完整文件

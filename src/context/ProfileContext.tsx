@@ -11,10 +11,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { apiGet, apiPost, getToken, setToken } from "@/lib/api";
+import { apiGet, apiPost, getToken, setToken, TOKEN_KEY } from "@/lib/api";
+import { normalizeFullWidthAscii } from "@/lib/input-normalize";
 import type { Profile } from "@/lib/types";
 
 const LS_KEY = "frc.profile";
@@ -27,6 +29,24 @@ function storeProfileCache(profile: Profile | null) {
     else localStorage.removeItem(LS_KEY);
   } catch {
     // 忽略：身分以 token 與後端驗證為準。
+  }
+}
+
+// 跨分頁登入同步（2026-12-17）：token/profile 存在 localStorage，api.ts
+// 每次請求即時讀 token，但本 context 的 profile 只在掛載時載入。另一分頁
+// 登出或換帳號登入（共用教室電腦常見）時，本分頁若不跟著更新，畫面仍
+// 顯示舊身分、API 卻已用新身分執行，繳交/進度會記在與畫面不同的人名下。
+// 以 storage 事件同步；快照比對避免兩分頁 refresh 互相觸發寫入迴圈。
+interface AuthSnapshot {
+  token: string | null;
+  profileRaw: string | null;
+}
+
+function readAuthSnapshot(): AuthSnapshot {
+  try {
+    return { token: getToken(), profileRaw: localStorage.getItem(LS_KEY) };
+  } catch {
+    return { token: getToken(), profileRaw: null };
   }
 }
 
@@ -70,20 +90,29 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(() => loadStored());
   const [loading, setLoading] = useState<boolean>(() => !!getToken());
   const [disabledReason, setDisabledReason] = useState<string | null>(null);
+  // 本分頁最後一次確認的 token/profile 快照：storage 事件與快照相同代表
+  // 是自己或另一分頁寫入的同一份資料，忽略以免 refresh 迴圈。
+  const authSnapshotRef = useRef<AuthSnapshot | null>(null);
+  if (authSnapshotRef.current === null) authSnapshotRef.current = readAuthSnapshot();
+  const rememberAuthSnapshot = useCallback(() => {
+    authSnapshotRef.current = readAuthSnapshot();
+  }, []);
 
   const applyAuth = useCallback((res: AuthResult) => {
     setToken(res.token);
     storeProfileCache(res.profile);
+    rememberAuthSnapshot();
     setProfile(res.profile);
     setDisabledReason(null);
     return res.profile;
-  }, []);
+  }, [rememberAuthSnapshot]);
 
   const clearAuth = useCallback(() => {
     setToken(null);
     storeProfileCache(null);
+    rememberAuthSnapshot();
     setProfile(null);
-  }, []);
+  }, [rememberAuthSnapshot]);
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
@@ -95,6 +124,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       const res = await apiGet<{ profile: Profile }>("/api/auth/me");
       setProfile(res.profile);
       storeProfileCache(res.profile);
+      rememberAuthSnapshot();
       setDisabledReason(null);
     } catch (err) {
       const status = (err as { status?: number }).status;
@@ -109,15 +139,50 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [clearAuth]);
+  }, [clearAuth, rememberAuthSnapshot]);
 
   useEffect(() => {
     if (!getToken()) storeProfileCache(null);
+    rememberAuthSnapshot();
     void refresh();
+  }, [refresh, rememberAuthSnapshot]);
+
+  // 跨分頁同步：storage 事件只在「其他」分頁觸發。token 消失（登出/清除）
+  // 立即清畫面身分；token 換了（換帳號登入）先套快取再向後端驗證；
+  // 只有 profile 快取變（另一分頁 refresh 後角色/姓名更新）只更新顯示、
+  // 不再打 API，避免兩分頁互相觸發。key === null 代表 localStorage.clear()。
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== TOKEN_KEY && event.key !== LS_KEY) return;
+      const prev = authSnapshotRef.current;
+      const next = readAuthSnapshot();
+      if (prev && prev.token === next.token && prev.profileRaw === next.profileRaw) return;
+      authSnapshotRef.current = next;
+      if (!next.token) {
+        setProfile(null);
+        setDisabledReason(null);
+        setLoading(false);
+        return;
+      }
+      setDisabledReason(null);
+      const cached = loadStored();
+      if (cached) {
+        setProfile(cached);
+      } else {
+        // token 已寫入但 profile 快取尚未跟上：先進入確認中狀態，
+        // 避免路由守衛在快取抵達前把人導去登入頁。
+        setLoading(true);
+        void refresh();
+        return;
+      }
+      if (!prev || prev.token !== next.token) void refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await apiPost<AuthResult>("/api/auth/login", { email: email.trim(), password });
+    const res = await apiPost<AuthResult>("/api/auth/login", { email: normalizeFullWidthAscii(email).trim(), password });
     const p = applyAuth(res);
     await refresh();
     return loadStored() ?? p;
@@ -125,7 +190,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(async (email: string, name: string, password: string, teamKey?: string) => {
     const res = await apiPost<AuthResult>("/api/auth/register", {
-      email: email.trim(), name: name.trim(), password, teamKey: teamKey?.trim() || undefined,
+      email: normalizeFullWidthAscii(email).trim(), name: name.trim(), password, teamKey: teamKey ? normalizeFullWidthAscii(teamKey).trim() || undefined : undefined,
     });
     const p = applyAuth(res);
     await refresh();
@@ -134,7 +199,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const upgrade = useCallback(async (email: string, code: string, password: string, name?: string) => {
     const res = await apiPost<AuthResult>("/api/auth/upgrade", {
-      email: email.trim(), code: code.trim(), password, ...(name?.trim() ? { name: name.trim() } : {}),
+      email: normalizeFullWidthAscii(email).trim(), code: normalizeFullWidthAscii(code).trim(), password, ...(name?.trim() ? { name: name.trim() } : {}),
     });
     const p = applyAuth(res);
     await refresh();
@@ -143,7 +208,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const resetPassword = useCallback(async (email: string, code: string, password: string) => {
     const res = await apiPost<AuthResult>("/api/auth/reset-password", {
-      email: email.trim(), code: code.trim(), password,
+      email: normalizeFullWidthAscii(email).trim(), code: normalizeFullWidthAscii(code).trim(), password,
     });
     const p = applyAuth(res);
     await refresh();
@@ -152,13 +217,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const requestCode = useCallback(async (email: string, purpose: CodePurpose) => {
     return apiPost<{ emailConfigured: boolean; sent?: boolean }>("/api/auth/request-code", {
-      email: email.trim(), purpose,
+      email: normalizeFullWidthAscii(email).trim(), purpose,
     });
   }, []);
 
   const bootstrapCode = useCallback(async (email: string, adminCode: string) => {
     const res = await apiPost<{ code: string }>("/api/auth/bootstrap-code", {
-      email: email.trim(), adminCode,
+      email: normalizeFullWidthAscii(email).trim(), adminCode,
     });
     return res.code;
   }, []);

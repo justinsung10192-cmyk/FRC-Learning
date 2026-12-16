@@ -28,6 +28,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { formatDate, formatDuration } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import type { AttendanceLog, Profile } from "@/lib/types";
 
 export default function Attendance() {
@@ -204,7 +205,7 @@ export default function Attendance() {
                 <>
                   <p className="font-bold">已簽到</p>
                   <p className="text-sm text-muted-foreground">
-                    開始於 {formatDate(activeLog.check_in_at, true)}
+                    開始於 <DateTime value={activeLog.check_in_at} withTime />
                   </p>
                 </>
               ) : (
@@ -283,9 +284,9 @@ export default function Attendance() {
                     )}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {formatDate(log.check_in_at, true)}
+                    <DateTime value={log.check_in_at} withTime />
                     {log.check_out_at
-                      ? ` · 簽退 ${formatDate(log.check_out_at, true)}`
+                      ? <> · 簽退 <DateTime value={log.check_out_at} withTime /></>
                       : " · 進行中"}
                     {log.duration_minutes != null &&
                       ` · ${formatDuration(log.duration_minutes)}`}

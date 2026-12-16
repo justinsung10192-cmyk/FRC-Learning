@@ -127,8 +127,8 @@ export function BreakerWireSim(props: SimProps) {
     else { setFeedback(`尚未正確：${!safe ? "breaker 必須至少涵蓋負載且不能大於導線額定；" : ""}${!calc ? "壓降用 V=I×R×來回長度計算。" : ""}`); props.onAttempt?.({ breaker, wireRating }); }
   };
   return <SimShell title="斷路器、線徑與壓降" goal="負載 35A、導線每公尺 0.004Ω、來回 3m；選安全保護並算壓降。" passed={passed}>
-    <label className="block text-sm">Breaker：{breaker}A<input className={simRangeClass} type="range" min="10" max="60" step="10" value={breaker} onChange={(e) => setBreaker(Number(e.target.value))} /></label>
-    <label className="block text-sm">導線額定：{wireRating}A<input className={simRangeClass} type="range" min="20" max="60" step="10" value={wireRating} onChange={(e) => setWireRating(Number(e.target.value))} /></label>
+    <label className="block text-sm">Breaker：{breaker}A<input className={simRangeClass} type="range" min="10" max="60" step="10" value={breaker} aria-valuetext={`${breaker} A`} onChange={(e) => setBreaker(Number(e.target.value))} /></label>
+    <label className="block text-sm">導線額定：{wireRating}A<input className={simRangeClass} type="range" min="20" max="60" step="10" value={wireRating} aria-valuetext={`${wireRating} A`} onChange={(e) => setWireRating(Number(e.target.value))} /></label>
     <label className="block text-sm">壓降（V）<input className={simInputClass} inputMode="decimal" value={drop} onChange={(e) => setDrop(e.target.value)} /></label>
     <button type="button" className={simButtonClass} onClick={submit}>送出判定</button><SimFeedback kind={passed ? "ok" : "warn"} text={feedback} />
   </SimShell>;
@@ -186,7 +186,7 @@ export function PneumaticPressureSim(props: SimProps) {
   };
   return <SimShell title="氣壓安全設定" goal="把儲壓、工作壓與洩壓閥調到 FRC 教學安全界線，維修前完成洩壓。" passed={passed}>
     {[["儲壓 psi", storage, setStorage], ["工作壓 psi", working, setWorking], ["洩壓閥 psi", relief, setRelief]].map(([label, value, setter]) => (
-      <label key={String(label)} className="block text-sm">{String(label)}：{String(value)}<input className={simRangeClass} type="range" min="0" max="150" step="5" value={Number(value)} onChange={(e) => (setter as (n: number) => void)(Number(e.target.value))} /></label>
+      <label key={String(label)} className="block text-sm">{String(label)}：{String(value)}<input className={simRangeClass} type="range" min="0" max="150" step="5" value={Number(value)} aria-valuetext={`${String(value)} psi`} onChange={(e) => (setter as (n: number) => void)(Number(e.target.value))} /></label>
     ))}
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={vented} onChange={(e) => setVented(e.target.checked)} className="h-5 w-5" />已開 vent 並確認壓力表歸零，才開始維修</label>
     <button type="button" className={simButtonClass} onClick={submit}>送出判定</button><SimFeedback kind={passed ? "ok" : "warn"} text={feedback} />
@@ -204,8 +204,8 @@ export function CylinderForceSim(props: SimProps) {
     else { setFeedback(`尚未正確：${!calc ? "用 F=P×π×(bore/2)² 計算；" : ""}${!enough ? "目前推力未達 80 lbf 的 1.5 倍，需加大缸徑或在合法範圍調整壓力。" : ""}`); props.onAttempt?.({ bore, pressure }); }
   };
   return <SimShell title="氣缸推力選型" goal="負載 80 lbf、安全係數 1.5；選缸徑/工作壓並算理論推力。" passed={passed}>
-    <label className="block text-sm">缸徑：{bore} inch<input className={simRangeClass} type="range" min="0.75" max="2.5" step="0.25" value={bore} onChange={(e) => setBore(Number(e.target.value))} /></label>
-    <label className="block text-sm">工作壓：{pressure} psi<input className={simRangeClass} type="range" min="20" max="60" step="5" value={pressure} onChange={(e) => setPressure(Number(e.target.value))} /></label>
+    <label className="block text-sm">缸徑：{bore} inch<input className={simRangeClass} type="range" min="0.75" max="2.5" step="0.25" value={bore} aria-valuetext={`${bore} inch`} onChange={(e) => setBore(Number(e.target.value))} /></label>
+    <label className="block text-sm">工作壓：{pressure} psi<input className={simRangeClass} type="range" min="20" max="60" step="5" value={pressure} aria-valuetext={`${pressure} psi`} onChange={(e) => setPressure(Number(e.target.value))} /></label>
     <label className="block text-sm">理論推力（lbf）<input className={simInputClass} inputMode="decimal" value={force} onChange={(e) => setForce(e.target.value)} /></label>
     <button type="button" className={simButtonClass} onClick={submit}>送出判定</button><SimFeedback kind={passed ? "ok" : "warn"} text={feedback} />
   </SimShell>;
@@ -286,7 +286,7 @@ export function PicklistSim(props: SimProps) {
     else { setFeedback("再想：我方已能得分但 endgame 弱，候選的可靠性與互補性權重很高。"); props.onAttempt?.({ choice }); }
   };
   return <SimShell title="Pick List 互補選擇" goal="我方得分強、endgame 弱；依得分/可靠性/互補/防守選最佳夥伴。" passed={passed}>
-    <div className="overflow-x-auto"><table className="w-full text-sm"><caption className="sr-only">候選隊伍得分、可靠性、互補性與防守比較</caption><thead><tr><th scope="col" className="border p-2">隊伍</th><th scope="col" className="border p-2">得分</th><th scope="col" className="border p-2">可靠</th><th scope="col" className="border p-2">互補</th><th scope="col" className="border p-2">防守</th><th scope="col" className="border p-2">選</th></tr></thead>
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="候選隊伍比較表（可左右捲動）"><table className="w-full text-sm"><caption className="sr-only">候選隊伍得分、可靠性、互補性與防守比較</caption><thead><tr><th scope="col" className="border p-2">隊伍</th><th scope="col" className="border p-2">得分</th><th scope="col" className="border p-2">可靠</th><th scope="col" className="border p-2">互補</th><th scope="col" className="border p-2">防守</th><th scope="col" className="border p-2">選</th></tr></thead>
       <tbody>{candidates.map((c) => <tr key={c.id}><th scope="row" className="border p-2 text-left font-normal">{c.id}</th><td className="border p-2">{c.scoring}</td><td className="border p-2">{c.reliability}</td><td className="border p-2">{c.complement}</td><td className="border p-2">{c.defense}</td><td className="border p-2"><input aria-label={`選 ${c.id}`} type="radio" name="pick" checked={choice === c.id} onChange={() => setChoice(c.id)} className="h-5 w-5" /></td></tr>)}</tbody></table></div>
     <button type="button" className={simButtonClass} onClick={submit}>送出判定</button><SimFeedback kind={passed ? "ok" : "warn"} text={feedback} />
   </SimShell>;

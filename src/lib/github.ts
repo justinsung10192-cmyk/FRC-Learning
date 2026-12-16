@@ -82,14 +82,16 @@ export function isTextFile(path: string): boolean {
 export function githubFileUrl(repo: string, branch: string, path: string): string | null {
   const parsed = parseRepo(repo);
   if (!parsed) return null;
-  return `https://github.com/${parsed.owner}/${parsed.repo}/blob/${branch}/${path}`;
+  // 分支名可含 #（git 允許）等字元、路徑可含空白/中文：逐段編碼，
+  // 保留分支與路徑的斜線，否則 # 後段會被當 fragment 截斷。
+  return `https://github.com/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/blob/${encodedPath(branch)}/${encodedPath(path)}`;
 }
 
 export async function listBranches(repo: string): Promise<string[]> {
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
   const res = await githubFetch(
-    `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/branches?per_page=100`,
+    `${GITHUB_API}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/branches?per_page=100`,
   );
   if (!res.ok) throw new Error(`取得分支失敗（HTTP ${res.status}），請確認儲存庫存在且為公開，或稍後再試。`);
   const data = (await res.json()) as { name: string }[];
@@ -100,7 +102,7 @@ export async function listRepoFiles(repo: string, branch: string): Promise<RepoF
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
   const res = await githubFetch(
-    `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/git/trees/${encodeURIComponent(
+    `${GITHUB_API}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/git/trees/${encodeURIComponent(
       branch,
     )}?recursive=1`,
   );
@@ -114,7 +116,7 @@ export async function listRepoFiles(repo: string, branch: string): Promise<RepoF
     .map((node) => ({ path: node.path, type: "blob" as const, size: node.size }));
 }
 
-function encodedPath(path: string): string {
+export function encodedPath(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
 }
 
@@ -122,7 +124,7 @@ export async function fetchFileText(repo: string, branch: string, path: string):
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
   const res = await githubFetch(
-    `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath(
+    `${GITHUB_API}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/contents/${encodedPath(
       path,
     )}?ref=${encodeURIComponent(branch)}`,
   );
@@ -141,7 +143,7 @@ export async function fetchFileBlobUrl(
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
   const res = await githubFetch(
-    `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath(
+    `${GITHUB_API}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/contents/${encodedPath(
       path,
     )}?ref=${encodeURIComponent(branch)}`,
     { headers: { Accept: "application/vnd.github.raw" } },

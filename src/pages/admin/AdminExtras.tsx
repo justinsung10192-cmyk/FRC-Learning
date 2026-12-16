@@ -41,7 +41,7 @@ export function BadgesAdmin() {
       {error && <LoadError message={error} onRetry={() => { setError(""); setReloadKey((k) => k + 1); }} />}
       {!data && !error && <Skeleton className="h-64 w-full rounded-2xl" aria-label="徽章總覽載入中" />}
       {data && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="全班徽章總覽表（可左右捲動）">
           <table className="w-full min-w-[960px] border-collapse text-sm">
             <caption className="sr-only">全班徽章總覽，依綜合分排序</caption>
             <thead>
@@ -187,19 +187,19 @@ export function SeasonCalendarAdmin() {
               <input id={`season-event-${idx}-title-zh`} aria-required="true" value={e.titleZh} onChange={(ev) => update(idx, { titleZh: ev.target.value })}
                 {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-title-zh`, firstInvalid?.fieldIds ?? [])}
                 placeholder="例如：2027 New Taipei City Regional"
-                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
             </label>
             <label className="text-sm font-medium">
               標題（英文）
               <input value={e.titleEn} onChange={(ev) => update(idx, { titleEn: ev.target.value })}
                 placeholder="e.g. 2027 New Taipei City Regional"
-                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
             </label>
             <label className="text-sm font-medium">
               類型
               <select value={e.kind}
                 onChange={(ev) => update(idx, { kind: ev.target.value as SeasonEventKind })}
-                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal">
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal">
                 {KIND_OPTIONS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
               </select>
             </label>
@@ -208,26 +208,26 @@ export function SeasonCalendarAdmin() {
                 開始日（必填）
                 <input id={`season-event-${idx}-date`} aria-required="true" type="date" value={e.date} onChange={(ev) => update(idx, { date: ev.target.value })}
                   {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-date`, firstInvalid?.fieldIds ?? [])}
-                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
               </label>
               <label className="text-sm font-medium">
                 結束日（選填）
                 <input id={`season-event-${idx}-end-date`} type="date" value={e.endDate || ""}
                   {...multiFieldErrorProps(validationError, "season-calendar-validation-error", `season-event-${idx}-end-date`, firstInvalid?.fieldIds ?? [])}
                   onChange={(ev) => update(idx, { endDate: ev.target.value || null })}
-                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
               </label>
             </div>
             <label className="text-sm font-medium">
               備註（中文）
               <input value={e.noteZh} onChange={(ev) => update(idx, { noteZh: ev.target.value })}
                 placeholder="例如：新北市 · 隊伍參賽"
-                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
             </label>
             <label className="text-sm font-medium">
               備註（英文）
               <input value={e.noteEn} onChange={(ev) => update(idx, { noteEn: ev.target.value })}
-                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+                className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
             </label>
           </div>
           <button type="button" onClick={() => setEvents((prev) => prev.filter((_, i) => i !== idx))}
@@ -257,7 +257,7 @@ import {
   EXPORT_DATASETS, downloadCsvExport, downloadJsonExport, fetchAuditLogs,
   type AuditLogEntry,
 } from "@/lib/team-ops-api";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   "account.delete": "刪除帳號",
@@ -341,7 +341,7 @@ export function AuditLogAdmin() {
         <select
           value={action}
           onChange={(e) => { actionRef.current = e.target.value; setAction(e.target.value); void load(e.target.value); }}
-          className="min-h-11 rounded-lg border px-3 py-2 text-sm"
+          className="min-h-11 rounded-lg border px-3 py-2 text-base md:text-sm"
           aria-label="依操作類型篩選"
         >
           <option value="">全部操作</option>
@@ -370,7 +370,7 @@ export function AuditLogAdmin() {
         />
       )}
       {filteredLogs.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="操作審計紀錄表（可左右捲動）">
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <caption className="sr-only">操作審計紀錄</caption>
             <thead>
@@ -385,7 +385,7 @@ export function AuditLogAdmin() {
             <tbody>
               {filteredLogs.slice(0, visible).map((log) => (
                 <tr key={log.id}>
-                  <td className="whitespace-nowrap border px-2 py-1">{formatDate(log.createdAt, true)}</td>
+                  <td className="whitespace-nowrap border px-2 py-1"><DateTime value={log.createdAt} withTime /></td>
                   <td className="border px-2 py-1">{log.actorName || "（系統）"}</td>
                   <td className="border px-2 py-1">
                     {AUDIT_ACTION_LABELS[log.action] || log.action}
@@ -467,7 +467,7 @@ export function DataExportAdmin() {
         </button>
         <select
           value={dataset} onChange={(e) => setDataset(e.target.value)}
-          className="min-h-11 rounded-lg border px-3 py-2 text-sm" aria-label="CSV 資料集"
+          className="min-h-11 rounded-lg border px-3 py-2 text-base md:text-sm" aria-label="CSV 資料集"
         >
           {EXPORT_DATASETS.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>

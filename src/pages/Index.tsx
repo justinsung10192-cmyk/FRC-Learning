@@ -24,7 +24,7 @@ import { useProfile } from "@/context/ProfileContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, asArray } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import type { Meeting } from "@/lib/types";
 
 const QUICK_LINKS = [
@@ -206,7 +206,7 @@ export default function Index() {
                     <div className="min-w-0">
                       <p className="break-words text-sm font-semibold">{m.title}</p>
                       <p className="text-xs text-muted-foreground">
-                        {formatDate(m.meeting_date, true)}
+                        <DateTime value={m.meeting_date} withTime />
                       </p>
                     </div>
                   </Link>

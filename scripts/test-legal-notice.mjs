@@ -31,7 +31,7 @@ const notice = read("src/components/LegalNotice.tsx");
 check("每次進入都彈、不記住同意跳過", !notice.includes("localStorage") && notice.includes("每次進入都彈"));
 check("同次瀏覽切頁不重複彈", notice.includes("shownRef"));
 check("法律頁本身不彈", notice.includes('pathname === "/legal"'));
-check("彈窗有同意按鈕與分頁", notice.includes("我已閱讀並同意") && notice.includes('role="tablist"'));
+check("彈窗有同意按鈕與文件切換（radiogroup 單選群）", notice.includes("我已閱讀並同意") && notice.includes('role="radiogroup" aria-label="法律文件"'));
 
 const app = read("src/App.tsx");
 check("App 全站掛彈窗（官網+遊戲+登入區）", app.includes("<LegalNotice />"));

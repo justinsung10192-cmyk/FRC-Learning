@@ -121,7 +121,7 @@ export default function PublicProfileEditor({
       <div className="grid gap-1.5">
         <Label htmlFor={`${uid}-bio`}>自我介紹（最多 500 字）</Label>
         <textarea id={`${uid}-bio`} value={form.bio} maxLength={500} rows={4} onChange={(e) => set({ bio: e.target.value })}
-          className="w-full rounded-xl border bg-background px-3 py-2 text-sm" placeholder="介紹一下自己在隊伍裡做什麼" />
+          className="w-full rounded-xl border bg-background px-3 py-2 text-base md:text-sm" placeholder="介紹一下自己在隊伍裡做什麼" />
       </div>
 
       <div className="grid gap-2">
@@ -131,7 +131,7 @@ export default function PublicProfileEditor({
           <div key={i} className="flex gap-2">
             <select value={s.platform} aria-label={`第 ${i + 1} 個社群平台`}
               onChange={(e) => set({ socials: form.socials.map((x, j) => j === i ? { ...x, platform: e.target.value } : x) })}
-              className="min-h-11 rounded-xl border bg-background px-2 py-2 text-sm">
+              className="min-h-11 rounded-xl border bg-background px-2 py-2 text-base md:text-sm">
               {SOCIAL_PLATFORMS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
             </select>
             <Input type="url" autoComplete="off" value={s.url} placeholder="https://…" className="flex-1" aria-label={`第 ${i + 1} 個社群連結網址`}

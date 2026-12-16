@@ -106,8 +106,9 @@
 
   html {
     scroll-behavior: smooth;
-    /* 錨點跳轉時避開 sticky header（官網導覽列高約 64px） */
-    scroll-padding-top: 5rem;
+    /* 錨點跳轉時避開 sticky header（官網導覽列高約 64px；
+       viewport-fit=cover 後 header 另含 safe-area 上緣，須一併計入） */
+    scroll-padding-top: calc(5rem + env(safe-area-inset-top));
   }
 
   /* 焦點不被遮擋（WCAG 2.4.11，2026-12-16 盤點）：鍵盤 Tab/錨點/
@@ -119,12 +120,41 @@
      遮擋高度取最高一層）。CMS 工具列高度隨換行變動，由
      SiteContentAdmin 量測寫入 --cms-scroll-pad-top，未量測前用
      14rem 保守值。 */
-  html:has([data-offline-banner]) { scroll-padding-bottom: 5.5rem; }
-  html:has([data-sonner-toast]) { scroll-padding-bottom: 7rem; }
-  html:has([data-official-mobile-cta]) { scroll-padding-bottom: 7rem; }
-  html:has([data-cms-bottom-bar]) { scroll-padding-bottom: 8.5rem; }
+  html:has([data-offline-banner]) { scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  html:has([data-sonner-toast]) { scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+  html:has([data-official-mobile-cta]) { scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+  html:has([data-cms-bottom-bar]) { scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom)); }
   html:has([data-cms-toolbar]) {
-    scroll-padding-top: var(--cms-scroll-pad-top, 14rem);
+    scroll-padding-top: calc(var(--cms-scroll-pad-top, 14rem) + env(safe-area-inset-top));
+  }
+
+  /* viewport-fit=cover 安全區（2026-12-17 盤點）：官網 main/footer 為
+     全寬區塊，橫向瀏海在左右兩側、Home 指示條在底部，內容容器
+     px-4/sm:px-6（16/24px）小於瀏海 inset（約 47px）會被遮。
+     在 main/footer 層級加 inset padding，區塊背景仍由 body 底色
+     填滿安全區；無瀏海裝置 env() 為 0，版面不變。固定/黏性層
+     （header、底欄、彈窗）各自在元件內補償，不在此處理。 */
+  .official-cms main, .official-cms footer {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  .official-cms footer {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* 錨點 scroll-mt-20（5rem）須再加 header 的 safe-area 上緣，
+     否則 standalone/瀏海裝置錨點標題會停在 header 底下 */
+  .official-cms [id] {
+    scroll-margin-top: calc(5rem + env(safe-area-inset-top));
+  }
+  /* 手機 CTA 淨空（原 pb-24 lg:pb-0）：specificity 高於上方 footer
+     規則，淨空與安全區相加而非互相覆蓋 */
+  .official-cms footer[data-footer-cta-clearance] {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 1024px) {
+    .official-cms footer[data-footer-cta-clearance] {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
   }
 
   body {

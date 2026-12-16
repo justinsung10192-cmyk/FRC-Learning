@@ -486,11 +486,11 @@ function JudgeProblemCard({
             {problem.samples.map((s, i) => (
               <div key={i}>
                 <p className="text-sm font-medium">範例輸入 {i + 1}</p>
-                <pre className="overflow-x-auto rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+                <pre tabIndex={0} role="group" aria-label={`範例輸入 ${i + 1}（可左右捲動）`} className="overflow-x-auto rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
                   {s.input}
                 </pre>
                 <p className="mt-1 text-sm font-medium">範例輸出 {i + 1}</p>
-                <pre className="overflow-x-auto rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+                <pre tabIndex={0} role="group" aria-label={`範例輸出 ${i + 1}（可左右捲動）`} className="overflow-x-auto rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
                   {s.output}
                 </pre>
               </div>
@@ -1210,6 +1210,7 @@ function SimTaskSection({
               setReplayIndex(Number(e.target.value));
             }}
             aria-label="軌跡重播進度"
+            aria-valuetext={`第 ${replayIndex + 1} 幀，共 ${trajectory.length} 幀`}
             className="h-11 min-w-40 flex-1 accent-blue-600"
           />
           <span className="text-xs text-muted-foreground">
@@ -1349,7 +1350,7 @@ function SimTaskSection({
             {result.compileError && (
               <div className="mt-2">
                 <p className="font-medium text-red-700">編譯錯誤</p>
-                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+                <pre tabIndex={0} role="group" aria-label="編譯錯誤訊息（可捲動）" className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
                   {result.compileError}
                 </pre>
               </div>
@@ -1369,7 +1370,7 @@ function SimTaskSection({
             {result.log && result.log.length > 0 && (
               <div className="mt-2">
                 <p className="font-medium">程式輸出（log）</p>
-                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+                <pre tabIndex={0} role="group" aria-label="程式輸出 log（可捲動）" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
                   {result.log.join("\n")}
                 </pre>
               </div>
@@ -1731,7 +1732,7 @@ export default function LessonPage() {
                   </ul>
                 ))}
               {d.headers && d.rows && (
-                <div className="mt-2 overflow-x-auto">
+                <div className="mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label={`${d.title}資料表（可左右捲動）`}>
                   <table className="w-full border-collapse text-sm">
                     <caption className="sr-only">{d.title}資料表</caption>
                     <thead>

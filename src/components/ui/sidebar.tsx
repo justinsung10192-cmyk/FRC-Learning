@@ -239,7 +239,7 @@ const Sidebar = React.forwardRef<
             <SheetDescription className="sr-only">
               網站主要導覽選單
             </SheetDescription>
-            <div className="flex h-full w-full flex-col">{children}</div>
+            <div className="flex h-full w-full flex-col" style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "env(safe-area-inset-left)" }}>{children}</div>
           </SheetContent>
         </Sheet>
       );

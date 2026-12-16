@@ -121,13 +121,16 @@ export function SearchField({
         id={id}
         type="search"
         autoComplete="off"
+        enterKeyHint="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) onChange("");
+          // 即時篩選已完成搜尋，Enter 只收鍵盤露出結果（並擋表單誤送出）
+          if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
         }}
         placeholder={placeholder}
-        className="min-h-11 w-full rounded-xl border bg-background py-2 pl-9 pr-12 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="min-h-11 w-full rounded-xl border bg-background py-2 pl-9 pr-12 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       {value && (
         <button
@@ -175,9 +178,23 @@ export function ShowMore({
   );
 }
 
-/** 關鍵字比對：任一欄位包含查詢（不分大小寫）。 */
+/**
+ * 搜尋文字正規化：NFKC 把全形英數/全形空白轉半形（中文輸入法常打出
+ * 「ＷＰＩＬｉｂ」「７５２６」），再轉小寫、壓縮連續空白。
+ * 與課程搜尋（teaching.ts normalizeSearch）行為一致，避免各頁搜尋體驗不同。
+ */
+export function normalizeSearchText(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 關鍵字比對：查詢以空白拆成多個關鍵字，每個關鍵字都要在任一欄位出現
+ * （AND，可跨欄位，如「王小明 gmail」同時比對姓名與信箱）。
+ * 空查詢一律通過；單一關鍵字行為與舊版子字串比對相同（僅多全形等價）。
+ */
 export function matchesQuery(query: string, fields: Array<string | null | undefined>): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return fields.some((f) => (f ?? "").toLowerCase().includes(q));
+  const tokens = normalizeSearchText(query).split(" ").filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystacks = fields.map((f) => normalizeSearchText(f ?? ""));
+  return tokens.every((token) => haystacks.some((h) => h.includes(token)));
 }

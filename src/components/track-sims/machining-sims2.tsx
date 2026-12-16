@@ -112,6 +112,7 @@ function SliderRow({
         onChange={(e) => onChange(Number(e.target.value))}
         className={simRangeClass}
         aria-label={label}
+        aria-valuetext={`${format ? format(value) : value} ${unit}`}
       />
     </label>
   );

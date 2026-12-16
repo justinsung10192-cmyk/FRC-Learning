@@ -145,7 +145,7 @@ export function CaliperSim({ onPass, onAttempt }: SimProps) {
       goal="把物件夾緊（誤差 ±0.1 mm 內），再正確讀出尺寸（±0.05 mm 內）。"
       passed={passed}
     >
-      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100" tabIndex={0} role="group" aria-label="游標卡尺示意圖（可左右捲動）">
         <svg
           ref={svgRef}
           viewBox="0 0 560 220"
@@ -188,7 +188,8 @@ export function CaliperSim({ onPass, onAttempt }: SimProps) {
               value={jawMm}
               onChange={(e) => setJawMm(Number(e.target.value))}
               className={simRangeClass}
-              aria-label="活動卡爪位置"
+              aria-label="活動卡爪位置（數值刻意不顯示，請讀游標尺）"
+              aria-valuetext="位置調整中，數值不顯示，請讀游標尺刻度"
             />
           </label>
           <div className="flex flex-wrap gap-2">
@@ -327,7 +328,7 @@ export function MicrometerSim({ onPass, onAttempt }: SimProps) {
       goal="正確讀出千分尺尺寸（±0.01 mm 內）。解析度 0.01 mm，比卡尺更精密。"
       passed={passed}
     >
-      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100" tabIndex={0} role="group" aria-label="千分尺刻度示意圖（可左右捲動）">
         <svg viewBox="0 0 560 190" className="w-full min-w-[340px] select-none" role="img" aria-label="千分尺套管與套筒刻度示意圖">
           {/* 套管 */}
           <rect x={40} y={62} width={330} height={76} rx={8} fill="#cbd5e1" stroke="#64748b" />

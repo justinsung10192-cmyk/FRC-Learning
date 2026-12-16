@@ -123,11 +123,35 @@ check("官網橫向捲動 nav 有 px-1 py-1 容納 outline（offset2+2px）",
 check("官網季節列橫向捲動容器有 pt-1（頂部 outline 不被裁）",
   official.includes("-mt-1 overflow-x-auto pb-2 pt-1"));
 
-// --- 自訂互動元件皆為原生 button（無 div onClick 無焦點樣式） ---
+// --- 自訂互動元件皆為原生 button（div/span onClick 僅兩處受控例外） ---
+// 2026-12-17 重新盤點：舊正規式 [^>]* 會被箭頭函式 => 的 > 截斷而漏抓
+// （onClick 前有其他 handler 時），改 (?:[^>]|=>)*? 後實際有兩處：
+// (1) robot-game Scratch 分支容器（點選插入點＋拖放區，內含積木按鈕無法
+// 改原生 button 亦不宜 role="button" 巢狀互動），已補 tabIndex/Enter/空白
+// 鍵盤選取＋focus-visible 環＋aria-label；(2) Whiteboards 便條拖曳把手
+// span（role="button"＋tabIndex＋鍵盤移動，既有完整實作）。
+// 此處鎖定恰兩處且鍵盤防護齊全，新增 div/span onClick 會失敗。
 let divClick = 0;
-for (const [, s] of all)
-  divClick += (s.match(/<(div|span|li|tr|td)[^>]*onClick/g) || []).length;
-check("無 div/span/li onClick 自訂互動元件（皆原生 button/a）", divClick === 0);
+const divClickFiles = [];
+for (const [f, s] of all) {
+  const n = (s.match(/<(div|span|li|tr|td)\b(?:[^>]|=>)*?onClick/g) || []).length;
+  divClick += n;
+  if (n) divClickFiles.push(f);
+}
+const robotGame = byPath["src/components/robot-game.tsx"];
+const whiteboards = byPath["src/pages/Whiteboards.tsx"];
+check("div/span/li onClick 恰兩處受控例外（Scratch 分支容器＋便條把手，皆具鍵盤操作與焦點環）",
+  divClick === 2
+  && divClickFiles.join() === "src/components/robot-game.tsx,src/pages/Whiteboards.tsx"
+  && whiteboards.includes('role="button"')
+  && whiteboards.includes("aria-pressed={pickedNoteId === note.id}")
+  && whiteboards.includes("focus-visible:ring-2 focus-visible:ring-inset")
+  && robotGame.includes('role="group"')
+  && robotGame.includes("tabIndex={0}")
+  && robotGame.includes('e.key === "Enter" || e.key === " "')
+  && robotGame.includes("e.target !== e.currentTarget")
+  && robotGame.includes("focus-visible:ring-2 focus-visible:ring-ring"),
+  divClickFiles.join(" "));
 
 console.log(`\ntest-focus-appearance: ${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

@@ -15,8 +15,10 @@ import type { TrackId } from "@/lib/track-model";
 import { PageHeader, LoadError } from "@/components/page-header";
 import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { CodeEditor } from "@/components/code-editor";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import { parseJsonInput } from "@/lib/json-input";
+import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
+import { useProfile } from "@/context/ProfileContext";
 
 type Edition = "2026" | "2027";
 type TrackKey = "programming" | TrackId;
@@ -95,7 +97,13 @@ public class DriveSubsystem extends SubsystemBase {
 }
 
 export default function CourseContentAdmin() {
+  const { profile } = useProfile();
   const [edition, setEdition] = useState<Edition>("2026");
+  // 自動暫存綁帳號＋版本（比照官網編輯器）：共用電腦換幹部不會救回
+  // 前一人的修改，2026/2027 暫存互不串版。僅存本機瀏覽器，不上傳。
+  const autosaveKey = `frc.courseAutosave.${profile?.id || "anon"}.${edition}`;
+  const [autosaveRestore, setAutosaveRestore] = useState<
+    { content: CourseContent; engineText: string; at?: string } | null>(null);
   const [data, setData] = useState<AdminData | null>(null);
   const [content, setContent] = useState<CourseContent | null>(null);
   const [savedContent, setSavedContent] = useState<CourseContent | null>(null);
@@ -123,6 +131,11 @@ export default function CourseContentAdmin() {
   // 版本切換/操作後重載可能交錯完成：只接受目前版本且序號最新的回應，
   // 避免舊版內容被配上新版 edition 後儲存或發布。
   const editionRef = useRef<Edition>(edition);
+  const profileIdRef = useRef(profile?.id);
+  profileIdRef.current = profile?.id;
+  // 載入當下的帳號：跨分頁換帳號後，在重新載入前不把前一人的
+  // 未儲存修改寫進新帳號的暫存、也不刪新帳號的暫存。
+  const loadedProfileRef = useRef<string | undefined>(undefined);
   const loadSeqRef = useRef(0);
 
   const load = useCallback(async (ed: Edition) => {
@@ -134,6 +147,7 @@ export default function CourseContentAdmin() {
       const d = await apiGet<AdminData>(`/api/admin/course?edition=${ed}`);
       if (!isLatest()) return;
       if (d.edition !== ed) throw new Error("課程版本回應不一致，請重新載入。");
+      loadedProfileRef.current = profileIdRef.current;
       setData(d);
       const initial = d.draft || d.published || pristineSeedCourseContent(ed);
       setContent(clone(initial));
@@ -143,6 +157,21 @@ export default function CourseContentAdmin() {
         d.engineDraft || d.enginePublished || buildSeedEngineConfig(ed), null, 2);
       setEngineText(engineInit);
       setSavedEngineText(engineInit);
+      // 偵測上次未儲存的自動暫存（與目前草稿/已發布不同才提示救回；
+      // 損壞或版本不符直接忽略，不擋編輯）。
+      try {
+        const rawAuto = localStorage.getItem(
+          `frc.courseAutosave.${profileIdRef.current || "anon"}.${ed}`);
+        const auto = rawAuto ? JSON.parse(rawAuto) : null;
+        if (auto?.content?.edition === ed
+          && Array.isArray(auto.content.programming?.lessons)
+          && auto.content.tracks && typeof auto.engineText === "string"
+          && (JSON.stringify(auto.content) !== JSON.stringify(initial)
+            || auto.engineText !== engineInit)) {
+          setAutosaveRestore({ content: clone(auto.content),
+            engineText: auto.engineText, at: auto.at });
+        } else setAutosaveRestore(null);
+      } catch { setAutosaveRestore(null); }
       setValidation([]);
       setAiOps([]); setAiExcluded([]); setAiNotes([]);
       try {
@@ -217,6 +246,23 @@ export default function CourseContentAdmin() {
 
   const courseDirty = !!savedContent && !!content &&
     (JSON.stringify(savedContent) !== JSON.stringify(content) || savedEngineText !== engineText);
+  // 未儲存時關分頁/重整先提醒（與官網編輯器一致）。
+  // hook 必須在下方 early return 之前呼叫。
+  useUnsavedWarning(courseDirty);
+  // 自動暫存：改了還沒存草稿就先存在本機，重新整理/當機/誤換頁可救回。
+  // 只在畫面內容確屬目前版本時寫入，避免切版載入期間把舊版內容
+  // 寫進新版暫存；存草稿/發布/取消後 dirty 歸零即清除暫存。
+  useEffect(() => {
+    if (!savedContent || !content || data?.edition !== edition
+      || content.edition !== edition || autosaveRestore
+      || loadedProfileRef.current !== profile?.id) return;
+    try {
+      if (courseDirty) localStorage.setItem(autosaveKey, JSON.stringify(
+        { content, engineText, at: new Date().toISOString() }));
+      else localStorage.removeItem(autosaveKey);
+    } catch { /* 暫存失敗（容量滿等）不擋編輯 */ }
+  }, [content, engineText, courseDirty, savedContent, data, edition,
+    autosaveKey, autosaveRestore, profile?.id]);
   // 取消編輯：捨棄未儲存變更，回到上次儲存的草稿/已發布狀態；課程不提供刪除
   // （lesson id 對應學員進度，刪除會破壞紀錄），要下架請走版本回復。
   const cancelCourseEdit = () => {
@@ -243,6 +289,28 @@ export default function CourseContentAdmin() {
         description="六主線課程與引擎介面設定存資料庫，幹部編輯、預覽、發布，不必寫程式。學員只看啟用版本；進度以課程 id 對應保留，切換版本不重置。"
       />
 
+      {autosaveRestore && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-500/10 dark:text-amber-100">
+          <span className="flex-1 font-bold">
+            偵測到上次未儲存的 {edition} 版課程/引擎自動暫存
+            {autosaveRestore.at ? <>（<DateTime value={autosaveRestore.at} withTime />）</> : ""}，要救回嗎？
+          </span>
+          <button type="button" className="min-h-11 rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white"
+            onClick={() => {
+              setContent(clone(autosaveRestore.content));
+              setEngineText(autosaveRestore.engineText);
+              setLessonId(autosaveRestore.content.programming.lessons[0]?.id || "");
+              setAutosaveRestore(null);
+              toast.success("已救回自動暫存，請檢查後儲存草稿");
+            }}>救回暫存</button>
+          <button type="button" className="min-h-11 rounded-lg bg-slate-100 px-3 py-1.5"
+            onClick={() => {
+              setAutosaveRestore(null);
+              try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
+            }}>不用了</button>
+        </div>
+      )}
+
       <section aria-label="版本切換" className="rounded-2xl border p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="編輯版本" onKeyDown={radioGroupKeyDown}>
@@ -252,7 +320,9 @@ export default function CourseContentAdmin() {
               onClick={() => {
                 if (ed === edition) return;
                 if (courseDirty && !window.confirm(
-                  `切換到 ${ed} 版會捨棄目前未儲存的課程/引擎修改，確定切換？`)) return;
+                  `切換到 ${ed} 版會捨棄目前未儲存的課程/引擎修改（含本機自動暫存），確定切換？`)) return;
+                try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
+                setAutosaveRestore(null);
                 editionRef.current = ed;
                 setEdition(ed);
               }}
@@ -398,7 +468,7 @@ export default function CourseContentAdmin() {
                   )}
                   {lesson.starter !== undefined && (
                     <div className="block text-sm">Starter 範例程式
-                      <CodeEditor className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={10}
+                      <CodeEditor className="mt-1 w-full rounded-lg border p-2 font-mono text-base md:text-xs" rows={10}
                         value={lesson.starter || ""}
                         label="Starter 範例程式"
                         resetKey={`${track}:${lesson.id}`}
@@ -466,7 +536,7 @@ export default function CourseContentAdmin() {
         </div>
         {showJson && (
           <label className="block text-sm">課程文件 JSON（部件 router/climber/turret、匯出組裝預留都在 subsystems/exportAssembly）
-            <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={16}
+            <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-base md:text-xs" rows={16} autoCapitalize="off" autoCorrect="off" spellCheck={false}
               value={JSON.stringify(content, null, 2)}
               onChange={(e) => {
                 try { setContent(JSON.parse(e.target.value) as CourseContent); }
@@ -505,7 +575,7 @@ export default function CourseContentAdmin() {
             placeholder="例：依 WPILib 2027 alpha 最新變更，更新課 6 的 starter 與課文 API 名稱，並附來源" />
         </label>
         <label className="block text-sm">官方來源網址（每行一個，最多 3 個；限 docs.wpilib.org、github.com/wpilibsuite、docs.limelightvision.io、wpilib.org）
-          <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={2}
+          <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-base md:text-xs" rows={2} autoCapitalize="off" autoCorrect="off" spellCheck={false}
             value={aiSources} onChange={(e) => setAiSources(e.target.value)} />
         </label>
         <button type="button" disabled={busy || aiConfigured === false}
@@ -623,7 +693,7 @@ export default function CourseContentAdmin() {
           發布與回復限管理員，改壞可退回歷史版本或種子。
         </p>
         <div className="block text-sm">引擎設定 JSON
-          <CodeEditor className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={18}
+          <CodeEditor className="mt-1 w-full rounded-lg border p-2 font-mono text-base md:text-xs" rows={18}
             value={engineText} onChange={setEngineText} label="引擎設定 JSON" resetKey={edition} />
         </div>
         {validation.length > 0 && (
@@ -682,7 +752,7 @@ function VersionList({ title, versions, busy, onRestore }: {
             <span>{v.note || "（無備註）"}</span>
             <span className="text-slate-500">{v.summary}</span>
             <span className="text-slate-500">
-              {v.created_by_name || "系統"}・{formatDate(v.created_at, true)}
+              {v.created_by_name || "系統"}・<DateTime value={v.created_at} withTime />
             </span>
             {v.status !== "published" && (
               <button type="button" disabled={busy}

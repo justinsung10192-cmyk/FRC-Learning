@@ -415,7 +415,7 @@ export function MaterialToolSim({ onPass, onAttempt }: SimProps) {
               onChange={(e) =>
                 setSelections((prev) => ({ ...prev, [item.id]: e.target.value }))
               }
-              className="mt-2 min-h-11 w-full rounded-lg border px-3 py-2 text-sm"
+              className="mt-2 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm"
               aria-label={`${item.label} 的刀具策略`}
             >
               <option value="">— 選擇刀具與策略 —</option>

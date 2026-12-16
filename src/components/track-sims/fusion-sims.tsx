@@ -91,7 +91,7 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
       goal={`把矩形草圖做成全約束（DOF = 0），尺寸 ${SKETCH_TARGET.width}×${SKETCH_TARGET.height} mm 且對稱於原點。`}
       passed={passed}
     >
-      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 dark:bg-slate-900">
+      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 dark:bg-slate-900" tabIndex={0} role="group" aria-label="矩形草圖約束示意圖（可左右捲動）">
         <svg viewBox="0 0 560 300" className="w-full min-w-[320px] select-none" role="img" aria-label="矩形草圖約束示意圖">
           {/* 座標軸與原點 */}
           <line x1={30} y1={cy} x2={530} y2={cy} stroke="#94a3b8" strokeDasharray="5 5" />
@@ -160,7 +160,7 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
         <label className="block text-sm font-medium">
           寬度尺寸：{width} mm（目標 {SKETCH_TARGET.width}）
           <input
-            type="range" min={20} max={90} step={5} value={width}
+            type="range" min={20} max={90} step={5} value={width} aria-valuetext={`${width} mm`}
             onChange={(e) => setWidth(Number(e.target.value))}
             className={simRangeClass} aria-label="寬度尺寸"
           />
@@ -168,7 +168,7 @@ export function SketchConstraintSim({ onPass, onAttempt }: SimProps) {
         <label className="block text-sm font-medium">
           高度尺寸：{height} mm（目標 {SKETCH_TARGET.height}）
           <input
-            type="range" min={20} max={90} step={5} value={height}
+            type="range" min={20} max={90} step={5} value={height} aria-valuetext={`${height} mm`}
             onChange={(e) => setHeight(Number(e.target.value))}
             className={simRangeClass} aria-label="高度尺寸"
           />
@@ -413,7 +413,7 @@ export function ExtrudePreviewSim({ onPass, onAttempt }: SimProps) {
         <label className="block text-sm font-medium">
           拉伸深度：{depth.toFixed(1)} mm
           <input
-            type="range" min={5} max={50} step={0.5} value={depth}
+            type="range" min={5} max={50} step={0.5} value={depth} aria-valuetext={`${depth.toFixed(1)} mm`}
             onChange={(e) => setDepth(Number(e.target.value))}
             className={simRangeClass} aria-label="拉伸深度"
           />
@@ -422,7 +422,7 @@ export function ExtrudePreviewSim({ onPass, onAttempt }: SimProps) {
         <label className="block text-sm font-medium">
           旋轉角度：{angle}°
           <input
-            type="range" min={90} max={360} step={15} value={angle}
+            type="range" min={90} max={360} step={15} value={angle} aria-valuetext={`${angle} 度`}
             onChange={(e) => setAngle(Number(e.target.value))}
             className={simRangeClass} aria-label="旋轉角度"
           />
@@ -431,7 +431,7 @@ export function ExtrudePreviewSim({ onPass, onAttempt }: SimProps) {
       <label className="block text-sm font-medium">
         預覽視角：{viewAngle}°
         <input
-          type="range" min={0} max={80} step={5} value={viewAngle}
+          type="range" min={0} max={80} step={5} value={viewAngle} aria-valuetext={`${viewAngle} 度`}
           onChange={(e) => setViewAngle(Number(e.target.value))}
           className={simRangeClass} aria-label="預覽視角"
         />
@@ -504,7 +504,7 @@ export function AssemblyInterferenceSim({ onPass, onAttempt }: SimProps) {
       goal={`把 Ø${SHAFT_DIAMETER} 軸裝進 Ø${BORE_DIAMETER} 孔：無干涉（偏移 ≤ 徑向間隙 ${result.clearanceMm.toFixed(2)} mm）且對中誤差 ≤ ${CENTER_TOL} mm。`}
       passed={passed}
     >
-      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 dark:bg-slate-900">
+      <div className="overflow-x-auto rounded-xl border bg-slate-50 p-2 dark:bg-slate-900" tabIndex={0} role="group" aria-label="軸與孔組裝干涉示意圖（可左右捲動）">
         <svg viewBox="0 0 560 340" className="w-full min-w-[320px] select-none" role="img" aria-label="軸與孔組裝干涉示意圖">
           {/* 軸承座外形 */}
           <circle cx={280} cy={170} r={132} fill="#e2e8f0" stroke="#64748b" strokeWidth={2} />
@@ -553,7 +553,7 @@ export function AssemblyInterferenceSim({ onPass, onAttempt }: SimProps) {
         <label className="block text-sm font-medium">
           X 偏移：{offsetX.toFixed(2)} mm
           <input
-            type="range" min={-1} max={1} step={0.05} value={offsetX}
+            type="range" min={-1} max={1} step={0.05} value={offsetX} aria-valuetext={`${offsetX.toFixed(2)} mm`}
             onChange={(e) => setOffsetX(Number(e.target.value))}
             className={simRangeClass} aria-label="X 偏移"
           />
@@ -561,7 +561,7 @@ export function AssemblyInterferenceSim({ onPass, onAttempt }: SimProps) {
         <label className="block text-sm font-medium">
           Y 偏移：{offsetY.toFixed(2)} mm
           <input
-            type="range" min={-1} max={1} step={0.05} value={offsetY}
+            type="range" min={-1} max={1} step={0.05} value={offsetY} aria-valuetext={`${offsetY.toFixed(2)} mm`}
             onChange={(e) => setOffsetY(Number(e.target.value))}
             className={simRangeClass} aria-label="Y 偏移"
           />

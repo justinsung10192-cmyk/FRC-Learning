@@ -11,6 +11,8 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
 import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
+import { normalizeFullWidthAscii } from "@/lib/input-normalize";
+import { copyText } from "@/lib/clipboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,7 +33,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/password-input";
 import { Label } from "@/components/ui/label";
+import { DateTime } from "@/components/date-time";
 import {
   Select,
   SelectContent,
@@ -418,7 +422,7 @@ export default function AdminAccounts() {
             <label htmlFor="acct-role" className="sr-only">依角色篩選</label>
             <select id="acct-role" value={roleFilter}
               onChange={(e) => { setRoleFilter(e.target.value as typeof roleFilter); setVisible(50); }}
-              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <option value="all">全部角色</option>
               <option value="admin">管理員</option>
               <option value="officer">幹部</option>
@@ -428,7 +432,7 @@ export default function AdminAccounts() {
             <label htmlFor="acct-sort" className="sr-only">會員排序</label>
             <select id="acct-sort" value={sort}
               onChange={(e) => setSort(e.target.value as typeof sort)}
-              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <option value="name">姓名排序</option>
               <option value="joined">最近加入</option>
               <option value="attendance">簽到次數</option>
@@ -521,7 +525,7 @@ export default function AdminAccounts() {
                         {u.stats.ideas}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {formatDate(u.created_at)}
+                        <DateTime value={u.created_at}>{formatDate(u.created_at)}</DateTime>
                       </TableCell>
                       <TableCell>
                         {isBanned ? (
@@ -630,12 +634,8 @@ export default function AdminAccounts() {
                 // 剪貼簿可能被瀏覽器拒絕（權限/未聚焦/不支援），失敗要明說，
                 // 不可無聲失敗讓幹部以為已複製到加入金鑰。
                 void (async () => {
-                  try {
-                    await navigator.clipboard.writeText(teamKey);
-                    toast.success("已複製金鑰");
-                  } catch {
-                    toast.error("複製失敗，請手動選取上方金鑰複製");
-                  }
+                  if (await copyText(teamKey)) toast.success("已複製金鑰");
+                  else toast.error("複製失敗，請手動選取上方金鑰複製");
                 })();
               }}
             >
@@ -654,12 +654,12 @@ export default function AdminAccounts() {
           <form onSubmit={saveCustomTeamKey} className="flex flex-col gap-3 sm:flex-row">
             <Input
               name="custom-team-key"
-              autoComplete="off"
+              autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
               aria-label="自訂加入金鑰"
               aria-description="10–64 個字，不能含空白"
               placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
-              onChange={(e) => setCustomKey(e.target.value)}
+              onChange={(e) => setCustomKey(normalizeFullWidthAscii(e.target.value))}
               className="flex-1 rounded-xl"
             />
             <Button type="submit" aria-busy={teamKeyBusy} variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
@@ -678,11 +678,13 @@ export default function AdminAccounts() {
         </CardHeader>
         <CardContent>
           <form onSubmit={saveAdminCode} className="flex flex-col gap-3 sm:flex-row">
-            <Input
+            <PasswordInput
+              toggleLabel="新的管理員授權代碼"
+              wrapperClassName="flex-1"
               aria-label="新的管理員授權代碼"
               aria-describedby="admin-code-hint"
-              type="password"
               autoComplete="new-password"
+              enterKeyHint="done"
               placeholder="設定新的授權代碼（至少 12 個字）"
               value={adminCode}
               onChange={(e) => setAdminCode(e.target.value)}
@@ -729,6 +731,7 @@ export default function AdminAccounts() {
               <Label htmlFor="push-url">點擊後前往（站內路徑）</Label>
               <Input
                 id="push-url"
+                autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
                 placeholder="/"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
@@ -756,8 +759,8 @@ export default function AdminAccounts() {
           <form onSubmit={submitResetPassword} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="reset-password">新密碼</Label>
-              <Input id="reset-password" type="password" required minLength={8}
-                autoComplete="new-password" value={resetPassword}
+              <PasswordInput toggleLabel="新密碼" id="reset-password" required minLength={8}
+                autoComplete="new-password" enterKeyHint="done" value={resetPassword}
                 {...(resetPassword.length > 0 && resetPassword.length < 8
                   ? { "aria-invalid": true, "aria-describedby": "reset-password-error" } : {})}
                 onChange={(e) => setResetPassword(e.target.value)} className="rounded-xl" />

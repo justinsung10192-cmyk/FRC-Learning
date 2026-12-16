@@ -2,7 +2,7 @@
 // Ctrl+Shift+Z・Ctrl+Y 重做＋畫面按鈕（手機可用）。歷史邏輯在 lib/code-undo。
 // resetKey 改變（換課/換題）時清空歷史，避免復原到上一題程式；
 // 外部改值（還原範本、載入進度）記為獨立一步，誤按還原可 Ctrl+Z 救回。
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   UNDO_SHORTCUT_HINT,
   UndoHistory,
@@ -12,6 +12,12 @@ import {
   type UndoSnapshot,
 } from "@/lib/code-undo";
 import { isSubmitShortcut } from "@/lib/submit-shortcut";
+import {
+  TAB_HINT,
+  indentSelection,
+  isTabFocusToggle,
+  outdentSelection,
+} from "@/lib/code-indent";
 
 export function CodeEditor({
   value,
@@ -22,7 +28,7 @@ export function CodeEditor({
   onSubmit,
   resetKey,
   placeholder,
-  className = "w-full rounded-lg border bg-slate-900 p-3 font-mono text-sm text-slate-100",
+  className = "w-full rounded-lg border bg-slate-900 p-3 font-mono text-base text-slate-100 md:text-sm",
   showToolbar = true,
 }: {
   value: string;
@@ -48,6 +54,10 @@ export function CodeEditor({
   const pasteRef = useRef(false);
   const pendingSelectionRef = useRef<UndoSnapshot | null>(null);
   const [, setVersion] = useState(0);
+  // Ctrl+M 切換：Tab 改為移動焦點，讓鍵盤使用者能離開編輯器（WCAG 2.1.2）。
+  // 離開編輯器（blur）自動回復縮排模式，避免下次進來 Tab 行為不如預期。
+  const [tabMovesFocus, setTabMovesFocus] = useState(false);
+  const hintId = useId();
   const bump = () => setVersion((v) => v + 1);
 
   // 外部改值與換課處理。自己打字/undo 造成的值已等於 history.current，不重記。
@@ -112,11 +122,21 @@ export function CodeEditor({
           >
             ↪ 重做
           </button>
-          <span className="text-xs text-slate-500 dark:text-slate-400">{UNDO_SHORTCUT_HINT}</span>
+          <span id={hintId} className="text-xs text-slate-500 dark:text-slate-400">
+            {UNDO_SHORTCUT_HINT} · {TAB_HINT}
+            {tabMovesFocus ? "（目前 Tab 移焦點中，再按 Ctrl+M 回到縮排）" : ""}
+          </span>
         </div>
       )}
+      <span role="status" aria-live="polite" className="sr-only">
+        {tabMovesFocus
+          ? "Tab 現在會移動焦點，可用 Tab 離開編輯器；再按 Ctrl+M 回到 Tab 縮排。"
+          : ""}
+      </span>
       <textarea
         ref={textareaRef}
+        aria-describedby={showToolbar && !readOnly && onChange ? hintId : undefined}
+        onBlur={() => setTabMovesFocus(false)}
         value={value}
         readOnly={readOnly}
         placeholder={placeholder}
@@ -155,21 +175,31 @@ export function CodeEditor({
             onSubmit();
             return;
           }
-          if (e.key === "Tab" && !readOnly && onChange) {
+          if (!readOnly && onChange && isTabFocusToggle(e)) {
+            e.preventDefault();
+            setTabMovesFocus((v) => !v);
+            return;
+          }
+          if (e.key === "Tab" && !readOnly && onChange && !tabMovesFocus) {
             e.preventDefault();
             const el = e.currentTarget;
             const { selectionStart, selectionEnd } = el;
-            const next = value.slice(0, selectionStart) + "  " + value.slice(selectionEnd);
+            // 有選取時整行縮排/取消縮排（舊版把選取換成兩空白會刪掉程式碼）；
+            // Shift+Tab 取消縮排；無可取消時不改內容、不記歷史。
+            const result = e.shiftKey
+              ? outdentSelection(value, selectionStart, selectionEnd)
+              : indentSelection(value, selectionStart, selectionEnd);
+            if (!result) return;
             history.push(
-              { value: next, selStart: selectionStart + 2, selEnd: selectionStart + 2 },
+              { value: result.value, selStart: result.selStart, selEnd: result.selEnd },
               "discrete",
             );
             pendingSelectionRef.current = {
-              value: next,
-              selStart: selectionStart + 2,
-              selEnd: selectionStart + 2,
+              value: result.value,
+              selStart: result.selStart,
+              selEnd: result.selEnd,
             };
-            onChange(next);
+            onChange(result.value);
             bump();
           }
         }}

@@ -40,7 +40,7 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
   return (
     <div>
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <pre className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
+      <pre tabIndex={0} role="group" aria-label={`${label}（可捲動）`} className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 font-mono text-xs text-slate-100">
         {text === "" ? "（空白）" : text}
       </pre>
     </div>

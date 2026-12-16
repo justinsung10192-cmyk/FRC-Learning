@@ -317,7 +317,7 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           API 端點（OpenAI 相容）
-          <input type="url" name="ai-endpoint" autoComplete="off" inputMode="url" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="例如：https://api.openai.com/v1/chat/completions" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <input type="url" name="ai-endpoint" autoComplete="off" inputMode="url" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="例如：https://api.openai.com/v1/chat/completions" className="mt-1 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           API Key（只存瀏覽器）
@@ -339,7 +339,7 @@ export default function AiDebug() {
               }}
               placeholder={hasKey ? "已設定（留空保留原金鑰，貼新金鑰可更換）" : "貼上你的 API Key（sk-／AIza／gsk_／xai-／sk-or-／sk-ant- 皆可）"}
               autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-              className="w-full rounded-lg border px-3 py-2 text-sm font-normal"
+              className="w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
             />
             <button type="button" onClick={() => setShowKey((v) => !v)} aria-pressed={showKey}
               className="min-h-11 shrink-0 rounded-lg border px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -349,7 +349,7 @@ export default function AiDebug() {
         </label>
         <label className="block text-sm font-medium">
           模型名稱
-          <input type="text" name="ai-model" autoComplete="off" value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如：gpt-4o-mini" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <input type="text" name="ai-model" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如：gpt-4o-mini" className="mt-1 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
         </label>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={save} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
@@ -379,11 +379,11 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           要除錯的程式碼
-          <CodeEditor value={code} onChange={setCode} onSubmit={() => void ask()} placeholder="貼上你的 Java 程式碼…" rows={8} label="要除錯的程式碼" className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
+          <CodeEditor value={code} onChange={setCode} onSubmit={() => void ask()} placeholder="貼上你的 Java 程式碼…" rows={8} label="要除錯的程式碼" className="mt-1 w-full rounded-lg border p-3 font-mono text-base md:text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           問題描述
-          <textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={submitShortcutHandler(() => void ask())} placeholder="例如：飛輪轉速一直上不去，應該怎麼檢查？" rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={submitShortcutHandler(() => void ask())} placeholder="例如：飛輪轉速一直上不去，應該怎麼檢查？" rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
         </label>
         <button type="button" onClick={ask} disabled={thinking} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
           {thinking ? "思考中…（最長 60 秒）" : "送出除錯請求"}

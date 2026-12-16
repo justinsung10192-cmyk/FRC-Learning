@@ -1,7 +1,8 @@
 // 焦點管理測試（2026-12-15 持續優化）：Dialog/Sheet/AlertDialog/Dropdown/
 // Select 皆 Radix 內建焦點陷阱、Esc 關閉、關閉後回復觸發元素——本測試
-// 鎖定「不被自訂 props 停用」；唯一自訂 aria-modal（CMS 全螢幕預覽）
-// 須自行移入焦點、Tab 陷阱、回復觸發元素；skip link 目標存在且可聚焦；
+// 鎖定「不被自訂 props 停用」；自訂 aria-modal 兩處（CMS 全螢幕預覽、
+// LegalNotice 法律彈窗）須自行移入焦點、Tab 陷阱、回復觸發元素
+// （法律彈窗細節另見 test-legal-dialog-focus-guard）；skip link 目標存在且可聚焦；
 // 路由切換焦點/捲動由 RouteEffects 處理且每種版面皆有 main 目標；
 // focus-visible 全域樣式存在且 outline-none 皆有替代焦點指示。
 // 用法：node scripts/test-focus-management.mjs
@@ -34,9 +35,10 @@ check("Dialog/Sheet/AlertDialog 包裝皆用 Radix Primitive",
   byPath["src/components/ui/dialog.tsx"].includes("@radix-ui/react-dialog") &&
   byPath["src/components/ui/sheet.tsx"].includes("@radix-ui/react-dialog") &&
   byPath["src/components/ui/alert-dialog.tsx"].includes("@radix-ui/react-alert-dialog"));
-check("自訂 aria-modal 僅 CMS 全螢幕預覽一處",
-  all.filter(([, s]) => s.includes('aria-modal="true"')).length === 1 &&
-  byPath["src/pages/admin/SiteContentAdmin.tsx"].includes('aria-modal="true"'));
+check("自訂 aria-modal 僅 CMS 全螢幕預覽與 LegalNotice 兩處",
+  all.filter(([, s]) => s.includes('aria-modal="true"')).length === 2 &&
+  byPath["src/pages/admin/SiteContentAdmin.tsx"].includes('aria-modal="true"') &&
+  byPath["src/components/LegalNotice.tsx"].includes('aria-modal="true"'));
 
 console.log("== CMS 全螢幕預覽焦點管理 ==");
 const cms = byPath["src/pages/admin/SiteContentAdmin.tsx"];

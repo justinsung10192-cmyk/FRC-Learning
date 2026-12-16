@@ -10,7 +10,7 @@ import { AuditLogAdmin, BadgesAdmin, DataExportAdmin, SeasonCalendarAdmin } from
 import { SignoffReviewAdmin, TracksOverviewAdmin } from "./TracksAdmin";
 import { PERMISSION_MATRIX, PERMISSION_NOTES } from "../../lib/permission-matrix";
 import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 
 function uid(): string {
   return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
@@ -320,13 +320,14 @@ export default function TeachingAdmin() {
         <p role="status" aria-busy="true" className="text-sm text-muted-foreground">管理資料載入中…</p>
       )}
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="教學管理分頁">
-        {visibleTabs.map((t) => (
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="教學管理分頁" onKeyDown={radioGroupKeyDown}>
+        {visibleTabs.map((t, tIdx) => (
           <button
             key={t.id}
             type="button"
-            role="tab"
-            aria-selected={tab === t.id}
+            role="radio"
+            aria-checked={tab === t.id}
+            tabIndex={radioTabIndex(tIdx, visibleTabs.findIndex((x) => x.id === tab) >= 0 ? visibleTabs.findIndex((x) => x.id === tab) : null)}
             onClick={() => setTab(t.id)}
             className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${tab === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}
           >
@@ -345,7 +346,7 @@ export default function TeachingAdmin() {
           </p>
           <SearchField id="teach-member-search" label="搜尋學員" placeholder={isAdmin ? "搜尋姓名或 Email" : "搜尋姓名"}
             value={memberQuery} onChange={setMemberQuery} />
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="全班進度總覽表（可左右捲動）">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <caption className="sr-only">全班進度總覽表</caption>
             <thead>
@@ -401,11 +402,11 @@ export default function TeachingAdmin() {
           <h2 className="text-lg font-bold">出作業</h2>
           <label className="block text-sm font-medium">
             作業標題
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：寫出飛輪 PID 控制器" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：寫出飛輪 PID 控制器" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             對應課程
-            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal">
+            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal">
               {LESSONS.map((l) => (
                 <option key={l.id} value={l.id}>
                   第 {l.number} 堂：{l.title}
@@ -415,11 +416,11 @@ export default function TeachingAdmin() {
           </label>
           <label className="block text-sm font-medium">
             作業說明
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="寫清楚要完成什麼、繳交格式與截止時間。" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="寫清楚要完成什麼、繳交格式與截止時間。" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             截止日期
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <button type="button" onClick={createAssignment} disabled={busyKey === "create-assignment" || !title.trim()}
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
@@ -483,7 +484,7 @@ export default function TeachingAdmin() {
                 <div key={s.id} className="space-y-2 rounded-2xl border p-4">
                   <h3 className="font-bold">{a ? a.title : s.assignment_id}</h3>
                   <p className="text-sm text-muted-foreground">
-                    繳交者：{p ? p.name : s.profile_id}　時間：{formatDate(s.created_at, true)}
+                    繳交者：{p ? p.name : s.profile_id}　時間：<DateTime value={s.created_at} withTime />
                     {s.score != null ? `　已批改：${s.score} 分` : "　待批改"}
                   </p>
                   <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3 text-sm">{s.content}</pre>
@@ -496,7 +497,7 @@ export default function TeachingAdmin() {
                       max={100}
                       value={g.score}
                       onChange={(e) => setGrades((prev) => ({ ...prev, [s.id]: { ...g, score: e.target.value } }))}
-                      className="mt-1 w-32 rounded-lg border px-3 py-2 text-sm font-normal"
+                      className="mt-1 w-32 rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
                     />
                   </label>
                   <label className="block text-sm font-medium">
@@ -505,7 +506,7 @@ export default function TeachingAdmin() {
                       type="text"
                       value={g.comment}
                       onChange={(e) => setGrades((prev) => ({ ...prev, [s.id]: { ...g, comment: e.target.value } }))}
-                      className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal"
+                      className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
                     />
                   </label>
                   {isAdmin && (
@@ -542,7 +543,7 @@ export default function TeachingAdmin() {
           {roleError && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950">{roleError}</p>}
           <SearchField id="teach-acct-search" label="搜尋帳號" placeholder="搜尋姓名或 Email"
             value={memberQuery} onChange={setMemberQuery} />
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="帳號管理表（可左右捲動）">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <caption className="sr-only">帳號管理表</caption>
             <thead>
@@ -588,23 +589,23 @@ export default function TeachingAdmin() {
           <h2 className="text-lg font-bold">環境設定</h2>
           <label className="block text-sm font-medium">
             WPILib 版本
-            <input type="text" value={wpilib} onChange={(e) => setWpilib(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="text" value={wpilib} onChange={(e) => setWpilib(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             Java 版本
-            <input type="text" value={java} onChange={(e) => setJava(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="text" value={java} onChange={(e) => setJava(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             輪子直徑（公尺）
-            <input type="number" inputMode="decimal" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" inputMode="decimal" step={0.01} value={wheel} onChange={(e) => setWheel(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             齒輪比
-            <input type="number" inputMode="decimal" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" inputMode="decimal" step={0.1} value={gear} onChange={(e) => setGear(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             飛輪最高轉速（RPM）
-            <input type="number" inputMode="numeric" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="number" inputMode="numeric" step={100} value={maxRpm} onChange={(e) => setMaxRpm(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <button type="button" onClick={saveSettings} disabled={busyKey === "settings"}
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
@@ -723,7 +724,7 @@ function RobotCourseAdmin() {
   };
 
   const visibleStudents = students
-    .filter((st) => st.name.toLowerCase().includes(search.trim().toLowerCase()))
+    .filter((st) => matchesQuery(search, [st.name]))
     .slice()
     .sort((a, b) => {
       let cmp = 0;
@@ -798,7 +799,7 @@ function RobotCourseAdmin() {
           <select
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as typeof sortKey)}
-            className="ml-1 min-h-11 rounded-lg border px-2 py-2 text-sm"
+            className="ml-1 min-h-11 rounded-lg border px-2 py-2 text-base md:text-sm"
           >
             <option value="completed">完成課數</option>
             <option value="name">姓名</option>
@@ -829,7 +830,7 @@ function RobotCourseAdmin() {
       {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">載入中…</p>}
       {error && <LoadError message={error} onRetry={loadOverview} />}
       {!loading && !error && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="機器人課程全班總覽表（可左右捲動）">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <caption className="sr-only">機器人課程全班總覽表</caption>
             <thead>
@@ -875,7 +876,7 @@ function RobotCourseAdmin() {
                     {s.completedLessons} / {totalLessons}
                   </td>
                   <td className="border px-2 py-1">{lessonLabel(s.currentLessonId)}</td>
-                  <td className="border px-2 py-1">{formatDateTime(s.lastActivity)}</td>
+                  <td className="border px-2 py-1"><DateTime value={s.lastActivity}>{formatDateTime(s.lastActivity)}</DateTime></td>
                   <td className="border px-2 py-1">
                     {s.ojAc}
                     {ojTotalProblems != null ? ` / ${ojTotalProblems}` : ""}
@@ -928,7 +929,7 @@ function RobotCourseAdmin() {
           {detailLoading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">明細載入中…</p>}
           {detailError && <p role="alert" className="text-sm text-red-600">明細載入失敗：{detailError}。請再點一次學員姓名重試。</p>}
           {detail && (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${selected.name} 的逐課明細表（可左右捲動）`}>
               <table className="w-full min-w-[640px] border-collapse text-sm">
               <caption className="sr-only">{selected.name} 的逐課明細表</caption>
                 <thead>
@@ -960,7 +961,7 @@ function RobotCourseAdmin() {
                       </td>
                       <td className="border px-2 py-1">{row.attempts}</td>
                       <td className="border px-2 py-1">{formatMetrics(row.metrics)}</td>
-                      <td className="border px-2 py-1">{formatDateTime(row.updatedAt)}</td>
+                      <td className="border px-2 py-1"><DateTime value={row.updatedAt}>{formatDateTime(row.updatedAt)}</DateTime></td>
                       <td className="border px-2 py-1">
                         {row.code || row.passedCode ? (
                           <button
@@ -988,7 +989,7 @@ function RobotCourseAdmin() {
               {viewingCode.passedCode && (
                 <div>
                   <p className="text-sm font-medium text-green-700">通過驗收版（passedCode）</p>
-                  <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                  <pre tabIndex={0} role="group" aria-label="通過驗收版程式碼（可捲動）" className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
                     {viewingCode.passedCode}
                   </pre>
                 </div>
@@ -996,7 +997,7 @@ function RobotCourseAdmin() {
               {viewingCode.code && viewingCode.code !== viewingCode.passedCode && (
                 <div>
                   <p className="text-sm font-medium">最新嘗試版（code）</p>
-                  <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                  <pre tabIndex={0} role="group" aria-label="最新嘗試版程式碼（可捲動）" className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
                     {viewingCode.code}
                   </pre>
                 </div>
@@ -1026,7 +1027,7 @@ function PermissionsOverview() {
       {groups.map((group) => (
         <div key={group} className="space-y-2">
           <h3 className="font-bold">{group}</h3>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${group}權限總覽表（可左右捲動）`}>
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <caption className="sr-only">{group}權限總覽表</caption>
               <thead>

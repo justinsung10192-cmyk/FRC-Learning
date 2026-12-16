@@ -14,10 +14,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/password-input";
 import { Label } from "@/components/ui/label";
 import { displayRoleOf, RoleBadge } from "@/components/role-badge";
 import PublicProfileEditor from "@/components/PublicProfileEditor";
 import { fetchMyPublicProfile, saveMyPublicProfile, type MyPublicProfile } from "@/lib/public-profile-api";
+import { normalizeFullWidthAscii } from "@/lib/input-normalize";
 
 type Mode = "login" | "register";
 
@@ -288,11 +290,11 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-student-id">學號</Label>
                     <Input
-                      id="account-student-id" autoComplete="off"
+                      id="account-student-id" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
                       {...fieldErrorProps(memberError, "account-member-error", "account-student-id", memberInvalid)}
                       placeholder="例如：110123"
                       value={studentId}
-                      onChange={(e) => setStudentId(e.target.value)}
+                      onChange={(e) => setStudentId(normalizeFullWidthAscii(e.target.value))}
                       className="rounded-xl"
                     />
                   </div>
@@ -304,7 +306,7 @@ export default function Account() {
                       type="url"
                       placeholder="https://…"
                       value={avatarUrl}
-                      onChange={(e) => setAvatarUrl(e.target.value)}
+                      onChange={(e) => setAvatarUrl(normalizeFullWidthAscii(e.target.value))}
                       className="rounded-xl"
                     />
                   </div>
@@ -341,7 +343,7 @@ export default function Account() {
                 <form onSubmit={handlePasswordSubmit} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="account-current-password">目前密碼</Label>
-                    <Input id="account-current-password" type="password" required
+                    <PasswordInput toggleLabel="目前密碼" id="account-current-password" required
                       {...fieldErrorProps(passwordError, "account-password-change-error", "account-current-password", passwordInvalid)}
                       autoComplete="current-password" value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
@@ -349,7 +351,7 @@ export default function Account() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="account-new-password">新密碼（至少 8 個字）</Label>
-                    <Input id="account-new-password" type="password" required
+                    <PasswordInput toggleLabel="新密碼" id="account-new-password" required
                       {...fieldErrorProps(passwordError, "account-password-change-error", "account-new-password", passwordInvalid)}
                       autoComplete="new-password" value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
@@ -357,7 +359,7 @@ export default function Account() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="account-new-password2">再次輸入新密碼</Label>
-                    <Input id="account-new-password2" type="password" required
+                    <PasswordInput toggleLabel="再次輸入的新密碼" id="account-new-password2" required enterKeyHint="done"
                       {...fieldErrorProps(passwordError, "account-password-change-error", "account-new-password2", passwordInvalid)}
                       autoComplete="new-password" value={newPassword2}
                       onChange={(e) => setNewPassword2(e.target.value)}
@@ -401,19 +403,20 @@ export default function Account() {
                     {...fieldErrorProps(error, "account-auth-error", "account-email", authInvalid)}
                     autoFocus={mode === "login" && typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
                     placeholder="例如：name@example.com" value={email}
-                    onChange={(e) => setEmail(e.target.value)} className="rounded-xl" />
+                    onChange={(e) => setEmail(normalizeFullWidthAscii(e.target.value))} className="rounded-xl" />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="account-password">{mode === "login" ? "密碼" : "設定密碼（至少 8 個字）"}</Label>
-                  <Input id="account-password" type="password" required
+                  <PasswordInput key={mode} toggleLabel={mode === "login" ? "密碼" : "設定密碼"} id="account-password" required
                     {...fieldErrorProps(error, "account-auth-error", "account-password", authInvalid)}
                     autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    enterKeyHint={mode === "login" ? "go" : undefined}
                     value={password} onChange={(e) => setPassword(e.target.value)} className="rounded-xl" />
                 </div>
                 {mode === "register" && (
                   <div className="space-y-2">
                     <Label htmlFor="account-password2">再次輸入密碼</Label>
-                    <Input id="account-password2" type="password" required autoComplete="new-password"
+                    <PasswordInput toggleLabel="再次輸入的密碼" id="account-password2" required autoComplete="new-password"
                       {...fieldErrorProps(error, "account-auth-error", "account-password2", authInvalid)}
                       value={password2} onChange={(e) => setPassword2(e.target.value)} className="rounded-xl" />
                   </div>
@@ -423,7 +426,7 @@ export default function Account() {
                     <Label htmlFor="account-team-key">加入金鑰（必填，向管理者取得）</Label>
                     <Input id="account-team-key" required
                       {...fieldErrorProps(error, "account-auth-error", "account-team-key", authInvalid)} placeholder="輸入團隊加入金鑰" value={teamKey}
-                      onChange={(e) => setTeamKey(e.target.value)} className="rounded-xl" autoComplete="off" />
+                      onChange={(e) => setTeamKey(normalizeFullWidthAscii(e.target.value))} className="rounded-xl" autoComplete="off" enterKeyHint="go" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
                   </div>
                 )}
                 {error && <p id="account-auth-error" role="alert" className="text-sm text-destructive">{error}</p>}

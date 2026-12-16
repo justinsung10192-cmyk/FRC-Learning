@@ -1,4 +1,5 @@
 import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
+import { copyText } from "@/lib/clipboard";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
@@ -55,7 +56,7 @@ import {
   type UploadProgress,
 } from "@/lib/drive-upload";
 import { UploadProgressView } from "@/components/upload-progress";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 import {
   fetchFileBlobUrl,
@@ -66,6 +67,7 @@ import {
   listBranches,
   listRepoFiles,
   parseRepo,
+  encodedPath,
   type RepoFile,
 } from "@/lib/github";
 import type { Assignment, Profile, Submission } from "@/lib/types";
@@ -93,13 +95,13 @@ function errorMessage(err: unknown): string {
 function driveImageThumbnail(value: string | undefined, width = 400): string | undefined {
   if (!value) return value;
   if (/^https?:\/\//.test(value)) return value;
-  return `https://drive.google.com/thumbnail?id=${value}&sz=w${width}`;
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(value)}&sz=w${width}`;
 }
 
 function driveImageLink(value: string | undefined): string | undefined {
   if (!value) return value;
   if (/^https?:\/\//.test(value)) return value;
-  return `https://drive.google.com/file/d/${value}/view`;
+  return `https://drive.google.com/file/d/${encodeURIComponent(value)}/view`;
 }
 
 export default function Assignments() {
@@ -343,7 +345,7 @@ export default function Assignments() {
 
     const githubUrl =
       submitting.allow_github && submitForm.branch && githubRepo
-        ? `https://github.com/${githubRepo}/tree/${submitForm.branch}`
+        ? `https://github.com/${encodedPath(githubRepo)}/tree/${encodedPath(submitForm.branch)}`
         : existing?.github_url ?? null;
 
     // 更新繳交時帶上既有 id（Worker 端以 id upsert）；新繳交由 Worker 產生 id。
@@ -419,12 +421,8 @@ export default function Assignments() {
 
   async function copyImageUrl(url: string | undefined) {
     if (!url) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("已複製圖片連結");
-    } catch {
-      toast.error("複製失敗，請手動複製");
-    }
+    if (await copyText(url)) toast.success("已複製圖片連結");
+    else toast.error("複製失敗，請手動複製");
   }
 
   async function openPreview(submission: Submission) {
@@ -599,7 +597,7 @@ export default function Assignments() {
                       {assignment.due_date && (
                         <Badge variant={isPastDue(assignment) ? "destructive" : "outline"}>
                           <CalendarDays className="mr-1 h-3 w-3" />
-                          {formatDate(assignment.due_date, true)} 截止
+                          <DateTime value={assignment.due_date} withTime /> 截止
                         </Badge>
                       )}
                     </div>
@@ -747,6 +745,7 @@ export default function Assignments() {
               <Label htmlFor="repo">儲存庫</Label>
               <Input
                 id="repo"
+                autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
                 aria-describedby="repo-hint"
                 placeholder="擁有者/儲存庫，例如 octocat/Hello-World"
                 value={repoInput}
@@ -917,7 +916,7 @@ export default function Assignments() {
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-semibold">{name}</p>
                       <div className="flex items-center gap-2">
-                        <p className="text-xs text-muted-foreground">{formatDate(s.submitted_at, true)}</p>
+                        <p className="text-xs text-muted-foreground"><DateTime value={s.submitted_at} withTime /></p>
                         {isAdmin && (
                           <Button variant="ghost" size="sm" className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
                             aria-label={`刪除繳交：${name}`}
@@ -1116,7 +1115,7 @@ export default function Assignments() {
                 )}
               </div>
             </div>
-            <div className="max-h-[55vh] min-h-[300px] overflow-auto rounded-xl border p-4">
+            <div className="max-h-[55vh] min-h-[300px] overflow-auto rounded-xl border p-4" tabIndex={0} role="region" aria-label="檔案預覽內容（可捲動）">
               {!previewPath ? (
                 <p className="text-sm text-muted-foreground">點擊左側檔案以預覽內容</p>
               ) : previewBusy ? (

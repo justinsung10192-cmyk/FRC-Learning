@@ -7,8 +7,9 @@ import { useProfile } from "@/context/ProfileContext";
 import { getTrackLessons, trackLessonTitle } from "@/lib/track-courses";
 import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { NewWindowHint } from "@/components/external-link";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import { Skeleton } from "@/components/ui/skeleton";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { RefreshCcw } from "lucide-react";
 import { LESSONS } from "@/data/robot-course";
 import {
@@ -21,9 +22,6 @@ import {
   type SignoffSubmission,
   type TrackOverviewMember,
 } from "@/lib/tracks-api";
-
-// 日期一律台北時間，與全站 formatDate 一致。
-const formatTime = (iso: string | null): string => formatDate(iso, true);
 
 const STATUS_FILTERS: Array<{ id: SignoffStatus | "all"; label: string }> = [
   { id: "pending", label: "待簽核" },
@@ -155,13 +153,14 @@ export function SignoffReviewAdmin() {
       <p className="text-sm text-muted-foreground">
         核准同時把該課寫入學員通過進度；退回必須附評語。審核結果會推播通知學員（失敗不擋審核）。
       </p>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="簽核狀態篩選">
-        {STATUS_FILTERS.map((filter) => (
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="簽核狀態篩選" onKeyDown={radioGroupKeyDown}>
+        {STATUS_FILTERS.map((filter, fIdx) => (
           <button
             key={filter.id}
             type="button"
-            role="tab"
-            aria-selected={status === filter.id}
+            role="radio"
+            aria-checked={status === filter.id}
+            tabIndex={radioTabIndex(fIdx, STATUS_FILTERS.findIndex((x) => x.id === status) >= 0 ? STATUS_FILTERS.findIndex((x) => x.id === status) : null)}
             onClick={() => { statusRef.current = filter.id; setStatus(filter.id); }}
             className={`min-h-11 rounded-xl px-4 py-2 text-sm ${
               status === filter.id ? "bg-blue-600 font-medium text-white" : "border"
@@ -257,7 +256,7 @@ export function SignoffReviewAdmin() {
                 {SIGNOFF_STATUS_LABEL[submission.status]}
               </span>
               <span className="text-xs text-muted-foreground">
-                提交於 {formatTime(submission.createdAt)}
+                提交於 <DateTime value={submission.createdAt} withTime />
               </span>
               <Link
                 to={`/learn/${submission.track}/${submission.lessonId}`}
@@ -286,7 +285,7 @@ export function SignoffReviewAdmin() {
             )}
             {submission.status !== "pending" && (
               <p className="text-xs text-muted-foreground">
-                審核於 {formatTime(submission.reviewedAt)}
+                審核於 <DateTime value={submission.reviewedAt} withTime />
                 {submission.comment ? `，評語：${submission.comment}` : ""}
               </p>
             )}
@@ -305,7 +304,7 @@ export function SignoffReviewAdmin() {
                     rows={2}
                     maxLength={1000}
                     placeholder="例如：孔距量測正確，成品邊緣再去毛邊就更好。"
-                    className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
+                    className="mt-1 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
                   />
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -428,7 +427,7 @@ export function TracksOverviewAdmin() {
         <label htmlFor="tracks-sort" className="sr-only">總覽排序</label>
         <select id="tracks-sort" value={sort}
           onChange={(e) => setSort(e.target.value as typeof sort)}
-          className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          className="min-h-11 rounded-xl border bg-background px-3 py-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <option value="total">技能主線完成最多</option>
           <option value="pending">待簽核最多</option>
           <option value="name">姓名</option>
@@ -437,7 +436,7 @@ export function TracksOverviewAdmin() {
       {error && <LoadError message={error} onRetry={() => void load()} />}
       {loading && <Skeleton className="h-64 w-full rounded-2xl" aria-label="技能主線總覽載入中" />}
       {!loading && !error && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="技能主線全班總覽表（可左右捲動）">
           <table className="w-full min-w-[1040px] border-collapse text-sm">
             <caption className="sr-only">技能主線全班總覽</caption>
             <thead>

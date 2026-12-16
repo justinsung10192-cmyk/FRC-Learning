@@ -42,7 +42,7 @@ check("表單控制項 max-width: 100%（原生 select/input 固有寬度不溢�
 // --- viewport 不封鎖縮放 ---
 const indexHtml = read("index.html");
 check("viewport width=device-width 且未封鎖縮放（無 maximum-scale/user-scalable=no）",
-  indexHtml.includes('content="width=device-width, initial-scale=1.0"')
+  indexHtml.includes('content="width=device-width, initial-scale=1.0, viewport-fit=cover"')
   && !/maximum-scale|user-scalable\s*=\s*no/.test(indexHtml));
 
 // --- 表格皆在捲動容器內 ---
@@ -140,8 +140,8 @@ check("CMS 側邊預覽 overflow-auto（電腦版 1100×0.4 窄容器可橫捲�
 check("OfflineBanner max-h-[50dvh] 可捲（矮視窗不蓋滿內容）",
   byPath["src/components/OfflineBanner.tsx"].includes("max-h-[50dvh]")
   && byPath["src/components/OfflineBanner.tsx"].includes("overflow-y-auto"));
-check("固定底欄有 padding 補償（官網 CTA pb-24、CMS 工具列 pb-36）",
-  byPath["src/pages/public/OfficialSite.tsx"].includes('"pb-24 lg:pb-0"')
+check("固定底欄有 padding 補償（官網 CTA 頁尾淨空 data 屬性、CMS 工具列 pb-36）",
+  byPath["src/pages/public/OfficialSite.tsx"].includes("data-footer-cta-clearance")
   && cms.includes("pb-36"));
 
 // --- 100vw/w-screen/grid 固定欄 ---

@@ -104,11 +104,13 @@ export default function GamePage() {
   };
 
   return (
+    // scroll-pt calc(7rem+safe-area)：全螢幕時本容器成為捲動容器（html scroll-padding 不適用），
+    // sticky 工具列換行時高約 113px，焦點捲入不得被蓋（WCAG 2.4.11）。
     <div ref={rootRef}
-      className="min-h-dvh overflow-y-auto bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">
+      className="min-h-dvh scroll-pt-[calc(7rem+env(safe-area-inset-top))] overflow-y-auto bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">
       {/* 精簡遊戲工具列（不是官網導覽）：返回／標題／語言／全螢幕 */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-3 py-2 sm:px-6">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/90 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 py-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]">
           <Link to="/#game"
             className="min-h-11 rounded-full bg-white/10 px-4 py-2.5 font-black hover:bg-white/20">
             ← {L(lang, "返回官網", "Back to site")}</Link>
@@ -129,7 +131,7 @@ export default function GamePage() {
         {fsNote && <p className="mx-auto w-full max-w-6xl px-3 pb-2 text-sm font-bold text-amber-200 sm:px-6" role="status">{fsNote}</p>}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-2 py-3 sm:px-6 sm:py-5">
+      <main className="mx-auto w-full max-w-6xl py-3 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:py-5 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]" style={{ paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom))" }}>
         {/* 遊戲本體用站台主題底色，確保亮/暗模式文字對比不變 */}
         <div className="rounded-[1.75rem] bg-background p-3 text-foreground shadow-2xl sm:p-5">
         <GameErrorBoundary key={attempt} lang={lang}

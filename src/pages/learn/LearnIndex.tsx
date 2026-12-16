@@ -297,8 +297,13 @@ export default function LearnIndex() {
             type="search"
             name="q"
             autoComplete="off"
+            enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) setQuery("");
+              if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+            }}
             placeholder="例如：PID、草圖約束、攻牙、陀螺儀"
             className="mt-1 min-h-11 w-full rounded-xl border px-3 py-2 text-base font-normal"
           />

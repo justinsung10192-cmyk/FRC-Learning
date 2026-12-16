@@ -101,6 +101,9 @@ const allowed = new Map([
   ["pages/Brainstorming.tsx", 1],
   // 白板便條拿起/放下：toggle 按鈕（aria-pressed=已拿起，再按或 Esc 放下），非單選篩選
   ["pages/Whiteboards.tsx", 1],
+  // 顯示/隱藏金鑰：獨立切換（2026-12-17 盤點補登）
+  ["pages/AiDebug.tsx", 1],
+  ["pages/admin/SiteContentAdmin.tsx", 1],
 ]);
 const offenders = [];
 for (const file of walk(new URL("../src", import.meta.url).pathname)) {
@@ -108,7 +111,7 @@ for (const file of walk(new URL("../src", import.meta.url).pathname)) {
   const n = (readFileSync(file, "utf8").match(/aria-pressed/g) || []).length;
   if (n !== (allowed.get(rel) || 0)) offenders.push(`${rel}:${n}`);
 }
-check("aria-pressed 僅剩 5 處多選/獨立切換", offenders.length === 0, offenders.join(", "));
+check("aria-pressed 僅剩多選/獨立切換（robot-game 單選群待另案）", offenders.length === 0, offenders.join(", "));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

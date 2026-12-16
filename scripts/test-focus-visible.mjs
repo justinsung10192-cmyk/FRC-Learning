@@ -73,7 +73,7 @@ check("所有 focus-visible:ring-2 同行皆有 ring-ring/ring-sidebar-ring 色"
 // --- 程式化焦點目標（skip link / 換頁移焦點）：inset 環 ---
 check("AppLayout main 有 focus-visible inset 環",
   byPath["src/components/layout/AppLayout.tsx"].includes(
-    'id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'));
+    'id="main-content" tabIndex={-1} className="flex-1 py-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'));
 check("OfficialSite MainTag 有 focus-visible inset 環",
   byPath["src/pages/public/OfficialSite.tsx"].includes(
     'id="top" tabIndex={-1} className="flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"'));

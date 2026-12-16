@@ -56,7 +56,7 @@ import {
   type DrawingData,
   type Stroke,
 } from "@/lib/drawing";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import {
   NOTE_MOVE_HINT,
   arrowKeyDelta,
@@ -486,7 +486,7 @@ export default function Whiteboards() {
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {activeBoard.event_tag ? `${activeBoard.event_tag} · ` : ""}
-                  {formatDate(activeBoard.updated_at, true)} 更新
+                  <DateTime value={activeBoard.updated_at} withTime /> 更新
                 </p>
               </div>
             </div>
@@ -632,7 +632,7 @@ export default function Whiteboards() {
                   placeholder="輸入內容…"
                   disabled={!canEdit}
                   onChange={(e) => updateNoteText(note.id, e.target.value)}
-                  className="flex-1 w-full resize-none rounded bg-transparent px-2 pb-2 text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={`便條 ${noteIdx + 1} 內容`} />
+                  className="flex-1 w-full resize-none rounded bg-transparent px-2 pb-2 text-base md:text-sm leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={`便條 ${noteIdx + 1} 內容`} />
               </div>
             ))}
             {notes.length === 0 && (
@@ -726,8 +726,8 @@ export default function Whiteboards() {
                 </h2>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {board.scene_redacted
-                    ? `他人個人白板（內容不顯示，管理員可刪除）· ${formatDate(board.updated_at, true)} 更新`
-                    : `${(board.scene_data?.notes ?? []).length} 張便條 · ${(board.scene_data?.drawing?.strokes ?? []).length} 筆畫作 · ${formatDate(board.updated_at, true)} 更新`}
+                    ? <>他人個人白板（內容不顯示，管理員可刪除）· <DateTime value={board.updated_at} withTime /> 更新</>
+                    : <>{(board.scene_data?.notes ?? []).length} 張便條 · {(board.scene_data?.drawing?.strokes ?? []).length} 筆畫作 · <DateTime value={board.updated_at} withTime /> 更新</>}
                 </p>
               </CardContent>
             </Card>

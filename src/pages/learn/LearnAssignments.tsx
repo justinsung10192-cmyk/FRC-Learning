@@ -152,11 +152,11 @@ export default function LearnAssignments() {
           <h2 className="text-lg font-bold">建立作業（幹部）</h2>
           <label className="block text-sm font-medium">
             作業標題
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：寫出飛輪 PID 控制器" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：寫出飛輪 PID 控制器" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             對應課程
-            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal">
+            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal">
               {LESSONS.map((l) => (
                 <option key={l.id} value={l.id}>
                   第 {l.number} 堂：{l.title}
@@ -166,11 +166,11 @@ export default function LearnAssignments() {
           </label>
           <label className="block text-sm font-medium">
             作業說明
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="寫清楚要完成什麼、繳交格式與截止時間。" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="寫清楚要完成什麼、繳交格式與截止時間。" className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <label className="block text-sm font-medium">
             截止日期
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-base md:text-sm font-normal" />
           </label>
           <button type="button" onClick={createAssignment} disabled={creating} aria-busy={creating} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
             {creating ? "建立中…" : "建立作業"}
@@ -206,7 +206,7 @@ export default function LearnAssignments() {
                     onChange={(e) => setContents((prev) => ({ ...prev, [a.id]: e.target.value }))}
                     onKeyDown={submitShortcutHandler(() => void submit(a.id))}
                     spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的程式碼或寫下做法…"
-                    className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm font-normal"
+                    className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-base md:text-sm font-normal"
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-2">

@@ -153,9 +153,13 @@ export default function TrackIndex({ track }: { track: TrackId }) {
       <label className="block text-sm font-medium">
         搜尋本主線課程（標題/關鍵字）
         <input
-          type="search" autoComplete="off"
+          type="search" autoComplete="off" enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) setQuery("");
+            if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+          }}
           placeholder="例如：草圖、干涉、攻牙、量測"
           className="mt-1 min-h-11 w-full rounded-xl border px-3 py-2 text-base font-normal"
         />

@@ -116,6 +116,7 @@ function SliderRow({
         onChange={(e) => onChange(Number(e.target.value))}
         className={simRangeClass}
         aria-label={label}
+        aria-valuetext={`${Number.isInteger(step) ? value : value.toFixed(2).replace(/0$/, "")} ${unit}`}
       />
     </label>
   );
@@ -172,7 +173,7 @@ export function SketchBasicsSim({ onPass, onAttempt }: SimProps) {
       goal="平板零件：選 XY 平面、矩形中心對齊原點（偏移 ≤0.5 mm）、正確換算 0.5 inch → mm。"
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="草圖平面與原點示意圖（可左右捲動）">
         <svg viewBox="0 0 560 300" className={svgClass} role="img" aria-label="草圖平面與原點示意圖">
           <line x1={30} y1={150} x2={530} y2={150} stroke="#94a3b8" strokeDasharray="5 5" />
           <line x1={280} y1={16} x2={280} y2={284} stroke="#94a3b8" strokeDasharray="5 5" />
@@ -293,7 +294,7 @@ export function FeatureFilletSim({ onPass, onAttempt }: SimProps) {
       goal="板 100×60×6 mm：圓角 R4–8 mm、抽殼壁厚 1.5–2.5 mm、孔陣列 ≥4 孔且跨距+邊距 ≤ 板長。"
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="圓角抽殼陣列預覽（可左右捲動）">
         <svg viewBox="0 0 560 330" className={svgClass} role="img" aria-label="圓角抽殼陣列預覽">
           <rect
             x={60}
@@ -417,7 +418,7 @@ export function ShaftFitSim({ onPass, onAttempt }: SimProps) {
       goal={`軸套（外徑 Ø${SPACER_OD}、長 ${SPACER_LEN} mm）套在 Ø${SHAFT_D} 軸上滑動：直徑間隙 0.03–0.20 mm（間隙配合）。`}
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="軸套剖面配合示意圖（可左右捲動）">
         <svg viewBox="0 0 560 300" className={svgClass} role="img" aria-label="軸套剖面配合示意圖">
           <circle cx={200} cy={150} r={110} fill="#e2e8f0" stroke="#64748b" strokeWidth={2} />
           <circle cx={200} cy={150} r={boreR} fill="#fff" stroke="#334155" strokeWidth={2} />
@@ -538,7 +539,7 @@ export function BracketHoleSim({ onPass, onAttempt }: SimProps) {
       goal={`四孔 Ø${HOLE_D} 對稱佈局：孔距 76×36 mm，且孔心邊距 ≥ 1.5×孔徑 = ${minEdgeDistanceMm(HOLE_D).toFixed(2)} mm。`}
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="支架孔位佈局示意圖（可左右捲動）">
         <svg viewBox="0 0 560 330" className={svgClass} role="img" aria-label="支架孔位佈局示意圖">
           <rect x={60} y={28} width={PLATE_W * s} height={PLATE_H * s} rx={6 * s} fill="rgba(59,130,246,0.10)" stroke="#2563eb" strokeWidth={2.5} />
           {holePos.map((p, i) => (
@@ -618,7 +619,7 @@ export function SheetMetalBendSim({ onPass, onAttempt }: SimProps) {
       goal="L 支架腿長 50+40 mm、板厚 3 mm：內半徑 r=3–6 mm，下料長度 = 展開長度（±0.5 mm）。"
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="鈑金折彎剖面與展開示意圖（可左右捲動）">
         <svg viewBox="0 0 560 310" className={svgClass} role="img" aria-label="鈑金折彎剖面與展開示意圖">
           {/* L 剖面：水平腿 50、垂直腿 40，板厚 3，內半徑 radius */}
           <path
@@ -753,7 +754,7 @@ export function GearMeshSim({ onPass, onAttempt }: SimProps) {
       goal={`設計一對齒輪：減速比 ${GEAR_TARGET.ratio}:1、中心距 ${GEAR_TARGET.centerMm} mm（輸入 ${GEAR_TARGET.inputRpm} rpm）。`}
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="齒輪嚙合動畫（可左右捲動）">
         <svg viewBox="0 0 560 330" className={svgClass} role="img" aria-label="齒輪嚙合動畫">
           <path d={gearPath(cx1, cy, r1, z1, rot)} fill="rgba(59,130,246,0.3)" stroke="#2563eb" strokeWidth={1.6} />
           <path d={gearPath(cx2, cy, r2, z2, rot2)} fill="rgba(245,158,11,0.3)" stroke="#d97706" strokeWidth={1.6} />
@@ -1071,7 +1072,7 @@ export function FrcDesignSim({ onPass, onAttempt }: SimProps) {
       goal={`HTD 5M、兩輪 ${PULLEY_TEETH}T：中心距 140–160 mm 且皮帶齒數吻合（差 <0.5 齒）、孔位在 ${HOLE_GRID_MM} mm 格線、側板板厚正確。`}
       passed={passed}
     >
-      <div className={svgWrap}>
+      <div className={svgWrap} tabIndex={0} role="group" aria-label="皮帶傳動中心距示意圖（可左右捲動）">
         <svg viewBox="0 0 560 300" className={svgClass} role="img" aria-label="皮帶傳動中心距示意圖">
           <path
             d={`M ${cx1} ${cy - pr} L ${cx2} ${cy - pr} A ${pr} ${pr} 0 0 1 ${cx2} ${cy + pr} L ${cx1} ${cy + pr} A ${pr} ${pr} 0 0 1 ${cx1} ${cy - pr} Z`}

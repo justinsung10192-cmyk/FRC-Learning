@@ -27,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import type { ActionItem, Meeting } from "@/lib/types";
 
 // 會議紀錄範本（2026-12-14）：一鍵帶入段落骨架，幹部再填內容；
@@ -287,7 +287,7 @@ export default function Meetings() {
                     {meeting.category && <Badge variant="outline">{meeting.category}</Badge>}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {formatDate(meeting.meeting_date, true)} ·{" "}
+                    <DateTime value={meeting.meeting_date} withTime /> ·{" "}
                     {(meeting.attendees ?? []).length} 位與會者 ·{" "}
                     {(meeting.action_items ?? []).length} 項待辦
                   </p>
@@ -337,7 +337,7 @@ export default function Meetings() {
             </div>
             <DialogTitle>{viewing?.title}</DialogTitle>
             <DialogDescription>
-              {viewing ? formatDate(viewing.meeting_date, true) : ""}
+              {viewing ? <DateTime value={viewing.meeting_date} withTime /> : ""}
             </DialogDescription>
           </DialogHeader>
 

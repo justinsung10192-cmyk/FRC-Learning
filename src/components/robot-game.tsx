@@ -2752,11 +2752,22 @@ function ScratchEditor({ lang, scratch, setScratch }: {
   // 分支容器（帽子裡面 / 如果的「那麼」/「否則」）：可點選為插入點、可拖放
   const container = (path: string, list: ScratchBlock[], emptyHint: string) => (
     <div
+      // 鍵盤可達（2026-12-17）：分支區原僅滑鼠/觸控可點選插入點；
+      // Tab 聚焦後 Enter/空白選取，滑鼠與拖放行為不變。內含積木
+      // 按鈕，故不用 role="button"（巢狀互動），以 group 標示範圍。
+      role="group"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || e.repeat) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault(); e.stopPropagation(); setInsertAt(path);
+        }
+      }}
       onClick={(e) => { e.stopPropagation(); setInsertAt(path); }}
       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setHover(path); }}
       onDragLeave={() => setHover(null)}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropOn("teleop", path); }}
-      className={`grid min-h-14 gap-1.5 rounded-xl border-2 border-dashed p-2 transition ${insertAt === path
+      className={`grid min-h-14 gap-1.5 rounded-xl border-2 border-dashed p-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${insertAt === path
         ? "border-sky-500 bg-sky-500/15" : hover === path ? "border-blue-500 bg-blue-500/10" : "border-slate-300/70 dark:border-slate-600"}`}
       aria-label={L(lang, "積木分支區，點一下選為加入位置", "Block branch area — tap to choose where new blocks go")}>
       {list.length === 0 && (

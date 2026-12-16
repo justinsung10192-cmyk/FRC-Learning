@@ -18,6 +18,7 @@ import {
 import { useProfile } from "@/context/ProfileContext";
 import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/public-profile-api";
 import { countdownParts } from "@/lib/season";
+import { dateTimeAttr } from "@/lib/format";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, DEFAULT_SECTION_ORDER, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
 import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
@@ -885,8 +886,8 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
                 <div className="p-6">
                   {(n.date || n.pinned) && (
                     <p className="text-xs font-bold text-muted-foreground">
-                      {n.date && (/^\d{4}-\d{2}-\d{2}/.test(n.date)
-                        ? <time dateTime={n.date.slice(0, 10)}>{n.date}</time> : n.date)}
+                      {n.date && (dateTimeAttr(n.date.slice(0, 10))
+                        ? <time dateTime={dateTimeAttr(n.date.slice(0, 10))}>{n.date}</time> : n.date)}
                       {n.pinned ? ` · ${L(lang, "置頂", "Pinned")}` : ""}
                     </p>
                   )}
@@ -1125,7 +1126,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
     const items = cms.groups.map((g) => ({
       title: pick(g.title, lang), en: g.title?.en || g.title?.zh || "", desc: pick(g.desc, lang),
       work: pick(g.work, lang),
-      skills: (g.skills || []).filter((x) => typeof x === "string" && x.trim()),
+      // skills 已雙語化；未經 merge 的舊 string 項目仍直接呈現，不消失。
+      skills: (g.skills || []).map((x) => typeof x === "string" ? x : pick(x, lang))
+        .filter((x) => x.trim()),
       fit: pick(g.fit, lang),
     })).filter((g) => g.title || g.desc);
     if (items.length) t.groups = items as typeof t.groups;
@@ -1396,8 +1399,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
         </div>
       )}
       {!embedded && <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>}
-      <HeaderTag className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
+      <HeaderTag className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center gap-2 py-2 sm:gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]">
           <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
             aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
             {cms.logoData
@@ -2171,7 +2174,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
         <CmsExtraSections lang={lang} cms={cms} />
       </MainTag>
 
-      <FooterTag className={`border-t bg-slate-950 text-slate-300 ${!embedded && !approved ? "pb-24 lg:pb-0" : ""}`}>
+      <FooterTag data-footer-cta-clearance={!embedded && !approved ? true : undefined} className="border-t bg-slate-950 text-slate-300">
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
           <div>
             <div className="flex items-center gap-3">
@@ -2255,7 +2258,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
       {!embedded && !approved && showMobileCta && !menuOpen && (
         <div data-official-mobile-cta className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 px-4 pt-3 backdrop-blur lg:hidden"
-          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}>
+          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))", paddingLeft: "max(1rem, env(safe-area-inset-left))", paddingRight: "max(1rem, env(safe-area-inset-right))" }}>
           <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
             <a href="#join"
               className="inline-flex min-h-12 items-center justify-center rounded-full bg-gradient-to-r from-blue-700 to-violet-700 px-4 font-bold text-white shadow-lg shadow-blue-700/30">

@@ -58,7 +58,8 @@ export function AppHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-20 flex min-h-16 print:hidden items-center gap-3 border-b bg-background/80 px-4 py-2 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-20 flex min-h-16 print:hidden items-center gap-3 border-b bg-background/80 py-2 backdrop-blur pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]"
+      style={{ paddingTop: "calc(0.5rem + env(safe-area-inset-top))" }}>
       <SidebarTrigger />
       <div className="ml-auto flex items-center gap-2">
         <NotificationBell />
@@ -162,7 +163,7 @@ export function AppHeader() {
                 // 手機上 autoFocus 會立刻跳出鍵盤遮住對話框；比照登入頁，
                 // 只有桌面寬度才自動聚焦。
                 autoFocus={typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
-                autoComplete="off"
+                autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
                 placeholder="請輸入授權代碼"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}

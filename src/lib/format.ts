@@ -44,3 +44,16 @@ export function formatDuration(minutes: number | null | undefined): string {
   if (m === 0) return `${h} 小時`;
   return `${h} 小時 ${m} 分`;
 }
+
+// <time dateTime> 用的機器可讀值：純日期須為真實曆日才回傳原值；
+// 其餘可解析時間正規化為 ISO（含時區）；損壞/空值回 undefined，
+// 呼叫端不得輸出無效 dateTime（瀏覽器/輔助科技會誤讀）。
+export function dateTimeAttr(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return formatDate(trimmed) === "—" ? undefined : trimmed;
+  }
+  const d = new Date(trimmed);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}

@@ -10,6 +10,7 @@ import { CertificateCard, TrackCertificateCard } from "@/components/certificate-
 import { getTrackLessons } from "@/lib/track-courses";
 import { LoadError, LoadingState, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 
 type SortKey =
   | "score" | "completedLessons" | "fusionPassed" | "machiningPassed"
@@ -95,9 +96,10 @@ export default function Leaderboard() {
       {data && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="排行方式">
-              {SORT_TABS.map((t) => (
-                <button type="button" key={t.id} role="tab" aria-selected={sortKey === t.id}
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="排行方式" onKeyDown={radioGroupKeyDown}>
+              {SORT_TABS.map((t, tIdx) => (
+                <button type="button" key={t.id} role="radio" aria-checked={sortKey === t.id}
+                  tabIndex={radioTabIndex(tIdx, SORT_TABS.findIndex((x) => x.id === sortKey) >= 0 ? SORT_TABS.findIndex((x) => x.id === sortKey) : null)}
                   onClick={() => { setSortKey(t.id); setVisible(30); }}
                   className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${sortKey === t.id ? "bg-blue-600 font-medium text-white" : "border"}`}>
                   {t.label}
@@ -108,7 +110,7 @@ export default function Leaderboard() {
               value={query} onChange={(v) => { setQuery(v); setVisible(30); }} />
           </div>
 
-          <section className="overflow-x-auto rounded-2xl border p-4">
+          <section className="overflow-x-auto rounded-2xl border p-4" tabIndex={0} aria-label="學員排行榜表（可左右捲動）">
             <table className="w-full min-w-[1080px] border-collapse text-sm">
               <caption className="sr-only">學員排行榜，依目前選擇的排行方式排序</caption>
               <thead>

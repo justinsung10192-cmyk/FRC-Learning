@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import {
   fetchNotifications, markAllNotificationsRead, markNotificationRead,
   type InboxNotification,
@@ -122,7 +122,7 @@ export default function Notifications() {
             <label htmlFor="notif-kind" className="sr-only">依類型篩選通知</label>
             <select id="notif-kind" value={kind}
               onChange={(e) => { setKind(e.target.value); setVisible(30); }}
-              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="min-h-11 rounded-xl border bg-background px-3 py-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <option value="all">全部類型</option>
               {kinds.map((k) => <option key={k} value={k}>{KIND_LABELS[k] || k}</option>)}
             </select>
@@ -167,7 +167,7 @@ export default function Notifications() {
                   {item.body && (
                     <p className="whitespace-pre-wrap text-sm text-muted-foreground">{item.body}</p>
                   )}
-                  <p className="text-xs text-muted-foreground">{formatDate(item.createdAt, true)}</p>
+                  <p className="text-xs text-muted-foreground"><DateTime value={item.createdAt} withTime /></p>
                 </CardContent>
               </Card>
             </Link>

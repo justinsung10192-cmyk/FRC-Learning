@@ -9,6 +9,7 @@ import {
 import { EmptyState, LoadError, PageHeader, SearchField, matchesQuery } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { attendanceRangeInvalidFieldIds, multiFieldErrorProps } from "@/lib/form-errors";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 
 function taipeiToday(offsetDays = 0): string {
   return new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400000)
@@ -97,17 +98,18 @@ export default function AttendanceReport() {
           起始日
           <input id="attendance-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)}
             {...multiFieldErrorProps(rangeError, "attendance-range-error", "attendance-from", rangeInvalidIds)}
-            className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-base md:text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         </label>
         <label className="text-sm font-medium">
           結束日
           <input id="attendance-to" type="date" value={to} onChange={(e) => setTo(e.target.value)}
             {...multiFieldErrorProps(rangeError, "attendance-range-error", "attendance-to", rangeInvalidIds)}
-            className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            className="mt-1 block min-h-11 rounded-lg border bg-background px-3 py-2 text-base md:text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         </label>
-        <div className="flex gap-2" role="tablist" aria-label="趨勢粒度">
-          {([["week", "每週趨勢"], ["month", "每月趨勢"]] as const).map(([id, label]) => (
-            <button type="button" key={id} role="tab" aria-selected={granularity === id}
+        <div className="flex gap-2" role="radiogroup" aria-label="趨勢粒度" onKeyDown={radioGroupKeyDown}>
+          {([["week", "每週趨勢"], ["month", "每月趨勢"]] as const).map(([id, label], gIdx, arr) => (
+            <button type="button" key={id} role="radio" aria-checked={granularity === id}
+              tabIndex={radioTabIndex(gIdx, arr.findIndex(([x]) => x === granularity) >= 0 ? arr.findIndex(([x]) => x === granularity) : null)}
               onClick={() => setGranularity(id)}
               className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${granularity === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
               {label}
@@ -182,13 +184,13 @@ export default function AttendanceReport() {
               <label htmlFor="report-sort" className="sr-only">個人出席率排序</label>
               <select id="report-sort" value={sort}
                 onChange={(e) => setSort(e.target.value as typeof sort)}
-                className="min-h-11 rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="min-h-11 rounded-xl border bg-background px-3 py-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <option value="rate">出席率高到低</option>
                 <option value="days">出席天數多到少</option>
                 <option value="name">姓名</option>
               </select>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="個人出席率表（可左右捲動）">
             <table className="w-full min-w-[640px] border-collapse text-sm">
               <caption className="sr-only">個人出席率，期間 {report.from} 到 {report.to}</caption>
               <thead>

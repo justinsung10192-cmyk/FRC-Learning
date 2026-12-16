@@ -6,7 +6,7 @@ const Table = React.forwardRef<
   HTMLTableElement,
   React.HTMLAttributes<HTMLTableElement>
 >(({ className, ...props }, ref) => (
-  <div className="relative w-full overflow-auto">
+  <div className="relative w-full overflow-auto" tabIndex={0} role="region" aria-label="表格（可左右捲動）">
     <table
       ref={ref}
       className={cn("w-full caption-bottom text-sm", className)}

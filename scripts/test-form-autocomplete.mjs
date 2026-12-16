@@ -35,7 +35,7 @@ function scanTag(src, start) {
 }
 function allInputTags(src) {
   const tags = [];
-  for (const m of src.matchAll(/<(?:Input|input)\b/g)) tags.push(scanTag(src, m.index));
+  for (const m of src.matchAll(/<(?:PasswordInput|Input|input)\b/g)) tags.push(scanTag(src, m.index));
   return tags;
 }
 function tagWith(src, needle) {
@@ -72,8 +72,10 @@ check("入學年份 type=number + inputMode=numeric",
 
 console.log("\n== 金鑰欄位（不得被瀏覽器當密碼儲存）==");
 const siteAdmin = read("src/pages/admin/SiteContentAdmin.tsx");
-check("CMS AI 金鑰 type=password + autoComplete=off",
-  tagWith(siteAdmin, "value={aiKey}").includes('type="password"') && tagWith(siteAdmin, "value={aiKey}").includes('autoComplete="off"'));
+check("CMS AI 金鑰預設 type=password（可切換顯示）+ autoComplete=off",
+  (tagWith(siteAdmin, "value={aiKey}").includes('type="password"') ||
+    tagWith(siteAdmin, "value={aiKey}").includes('showAiKey ? "text" : "password"')) &&
+  tagWith(siteAdmin, "value={aiKey}").includes('autoComplete="off"'));
 check("CMS AI 自訂端點 type=url + autoComplete=off",
   tagWith(siteAdmin, "value={aiBaseUrl}").includes('type="url"') && tagWith(siteAdmin, "value={aiBaseUrl}").includes('autoComplete="off"'));
 check("CMS AI 模型 autoComplete=off", tagWith(siteAdmin, "value={aiModel}").includes('autoComplete="off"'));
@@ -122,8 +124,8 @@ console.log("\n== 全站一致性 ==");
 const all = tsxFiles("src").map((f) => [f, read(f)]);
 check("全站無 one-time-code 誤標", all.every(([, s]) => !s.includes("one-time-code")));
 const passwordTags = all.flatMap(([f, s]) =>
-  allInputTags(s).filter((t) => t.includes('type="password"')).map((t) => [f, t]));
-check("所有 type=password 欄位皆有 autoComplete", passwordTags.every(([, t]) => t.includes("autoComplete")),
+  allInputTags(s).filter((t) => t.includes('type="password"') || t.startsWith("<PasswordInput")).map((t) => [f, t]));
+check("所有密碼欄位（type=password/PasswordInput）皆有 autoComplete", passwordTags.every(([, t]) => t.includes("autoComplete")),
   `${passwordTags.length} 個密碼欄`);
 const numberTags = all.flatMap(([f, s]) =>
   allInputTags(s).filter((t) => t.includes('type="number"')).map((t) => [f, t]));

@@ -135,7 +135,7 @@ export interface NewsItem { id: string; title: Bi; body: Bi; photoData: string |
 export interface SeasonItem { year: string; title: Bi; events: string[]; desc: Bi }
 export interface SponsorItem { name: string; logoData: string | null }
 export interface FaqItem { q: Bi; a: Bi }
-export interface GroupItem { title: Bi; desc: Bi; work: Bi; skills: string[]; fit: Bi }
+export interface GroupItem { title: Bi; desc: Bi; work: Bi; skills: Bi[]; fit: Bi }
 export interface HistoryItem { year: string; text: Bi }
 export interface CardItem { tag: Bi; title: Bi; desc: Bi }
 export interface MediaLink { title: string; url: string; desc: Bi }
@@ -717,21 +717,21 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         "Responsible for robot code (Java) and electrical layout. Maps to the learning platform's programming track."),
       work: bi("Java 程式開發、電路配置與接線、感測器整合、自動模式與操作介面。",
         "Java programming, electrical layout and wiring, sensor integration, autonomous routines, and driver controls."),
-      skills: ["Java", "電路配置", "感測器與控制"],
+      skills: [bi("Java", "Java"), bi("電路配置", "Wiring"), bi("感測器與控制", "Sensors & control")],
       fit: bi("喜歡程式邏輯、電子電路或想學寫程式的人。", "Students into programming logic, electronics, or eager to learn to code.") },
     { title: bi("加工繪圖組", "Fabrication & Design"),
       desc: bi("從 Fusion 3D 繪圖與機構設計，到機械加工與整機組裝。對應教學平台的繪圖與加工主線。",
         "From Fusion 3D modeling and mechanism design to machining and full assembly. Maps to the CAD and machining tracks."),
       work: bi("機構設計與 3D 建模、零件加工、整機組裝、賽場維修與保養。",
         "Mechanism design and 3D modeling, part fabrication, assembly, pit repairs and maintenance."),
-      skills: ["Fusion 3D", "機械加工", "組裝調整"],
+      skills: [bi("Fusion 3D", "Fusion 3D"), bi("機械加工", "Machining"), bi("組裝調整", "Assembly")],
       fit: bi("喜歡畫圖、動手做、對機械結構有興趣的人。", "Students who like drawing, building, and mechanical structures.") },
     { title: bi("公關行政組", "PR & Administration"),
       desc: bi("對外窗口與隊務行政：贊助洽談、社群經營、招生聯繫、推廣活動與文件紀錄。",
         "The team's public face and administration: sponsorship outreach, social media, recruitment contact, outreach events, and documentation."),
       work: bi("贊助洽談、社群內容、招生聯繫、推廣活動籌辦、行政文件與紀錄。",
         "Sponsorship outreach, social content, recruitment contact, outreach planning, and administration."),
-      skills: ["溝通協調", "社群經營", "活動企劃"],
+      skills: [bi("溝通協調", "Communication"), bi("社群經營", "Social media"), bi("活動企劃", "Event planning")],
       fit: bi("擅長溝通、寫作、設計或活動企劃的人。", "Students strong in communication, writing, design, or event planning.") },
   ],
   seasons: [
@@ -856,7 +856,16 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     resourceBin: arr(c.resourceBin, []),
     stats: arr(c.stats, base.stats),
     history: arr(c.history, base.history),
-    groups: arr(c.groups, base.groups),
+    // groups[].skills 雙語化（2026-12-17）：舊已發布/暫存資料是 string[]，
+    // 載入時正規化為 Bi[]（舊字串視為中文、英文未填 fallback 中文），
+    // 不改後端資料、幹部下次存草稿/發布即以新格式寫回；異常項目丟棄不白畫面。
+    groups: arr<GroupItem>(c.groups, base.groups).map((g) => ({
+      ...g,
+      skills: (Array.isArray(g?.skills) ? g.skills : [])
+        .map((x): Bi => typeof x === "string" ? bi(x)
+          : bi(typeof x?.zh === "string" ? x.zh : "", typeof x?.en === "string" ? x.en : ""))
+        .filter((x) => x.zh.trim() || x.en.trim()),
+    })),
     seasons: arr(c.seasons, base.seasons),
     outreach: arr(c.outreach, base.outreach),
     sponsors: arr(c.sponsors, base.sponsors),

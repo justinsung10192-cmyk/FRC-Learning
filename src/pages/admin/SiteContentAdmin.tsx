@@ -7,13 +7,17 @@ import { useProfile } from "@/context/ProfileContext";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import { scrollBehavior } from "@/lib/motion";
 import { parseJsonInput } from "@/lib/json-input";
-import { formatDate, taipeiToday } from "@/lib/format";
+import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
+import { taipeiToday } from "@/lib/format";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
+import { DateTime } from "@/components/date-time";
 import { AI_KEY_FORMAT_HINT, detectAiProvider, normalizeAiKey, type AiProviderId } from "@/lib/ai-key";
 import {
   BLOCK_CATALOG, DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi,
   blockLabel, deleteBlock, deleteCustomSection, deleteSection, mergeSiteContent, restoreResource,
   type Bi, type ListItem, type SiteContent,
 } from "@/lib/site-content";
+import { matchesQuery } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -328,6 +332,11 @@ export default function SiteContentAdmin() {
   // 自動暫存綁帳號（比照程式草稿）：共用電腦換幹部登入，不會救回前一人
   // 未儲存的官網修改；舊版未綁帳號的暫存不沿用、直接清除。
   const autosaveKey = `frc.cmsAutosave.${profile?.id || "anon"}`;
+  const profileIdRef = useRef(profile?.id);
+  profileIdRef.current = profile?.id;
+  // 載入當下的帳號：跨分頁換帳號後，在重新載入前不把前一人的
+  // 未儲存修改寫進新帳號的暫存、也不刪新帳號的暫存（比照課程編輯器）。
+  const loadedProfileRef = useRef<string | undefined>(undefined);
   const [content, setContent] = useState<SiteContent>(clone(DEFAULT_SITE_CONTENT));
   const [versions, setVersions] = useState<VersionMeta[]>([]);
   const [aiConfigured, setAiConfigured] = useState(false);
@@ -375,22 +384,23 @@ export default function SiteContentAdmin() {
         return loaded;
       };
       const loaded = normalize(d.draft || d.published);
+      loadedProfileRef.current = profileIdRef.current;
       setContent(loaded);
       setPublishedSnap(normalize(d.published));
       setSavedSnap(loaded);
-      if (firstLoadRef.current) {
-        firstLoadRef.current = false;
-        try {
-          try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
-          const rawAuto = localStorage.getItem(autosaveKey);
-          if (rawAuto) {
-            const auto = JSON.parse(rawAuto) as { content: SiteContent };
-            if (auto.content && JSON.stringify(auto.content) !== JSON.stringify(loaded)) {
-              setAutosaveRestore(normalize(auto.content));
-            }
-          }
-        } catch { /* 暫存損壞就忽略 */ }
-      }
+      // 偵測上次未儲存的自動暫存（每次載入都查，跨分頁換帳號後
+      // 也能提示新帳號自己的暫存；與目前草稿相同或損壞就不提示）。
+      try {
+        try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
+        const rawAuto = localStorage.getItem(
+          `frc.cmsAutosave.${profileIdRef.current || "anon"}`);
+        const auto = rawAuto ? JSON.parse(rawAuto) as
+          { content: SiteContent; at?: string } : null;
+        if (auto?.content && typeof auto.content === "object"
+          && JSON.stringify(normalize(auto.content)) !== JSON.stringify(loaded)) {
+          setAutosaveRestore({ content: normalize(auto.content), at: auto.at });
+        } else setAutosaveRestore(null);
+      } catch { setAutosaveRestore(null); /* 暫存損壞就忽略 */ }
       setVersions(d.versions || []); setAiConfigured(!!d.aiConfigured); setIsAdmin(!!d.isAdmin);
       try {
         const a = await apiGet<{ aiSettings: {
@@ -416,6 +426,9 @@ export default function SiteContentAdmin() {
   };
   const saveDraft = () => run(async () => {
     await apiPost("/api/admin/site-content/draft", { content });
+    // 已存草稿取代舊自動暫存（含救回提示待決的那份），一併清除。
+    setAutosaveRestore(null);
+    try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
     setSavedSnap(clone(content));
     toast.success("草稿已儲存（尚未發布，官網不受影響）"); await load();
   });
@@ -435,7 +448,8 @@ export default function SiteContentAdmin() {
   useEffect(() => {
     if (!fullPreview) return;
     const el = fullPreviewRef.current;
-    // 焦點管理（aria-modal 自訂 dialog，Radix 以外唯一一處）：開啟時記下
+    // 焦點管理（aria-modal 自訂 dialog，Radix 以外兩處之一，另一處
+    // LegalNotice 法律彈窗）：開啟時記下
     // 觸發元素並把焦點移入關閉鈕，Tab 陷阱在覆蓋層內，關閉後回復觸發元素。
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
@@ -480,6 +494,8 @@ export default function SiteContentAdmin() {
   const publish = () => run(async () => {
     if (!window.confirm("確定發布目前內容到官網？發布後訪客立刻看得到。")) return;
     await apiPost("/api/admin/site-content/publish", { content });
+    setAutosaveRestore(null);
+    try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
     setPublishedSnap(clone(content)); setSavedSnap(clone(content));
     toast.success("已發布到官網"); await load();
   });
@@ -492,7 +508,7 @@ export default function SiteContentAdmin() {
     if (!savedSnap) return;
     if (!window.confirm("取消編輯？未儲存的修改會被捨棄，回到上次儲存的狀態。已發布的官網內容不受影響。")) return;
     setContent(clone(savedSnap));
-    setPendingTr(null); setShowChanges(false);
+    setPendingTr(null); setShowChanges(false); setAutosaveRestore(null);
     try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
     auditOp("cancel");
     toast.success("已取消編輯，回到上次儲存的狀態");
@@ -576,9 +592,9 @@ export default function SiteContentAdmin() {
     () => (typeof window !== "undefined" && window.innerWidth < 768 ? "mobile" : "desktop"));
   const [previewLang, setPreviewLang] = useState<"zh" | "en">("zh");
   const [searchQ, setSearchQ] = useState("");
-  const [autosaveRestore, setAutosaveRestore] = useState<SiteContent | null>(null);
+  const [autosaveRestore, setAutosaveRestore] = useState<
+    { content: SiteContent; at?: string } | null>(null);
   const previewScrollRef = useRef<HTMLDivElement>(null);
-  const firstLoadRef = useRef(true);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   // 焦點不被遮擋（WCAG 2.4.11）：sticky 工具列高度隨寬度換行變動，
@@ -608,20 +624,18 @@ export default function SiteContentAdmin() {
   const dirty = !!savedSnap && JSON.stringify(savedSnap) !== JSON.stringify(content);
 
   // 自動暫存：改了還沒存草稿就先存在本機瀏覽器，重新整理/當機可救回。
+  // 救回提示待決時不刪暫存（再重新整理仍可救）；跨分頁換帳號後、
+  // 重新載入前不寫入/刪除新帳號的暫存。
   useEffect(() => {
-    if (!savedSnap) return;
+    if (!savedSnap || autosaveRestore
+      || loadedProfileRef.current !== profile?.id) return;
     try {
       if (dirty) localStorage.setItem(autosaveKey,
         JSON.stringify({ content, at: new Date().toISOString() }));
       else localStorage.removeItem(autosaveKey);
     } catch { /* 暫存失敗不擋編輯 */ }
-  }, [content, dirty, savedSnap, autosaveKey]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [content, dirty, savedSnap, autosaveKey, autosaveRestore, profile?.id]);
+  useUnsavedWarning(dirty);
 
   const revertChange = (entry: ChangeEntry) => {
     if (!publishedSnap) return;
@@ -687,8 +701,7 @@ export default function SiteContentAdmin() {
     return items;
   }, []);
   const searchResults = searchQ.trim()
-    ? searchIndex.filter((x) => x.keywords.toLowerCase().includes(searchQ.trim().toLowerCase())
-        || x.label.includes(searchQ.trim())).slice(0, 12)
+    ? searchIndex.filter((x) => matchesQuery(searchQ, [x.label, x.keywords])).slice(0, 12)
     : [];
 
   if (error) return <p role="alert" className="p-6 font-medium text-destructive">{error}（此頁限幹部/管理員）</p>;
@@ -720,8 +733,8 @@ export default function SiteContentAdmin() {
         <div className="relative">
           <Input value={searchQ} aria-label="搜尋欄位或功能"
             placeholder="搜尋要改的東西（例如：招募、頁尾、照片、倒數、金鑰）"
-            className="min-h-11" onChange={(e) => setSearchQ(e.target.value)} type="search" autoComplete="off"
-            onKeyDown={(e) => { if (e.key === "Escape" && searchQ) setSearchQ(""); }} />
+            className="min-h-11" onChange={(e) => setSearchQ(e.target.value)} type="search" autoComplete="off" enterKeyHint="search"
+            onKeyDown={(e) => { if (e.key === "Escape" && searchQ) setSearchQ(""); if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
           {searchResults.length > 0 && (
             <div className="absolute inset-x-0 top-full z-40 mt-1 grid max-h-80 overflow-y-auto rounded-xl border bg-background shadow-lg">
               {searchResults.map((r, i) => (
@@ -769,9 +782,10 @@ export default function SiteContentAdmin() {
 
       {autosaveRestore && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-500/10 dark:text-amber-100">
-          <span className="flex-1 font-bold">偵測到上次未儲存的自動暫存，要救回嗎？</span>
+          <span className="flex-1 font-bold">偵測到上次未儲存的自動暫存
+            {autosaveRestore.at ? <>（<DateTime value={autosaveRestore.at} withTime />）</> : ""}，要救回嗎？</span>
           <Button type="button" className="rounded-full" onClick={() => {
-            setContent(autosaveRestore); setAutosaveRestore(null);
+            setContent(autosaveRestore.content); setAutosaveRestore(null);
             toast.success("已救回自動暫存，請檢查後儲存草稿");
           }}>救回暫存</Button>
           <Button type="button" variant="outline" className="rounded-full" onClick={() => {
@@ -831,10 +845,12 @@ export default function SiteContentAdmin() {
           value={tab} onChange={(e) => goNode(e.target.value)}>
           {EDITOR_NODES.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
         </select>
-        <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="編輯或預覽">
-          <Button type="button" variant={mobileView === "edit" ? "default" : "outline"}
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="編輯或預覽" onKeyDown={radioGroupKeyDown}>
+          <Button type="button" variant={mobileView === "edit" ? "default" : "outline"} role="radio"
+            aria-checked={mobileView === "edit"} tabIndex={radioTabIndex(0, mobileView === "edit" ? 0 : 1)}
             className="rounded-full" aria-label="編輯官網內容" onClick={() => setMobileView("edit")}>編輯</Button>
-          <Button type="button" variant={mobileView === "preview" ? "default" : "outline"}
+          <Button type="button" variant={mobileView === "preview" ? "default" : "outline"} role="radio"
+            aria-checked={mobileView === "preview"} tabIndex={radioTabIndex(1, mobileView === "edit" ? 0 : 1)}
             className="rounded-full" aria-label="即時預覽官網" onClick={() => setMobileView("preview")}>即時預覽</Button>
         </div>
       </div>
@@ -974,8 +990,8 @@ export default function SiteContentAdmin() {
             {tab === "all" && (
               <Input value={textSearch} placeholder="搜尋欄位（例如：贊助、頁尾、隊員）"
                 aria-label="搜尋文字欄位" className="min-h-11"
-                onChange={(e) => setTextSearch(e.target.value)} type="search" autoComplete="off"
-                onKeyDown={(e) => { if (e.key === "Escape" && textSearch) setTextSearch(""); }} />
+                onChange={(e) => setTextSearch(e.target.value)} type="search" autoComplete="off" enterKeyHint="search"
+                onKeyDown={(e) => { if (e.key === "Escape" && textSearch) setTextSearch(""); if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
             )}
             {[...new Set(TEXT_FIELDS.map((f) => f.group))].map((group) => {
               const fields = TEXT_FIELDS.filter((f) => f.group === group &&
@@ -1111,7 +1127,7 @@ export default function SiteContentAdmin() {
               ["radius", "卡片圓角(px)", 0, 32, 1], ["spacing", "區塊間距", 0.8, 1.3, 0.05],
               ["bgIntensity", "背景效果強度", 0, 1, 0.05]] as const).map(([k, label, lo, hi, step]) => (
               <div key={k} className="grid gap-2"><Label>{label}：{content.style[k]}</Label>
-                <input aria-label={label} type="range" min={lo} max={hi} step={step} value={content.style[k]}
+                <input aria-label={label} type="range" min={lo} max={hi} step={step} value={content.style[k]} aria-valuetext={k === "radius" ? `${content.style[k]} px` : `${content.style[k]}`}
                   className="min-h-11 w-full"
                   onChange={(e) => set({ style: { ...content.style, [k]: Number(e.target.value) } })} /></div>
             ))}
@@ -1129,7 +1145,7 @@ export default function SiteContentAdmin() {
               </select></div>
             {([["speed", "動畫速度", 0.5, 2, 0.1], ["intensity", "動畫強度", 0, 1, 0.05]] as const).map(([k, label, lo, hi, step]) => (
               <div key={k} className="grid gap-2"><Label>{label}：{content.animation[k]}</Label>
-                <input aria-label={label} type="range" min={lo} max={hi} step={step} value={content.animation[k]}
+                <input aria-label={label} type="range" min={lo} max={hi} step={step} value={content.animation[k]} aria-valuetext={`${content.animation[k]}`}
                   className="min-h-11 w-full"
                   onChange={(e) => set({ animation: { ...content.animation, [k]: Number(e.target.value) } })} /></div>
             ))}
@@ -1210,7 +1226,7 @@ export default function SiteContentAdmin() {
                   <b>{item.label}</b>
                   <span className="block text-xs text-muted-foreground">
                     {item.kind === "block" ? "細區塊" : item.kind === "section" ? "大區塊" : "自訂區塊"}
-                    ｜刪除於 {formatDate(item.removedAt, true)}｜內容保留刪除前版本
+                    ｜刪除於 <DateTime value={item.removedAt} withTime />｜內容保留刪除前版本
                   </span>
                 </span>
                 <Button type="button" size="sm" variant="outline" className="min-h-11"
@@ -1456,11 +1472,21 @@ export default function SiteContentAdmin() {
                 const groups = clone(content.groups); groups[i].desc = v; set({ groups }); }} />
               <BiField label="工作內容" value={g.work} onChange={(v) => {
                 const groups = clone(content.groups); groups[i].work = v; set({ groups }); }} />
-              <div className="grid gap-2"><Label>技能標籤（逗號分隔）</Label>
-                <Input aria-label={`組別 ${i + 1} 技能標籤（逗號分隔）`} value={g.skills.join("、")} onChange={(e) => {
-                  const groups = clone(content.groups);
-                  groups[i].skills = e.target.value.split(/[、,]/).map((x) => x.trim()).filter(Boolean);
-                  set({ groups }); }} /></div>
+              <div className="grid gap-2"><Label>技能標籤（逗號分隔，中英依順序配對；英文留空顯示中文）</Label>
+                <Input aria-label={`組別 ${i + 1} 技能標籤中文（逗號分隔）`} placeholder="中文：Java、電路配置"
+                  value={g.skills.map((x) => x.zh).join("、")} onChange={(e) => {
+                    const groups = clone(content.groups);
+                    const prev = groups[i].skills;
+                    groups[i].skills = e.target.value.split(/[、,]/).map((x) => x.trim()).filter(Boolean)
+                      .map((zh, j) => ({ zh, en: prev[j]?.en || "" }));
+                    set({ groups }); }} />
+                <Input aria-label={`組別 ${i + 1} 技能標籤英文（逗號分隔）`} placeholder="English: Java, Wiring"
+                  value={g.skills.map((x) => x.en).join(", ")} onChange={(e) => {
+                    const groups = clone(content.groups);
+                    const prev = groups[i].skills;
+                    const ens = e.target.value.split(/[,、]/).map((x) => x.trim());
+                    groups[i].skills = prev.map((x, j) => ({ zh: x.zh, en: ens[j] || "" }));
+                    set({ groups }); }} /></div>
               <BiField label="適合誰" value={g.fit} onChange={(v) => {
                 const groups = clone(content.groups); groups[i].fit = v; set({ groups }); }} />
               <RowTools label={g.title.zh || `組別 ${i + 1}`} onUp={() => set({ groups: move(content.groups, i, -1) })}
@@ -1596,7 +1622,7 @@ export default function SiteContentAdmin() {
                   ))}
                 </select></div>
               <div className="grid gap-2"><Label>模型（可選預設或自行填寫）</Label>
-                <Input aria-label="模型（可選預設或自行填寫）" value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} autoComplete="off" /></div>
+                <Input aria-label="模型（可選預設或自行填寫）" value={aiModel} placeholder="模型名稱" onChange={(e) => setAiModel(e.target.value)} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></div>
               {aiProvider === "custom" && (
                 <div className="grid gap-2"><Label>自訂端點網址（https 公開網址，例 https://api.example.com/v1）</Label>
                   <Input aria-label="自訂端點網址" value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} type="url" autoComplete="off" /></div>
@@ -1718,7 +1744,7 @@ export default function SiteContentAdmin() {
               setDocFiles(d.files); })}>查看已保留檔案</Button>
             {docFiles.map((f) => (
               <div key={f.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm">
-                <span className="flex-1">{f.file_name}（{f.created_at.slice(0, 10)}）</span>
+                <span className="flex-1">{f.file_name}（<DateTime value={f.created_at}>{f.created_at.slice(0, 10)}</DateTime>）</span>
                 <Button type="button" size="sm" variant="destructive" className="min-h-11" aria-label={`刪除檔案：${f.file_name}`}
                   onClick={() => run(async () => {
                     await apiDelete(`/api/admin/site-content/doc-files/${f.id}`);
@@ -1737,7 +1763,7 @@ export default function SiteContentAdmin() {
               <div key={v.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm">
                 <span className="flex-1">
                   <b>{v.status === "published" ? "已發布" : v.status === "draft" ? "草稿" : "歷史版本"}</b>
-                  {" "}{v.note}｜{formatDate(v.created_at, true)}
+                  {" "}{v.note}｜<DateTime value={v.created_at} withTime />
                   {v.created_by_name && <span className="block text-muted-foreground">修改者：{v.created_by_name}</span>}
                   {v.summary && <span className="block text-muted-foreground">{v.summary}</span>}
                 </span>
@@ -1831,7 +1857,7 @@ export default function SiteContentAdmin() {
         </aside>
       </div>
 
-      <div data-cms-bottom-bar className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 backdrop-blur">
+      <div data-cms-bottom-bar className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 backdrop-blur" style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2">
           <span className="hidden text-sm font-bold sm:block">{statusText}</span>
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
@@ -1853,7 +1879,7 @@ export default function SiteContentAdmin() {
       {fullPreview && (
         <div ref={fullPreviewRef} role="dialog" aria-modal="true" aria-label="官網全螢幕預覽"
           className="fixed inset-0 z-[100] flex flex-col bg-background">
-          <div className="flex flex-wrap items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur">
+          <div className="flex flex-wrap items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur" style={{ paddingTop: "calc(0.5rem + env(safe-area-inset-top))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
             <p className="flex-1 text-sm font-black sm:text-base">
               全螢幕預覽（草稿，未發布{dirty ? "，含未儲存修改" : ""}）
             </p>

@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import {
   createAnnouncement, deleteAnnouncement, fetchAnnouncements,
   updateAnnouncement, type Announcement,
@@ -216,8 +216,8 @@ export default function Announcements() {
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  {item.authorName || "幹部"} · {formatDate(item.createdAt, true)}
-                  {item.updatedAt !== item.createdAt && ` · 更新於 ${formatDate(item.updatedAt, true)}`}
+                  {item.authorName || "幹部"} · <DateTime value={item.createdAt} withTime />
+                  {item.updatedAt !== item.createdAt && <> · 更新於 <DateTime value={item.updatedAt} withTime /></>}
                 </p>
                 {canModerate && (
                   <div className="flex flex-wrap gap-2 pt-1">
