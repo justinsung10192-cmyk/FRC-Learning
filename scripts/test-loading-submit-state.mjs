@@ -112,11 +112,12 @@ check("官網首屏 logo 不 lazy（eager 預設）、有固定尺寸",
   /cms\.logoData[\s\S]{0,200}width=\{40\} height=\{40\}/.test(official)
   && !/cms\.logoData[\s\S]{0,200}loading="lazy"/.test(official));
 check("官網非首屏圖 lazy", (official.match(/loading="lazy"/g) || []).length >= 5);
-// 2026-12-16 修訂：使用者主動開啟的圖片預覽可用 fetchPriority=high（Assignments 兩處），
+// 2026-12-16 修訂：使用者主動開啟的圖片預覽可用 fetchPriority=high
+// （Assignments 兩處、Courses 課程預覽對話框一處），
 // 官網首屏仍不得硬加（首屏無真圖、logo 為 CMS 資料）。
 check("fetchPriority 僅限圖片預覽、官網首屏無硬加",
   !official.includes("fetchPriority")
-  && all.filter(([, s]) => s.includes("fetchPriority")).every(([f]) => f.endsWith("Assignments.tsx")));
+  && all.filter(([, s]) => s.includes("fetchPriority")).every(([f]) => f.endsWith("Assignments.tsx") || f.endsWith("Courses.tsx")));
 
 console.log("\n== 文案/驗證未動（抽查）==");
 check("登入驗證文案不變", read("src/pages/Account.tsx").includes('throw new Error("請輸入姓名")'));

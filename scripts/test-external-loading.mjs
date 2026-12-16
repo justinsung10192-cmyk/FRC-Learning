@@ -35,9 +35,11 @@ check("無 rel=\"noreferrer\" 單獨使用（皆含 noopener）",
 check("每個 target=_blank 同檔皆有 noopener noreferrer",
   all.every(([, s]) => !s.includes('target="_blank"') || s.includes('rel="noopener noreferrer"')));
 const official = read("src/pages/public/OfficialSite.tsx");
-check("extProps 只對 https 開新分頁且 rel 完整",
-  official.includes('{ target: "_blank", rel: "noopener noreferrer" }') &&
-  official.includes("/^https:/i.test(href)"));
+const extLink = read("src/components/external-link.tsx");
+check("extProps 只對外部 http(s) 開新分頁且 rel 完整（共用 isExternalHref/EXTERNAL_REL，與 extHint 同條件）",
+  official.includes("isExternalHref(href) ? { target: \"_blank\", rel: EXTERNAL_REL }") &&
+  extLink.includes('export const EXTERNAL_REL = "noopener noreferrer"') &&
+  extLink.includes("/^https?:/i"));
 check("window.open 含 noopener,noreferrer",
   read("src/pages/Assignments.tsx").includes('"noopener,noreferrer"'));
 check("mailto 未加 target/提示",

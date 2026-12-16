@@ -646,6 +646,7 @@ export default function AdminAccounts() {
               name="custom-team-key"
               autoComplete="off"
               aria-label="自訂加入金鑰"
+              aria-description="10–64 個字，不能含空白"
               placeholder="自訂金鑰（10–64 個字，不能含空白）"
               value={customKey}
               onChange={(e) => setCustomKey(e.target.value)}
@@ -661,7 +662,7 @@ export default function AdminAccounts() {
       <Card className="rounded-2xl">
         <CardHeader>
           <CardTitle as="h2">管理員授權代碼</CardTitle>
-          <CardDescription>
+          <CardDescription id="admin-code-hint">
             社員在右上角選單輸入此代碼即可升級為管理員。代碼至少 12 個字，請用不易猜測的組合。{adminCodeSaved ? "（已更新）" : ""}
           </CardDescription>
         </CardHeader>
@@ -669,6 +670,7 @@ export default function AdminAccounts() {
           <form onSubmit={saveAdminCode} className="flex flex-col gap-3 sm:flex-row">
             <Input
               aria-label="新的管理員授權代碼"
+              aria-describedby="admin-code-hint"
               type="password"
               autoComplete="new-password"
               placeholder="設定新的授權代碼（至少 12 個字）"

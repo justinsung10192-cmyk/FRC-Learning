@@ -528,6 +528,8 @@ export default function Courses() {
             <img
               src={driveUrls.thumbnail}
               alt={watching?.title || "課程圖片"}
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
               className="aspect-video max-h-[60vh] w-full rounded-2xl border object-contain"
             />
@@ -549,17 +551,16 @@ export default function Courses() {
             </div>
           )}
           {driveUrls && (
-            <a
-              href={driveUrls.download}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2"
-            >
-              <Button variant="outline" size="sm" className="rounded-xl">
+            <Button asChild variant="outline" size="sm" className="rounded-xl">
+              <a
+                href={driveUrls.download}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 <Download className="mr-2 h-4 w-4" />
                 下載檔案<NewWindowHint />
-              </Button>
-            </a>
+              </a>
+            </Button>
           )}
         </DialogContent>
       </Dialog>
