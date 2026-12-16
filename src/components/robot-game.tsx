@@ -324,7 +324,7 @@ function MatchGame({ build, program, lang, onExit }: {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const keysRef = useRef<Set<string>>(new Set());
-  const joyRef = useRef({ x: 0, y: 0, shoot: false, climb: false });
+  const joyRef = useRef({ x: 0, y: 0, shoot: false, climb: false, pass: false });
   const [hud, setHud] = useState<Hud>({ blue: 0, red: 0, time: MATCH.auto, phase: "auto", cargo: 0,
     cap: buildStats(build).capacity, active: "both", msg: [], done: false, playerScored: 0, climbed: false });
   const [fsNote, setFsNote] = useState("");
@@ -403,7 +403,7 @@ function MatchGame({ build, program, lang, onExit }: {
         climbState: 0, climbAwarded: false, name: names[i], scored: 0, stuck: 0 };
     });
     // Fuel 球
-    interface Ball { m: THREE.Mesh; state: "idle" | "fly" | "gone" | "drop"; vel: THREE.Vector3; team: number; respawn: number; dropTo?: THREE.Vector3 }
+    interface Ball { m: THREE.Mesh; state: "idle" | "fly" | "gone" | "drop"; vel: THREE.Vector3; team: number; respawn: number; dropTo?: THREE.Vector3; kind?: "shot" | "pass" }
     const balls: Ball[] = [];
     // Fuel 數量接近官方密度感：官方共 504 顆（Depot/Outpost 各 24、中場 360–408、每台預裝 8）。
     // 試玩版用 160 顆：Depot 各 24、Outpost 各 12、中場 72、聯盟區散布 16；共用幾何/材質、不投影保效能。
@@ -475,11 +475,20 @@ function MatchGame({ build, program, lang, onExit }: {
       bot.g.position.z += Math.cos(bot.heading) * sp * dt;
       return dist;
     };
+    let lastPassSay = -10, lastFarHint = -10;
     const shoot = (bot: Bot) => {
       if (bot.cargo <= 0 || bot.cool > 0) return;
       const hub = hubs[bot.team];
       const dist = bot.g.position.distanceTo(hub);
-      if (dist > bot.stats.range + 1.5) return;
+      if (dist > bot.stats.range + 1.5) {
+        // 中場太遠又有遮擋，射不到 Hub：提示改射回聯盟區傳球
+        if (bot.player && elapsed - lastFarHint > 5) {
+          lastFarHint = elapsed;
+          say("🧱 中場有遮擋、射不到 Hub！按 F（或 📤 按鈕）把球射回聯盟區給隊友！",
+            "🧱 Too far / blocked from midfield! Press F (or 📤) to pass Fuel back to your alliance zone!");
+        }
+        return;
+      }
       const ball = balls.find((b) => b.state === "gone") || balls.find((b) => b.state === "idle");
       if (!ball) return;
       bot.cargo--; bot.cool = bot.stats.fireRate * (program.rapid && bot.player ? 0.6 : 1);
@@ -487,13 +496,43 @@ function MatchGame({ build, program, lang, onExit }: {
       const hit = Math.random() < bot.stats.accuracy * bot.skill + aimBonus - Math.max(0, dist - 5) * 0.03;
       const tx = hub.x + (hit ? 0 : (Math.random() - 0.5) * 2.4);
       const tz = hub.z + (hit ? 0 : (Math.random() - 0.5) * 2.4);
-      ball.state = "fly"; ball.team = bot.team;
+      ball.state = "fly"; ball.team = bot.team; ball.kind = "shot";
       ball.m.visible = true;
       ball.m.position.set(bot.g.position.x, 1.25, bot.g.position.z);
       const flight = Math.max(0.55, dist / 7);
       ball.vel.set((tx - ball.m.position.x) / flight, (1.9 - 1.25) / flight + 4.9 * flight,
         (tz - ball.m.position.z) / flight);
       (ball as Ball & { shooter?: Bot }).shooter = bot;
+    };
+    // 射回聯盟區（傳球）：中場撿滿球時高拋回自己聯盟區，落點可撿、隊友可接應。
+    // 高弧線越過 Bump/Trench 遮擋；傳球不計分，落回地面變回可撿的球。
+    const passBack = (bot: Bot) => {
+      if (bot.cargo <= 0 || bot.cool > 0) return;
+      const ball = balls.find((b) => b.state === "gone") || balls.find((b) => b.state === "idle");
+      if (!ball) return;
+      bot.cargo--; bot.cool = Math.max(bot.stats.fireRate, 0.42) * (program.rapid && bot.player ? 0.75 : 1);
+      const dir = bot.team === 0 ? -1 : 1;
+      // 優先傳給已在聯盟區的隊友附近接應，沒有就落到聯盟區空地
+      const mate = bots.find((b) => b !== bot && b.team === bot.team && b.climbState === 0 &&
+        (bot.team === 0 ? b.g.position.x < -3.6 : b.g.position.x > 3.6));
+      const tx = mate ? mate.g.position.x + (Math.random() - 0.5) * 1.2
+        : dir * (5.6 + Math.random() * 1.6);
+      const tz = mate ? mate.g.position.z + (Math.random() - 0.5) * 1.2
+        : (Math.random() - 0.5) * 4.6;
+      ball.state = "fly"; ball.team = bot.team; ball.kind = "pass";
+      ball.m.visible = true;
+      ball.m.position.set(bot.g.position.x, 1.25, bot.g.position.z);
+      const dist = Math.hypot(tx - bot.g.position.x, tz - bot.g.position.z);
+      const flight = Math.max(0.9, dist / 5.5); // 高拋弧線，越過遮擋物
+      ball.vel.set((tx - ball.m.position.x) / flight, (0.19 - 1.25) / flight + 4.9 * flight,
+        (tz - ball.m.position.z) / flight);
+      (ball as Ball & { shooter?: Bot }).shooter = bot;
+      bot.heading = Math.atan2(tx - bot.g.position.x, tz - bot.g.position.z);
+      if (elapsed - lastPassSay > 4) {
+        lastPassSay = elapsed;
+        if (bot.player) say("📤 你把 Fuel 射回聯盟區了，隊友接應得分！", "📤 You passed Fuel back — teammates, finish it!");
+        else if (bot.team === 0) say(`📤 隊友 ${bot.name} 把球射回聯盟區，快去接應！`, `📤 ${bot.name} passed Fuel back — go get it!`);
+      }
     };
     const nearestBall = (bot: Bot) => {
       let best: Ball | null = null, bd = 1e9;
@@ -511,6 +550,12 @@ function MatchGame({ build, program, lang, onExit }: {
       if (phase === "teleop" && timeLeft < 12 && bot.build.climber !== "none" && bot.climbState === 0) {
         if (driveToward(bot, towers[bot.team].x, towers[bot.team].z + (bot.team === 0 ? 0.9 : -0.9), dt) < 0.7)
           bot.climbState = 1;
+        return;
+      }
+      // 中場撿到球：Hub 未啟動或車已裝滿時，先射回聯盟區傳球，再繼續撿（ferry 策略）
+      const inMidfield = bot.team === 0 ? bot.g.position.x > -2.4 : bot.g.position.x < 2.4;
+      if (inMidfield && bot.cargo >= 3 && (!myActive || bot.cargo >= bot.stats.capacity)) {
+        passBack(bot);
         return;
       }
       if (bot.cargo >= bot.stats.capacity || (bot.cargo >= 3 && myActive)) {
@@ -644,6 +689,7 @@ function MatchGame({ build, program, lang, onExit }: {
             bot.g.position.x += Math.sin(bot.heading) * sp * dt;
             bot.g.position.z += Math.cos(bot.heading) * sp * dt;
             if (k.has(" ") || j.shoot) shoot(bot);
+            if (k.has("f") || j.pass) passBack(bot);
             const timeLeft = MATCH_TOTAL - t;
             if ((k.has("c") || j.climb || (program.autoClimb && timeLeft < 10)) &&
               bot.build.climber !== "none" &&
@@ -725,7 +771,7 @@ function MatchGame({ build, program, lang, onExit }: {
           b.m.position.addScaledVector(b.vel, dt);
           const hub = hubs[b.team];
           const dxz = Math.hypot(b.m.position.x - hub.x, b.m.position.z - hub.z);
-          if (b.vel.y < 0 && b.m.position.y < 2.05 && b.m.position.y > 1.55 && dxz < 0.62) {
+          if (b.kind !== "pass" && b.vel.y < 0 && b.m.position.y < 2.05 && b.m.position.y > 1.55 && dxz < 0.62) {
             const on = active === "both" || (active === "blue") === (b.team === 0);
             const shooter = (b as Ball & { shooter?: Bot }).shooter;
             if (on) {
@@ -885,6 +931,11 @@ function MatchGame({ build, program, lang, onExit }: {
             onPointerDown={() => { joyRef.current.shoot = true; }}
             onPointerUp={() => { joyRef.current.shoot = false; }}
             onPointerLeave={() => { joyRef.current.shoot = false; }}>🏀</button>
+          <button type="button" className="h-14 w-16 touch-none rounded-full bg-sky-600 text-sm font-black text-white shadow-lg active:scale-95"
+            aria-label={L(lang, "射回聯盟區（按住連傳）", "Pass back to alliance zone (hold)")}
+            onPointerDown={() => { joyRef.current.pass = true; }}
+            onPointerUp={() => { joyRef.current.pass = false; }}
+            onPointerLeave={() => { joyRef.current.pass = false; }}>📤 {L(lang, "傳回", "Pass")}</button>
           <button type="button" className="h-14 w-16 touch-none rounded-full bg-violet-600 text-sm font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "爬塔", "Climb")}
             onPointerDown={() => { joyRef.current.climb = true; }}
@@ -893,8 +944,8 @@ function MatchGame({ build, program, lang, onExit }: {
         </div>
       </div>
       <p className="px-4 py-2.5 text-center text-sm text-slate-200">
-        {L(lang, "⌨️ WASD／方向鍵開車 ・ 空白鍵射球 ・ C 爬塔　｜　📱 左邊搖桿開車、右邊按鈕射球。撿黃球 → Hub 亮時射進去得分！",
-          "⌨️ WASD/arrows to drive · Space to shoot · C to climb | 📱 Joystick + buttons. Pick up yellow Fuel, shoot when your Hub lights up!")}
+        {L(lang, "⌨️ WASD／方向鍵開車 ・ 空白鍵射球 ・ F 射回聯盟區 ・ C 爬塔　｜　📱 左邊搖桿、右邊 🏀 射球／📤 傳回。中場有遮擋射不到 Hub 時，把球射回聯盟區給隊友！",
+          "⌨️ WASD/arrows · Space shoot · F pass back · C climb | 📱 Joystick + 🏀/📤 buttons. Blocked in midfield? Pass Fuel back to your alliance zone!")}
       </p>
     </div>
   );

@@ -41,5 +41,9 @@ check("球進洞掉回聯盟區", game.includes('"drop"') && game.includes("掉�
 check("開始前玩法簡介影片可跳過重播", game.includes("IntroMovie") && game.includes("/videos/robot-game-intro.mp4") && game.includes("跳過，開始玩") && game.includes("poster="));
 check("Fuel 球量接近官方密度", game.includes("i < 160") && game.includes("官方 24"));
 check("建議橫螢幕遊玩提示", game.includes("建議橫螢幕遊玩") && game.includes("landscape"));
+check("射回聯盟區：玩家按鍵F+手機傳回按鈕", game.includes('k.has("f")') && game.includes("joyRef.current.pass") && game.includes("射回聯盟區（按住連傳）"));
+check("射回聯盟區：高拋傳球不計分、落點聯盟區", game.includes("passBack") && game.includes('ball.kind = "pass"') && game.includes('b.kind !== "pass"'));
+check("AI中場傳球回聯盟區(ferry)", game.includes("inMidfield") && game.includes("ferry"));
+check("中場射不到提示改傳球", game.includes("中場有遮擋、射不到 Hub"));
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
