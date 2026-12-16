@@ -341,7 +341,11 @@ function MatchGame({ build, program, lang, onExit }: {
     const el = wrapRef.current; if (!el) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else if (el.requestFullscreen) await el.requestFullscreen();
+      else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        // 支援的裝置鎖定橫向（建議橫螢幕遊玩）
+        try { await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape"); } catch { /* 不支援就忽略 */ }
+      }
       else setFsNote(L(lang, "這台裝置不支援全螢幕按鈕：把手機橫過來玩，或用瀏覽器選單「加入主畫面」後開啟，畫面會更大。",
         "Fullscreen button isn't supported here — rotate your phone sideways, or add this page to your home screen for a bigger view."));
     } catch {
@@ -401,15 +405,26 @@ function MatchGame({ build, program, lang, onExit }: {
     // Fuel 球
     interface Ball { m: THREE.Mesh; state: "idle" | "fly" | "gone" | "drop"; vel: THREE.Vector3; team: number; respawn: number; dropTo?: THREE.Vector3 }
     const balls: Ball[] = [];
-    const ballGeo = new THREE.SphereGeometry(0.19, 14, 10);
+    // Fuel 數量接近官方密度感：官方共 504 顆（Depot/Outpost 各 24、中場 360–408、每台預裝 8）。
+    // 試玩版用 160 顆：Depot 各 24、Outpost 各 12、中場 72、聯盟區散布 16；共用幾何/材質、不投影保效能。
+    const ballGeo = new THREE.SphereGeometry(0.19, 10, 8);
     const ballMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
-    const scatter = (m: THREE.Mesh) => {
-      m.position.set((Math.random() - 0.5) * 5.5, 0.19, (Math.random() - 0.5) * (D - 1.6));
+    const scatter = (m: THREE.Mesh) => { // 球重生回中場
+      m.position.set((Math.random() - 0.5) * 2.4, 0.19, (Math.random() - 0.5) * 5.6);
     };
-    for (let i = 0; i < 40; i++) {
-      const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; scatter(m);
-      if (i < 6) m.position.set(-7.2 + (Math.random() - 0.5) * 1.2, 0.19, 2.9 + (Math.random() - 0.5) * 1.2); // 藍 Depot
-      else if (i < 12) m.position.set(7.2 + (Math.random() - 0.5) * 1.2, 0.19, -2.9 + (Math.random() - 0.5) * 1.2); // 紅 Depot
+    const place = (m: THREE.Mesh, x: number, z: number, spread = 0.5) => {
+      m.position.set(x + (Math.random() - 0.5) * spread, 0.19, z + (Math.random() - 0.5) * spread);
+    };
+    for (let i = 0; i < 160; i++) {
+      const m = new THREE.Mesh(ballGeo, ballMat);
+      if (i < 24) place(m, -7.2, 2.9, 1.5); // 藍 Depot（官方 24）
+      else if (i < 48) place(m, 7.2, -2.9, 1.5); // 紅 Depot（官方 24）
+      else if (i < 60) place(m, -7.6, -3.2, 1.1); // 藍 Outpost（官方 24，試玩放 12）
+      else if (i < 72) place(m, 7.6, 3.2, 1.1); // 紅 Outpost
+      else if (i < 144) { // 中場 Neutral Zone 密集球海（官方 360–408，試玩 72）
+        const gx = ((i - 72) % 9) / 8 - 0.5, gz = Math.floor((i - 72) / 9) / 7 - 0.5;
+        place(m, gx * 2.4, gz * 5.6, 0.35);
+      } else place(m, (i % 2 ? -1 : 1) * (4.6 + Math.random() * 2.4), (Math.random() - 0.5) * (D - 2), 0.4);
       scene.add(m);
       balls.push({ m, state: "idle", vel: new THREE.Vector3(), team: -1, respawn: 0 });
     }
@@ -886,77 +901,34 @@ function MatchGame({ build, program, lang, onExit }: {
 }
 
 
-/* ---------- 玩法簡介動畫（開始前播放，可跳過/重播） ---------- */
+/* ---------- 玩法說明影片（真正的影片檔，開始前播放，可跳過/重播） ---------- */
 function IntroMovie({ lang, onClose }: { lang: Lang; onClose: () => void }) {
-  const scenes = [
-    { icon: "🔧🤖", title: L(lang, "第 1 步：組裝你的機器人", "Step 1: Build your robot"),
-      body: L(lang, "底盤、撿球、射球、爬塔——全部由你自己選，沒有預設答案！選完還能 3D 旋轉看。",
-        "Chassis, intake, shooter, climber — every choice is yours, nothing pre-selected! Spin it in 3D.") },
-    { icon: "🧩💻", title: L(lang, "第 2 步：拼方塊程式", "Step 2: Snap block code"),
-      body: L(lang, "選滿 4 個自動步驟：去 Depot 撿球、中場撿球、射球回聯盟區、回場射球、回場吊掛。比賽一開始，機器人照你的程式自己動！",
-        "Pick 4 autonomous steps. When the match starts, your robot follows your program by itself!") },
-    { icon: "🏟️🟡", title: L(lang, "第 3 步：三打三比賽", "Step 3: 3v3 match"),
-      body: L(lang, "你和 2 台 AI 隊友對抗 3 台 AI 對手。撿黃色 Fuel 球，Hub 亮起來時射進去得 1 分；球進洞後會掉回聯盟區，可以再撿！",
-        "You + 2 AI teammates vs 3 AI rivals. Shoot yellow Fuel into the lit Hub for 1 point — scored Fuel drops back into your alliance zone to grab again!") },
-    { icon: "🕹️🧗", title: L(lang, "操作方式", "Controls"),
-      body: L(lang, "電腦：WASD 開車、空白鍵射球、C 爬塔。手機：左邊搖桿跟著手指動、右邊按鈕射球。最後爬上高塔拿大分，祝你玩得開心！",
-        "PC: WASD to drive, Space to shoot, C to climb. Phone: the joystick follows your finger, buttons shoot. Climb the tower at the end — have fun!") },
-  ];
-  const [scene, setScene] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  useEffect(() => {
-    if (!playing) return;
-    const id = setTimeout(() => {
-      if (scene < scenes.length - 1) setScene(scene + 1);
-    }, 3600);
-    return () => clearTimeout(id);
-  }, [scene, playing, scenes.length]);
-  const cur = scenes[scene];
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
   return (
     <div className="mb-5 flex justify-center" role="dialog"
-      aria-label={L(lang, "玩法說明影片簡介", "How-to-play intro")}>
-      <style>{`
-        @keyframes introPop { 0%{transform:scale(.6) translateY(24px);opacity:0} 60%{transform:scale(1.12)} 100%{transform:scale(1);opacity:1} }
-        @keyframes introFloat { 0%,100%{transform:translateY(0) rotate(-3deg)} 50%{transform:translateY(-14px) rotate(3deg)} }
-        @keyframes introBall { 0%{transform:translate(0,0)} 55%{transform:translate(90px,-70px)} 100%{transform:translate(150px,10px)} }
-        @keyframes introBar { from{width:0} to{width:100%} }
-      `}</style>
-      <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-gradient-to-b from-sky-600 to-blue-900 text-white shadow-2xl">
-        <div className="relative flex h-52 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_120%,rgba(250,204,21,.45),transparent_60%)]">
-          <span key={scene} className="text-8xl" style={{ animation: "introPop .6s ease both, introFloat 2.4s ease-in-out .6s infinite" }} aria-hidden>
-            {cur.icon}</span>
-          <span className="absolute bottom-6 left-8 text-3xl" style={{ animation: "introBall 2.2s ease-in-out infinite" }} aria-hidden>🟡</span>
-          <span className="absolute right-6 top-4 rounded-full bg-black/40 px-3 py-1 text-xs font-black">
-            🎬 {scene + 1}/{scenes.length}</span>
+      aria-label={L(lang, "玩法說明影片", "How-to-play video")}>
+      <div className="w-full max-w-2xl overflow-hidden rounded-3xl bg-slate-950 text-white shadow-2xl">
+        <div className="flex items-center justify-between px-4 py-3">
+          <h3 className="font-black">🎬 {L(lang, "玩法簡介影片（約 45 秒）", "How to play (about 45s)")}</h3>
+          <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-slate-950">
+            📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
         </div>
-        <div className="h-1.5 bg-white/20">
-          {playing && scene < scenes.length - 1 &&
-            <div key={scene} className="h-full bg-amber-400" style={{ animation: "introBar 3.6s linear both" }} />}
-        </div>
-        <div className="p-5">
-          <h3 className="text-xl font-black">{cur.title}</h3>
-          <p className="mt-2 min-h-16 leading-relaxed text-sky-100">{cur.body}</p>
-          <div className="mt-3 flex items-center justify-center gap-2" aria-hidden>
-            {scenes.map((_, i) => (
-              <span key={i} className={`h-2.5 rounded-full transition-all ${i === scene ? "w-8 bg-amber-400" : "w-2.5 bg-white/40"}`} />))}
-          </div>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={() => setPlaying(!playing)}
-              className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
-              {playing ? "⏸️" : "▶️"} {playing ? L(lang, "暫停", "Pause") : L(lang, "播放", "Play")}</button>
-            {scene < scenes.length - 1 ? (
-              <button type="button" onClick={() => setScene(scene + 1)}
-                className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
-                {L(lang, "下一幕 →", "Next →")}</button>
-            ) : (
-              <button type="button" onClick={() => { setScene(0); setPlaying(true); }}
-                className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
-                🔁 {L(lang, "重播", "Replay")}</button>
-            )}
-            <button type="button" onClick={onClose}
-              className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow hover:bg-amber-400">
-              {scene < scenes.length - 1 ? L(lang, "跳過，開始玩 ▶", "Skip & play ▶") : L(lang, "開始玩 ▶", "Start playing ▶")}</button>
-          </div>
+        <video ref={videoRef} className="aspect-video w-full bg-black" controls playsInline
+          autoPlay muted={muted} preload="metadata"
+          poster="/videos/robot-game-intro-poster.jpg"
+          src="/videos/robot-game-intro.mp4"
+          aria-label={L(lang, "機器人遊戲玩法說明影片：組裝、方塊程式、三打三比賽", "Robot game how-to video: build, block code, 3v3 match")} />
+        <div className="flex flex-wrap items-center justify-center gap-2 p-4">
+          <button type="button" onClick={() => { const v = videoRef.current; if (v) { v.currentTime = 0; void v.play(); } }}
+            className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
+            🔁 {L(lang, "重播", "Replay")}</button>
+          <button type="button" onClick={() => setMuted(!muted)} aria-pressed={!muted}
+            className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
+            {muted ? "🔇 " + L(lang, "開聲音", "Unmute") : "🔊 " + L(lang, "靜音", "Mute")}</button>
+          <button type="button" onClick={onClose}
+            className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow hover:bg-amber-400">
+            {L(lang, "跳過，開始玩 ▶", "Skip & play ▶")}</button>
         </div>
       </div>
     </div>
@@ -966,7 +938,16 @@ function IntroMovie({ lang, onClose }: { lang: Lang; onClose: () => void }) {
 /* ---------- 主流程：組裝 → 方塊程式 → 比賽（全年齡、簡單好懂） ---------- */
 export default function RobotGame({ lang }: { lang: Lang }) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
-  const [showIntro, setShowIntro] = useState(true); // 開始前先播玩法簡介（可跳過）
+  const [showIntro, setShowIntro] = useState(true); // 開始前先播玩法簡介影片（可跳過）
+  const [portrait, setPortrait] = useState(false);
+  const [landscapeTipClosed, setLandscapeTipClosed] = useState(false);
+  useEffect(() => {
+    const check = () => setPortrait(window.innerHeight > window.innerWidth && window.innerWidth < 820);
+    check();
+    window.addEventListener("resize", check);
+    window.addEventListener("orientationchange", check);
+    return () => { window.removeEventListener("resize", check); window.removeEventListener("orientationchange", check); };
+  }, []);
   // 所有選擇一開始都未選，由玩家自己選（沒有預設）
   const [build, setBuild] = useState<PartialBuild>(EMPTY_BUILD);
   const [program, setProgram] = useState<Program>(EMPTY_PROGRAM);
@@ -996,6 +977,19 @@ export default function RobotGame({ lang }: { lang: Lang }) {
   return (
     <div>
       {showIntro && <IntroMovie lang={lang} onClose={() => setShowIntro(false)} />}
+      <p className="mb-3 flex flex-wrap items-center gap-2 text-sm font-black">
+        <span className="rounded-full bg-amber-500 px-3 py-1 text-slate-950">📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
+        <span className="font-bold text-muted-foreground">{L(lang, "手機橫過來畫面更大、搖桿更好操作", "Turn your phone sideways for a bigger view and easier joystick")}</span>
+      </p>
+      {portrait && !landscapeTipClosed && (
+        <div className="mb-3 flex items-center gap-3 rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
+          <span className="text-2xl" aria-hidden>🔄📱</span>
+          <span className="flex-1">{L(lang, "建議橫螢幕遊玩：把手機橫過來，畫面更大更好玩！", "Landscape recommended: rotate your phone for a bigger, better game!")}</span>
+          <button type="button" onClick={() => setLandscapeTipClosed(true)}
+            className="min-h-11 rounded-full bg-amber-500 px-4 font-black text-slate-950">
+            {L(lang, "知道了", "Got it")}</button>
+        </div>
+      )}
       <ol className="flex flex-wrap gap-2" aria-label={L(lang, "遊戲步驟", "Game steps")}>
         {steps.map((s, i) => {
           const locked = (i === 1 && !buildDone) || (i === 2 && !(buildDone && programDone));

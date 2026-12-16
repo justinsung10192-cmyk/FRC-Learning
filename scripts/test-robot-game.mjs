@@ -38,6 +38,8 @@ check("自動化選滿4個", game.includes("AUTO_STEPS_REQUIRED = 4") && game.in
 check("自動步驟真的執行", ["depotPickup","midPickup","shootReturn","returnShoot","returnClimb"].every((n)=>game.includes(`block === "${n}"`)));
 check("搖桿頭跟隨手指", game.includes("setKnob") && game.includes("knob.x") && game.includes("搖桿頭跟著手指走"));
 check("球進洞掉回聯盟區", game.includes('"drop"') && game.includes("掉回聯盟區") && game.includes("dropTo"));
-check("開始前玩法簡介可跳過重播", game.includes("IntroMovie") && game.includes("跳過，開始玩") && game.includes("玩法簡介") && game.includes("useState(true)"));
+check("開始前玩法簡介影片可跳過重播", game.includes("IntroMovie") && game.includes("/videos/robot-game-intro.mp4") && game.includes("跳過，開始玩") && game.includes("poster="));
+check("Fuel 球量接近官方密度", game.includes("i < 160") && game.includes("官方 24"));
+check("建議橫螢幕遊玩提示", game.includes("建議橫螢幕遊玩") && game.includes("landscape"));
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
