@@ -18,6 +18,9 @@ export interface JudgeResultLike {
   passed: number;
   total: number;
   results: { index: number; verdict: string; timeMs: number | null }[];
+  /** 答錯早停：第一組非 AC 即停，其餘測資未判（省判題額度）。 */
+  earlyStopped?: boolean;
+  failedIndex?: number | null;
   compileError?: string;
   judgeSource?: "own-key" | "site";
   failure?: JudgeFailure | null;
@@ -55,6 +58,11 @@ export function JudgeResultPanel({ result }: { result: JudgeResultLike }) {
         </span>
         <span className="ml-2 text-sm font-normal">
           通過 {result.passed}/{result.total} 組測資
+          {result.earlyStopped
+            ? `（在第 ${result.failedIndex ?? result.results.length} 組失敗即早停，其餘未判，省判題額度）`
+            : result.failedIndex != null
+              ? `（在第 ${result.failedIndex} 組失敗）`
+              : ""}
         </span>
       </p>
       <div className="flex flex-wrap gap-1.5">

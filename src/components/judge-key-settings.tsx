@@ -13,7 +13,7 @@ function JudgeKeyTutorial() {
   return (
     <details className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-900">
       <summary className="min-h-11 cursor-pointer font-medium">
-        還沒有金鑰？點這裡看申請教學（免費，約 3 分鐘）
+        還沒有金鑰？點這裡看申請教學（約 3 分鐘）
       </summary>
       <ol className="mt-2 list-decimal space-y-2 pl-5 leading-relaxed">
         <li>
@@ -31,9 +31,9 @@ function JudgeKeyTutorial() {
         </li>
         <li>
           回到 Judge0 CE 頁面，點上方 <strong>Pricing</strong> 分頁，找到{" "}
-          <strong>Basic</strong> 免費方案，點 <strong>Subscribe</strong> 訂閱。
+          <strong>Basic</strong> 方案，點 <strong>Subscribe</strong> 訂閱。
           <span className="font-medium text-amber-700 dark:text-amber-400">
-            訂閱前先確認價格顯示為 $0；若畫面要求付費或綁信用卡，先停下來問老師，不要輸入卡號。
+            不保證完全免費：訂閱前先確認價格顯示為 $0；若畫面要求付費或綁信用卡，先停下來問老師，不要輸入卡號。
           </span>
         </li>
         <li>
@@ -46,9 +46,11 @@ function JudgeKeyTutorial() {
       </ol>
       <div className="mt-3 space-y-1 text-muted-foreground">
         <p>
-          免費方案額度：約每天 50 次判題（以 RapidAPI 訂閱頁顯示為準）。
-          一題有多組測資、每組算一次，所以一天大約可送 6–10 題；
-          編譯錯誤只判一組、不會浪費額度。
+          免費額度：約每天 50 次判題（以 RapidAPI 訂閱頁顯示為準，不保證完全免費，
+          訂閱前確認 $0、要綁卡先停下來問老師）。
+          一題有多組測資、每組測資算一次，所以一天大約可完整送出 5–6 次；
+          答錯會在第一組失敗就早停、不再跑其餘測資，編譯錯誤也只判一組，
+          都能省下額度。
         </p>
         <p>
           額度用完不用擔心：送出時會提示，你可以改用站方判題繼續練習，
@@ -104,7 +106,7 @@ export function JudgeKeySettings() {
       <p className="text-sm text-muted-foreground">
         {hasKey
           ? "目前使用你自己的 Judge0 金鑰判題，額度獨立、較不排隊。金鑰只存在你的瀏覽器，不會存進網站伺服器。"
-          : "目前使用站方判題（全班共用額度，尖峰可能排隊）。填入你自己的免費 Judge0 金鑰後，額度獨立、較不排隊；金鑰只存在你的瀏覽器，不會存進網站伺服器。"}
+          : "目前使用站方判題（全班共用額度，尖峰可能排隊）。填入你自己的 Judge0 金鑰後，額度獨立、較不排隊；金鑰只存在你的瀏覽器，不會存進網站伺服器。"}
       </p>
       <JudgeKeyTutorial />
       <label className="block text-sm font-medium">

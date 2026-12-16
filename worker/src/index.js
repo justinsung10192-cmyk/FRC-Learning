@@ -4959,24 +4959,32 @@ async function handleFetch(request, env) {
     }
 
     let runs;
+    let results;
     try {
-      // 省額度：相同 stdin 只判一次；先判第一組，若編譯錯誤（CE）
-      // 其餘測資必然 CE、若 Judge0 內部錯誤（13/14）整批回 502，
-      // 都不再逐組送出浪費 Judge0 額度。
-      // 其餘情況經分流層排隊平行送出（全域併發與各組速率由 pool 管制）。
-      const uniqueInputs = [...new Set(problem.tests.map((t) => t.input))];
-      const first = await ojRunOne(env, body.code, uniqueInputs[0], judgePool);
-      const byInput = new Map([[uniqueInputs[0], first]]);
-      if (first.statusId === 6 || first.statusId === 13 || first.statusId === 14) {
-        for (const input of uniqueInputs.slice(1)) {
-          byInput.set(input, { ...first, stdout: "", stderr: "", timeMs: null });
+      // 省額度早停（2026-12-16 使用者同意）：依測資順序逐組判，
+      // 第一組非 AC（WA/RE/TLE/CE）即停，不再送其餘測資浪費
+      // Judge0 額度（自備金鑰與站方池皆同）。相同 stdin 只判一次
+      // （快取重用）。Judge0 內部錯誤（13/14）整批回 502、不寫紀錄。
+      const byInput = new Map();
+      runs = [];
+      results = [];
+      for (let i = 0; i < problem.tests.length; i++) {
+        const t = problem.tests[i];
+        let r = byInput.get(t.input);
+        if (!r) {
+          r = await ojRunOne(env, body.code, t.input, judgePool);
+          byInput.set(t.input, r);
         }
-      } else if (uniqueInputs.length > 1) {
-        const rest = await Promise.all(
-          uniqueInputs.slice(1).map((input) => ojRunOne(env, body.code, input, judgePool)));
-        uniqueInputs.slice(1).forEach((input, i) => byInput.set(input, rest[i]));
+        runs.push(r);
+        if (r.statusId === 13 || r.statusId === 14) break;
+        let verdict;
+        if (r.statusId === 6) verdict = "CE";
+        else if (r.statusId === 5) verdict = "TLE";
+        else if (r.statusId >= 7 && r.statusId <= 12) verdict = "RE";
+        else verdict = ojOutputMatches(r.stdout, t.output, problem.floatTolerance) ? "AC" : "WA";
+        results.push({ index: i + 1, verdict, timeMs: r.timeMs });
+        if (verdict !== "AC") break; // 早停：其餘測資未判
       }
-      runs = problem.tests.map((t) => byInput.get(t.input));
     } catch (err) {
       if (judgePool && err && (err.kind === "auth" || err.kind === "quota" || err.kind === "rate_limited" || err.kind === "not_found")) {
         // 使用者金鑰失效/額度用完：釋放送出間隔，讓學員可立即選擇
@@ -5009,37 +5017,32 @@ async function handleFetch(request, env) {
       return errorResponse("判題服務暫時無法使用，請稍後再試。", 502, request);
     }
 
-    const results = runs.map((r, i) => {
-      let verdict;
-      if (r.statusId === 6) verdict = "CE";
-      else if (r.statusId === 5) verdict = "TLE";
-      else if (r.statusId >= 7 && r.statusId <= 12) verdict = "RE";
-      else verdict = ojOutputMatches(r.stdout, problem.tests[i].output, problem.floatTolerance) ? "AC" : "WA";
-      return { index: i + 1, verdict, timeMs: r.timeMs };
-    });
+    // results 只含已判組（早停後其餘未判）；total 為全題測資組數，
+    // passed 為已通過組數，前端以 passed/total ＋早停註明呈現。
+    const total = problem.tests.length;
     const passed = results.filter((r) => r.verdict === "AC").length;
-    let verdict;
-    if (results.every((r) => r.verdict === "CE")) verdict = "CE";
-    else if (passed === results.length) verdict = "AC";
-    else verdict = results.find((r) => r.verdict !== "AC").verdict;
+    const failedResult = results.find((r) => r.verdict !== "AC") || null;
+    const verdict = failedResult ? failedResult.verdict : "AC";
+    const failedIndex = failedResult ? failedResult.index : null;
+    const earlyStopped = Boolean(failedResult) && results.length < total;
     const compileError = verdict === "CE"
       ? (runs.find((r) => r.compileOutput)?.compileOutput || "").slice(0, 2000)
       : undefined;
-    // 判題回饋（學習系統用）：WA 回第一組失敗測資的 input/expected/actual，
+    // 判題回饋（學習系統用）：WA/TLE 回失敗組的 input/expected/actual，
     // RE 回 stderr 摘要；各截斷 500 字，避免大測資灌爆回應。
     const trunc500 = (v) => String(v ?? "").slice(0, 500);
     let failure;
     let runtimeError;
-    if (verdict === "WA") {
-      const i = results.findIndex((r) => r.verdict === "WA");
+    if (verdict === "WA" || verdict === "TLE") {
+      const i = failedIndex - 1;
       failure = {
-        index: i + 1,
+        index: failedIndex,
         input: trunc500(problem.tests[i].input),
         expected: trunc500(problem.tests[i].output),
         actual: trunc500(runs[i].stdout),
       };
     } else if (verdict === "RE") {
-      const i = results.findIndex((r) => r.verdict === "RE");
+      const i = failedIndex - 1;
       runtimeError = trunc500(runs[i].stderr) || "程式執行時發生錯誤（無錯誤訊息輸出）。";
     }
 
@@ -5047,12 +5050,13 @@ async function handleFetch(request, env) {
     const createdAt = new Date().toISOString();
     await env.DB.prepare(
       "INSERT INTO oj_submissions (id, profile_id, profile_name, problem_id, verdict, passed, total, code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(submissionId, caller.id, caller.name, problem.id, verdict, passed, results.length, body.code, createdAt).run();
+    ).bind(submissionId, caller.id, caller.name, problem.id, verdict, passed, total, body.code, createdAt).run();
     ojStatsCache = null;
     leaderboardCache = null;
 
     return jsonResponse({
-      ok: true, submissionId, verdict, passed, total: results.length, results,
+      ok: true, submissionId, verdict, passed, total, results,
+      earlyStopped, failedIndex,
       judgeSource: judgePool ? "own-key" : "site",
       ...(compileError ? { compileError } : {}),
       ...(failure ? { failure } : {}),

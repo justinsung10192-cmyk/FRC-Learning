@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
-import { _resetJudge0PoolForTests } from "../worker/src/judge0-pool.js";
 import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 import { OJ_PROBLEMS } from "../worker/src/oj-problems.js";
 import { ROBOT_PROBLEMS } from "../worker/src/robot-problems.js";
@@ -25,10 +24,6 @@ const db = new DatabaseSync(":memory:");
 db.exec(migration);
 applyAuthMigration(db, root);
 const env = {
-  // 測試用快速限速（正式預設為保守值，見 worker/src/judge0-pool.js）
-  JUDGE0_MIN_INTERVAL_MS: "0", JUDGE0_JITTER_MS: "0",
-  JUDGE0_GLOBAL_MIN_INTERVAL_MS: "0", JUDGE0_GLOBAL_JITTER_MS: "0",
-  JUDGE0_PER_MINUTE: "10000", JUDGE0_MAX_CONCURRENT_PER_ENDPOINT: "16",
   DB: {
     prepare(sql) {
       const stmt = db.prepare(sql);
@@ -54,9 +49,11 @@ seedSession(db, "a1");
 // mock Judge0：依 judgeMode 回不同狀態；AC 模式回該題對應測資的預期輸出。
 const problem = OJ_PROBLEMS[0];
 let judgeMode = "ac";
+let judgeCalls = 0;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   if (!String(url).includes("ce.judge0.com")) return realFetch(url, init);
+  judgeCalls++;
   if (judgeMode === "down") throw new Error("network down");
   const body = JSON.parse(init.body);
   const stdin = Buffer.from(body.stdin, "base64").toString();
@@ -70,7 +67,10 @@ globalThis.fetch = async (url, init) => {
     tle: { status: { id: 5 } },
     internal: { status: { id: 13 } },
   };
-  return new Response(JSON.stringify(payloads[judgeMode]), {
+  const payload = judgeMode === "wa2"
+    ? (stdin === problem.tests[1].input ? payloads.wa : payloads.ac)
+    : payloads[judgeMode];
+  return new Response(JSON.stringify(payload), {
     status: 201, headers: { "Content-Type": "application/json" },
   });
 };
@@ -86,7 +86,7 @@ async function call(method, path, body, headers = {}) {
 const asUser = { "Authorization": "Bearer test-token-u1" };
 const code = "public class Main { public static void main(String[] a) {} }";
 // 清掉送出紀錄，避免 10 秒間隔干擾各案例
-const clearSubs = () => { db.exec("DELETE FROM oj_submissions"); db.exec("DELETE FROM auth_rate WHERE kind = 'oj_submit'"); _resetJudge0PoolForTests(); };
+const clearSubs = () => { db.exec("DELETE FROM oj_submissions"); db.exec("DELETE FROM auth_rate WHERE kind = 'oj_submit'"); };
 
 console.log("\n== 題庫列表與詳情不洩漏測資 ==");
 {
@@ -108,7 +108,18 @@ console.log("\n== 判題 verdict ==");
 for (const [mode, expect] of [["ac", "AC"], ["wa", "WA"], ["ce", "CE"], ["re", "RE"], ["tle", "TLE"]]) {
   clearSubs();
   judgeMode = mode;
+  judgeCalls = 0;
   const r = await call("POST", "/api/oj/submit", { problemId: problem.id, code }, asUser);
+  if (mode === "ac") {
+    check("AC 跑完全部測資（相同 stdin 去重）",
+      judgeCalls === new Set(problem.tests.map((t) => t.input)).size && r.data.earlyStopped === false,
+      `calls=${judgeCalls}`);
+  } else {
+    check(`${expect} 答錯早停只送第一組`,
+      judgeCalls === 1 && r.data.earlyStopped === true && r.data.failedIndex === 1 &&
+      r.data.passed === 0 && r.data.total === problem.tests.length && r.data.results.length === 1,
+      `calls=${judgeCalls} passed=${r.data?.passed}/${r.data?.total} results=${r.data?.results?.length}`);
+  }
   check(`${mode.toUpperCase()} verdict`, r.status === 200 && r.data.verdict === expect,
     `status=${r.status} verdict=${r.data?.verdict} passed=${r.data?.passed}/${r.data?.total}`);
   if (mode === "ac") check("AC 全組通過", r.data.passed === r.data.total && r.data.total === problem.tests.length);
@@ -123,8 +134,17 @@ for (const [mode, expect] of [["ac", "AC"], ["wa", "WA"], ["ce", "CE"], ["re", "
     JSON.stringify(r.data.runtimeError));
 }
 {
-  const row = db.prepare("SELECT COUNT(*) AS n FROM oj_submissions").get();
-  check("送出有寫入紀錄", row.n === 1);
+  // 中段失敗早停：第一組 AC、第二組 WA 後即停，不送第三組以後
+  clearSubs(); judgeMode = "wa2"; judgeCalls = 0;
+  const r = await call("POST", "/api/oj/submit", { problemId: problem.id, code }, asUser);
+  check("第二組 WA 早停（只送 2 組、passed=1）",
+    r.status === 200 && r.data.verdict === "WA" && judgeCalls === 2 &&
+    r.data.passed === 1 && r.data.total === problem.tests.length &&
+    r.data.earlyStopped === true && r.data.failedIndex === 2 &&
+    r.data.failure?.index === 2 && r.data.results.length === 2,
+    `calls=${judgeCalls} passed=${r.data?.passed}/${r.data?.total}`);
+  const row = db.prepare("SELECT passed, total FROM oj_submissions").get();
+  check("早停紀錄 passed/total 正確", row.passed === 1 && row.total === problem.tests.length);
 }
 
 console.log("\n== 保護與錯誤處理 ==");
