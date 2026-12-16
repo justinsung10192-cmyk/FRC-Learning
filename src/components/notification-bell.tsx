@@ -31,7 +31,14 @@ export function NotificationBell() {
     const timer = window.setInterval(() => {
       if (!document.hidden) load();
     }, 60_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    // 回到前景立刻更新未讀數，不等下一個 60 秒輪詢。
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [pathname]);
 
   const denied = permission === "denied";

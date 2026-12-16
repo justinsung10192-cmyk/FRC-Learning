@@ -2165,6 +2165,8 @@ const AI_PROVIDERS = {
   claude: { label: "Claude", defaultModel: "claude-sonnet-4-5", image: true, pdf: true },
   deepseek: { label: "DeepSeek", defaultModel: "deepseek-chat", image: false, pdf: false },
   openrouter: { label: "OpenRouter", defaultModel: "openai/gpt-4o-mini", image: true, pdf: false },
+  groq: { label: "Groq（gsk_）", defaultModel: "openai/gpt-oss-120b", image: false, pdf: false },
+  xai: { label: "Grok（xAI，xai-）", defaultModel: "grok-4", image: false, pdf: false },
   custom: { label: "OpenAI 相容自訂端點", defaultModel: "", image: true, pdf: false },
 };
 const AI_NO_KEY_MSG = "你尚未設定自己的 AI 金鑰，AI 功能停用中。請到「AI 助理」分頁的「我的 AI 設定」選擇供應商並填入你自己的金鑰（Gemini 可在 Google AI Studio 免費申請；OpenAI/Claude/DeepSeek/OpenRouter 到各供應商官網申請）。人工內容管理不受影響。";
@@ -2278,6 +2280,8 @@ async function aiGenerate(env, caller, opts) {
         openai: "https://api.openai.com/v1",
         deepseek: "https://api.deepseek.com",
         openrouter: "https://openrouter.ai/api/v1",
+        groq: "https://api.groq.com/openai/v1",
+        xai: "https://api.x.ai/v1",
       };
       let base = bases[provider];
       if (provider === "custom") {
@@ -2854,7 +2858,7 @@ async function handleFetch(request, env) {
       }
       const provider = typeof body.provider === "string" ? body.provider : "";
       if (!AI_PROVIDERS[provider]) {
-        return errorResponse("供應商不正確（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/自訂端點）。", 400, request);
+        return errorResponse("供應商不正確（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/Groq/Grok(xAI)/自訂端點）。", 400, request);
       }
       const model = (typeof body.model === "string" && body.model.trim())
         ? body.model.trim() : AI_PROVIDERS[provider].defaultModel;
@@ -2868,9 +2872,16 @@ async function handleFetch(request, env) {
           return errorResponse("自訂端點網址不正確：限 https 公開網址，不可為內網/本機位址，請重新設定。", 400, request);
         }
       }
-      const newKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-      if (newKey && (newKey.length < 8 || newKey.length > 300 || /\s/.test(newKey))) {
-        return errorResponse("金鑰格式不正確。", 400, request);
+      // 金鑰正規化：去 Bearer 前綴、包覆引號與空白/換行（複製貼上常夾帶）。
+      // 不以單一供應商格式擋人（sk-/AIza/gsk_/sk-or-/sk-ant-/自訂任意格式皆可），
+      // 驗證寬鬆：非空即可，對不對由供應商呼叫時回錯誤再提示。
+      let newKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+      newKey = newKey.replace(/^Bearer\s+/i, "").trim();
+      if ((newKey.startsWith('"') && newKey.endsWith('"')) ||
+          (newKey.startsWith("'") && newKey.endsWith("'"))) newKey = newKey.slice(1, -1).trim();
+      newKey = newKey.replace(/\s+/g, "");
+      if (newKey && (newKey.length < 4 || newKey.length > 2000)) {
+        return errorResponse("金鑰看起來不完整，請確認已完整複製整把金鑰（各家格式皆可）再貼上。", 400, request);
       }
       if (body.action === "test") {
         // 測試連線：用表單金鑰（未填則用已保存的本人金鑰），不保存。
@@ -4414,6 +4425,59 @@ async function handleFetch(request, env) {
       "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ? AND lesson_id = ?"
     ).bind(caller.id, body.lessonId).first();
     return jsonResponse({ ok: true, record: robotRecord(row) }, 200, request);
+  }
+
+  // ---- 進度儲存（lesson_drafts，2026-12-16）----
+  // 同一堂課不一定要一次完成：未完成作答存自己的帳號，之後回來接著做。
+  // 與 robot_code.passed_code / 成績完全分開，存未完成進度不覆寫已通過紀錄；
+  // payload 淺層合併（程式區/測驗區各自存，不互相覆寫）。只能讀寫自己。
+  if ((request.method === "GET" || request.method === "PUT") && path === "/api/lesson-draft") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    await refreshCourseIds(env);
+    // 純新增表（migration 0021）；正式 D1 未跑 migration 時也自動建表，
+    // 只新增不刪改既有學員資料。
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS lesson_drafts (
+         profile_id TEXT NOT NULL, track TEXT NOT NULL, lesson_id TEXT NOT NULL,
+         payload_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+         PRIMARY KEY (profile_id, track, lesson_id))`
+    ).run();
+    const body = request.method === "PUT" ? await readJson(request) : null;
+    const track = request.method === "PUT" ? body?.track : url.searchParams.get("track");
+    const lessonId = request.method === "PUT" ? body?.lessonId : url.searchParams.get("lessonId");
+    const validLesson = track === "programming"
+      ? typeof lessonId === "string" && activeLessonIds.includes(lessonId)
+      : isValidTrackLesson(track, lessonId);
+    if (!validLesson) return errorResponse("主線或課程不存在。", 400, request);
+    if (request.method === "GET") {
+      const row = await env.DB.prepare(
+        "SELECT payload_json, updated_at FROM lesson_drafts WHERE profile_id = ? AND track = ? AND lesson_id = ?"
+      ).bind(caller.id, track, lessonId).first();
+      return jsonResponse({
+        ok: true,
+        draft: row
+          ? { payload: parseJsonText(row.payload_json, {}), updatedAt: row.updated_at }
+          : null,
+      }, 200, request);
+    }
+    if (!isJsonObject(body.payload)) return errorResponse("進度內容格式不正確。", 400, request);
+    const incoming = JSON.stringify(body.payload);
+    if (incoming.length > 200000) return errorResponse("進度內容太長，無法儲存。", 400, request);
+    const existing = await env.DB.prepare(
+      "SELECT payload_json FROM lesson_drafts WHERE profile_id = ? AND track = ? AND lesson_id = ?"
+    ).bind(caller.id, track, lessonId).first();
+    const merged = { ...parseJsonText(existing?.payload_json, {}), ...body.payload };
+    const mergedJson = JSON.stringify(merged);
+    if (mergedJson.length > 400000) return errorResponse("進度內容太長，無法儲存。", 400, request);
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO lesson_drafts (profile_id, track, lesson_id, payload_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(profile_id, track, lesson_id) DO UPDATE SET
+         payload_json = excluded.payload_json, updated_at = excluded.updated_at`
+    ).bind(caller.id, track, lessonId, mergedJson, now).run();
+    return jsonResponse({ ok: true, draft: { payload: merged, updatedAt: now } }, 200, request);
   }
 
   // 行為模擬驗收代理：設定 SIM_SERVER_URL + SIM_SERVER_SECRET 後轉送自有模擬伺服器

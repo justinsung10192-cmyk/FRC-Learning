@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SimulationHandle, SimulationType } from "../lib/simulations";
 import { SIM_CODE_TASKS, StudentCodeRunner, transpileStudentJava } from "../lib/sim-code";
+import { CodeEditor } from "./code-editor";
 
 interface Props {
   simType: SimulationType;
@@ -126,25 +127,12 @@ export default function SimCodePanel({ simType, simRef }: Props) {
           這是 Java 子集即時執行：支援欄位、if / for / while、Math 常用函式；不支援陣列、字串、class 與 WPILib 物件。
         </p>
       </div>
-      <textarea
+      <CodeEditor
         value={code}
-        onChange={(e) => setCode(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Tab") {
-            e.preventDefault();
-            const el = e.currentTarget;
-            const { selectionStart, selectionEnd } = el;
-            const next = code.slice(0, selectionStart) + "  " + code.slice(selectionEnd);
-            setCode(next);
-            requestAnimationFrame(() => {
-              el.selectionStart = el.selectionEnd = selectionStart + 2;
-            });
-          }
-        }}
-        spellCheck={false}
+        onChange={setCode}
         rows={16}
-        className="w-full rounded-lg border bg-slate-900 p-3 font-mono text-sm text-slate-100"
-        aria-label="模擬控制程式編輯器"
+        label="模擬控制程式編輯器"
+        resetKey={simType}
       />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button"

@@ -136,7 +136,6 @@ await matrix("全班三主線總覽", (r) => call("GET", "/api/admin/tracks-over
 await matrix("全班程式總覽", (r) => call("GET", "/api/admin/robot-overview", undefined, H[r]), MOD);
 await matrix("單一學員程式明細", (r) => call("GET", "/api/admin/robot-student/stu1", undefined, H[r]), MOD);
 await matrix("OJ 全班統計（幹部可看）", (r) => call("GET", "/api/oj/admin-summary", undefined, H[r]), MOD);
-await matrix("判題健康狀態（幹部可看、不含金鑰）", (r) => call("GET", "/api/oj/judge-health", undefined, H[r]), MOD);
 await matrix("排行榜", (r) => call("GET", "/api/leaderboard", undefined, H[r]), LOGIN);
 await matrix("自己證書資格", (r) => call("GET", "/api/certificate", undefined, H[r]), LOGIN);
 await matrix("待簽核清單", (r) => call("GET", "/api/admin/signoffs", undefined, H[r]), MOD);

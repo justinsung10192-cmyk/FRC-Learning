@@ -49,6 +49,9 @@ import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 import { detailTitle, setDetailTitle } from "../../lib/route-meta";
 import { useCourseState } from "../../components/course-content-provider";
+import { CodeEditor } from "../../components/code-editor";
+import { SaveProgressBar } from "../../components/save-progress";
+import { fetchLessonDraft } from "../../lib/lesson-draft";
 
 const DETAIL_KINDS: Record<string, string> = {
   concept: "概念",
@@ -59,56 +62,7 @@ const DETAIL_KINDS: Record<string, string> = {
   tip: "小提醒",
 };
 
-// ---------- 共用程式編輯器（等寬、Tab 縮排） ----------
-
-function CodeEditor({
-  value,
-  onChange,
-  rows = 16,
-  label,
-  readOnly = false,
-  onSubmit,
-}: {
-  value: string;
-  onChange?: (v: string) => void;
-  rows?: number;
-  label: string;
-  readOnly?: boolean;
-  /** Ctrl/Cmd+Enter 送出（與送出鈕等價，守衛在 onSubmit 內）。 */
-  onSubmit?: () => void;
-}) {
-  return (
-    <textarea
-      value={value}
-      readOnly={readOnly}
-      onChange={(e) => onChange?.(e.target.value)}
-      onKeyDown={(e) => {
-        if (onSubmit && !readOnly && isSubmitShortcut(e)) {
-          e.preventDefault();
-          onSubmit();
-          return;
-        }
-        if (e.key === "Tab" && !readOnly && onChange) {
-          e.preventDefault();
-          const el = e.currentTarget;
-          const { selectionStart, selectionEnd } = el;
-          const next = value.slice(0, selectionStart) + "  " + value.slice(selectionEnd);
-          onChange(next);
-          requestAnimationFrame(() => {
-            el.selectionStart = el.selectionEnd = selectionStart + 2;
-          });
-        }
-      }}
-      spellCheck={false}
-      autoCapitalize="off"
-      autoCorrect="off"
-      autoComplete="off"
-      rows={rows}
-      aria-label={label}
-      className="w-full rounded-lg border bg-slate-900 p-3 font-mono text-sm text-slate-100"
-    />
-  );
-}
+// 程式編輯器共用元件在 components/code-editor（Ctrl+Z 復原/重做＋按鈕）。
 
 // ---------- 測驗 ----------
 
@@ -127,6 +81,10 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   // 方向鍵切換選項時把焦點一起移過去（radiogroup 慣例：焦點與選取同步）
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
   const quiz = drawnQuiz;
+  // 進度儲存：測驗選擇存帳號，離開再回來接著做（不必一次完成）。
+  const [draftBaseline, setDraftBaseline] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [restoredNote, setRestoredNote] = useState("");
 
   useEffect(() => {
     setAnswers({});
@@ -136,11 +94,39 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
     setNotice("");
     setError("");
     setSaveFailed(false);
-    setDrawnQuiz(
-      drawQuiz((lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex }))),
-    );
-    if (!profileId) return;
+    const freshQuiz = drawQuiz((lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex })));
+    setDrawnQuiz(freshQuiz);
+    setDraftBaseline(null);
+    setDraftSavedAt(null);
+    setRestoredNote("");
     let cancelled = false;
+    if (!profileId) {
+      setDraftBaseline(JSON.stringify({ quiz: { drawn: freshQuiz, answers: {} } }));
+      return;
+    }
+    // 載入已儲存的測驗進度（同一組題目與已選答案）；還原為未送出狀態，
+    // 可接著作答再送出，不影響已保留的最高分。
+    fetchLessonDraft("programming", lesson.id)
+      .then((draft) => {
+        if (cancelled) return;
+        const saved = draft?.payload?.quiz as
+          | { drawn?: DrawnQuestion[]; answers?: Record<number, number> }
+          | undefined;
+        if (saved?.drawn?.length && saved.answers && typeof saved.answers === "object") {
+          setDrawnQuiz(saved.drawn);
+          setAnswers(saved.answers);
+          setDraftSavedAt(draft!.updatedAt);
+          setDraftBaseline(JSON.stringify({ quiz: { drawn: saved.drawn, answers: saved.answers } }));
+          setRestoredNote("已載入上次儲存的測驗進度，可接著作答。");
+        } else {
+          setDraftBaseline(JSON.stringify({ quiz: { drawn: freshQuiz, answers: {} } }));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDraftBaseline(JSON.stringify({ quiz: { drawn: freshQuiz, answers: {} } }));
+        }
+      });
     apiGet(`/api/progress?profileId=${encodeURIComponent(profileId)}`)
       .then((data: unknown) => {
         if (cancelled) return;
@@ -322,6 +308,16 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
           </button>
         )}
       </div>
+      <SaveProgressBar
+        track="programming"
+        lessonId={lesson.id}
+        profileId={profileId}
+        snapshot={{ quiz: { drawn: quiz, answers } }}
+        baseline={draftBaseline}
+        initialSavedAt={draftSavedAt}
+        label="儲存進度（測驗）"
+        restoredNote={restoredNote}
+      />
       <p className="text-xs text-muted-foreground">
         測驗是選做練習，不影響本課驗收完成；每次從題庫隨機抽 {quiz.length} 題，送出後要重新作答會隨機換一組新題目，答錯只給提示、不公布答案，通過（80%）後顯示完整解析，成績保留最高分，重試不會把已通過成績洗掉。{QUIZ_KEYBOARD_HINT}
       </p>
@@ -506,7 +502,7 @@ function JudgeProblemCard({
         判題程式（Java，class 名稱固定 Main，讀 stdin 印 stdout）
       </label>
       <div className="mt-1">
-        <CodeEditor value={code} onChange={onCodeChange} onSubmit={() => void submit()} rows={12} label={`判題程式 ${problemId}`} />
+        <CodeEditor value={code} onChange={onCodeChange} onSubmit={() => void submit()} rows={12} label={`判題程式 ${problemId}`} resetKey={problemId} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button"
@@ -560,6 +556,9 @@ function JudgeSection({
   });
   const [acMap, setAcMap] = useState<Record<string, boolean>>({});
   const [saveError, setSaveError] = useState("");
+  const [draftBaseline, setDraftBaseline] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [restoredNote, setRestoredNote] = useState("");
   const restoredRef = useRef(false);
   const completionSentRef = useRef(false);
   const codesRef = useRef<Record<string, string>>({});
@@ -634,6 +633,39 @@ function JudgeSection({
     [problemIds, saveAttempt],
   );
 
+  // 載入已儲存進度（各題未完成程式）；本機草稿/編輯中內容優先，不覆蓋。
+  useEffect(() => {
+    let cancelled = false;
+    setDraftBaseline(null);
+    setDraftSavedAt(null);
+    setRestoredNote("");
+    if (!profileId) {
+      setDraftBaseline(JSON.stringify({ judgeCodes: codesRef.current }));
+      return;
+    }
+    fetchLessonDraft("programming", lesson.id)
+      .then((draft) => {
+        if (cancelled) return;
+        const saved = draft?.payload?.judgeCodes as Record<string, string> | undefined;
+        if (saved && typeof saved === "object") {
+          const merged = { ...saved, ...codesRef.current };
+          setCodes(merged);
+          setDraftSavedAt(draft!.updatedAt);
+          setDraftBaseline(JSON.stringify({ judgeCodes: merged }));
+          setRestoredNote("已載入上次儲存的程式進度，可接著寫。");
+        } else {
+          setDraftBaseline(JSON.stringify({ judgeCodes: codesRef.current }));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDraftBaseline(JSON.stringify({ judgeCodes: codesRef.current }));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson.id, profileId]);
+
   const acCount = problemIds.filter((id) => acMap[id]).length;
   const allAc = acCount === problemIds.length;
 
@@ -663,6 +695,18 @@ function JudgeSection({
           </p>
         )}
         {saveError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{saveError}</p>}
+        <div className="mt-3">
+          <SaveProgressBar
+            track="programming"
+            lessonId={lesson.id}
+            profileId={profileId}
+            snapshot={{ judgeCodes: codes }}
+            baseline={draftBaseline}
+            initialSavedAt={draftSavedAt}
+            label="儲存進度（程式）"
+            restoredNote={restoredNote}
+          />
+        </div>
       </div>
       {problemIds.map((id, i) => (
         <JudgeProblemCard
@@ -854,6 +898,11 @@ function SimTaskSection({
   const abortRef = useRef<AbortController | null>(null);
   const restoredRef = useRef(false);
   const codeDirtyRef = useRef(false);
+  const [draftBaseline, setDraftBaseline] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [restoredNote, setRestoredNote] = useState("");
+  const codeRef = useRef(code);
+  codeRef.current = code;
 
   // 換課重置；有未送出草稿先還原草稿（舊 calculate 版不還原，提示已改版）。
   useEffect(() => {
@@ -902,6 +951,40 @@ function SimTaskSection({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record]);
+
+  // 載入已儲存進度（未完成程式）；已開始編輯或有本機草稿就不覆蓋。
+  useEffect(() => {
+    let cancelled = false;
+    setDraftBaseline(null);
+    setDraftSavedAt(null);
+    setRestoredNote("");
+    if (!profileId) {
+      setDraftBaseline(JSON.stringify({ simCode: codeRef.current }));
+      return;
+    }
+    fetchLessonDraft("programming", lesson.id)
+      .then((draft) => {
+        if (cancelled) return;
+        const saved = draft?.payload?.simCode;
+        if (typeof saved === "string" && saved && !codeDirtyRef.current &&
+            loadDraft(`lesson:${lesson.id}:sim`, profileId) == null) {
+          setCode(saved);
+          setDraftSavedAt(draft!.updatedAt);
+          setDraftBaseline(JSON.stringify({ simCode: saved }));
+          setRestoredNote("已載入上次儲存的程式進度，可接著寫。");
+        } else {
+          if (typeof saved === "string" && saved) setDraftSavedAt(draft!.updatedAt);
+          setDraftBaseline(JSON.stringify({ simCode: codeRef.current }));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDraftBaseline(JSON.stringify({ simCode: codeRef.current }));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson.id, profileId]);
 
   // 畫布：有結果畫軌跡重播，否則畫情境初始畫面。
   useEffect(() => {
@@ -1148,6 +1231,17 @@ function SimTaskSection({
         rows={22}
         label="子系統程式編輯器"
         onSubmit={() => void run()}
+        resetKey={lesson.id}
+      />
+      <SaveProgressBar
+        track="programming"
+        lessonId={lesson.id}
+        profileId={profileId}
+        snapshot={{ simCode: code }}
+        baseline={draftBaseline}
+        initialSavedAt={draftSavedAt}
+        label="儲存進度（程式）"
+        restoredNote={restoredNote}
       />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button"

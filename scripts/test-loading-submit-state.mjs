@@ -138,5 +138,11 @@ check("金鑰驗證不變", read("src/pages/AdminAccounts.tsx").includes('toast.
 check("載入文案不變", read("src/pages/learn/LearnIndex.tsx").includes("進度載入中…")
   && read("src/pages/admin/TeachingAdmin.tsx").includes("管理資料載入中…"));
 
+console.log("\n== 2026-12-16 17:03 提案狀態/幹部回饋防重複 ==");
+check("Brainstorming changeStatus busy 守衛", read("src/pages/Brainstorming.tsx").includes("if (statusBusyId) return;"));
+check("Brainstorming 狀態下拉 disabled+aria-busy+更新中文案", read("src/pages/Brainstorming.tsx").includes("disabled={statusBusyId !== null}") && read("src/pages/Brainstorming.tsx").includes("（更新中…）"));
+check("Assignments saveFeedback busy 守衛", read("src/pages/Assignments.tsx").includes("if (feedbackBusyIds.includes(submission.id)) return;"));
+check("Assignments 回饋欄 disabled+aria-busy", read("src/pages/Assignments.tsx").includes("disabled={feedbackBusyIds.includes(s.id)}") && read("src/pages/Assignments.tsx").includes("aria-busy={feedbackBusyIds.includes(s.id)}"));
+
 console.log(`\n結果：${passed} 通過、${failed} 失敗`);
 process.exit(failed ? 1 : 0);

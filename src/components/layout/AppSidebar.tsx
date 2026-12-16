@@ -143,8 +143,17 @@ export function AppSidebar() {
         .catch(() => undefined);
     };
     load();
-    const timer = window.setInterval(load, 60_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    // 背景分頁不輪詢（省電與 Worker 配額）；回到前景立刻更新，不等下一個 60 秒。
+    const timer = window.setInterval(() => {
+      if (!document.hidden) load();
+    }, 60_000);
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [pathname]);
   const { profile, canModerate } = useProfile();
   const { isMobile, setOpenMobile, state: sidebarState, setOpen: setSidebarOpen } = useSidebar();

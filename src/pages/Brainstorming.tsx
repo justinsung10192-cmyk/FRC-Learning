@@ -95,6 +95,7 @@ export default function Brainstorming() {
   const [visibleIdeas, setVisibleIdeas] = useState(24);
   const [visibleThreads, setVisibleThreads] = useState(20);
   const [voteBusyId, setVoteBusyId] = useState<string | null>(null);
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
   const [deleting, setDeleting] = useState<{ label: string; path: string; after?: () => void } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -139,7 +140,13 @@ export default function Brainstorming() {
     const timer = window.setInterval(() => {
       if (!document.hidden) void load(true);
     }, 10_000);
-    return () => window.clearInterval(timer);
+    // 回到前景立刻重抓，不等下一個 10 秒輪詢。
+    const onVisible = () => { if (!document.hidden) void load(true); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -216,11 +223,15 @@ export default function Brainstorming() {
   }
 
   async function changeStatus(idea: Idea, status: IdeaStatus) {
+    if (statusBusyId) return;
+    setStatusBusyId(idea.id);
     try {
       await apiPost(`/api/ideas/${encodeURIComponent(idea.id)}/status`, { status });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "更新狀態失敗，請稍後再試");
       return;
+    } finally {
+      setStatusBusyId(null);
     }
     toast.success("提案狀態已更新");
     void load();
@@ -466,9 +477,10 @@ export default function Brainstorming() {
                         <div className="mt-3">
                           <Select
                             value={idea.status}
+                            disabled={statusBusyId !== null}
                             onValueChange={(v) => void changeStatus(idea, v as IdeaStatus)}
                           >
-                            <SelectTrigger className="min-h-11 rounded-lg text-xs" aria-label={`${IDEA_STATUS_LABELS[idea.status]}，變更提案狀態：${idea.title}`}>
+                            <SelectTrigger className="min-h-11 rounded-lg text-xs" aria-busy={statusBusyId === idea.id} aria-label={`${IDEA_STATUS_LABELS[idea.status]}，變更提案狀態：${idea.title}${statusBusyId === idea.id ? "（更新中…）" : ""}`}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>

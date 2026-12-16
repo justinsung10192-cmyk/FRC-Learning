@@ -25,13 +25,19 @@ export function usePushNotifications() {
       setSubscribed(false);
       return;
     }
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (!reg) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        setSubscribed(false);
+        return;
+      }
+      const sub = await reg.pushManager.getSubscription();
+      setSubscribed(!!sub);
+    } catch {
+      // 讀不到訂閱狀態就當未訂閱，不讓背景檢查變成未處理的 rejection；
+      // 使用者按下開啟推播時 subscribe 會再完整報錯。
       setSubscribed(false);
-      return;
     }
-    const sub = await reg.pushManager.getSubscription();
-    setSubscribed(!!sub);
   }, [supported, profile]);
 
   useEffect(() => {

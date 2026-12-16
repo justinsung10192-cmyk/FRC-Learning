@@ -66,7 +66,7 @@ export default function AttendanceReport() {
     a.href = url;
     a.download = `attendance-${report.from}-${report.to}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const maxRate = Math.max(1, ...(report?.trend.map((t) => t.teamRate || 0) || [0]));

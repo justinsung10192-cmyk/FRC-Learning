@@ -203,6 +203,7 @@ export interface StudentTickOutput {
 // 瀏覽器端 runner：init/tick 都有逾時，逾時視為無限迴圈並終止 Worker。
 export class StudentCodeRunner {
   private worker: Worker;
+  private blobUrl: string;
   private seq = 0;
   private pending: Map<number, { resolve: (v: StudentTickOutput) => void; reject: (e: Error) => void }> = new Map();
   private initWaiter: { resolve: () => void; reject: (e: Error) => void } | null = null;
@@ -210,7 +211,8 @@ export class StudentCodeRunner {
 
   constructor(js: string) {
     const blob = new Blob([SIM_CODE_WORKER_SOURCE], { type: "text/javascript" });
-    this.worker = new Worker(URL.createObjectURL(blob));
+    this.blobUrl = URL.createObjectURL(blob);
+    this.worker = new Worker(this.blobUrl);
     this.worker.onmessage = (e: MessageEvent) => {
       const msg = e.data || {};
       if (msg.type === "ready" && this.initWaiter) {
@@ -281,6 +283,8 @@ export class StudentCodeRunner {
   terminate(): void {
     this.dead = true;
     try { this.worker.terminate(); } catch { /* 已終止 */ }
+    // 釋放 Worker 的 blob URL（比照 harness-fallback），避免每次執行洩漏一個。
+    try { URL.revokeObjectURL(this.blobUrl); } catch { /* 已釋放 */ }
   }
 }
 

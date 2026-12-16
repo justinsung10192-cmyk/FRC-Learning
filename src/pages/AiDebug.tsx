@@ -1,13 +1,19 @@
 // AI 除錯（對照 A 的 view-ai）：使用者自備 OpenAI 相容端點／Key／模型，
-// 只存瀏覽器 localStorage（key 名沿用 A 的 `frc.ai`），直接從瀏覽器 fetch 使用者自己的端點；
+// 只存瀏覽器 localStorage（key 綁帳號 `frc.ai.<profileId>`，比照程式草稿，
+// 共用電腦換人登入不會用到前一人的 Key），直接從瀏覽器 fetch 使用者自己的端點；
 // Key 絕不送後端、不進資料庫。
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { NewWindowHint } from "@/components/external-link";
 import { PageHeader } from "@/components/page-header";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
+import { detectAiProvider, isAcceptableAiKey, normalizeAiKey } from "@/lib/ai-key";
+import { useProfile } from "@/context/ProfileContext";
+import { CodeEditor } from "@/components/code-editor";
 
-const LS_AI = "frc.ai";
+const LS_AI_LEGACY = "frc.ai";
+const aiStorageKey = (profileId: string | null | undefined) =>
+  `frc.ai.${profileId || "anon"}`;
 
 interface AiConfig {
   endpoint: string;
@@ -15,9 +21,9 @@ interface AiConfig {
   model: string;
 }
 
-function loadAiConfig(): AiConfig {
+function loadAiConfig(profileId: string | null | undefined): AiConfig {
   try {
-    const raw = localStorage.getItem(LS_AI);
+    const raw = localStorage.getItem(aiStorageKey(profileId));
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AiConfig>;
       // 本機資料可能被手改或舊版格式污染：非字串欄位一律視為未設定，
@@ -78,6 +84,42 @@ const AI_PRESETS = [
       "回本頁點「套用 OpenRouter 設定」，貼上金鑰，按「儲存到瀏覽器」。",
     ],
   },
+  {
+    id: "openai",
+    name: "OpenAI",
+    endpoint: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-4o-mini",
+    keyUrl: "https://platform.openai.com/api-keys",
+    quota: "需付費或儲值，額度以官方為準。",
+    steps: ["開啟 platform.openai.com/api-keys 登入。", "點 Create new secret key 並複製（sk- 開頭）。", "回本頁點「套用 OpenAI 設定」，貼上金鑰儲存。"],
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    endpoint: "https://api.deepseek.com/chat/completions",
+    model: "deepseek-chat",
+    keyUrl: "https://platform.deepseek.com/api_keys",
+    quota: "需付費或儲值，額度以官方為準。",
+    steps: ["開啟 platform.deepseek.com 登入。", "在 API Keys 建立並複製金鑰（sk- 開頭）。", "回本頁點「套用 DeepSeek 設定」，貼上金鑰儲存。"],
+  },
+  {
+    id: "claude",
+    name: "Claude（Anthropic）",
+    endpoint: "https://api.anthropic.com/v1/chat/completions",
+    model: "claude-sonnet-4-5",
+    keyUrl: "https://console.anthropic.com/settings/keys",
+    quota: "需付費或儲值，額度以官方為準。",
+    steps: ["開啟 console.anthropic.com 登入。", "在 API Keys 建立並複製金鑰（sk-ant- 開頭）。", "回本頁點「套用 Claude 設定」，貼上金鑰儲存。"],
+  },
+  {
+    id: "xai",
+    name: "Grok（xAI）",
+    endpoint: "https://api.x.ai/v1/chat/completions",
+    model: "grok-4",
+    keyUrl: "https://console.x.ai",
+    quota: "需付費或儲值，額度以官方為準。注意：Grok（xAI，xai- 開頭）與 Groq（gsk_ 開頭）是不同公司，不要混淆。",
+    steps: ["開啟 console.x.ai 登入。", "在 API Keys 建立並複製金鑰（xai- 開頭）。", "回本頁點「套用 Grok 設定」，貼上金鑰儲存。"],
+  },
 ];
 
 function AiKeyTutorial({ onPreset }: { onPreset: (endpoint: string, model: string, name: string) => void }) {
@@ -118,16 +160,17 @@ function AiKeyTutorial({ onPreset }: { onPreset: (endpoint: string, model: strin
         </details>
       ))}
       <p className="text-sm text-muted-foreground">
-        已有付費金鑰也可以用：OpenAI（platform.openai.com/api-keys，端點
-        https://api.openai.com/v1/chat/completions，模型 gpt-4o-mini）、
-        DeepSeek（platform.deepseek.com，端點 https://api.deepseek.com/chat/completions，
-        模型 deepseek-chat）。這兩家需付費或儲值，免費額度以官方為準。
+        各家金鑰格式都可直接貼上：OpenAI/DeepSeek（sk-）、Gemini（AIza）、
+        Groq（gsk_）、Grok/xAI（xai-，與 Groq 是不同公司）、OpenRouter（sk-or-）、Claude（sk-ant-），或自訂
+        OpenAI 相容端點的任意格式。貼上已知格式金鑰會自動套用對應端點與模型。
       </p>
     </section>
   );
 }
 
 export default function AiDebug() {
+  const { profile } = useProfile();
+  const profileId = profile?.id ?? null;
   const [searchParams] = useSearchParams();
   const [endpoint, setEndpoint] = useState("");
   const [keyInput, setKeyInput] = useState("");
@@ -138,9 +181,18 @@ export default function AiDebug() {
   const [answer, setAnswer] = useState("");
   const [thinking, setThinking] = useState(false);
   const [notice, setNotice] = useState("");
+  const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
-    const cfg = loadAiConfig();
+    // 舊版未綁帳號的設定無法確認屬於目前登入者（共用電腦可能是前一人
+    // 的 Key），不沿用、直接清除，請重新貼上一次。
+    try {
+      if (localStorage.getItem(LS_AI_LEGACY)) {
+        localStorage.removeItem(LS_AI_LEGACY);
+        setNotice("偵測到舊版未綁帳號的 AI 設定，已清除（避免共用電腦用到別人的 Key），請重新貼上你的金鑰儲存。");
+      }
+    } catch { /* 儲存不可用就略過 */ }
+    const cfg = loadAiConfig(profileId);
     setEndpoint(cfg.endpoint);
     setModel(cfg.model);
     setHasKey(Boolean(cfg.key));
@@ -150,14 +202,21 @@ export default function AiDebug() {
     if (q) setQuestion(q);
     if (c) setCode(c);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [profileId]);
 
   const save = () => {
     const ep = endpoint.trim();
-    const k = keyInput.trim();
+    // 金鑰欄留空時保留已存金鑰（換供應商/端點/模型不必重貼）；
+    // 有輸入則正規化（去引號/Bearer/空白），不以單一供應商格式擋人。
+    const existing = loadAiConfig(profileId).key;
+    const k = keyInput.trim() ? normalizeAiKey(keyInput) : existing;
     const m = model.trim() || "gpt-4o-mini";
     if (!ep || !k) {
-      setNotice("請填寫 API 端點與 API Key。");
+      setNotice("請填寫 API 端點與 API Key（各家格式皆可：sk-、AIza、gsk_、xai-、sk-or-、sk-ant- 或自訂格式）。");
+      return;
+    }
+    if (keyInput.trim() && !isAcceptableAiKey(keyInput)) {
+      setNotice("API Key 看起來不完整，請確認已完整複製整把金鑰再貼上。");
       return;
     }
     try {
@@ -171,7 +230,7 @@ export default function AiDebug() {
       return;
     }
     try {
-      localStorage.setItem(LS_AI, JSON.stringify({ endpoint: ep, key: k, model: m }));
+      localStorage.setItem(aiStorageKey(profileId), JSON.stringify({ endpoint: ep, key: k, model: m }));
     } catch {
       // 無痕模式/儲存空間不足時 setItem 會拋錯：明講失敗、保留輸入供重試，
       // 不要假裝已儲存（重新整理後 Key 會消失）。
@@ -185,7 +244,8 @@ export default function AiDebug() {
 
   const clear = () => {
     try {
-      localStorage.removeItem(LS_AI);
+      localStorage.removeItem(aiStorageKey(profileId));
+      localStorage.removeItem(LS_AI_LEGACY);
     } catch {
       // 本機儲存不可用時也照常更新畫面狀態。
     }
@@ -196,7 +256,7 @@ export default function AiDebug() {
 
   const ask = async () => {
     if (thinking) return;
-    const cfg = loadAiConfig();
+    const cfg = loadAiConfig(profileId);
     if (!cfg.key || !cfg.endpoint) {
       setAnswer("請先設定 API Key 與端點（上方欄位），再送出除錯請求。");
       return;
@@ -261,14 +321,31 @@ export default function AiDebug() {
         </label>
         <label className="block text-sm font-medium">
           API Key（只存瀏覽器）
-          <input
-            type="password"
-            value={keyInput}
-            onChange={(e) => setKeyInput(e.target.value)}
-            placeholder={hasKey ? "已設定（再貼一次可更換）" : "貼上你的 API Key"}
-            autoComplete="off"
-            className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"
-          />
+          <span className="mt-1 flex gap-2">
+            <input
+              type={showKey ? "text" : "password"}
+              name="ai-api-key"
+              value={keyInput}
+              onChange={(e) => {
+                const v = e.target.value;
+                setKeyInput(v);
+                const detected = detectAiProvider(v);
+                const preset = detected ? AI_PRESETS.find((x) => x.id === detected) : undefined;
+                if (preset && endpoint !== preset.endpoint) {
+                  setEndpoint(preset.endpoint);
+                  setModel(preset.model);
+                  setNotice(`偵測到 ${preset.name.split("（")[0]} 金鑰，已自動套用對應端點與模型，確認後按「儲存到瀏覽器」。`);
+                }
+              }}
+              placeholder={hasKey ? "已設定（留空保留原金鑰，貼新金鑰可更換）" : "貼上你的 API Key（sk-／AIza／gsk_／xai-／sk-or-／sk-ant- 皆可）"}
+              autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+              className="w-full rounded-lg border px-3 py-2 text-sm font-normal"
+            />
+            <button type="button" onClick={() => setShowKey((v) => !v)} aria-pressed={showKey}
+              className="min-h-11 shrink-0 rounded-lg border px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {showKey ? "隱藏" : "顯示"}
+            </button>
+          </span>
         </label>
         <label className="block text-sm font-medium">
           模型名稱
@@ -302,7 +379,7 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           要除錯的程式碼
-          <textarea value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={submitShortcutHandler(() => void ask())} spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder="貼上你的 Java 程式碼…" rows={8} className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
+          <CodeEditor value={code} onChange={setCode} onSubmit={() => void ask()} placeholder="貼上你的 Java 程式碼…" rows={8} label="要除錯的程式碼" className="mt-1 w-full rounded-lg border p-3 font-mono text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           問題描述

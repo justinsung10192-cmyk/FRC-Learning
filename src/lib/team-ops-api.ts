@@ -145,7 +145,8 @@ function downloadBlob(filename: string, content: string, contentType: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // 延遲釋放：Safari/iOS 在 click 後立刻 revoke 可能取消下載（wpilib-export 已採此法）。
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** JSON 全量匯出（不含密碼 hash/金鑰/密鑰，後端把關限管理員）。 */

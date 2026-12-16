@@ -14,6 +14,7 @@ import { runHarnessFallback, transpileHarnessJava } from "@/lib/harness-fallback
 import type { TrackId } from "@/lib/track-model";
 import { PageHeader, LoadError } from "@/components/page-header";
 import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
+import { CodeEditor } from "@/components/code-editor";
 
 type Edition = "2026" | "2027";
 type TrackKey = "programming" | TrackId;
@@ -300,7 +301,7 @@ export default function CourseContentAdmin() {
                 a.href = URL.createObjectURL(blob);
                 a.download = `course-${edition}-export.json`;
                 a.click();
-                URL.revokeObjectURL(a.href);
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
               })}>匯出備份 JSON</button>
           </div>
         )}
@@ -376,11 +377,13 @@ export default function CourseContentAdmin() {
                     </>
                   )}
                   {lesson.starter !== undefined && (
-                    <label className="block text-sm">Starter 範例程式
-                      <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={10}
+                    <div className="block text-sm">Starter 範例程式
+                      <CodeEditor className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={10}
                         value={lesson.starter || ""}
-                        onChange={(e) => patchLesson({ starter: e.target.value })} />
-                    </label>
+                        label="Starter 範例程式"
+                        resetKey={`${track}:${lesson.id}`}
+                        onChange={(v) => patchLesson({ starter: v })} />
+                    </div>
                   )}
                 </>
               ) : (
@@ -599,10 +602,10 @@ export default function CourseContentAdmin() {
           dashboard 鍵。發布前自動驗證（結構＋參考解通過/錯誤解失敗），
           發布與回復限管理員，改壞可退回歷史版本或種子。
         </p>
-        <label className="block text-sm">引擎設定 JSON
-          <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={18}
-            value={engineText} onChange={(e) => setEngineText(e.target.value)} />
-        </label>
+        <div className="block text-sm">引擎設定 JSON
+          <CodeEditor className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={18}
+            value={engineText} onChange={setEngineText} label="引擎設定 JSON" resetKey={edition} />
+        </div>
         {validation.length > 0 && (
           <ul className="rounded-lg bg-slate-50 p-3 text-sm space-y-1" aria-label="驗證報告">
             {validation.map((line, i) => <li key={i}>{line}</li>)}

@@ -138,9 +138,7 @@ console.log("\n== 實際接線（靜態） ==");
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const app = read("src/App.tsx");
 const lazyRouteCount = (app.match(/= lazyRoute\(/g) || []).length;
-// 2026-12-16 線上判題移除後 lazy 路由 26→24（OjIndex/OjProblem 刪除，
-// /oj 改 Navigate 導回 /learn），門檻同步為 24。
-check("App 所有 lazy 路由都走 chunk 恢復包裝", lazyRouteCount >= 24,
+check("App 所有 lazy 路由都走 chunk 恢復包裝", lazyRouteCount >= 25,
   `${lazyRouteCount} 個 lazyRoute`);
 check("App 無未包裝的 lazy import", !/= lazy\(\(\) => import/.test(app));
 check("main 安裝 vite:preloadError 恢復",

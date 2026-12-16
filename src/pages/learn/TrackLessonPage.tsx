@@ -36,6 +36,9 @@ import {
   type GeometryCheckResult,
 } from "@/lib/stl-check";
 import { SignoffForm, SignoffStatusCard } from "./SignoffForm";
+import { SaveProgressBar } from "@/components/save-progress";
+import { fetchLessonDraft } from "@/lib/lesson-draft";
+import { useProfile } from "@/context/ProfileContext";
 import { LoadError } from "@/components/page-header";
 import { geometryNextSteps, quizGap } from "@/lib/track-model";
 import { detailTitle, setDetailTitle } from "@/lib/route-meta";
@@ -50,6 +53,7 @@ import {
 } from "@/lib/quiz-bank";
 
 export default function TrackLessonPage() {
+  const { profile } = useProfile();
   const courseVersion = useCourseState().version;
   const params = useParams<{ track: string; lessonId: string }>();
   const track = isTrackId(params.track) ? params.track : null;
@@ -86,6 +90,19 @@ export default function TrackLessonPage() {
   const [geometryFileName, setGeometryFileName] = useState("");
   const [checkedItems, setCheckedItems] = useState<Set<number>>(new Set());
   const recordedPassRef = useRef(false);
+  // 進度儲存：測驗選擇/模擬通過/清單勾選存帳號，離開再回來接著做。
+  const [draftBaseline, setDraftBaseline] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [restoredNote, setRestoredNote] = useState("");
+  const draftSnapshot = {
+    trackQuiz: { drawn: drawnQuiz, answers: quizAnswers },
+    simsPassed: [...simsPassed],
+    simMetrics,
+    checkedItems: [...checkedItems],
+    geometryFileName,
+  };
+  const draftSnapshotRef = useRef(draftSnapshot);
+  draftSnapshotRef.current = draftSnapshot;
 
   const lessons = useMemo(() => (track ? getTrackLessons(track) : []), [track, courseVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const passedIds = useMemo(
@@ -142,6 +159,65 @@ export default function TrackLessonPage() {
     setRecordError("");
     recordedPassRef.current = false;
   }, [track, lesson?.id]);
+
+  // 載入已儲存進度：同一組測驗題目與已選答案、已通過模擬、清單勾選。
+  // 測驗還原為未送出（接著作答再送出）；幾何檔案本身不存，需重新上傳判定。
+  useEffect(() => {
+    if (!track || !lesson) return;
+    let cancelled = false;
+    setDraftBaseline(null);
+    setDraftSavedAt(null);
+    setRestoredNote("");
+    if (!profile?.id) {
+      // 等抽題 effect 跑完再定 baseline，避免把隨機新題誤判未儲存。
+      const t = setTimeout(() => {
+        if (!cancelled) setDraftBaseline(JSON.stringify(draftSnapshotRef.current));
+      }, 0);
+      return () => { cancelled = true; clearTimeout(t); };
+    }
+    fetchLessonDraft(track, lesson.id)
+      .then((draft) => {
+        if (cancelled) return;
+        const payload = draft?.payload as {
+          trackQuiz?: { drawn?: DrawnQuestion[]; answers?: Array<number | null> };
+          simsPassed?: string[];
+          simMetrics?: Record<string, SimPassMetrics>;
+          checkedItems?: number[];
+          geometryFileName?: string;
+        } | undefined;
+        if (payload && (payload.trackQuiz?.drawn?.length || payload.simsPassed?.length ||
+            payload.checkedItems?.length)) {
+          const drawn = payload.trackQuiz?.drawn?.length ? payload.trackQuiz.drawn : draftSnapshotRef.current.trackQuiz.drawn;
+          const answers = payload.trackQuiz?.answers ?? [];
+          const sims = payload.simsPassed ?? [];
+          const metrics = payload.simMetrics ?? {};
+          const checked = payload.checkedItems ?? [];
+          const geoName = payload.geometryFileName ?? "";
+          setDrawnQuiz(drawn);
+          setQuizAnswers(answers);
+          setQuizResult(null);
+          setSimsPassed(new Set(sims));
+          setSimMetrics(metrics);
+          setCheckedItems(new Set(checked));
+          setGeometryFileName(geoName);
+          setDraftSavedAt(draft!.updatedAt);
+          setDraftBaseline(JSON.stringify({
+            trackQuiz: { drawn, answers }, simsPassed: sims, simMetrics: metrics,
+            checkedItems: checked, geometryFileName: geoName,
+          }));
+          setRestoredNote("已載入上次儲存的進度，可接著做。");
+        } else {
+          setDraftBaseline(JSON.stringify(draftSnapshotRef.current));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDraftBaseline(JSON.stringify(draftSnapshotRef.current));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track, lesson?.id, profile?.id]);
 
   const recordAttempt = useCallback(
     (metrics: Record<string, unknown>) => {
@@ -517,6 +593,15 @@ export default function TrackLessonPage() {
         {loadError && <LoadError message={loadError} onRetry={() => { setLoadError(""); setLoading(true); reload().catch((err: Error) => setLoadError(err.message || "讀取進度失敗。")).finally(() => setLoading(false)); }} />}
         {recordNotice && <p role="status" className="text-sm font-medium text-green-700 dark:text-green-400">{recordNotice}</p>}
         {recordError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{recordError}</p>}
+        <SaveProgressBar
+          track={track}
+          lessonId={lesson.id}
+          profileId={profile?.id ?? null}
+          snapshot={draftSnapshot}
+          baseline={draftBaseline}
+          initialSavedAt={draftSavedAt}
+          restoredNote={restoredNote}
+        />
       </div>
 
       <section className="space-y-3 rounded-2xl border p-4">
@@ -575,7 +660,7 @@ export default function TrackLessonPage() {
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            自行勾選確認（勾選狀態只存在這個頁面，不會上傳；驗收仍以{ACCEPTANCE_LABEL[lesson.acceptance]}為準）。
+            自行勾選確認（按上方「儲存進度」可把勾選存到帳號；驗收仍以{ACCEPTANCE_LABEL[lesson.acceptance]}為準）。
           </p>
           {lesson.checklist.map((item, i) => (
             <label key={i} className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm">

@@ -125,6 +125,7 @@ export default function Assignments() {
   const [submitting, setSubmitting] = useState<Assignment | null>(null);
   const [submitForm, setSubmitForm] = useState(EMPTY_SUBMIT);
   const [submitBusy, setSubmitBusy] = useState(false);
+  const [feedbackBusyIds, setFeedbackBusyIds] = useState<string[]>([]);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
@@ -146,6 +147,10 @@ export default function Assignments() {
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  // 離開頁面時釋放預覽圖 blob URL（開新檔/關閉預覽已各自釋放，重複 revoke 無害）。
+  useEffect(() => () => {
+    if (previewImageUrl) URL.revokeObjectURL(previewImageUrl);
+  }, [previewImageUrl]);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [fileError, setFileError] = useState("");
 
@@ -393,6 +398,8 @@ export default function Assignments() {
   async function saveFeedback(submission: Submission, feedback: string) {
     // 內容沒變就不送出，避免每次失焦都重複儲存並跳成功訊息。
     if (feedback === (submission.officer_feedback ?? "")) return;
+    if (feedbackBusyIds.includes(submission.id)) return;
+    setFeedbackBusyIds((prev) => [...prev, submission.id]);
     try {
       await apiPost(
         `/api/team/submissions/${encodeURIComponent(submission.id)}/feedback`,
@@ -401,6 +408,8 @@ export default function Assignments() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "儲存回饋失敗，請稍後再試");
       return;
+    } finally {
+      setFeedbackBusyIds((prev) => prev.filter((id) => id !== submission.id));
     }
     toast.success("回饋已儲存");
     setSubmissions((prev) =>
@@ -1001,6 +1010,8 @@ export default function Assignments() {
                         rows={2}
                         placeholder="輸入回饋…"
                         defaultValue={s.officer_feedback ?? ""}
+                        disabled={feedbackBusyIds.includes(s.id)}
+                        aria-busy={feedbackBusyIds.includes(s.id)}
                         onBlur={(e) => void saveFeedback(s, e.target.value)}
                         className="rounded-xl"
                       />

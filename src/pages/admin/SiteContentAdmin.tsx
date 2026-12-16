@@ -3,8 +3,10 @@
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
+import { useProfile } from "@/context/ProfileContext";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import { scrollBehavior } from "@/lib/motion";
+import { AI_KEY_FORMAT_HINT, detectAiProvider, normalizeAiKey, type AiProviderId } from "@/lib/ai-key";
 import {
   BLOCK_CATALOG, DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi,
   blockLabel, deleteBlock, deleteCustomSection, deleteSection, mergeSiteContent, restoreResource,
@@ -319,6 +321,10 @@ const readableValue = (v: unknown): string => {
 };
 
 export default function SiteContentAdmin() {
+  const { profile } = useProfile();
+  // 自動暫存綁帳號（比照程式草稿）：共用電腦換幹部登入，不會救回前一人
+  // 未儲存的官網修改；舊版未綁帳號的暫存不沿用、直接清除。
+  const autosaveKey = `frc.cmsAutosave.${profile?.id || "anon"}`;
   const [content, setContent] = useState<SiteContent>(clone(DEFAULT_SITE_CONTENT));
   const [versions, setVersions] = useState<VersionMeta[]>([]);
   const [aiConfigured, setAiConfigured] = useState(false);
@@ -329,6 +335,7 @@ export default function SiteContentAdmin() {
   const [aiInstruction, setAiInstruction] = useState("");
   const [aiSummary, setAiSummary] = useState<string[]>([]);
   const [aiKey, setAiKey] = useState("");
+  const [showAiKey, setShowAiKey] = useState(false);
   const [aiProvider, setAiProvider] = useState("gemini");
   const [aiModel, setAiModel] = useState("gemini-2.5-flash");
   const [aiBaseUrl, setAiBaseUrl] = useState("");
@@ -371,7 +378,8 @@ export default function SiteContentAdmin() {
       if (firstLoadRef.current) {
         firstLoadRef.current = false;
         try {
-          const rawAuto = localStorage.getItem("frc.cmsAutosave");
+          try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
+          const rawAuto = localStorage.getItem(autosaveKey);
           if (rawAuto) {
             const auto = JSON.parse(rawAuto) as { content: SiteContent };
             if (auto.content && JSON.stringify(auto.content) !== JSON.stringify(loaded)) {
@@ -396,7 +404,7 @@ export default function SiteContentAdmin() {
       } catch { /* AI 設定載入失敗不擋內容管理 */ }
       setError(null);
     } catch (e) { setError(errMsg(e)); }
-  }, []);
+  }, [autosaveKey]);
   useEffect(() => { void load(); }, [load]);
 
   const run = async (fn: () => Promise<void>) => {
@@ -482,7 +490,7 @@ export default function SiteContentAdmin() {
     if (!window.confirm("取消編輯？未儲存的修改會被捨棄，回到上次儲存的狀態。已發布的官網內容不受影響。")) return;
     setContent(clone(savedSnap));
     setPendingTr(null); setShowChanges(false);
-    try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
+    try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
     auditOp("cancel");
     toast.success("已取消編輯，回到上次儲存的狀態");
   };
@@ -600,11 +608,11 @@ export default function SiteContentAdmin() {
   useEffect(() => {
     if (!savedSnap) return;
     try {
-      if (dirty) localStorage.setItem("frc.cmsAutosave",
+      if (dirty) localStorage.setItem(autosaveKey,
         JSON.stringify({ content, at: new Date().toISOString() }));
-      else localStorage.removeItem("frc.cmsAutosave");
+      else localStorage.removeItem(autosaveKey);
     } catch { /* 暫存失敗不擋編輯 */ }
-  }, [content, dirty, savedSnap]);
+  }, [content, dirty, savedSnap, autosaveKey]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
@@ -765,7 +773,7 @@ export default function SiteContentAdmin() {
           }}>救回暫存</Button>
           <Button type="button" variant="outline" className="rounded-full" onClick={() => {
             setAutosaveRestore(null);
-            try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
+            try { localStorage.removeItem(autosaveKey); } catch { /* ignore */ }
           }}>不用了</Button>
         </div>
       )}
@@ -1550,7 +1558,7 @@ export default function SiteContentAdmin() {
             <div className="grid gap-3 rounded-xl border p-4">
               <p className="font-black">我的 AI 設定（各幹部自備金鑰）</p>
               <p className="text-sm text-muted-foreground">
-                供應商可選 Gemini、OpenAI、Claude、DeepSeek、OpenRouter 或 OpenAI 相容自訂端點。
+                供應商可選 Gemini、OpenAI、Claude、DeepSeek、OpenRouter、Groq（gsk_）、Grok/xAI（xai-，與 Groq 不同公司）或 OpenAI 相容自訂端點；各家金鑰格式都可直接貼上（sk-、AIza、gsk_、xai-、sk-or-、sk-ant-），貼上已知格式會自動切換到對應供應商。
                 金鑰加密保存、永不回傳顯示，只能本人新增/更換/刪除；用量走你自己的額度。
                 Gemini 可在 Google AI Studio 免費申請；其他供應商到各自官網申請。
                 DeepSeek 不支援圖片/PDF 辨識（Word/Excel 文字辨識可用）；PDF 辨識請用 Gemini 或 Claude。
@@ -1570,6 +1578,8 @@ export default function SiteContentAdmin() {
                     { key: "claude", label: "Claude", defaultModel: "claude-sonnet-4-5", image: true, pdf: true },
                     { key: "deepseek", label: "DeepSeek", defaultModel: "deepseek-chat", image: false, pdf: false },
                     { key: "openrouter", label: "OpenRouter", defaultModel: "openai/gpt-4o-mini", image: true, pdf: false },
+                    { key: "groq", label: "Groq（gsk_）", defaultModel: "openai/gpt-oss-120b", image: false, pdf: false },
+                    { key: "xai", label: "Grok（xAI，xai-）", defaultModel: "grok-4", image: false, pdf: false },
                     { key: "custom", label: "OpenAI 相容自訂端點", defaultModel: "", image: true, pdf: false },
                   ]).map((x) => (
                     <option key={x.key} value={x.key}>
@@ -1584,19 +1594,35 @@ export default function SiteContentAdmin() {
                   <Input aria-label="自訂端點網址" value={aiBaseUrl} placeholder="https://…" onChange={(e) => setAiBaseUrl(e.target.value)} type="url" autoComplete="off" /></div>
               )}
               <div className="grid gap-2"><Label>我的 API 金鑰（加密保存、永不回傳顯示）</Label>
-                <Input aria-label="我的 API 金鑰" type="password" value={aiKey}
-                  placeholder={aiConfigured ? "已設定（留空保留原金鑰，輸入新金鑰可更換）" : "貼上你自己的金鑰"}
-                  onChange={(e) => setAiKey(e.target.value)} autoComplete="off" /></div>
+                <div className="flex gap-2">
+                  <Input aria-label="我的 API 金鑰" type={showAiKey ? "text" : "password"} value={aiKey}
+                    placeholder={aiConfigured ? "已設定（留空保留原金鑰，輸入新金鑰可更換）"
+                      : `貼上你自己的金鑰（${AI_KEY_FORMAT_HINT[aiProvider as AiProviderId] ?? "任意格式皆可"}）`}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setAiKey(v);
+                      const detected = detectAiProvider(v);
+                      if (detected && detected !== aiProvider) {
+                        setAiProvider(detected);
+                        const meta = aiProviders.find((x) => x.key === detected);
+                        if (meta?.defaultModel) setAiModel(meta.defaultModel);
+                        toast.success(`偵測到 ${meta?.label ?? detected} 金鑰，已自動切換供應商`);
+                      }
+                    }}
+                    autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+                  <Button type="button" variant="outline" className="min-h-11 shrink-0" aria-pressed={showAiKey}
+                    onClick={() => setShowAiKey((v) => !v)}>{showAiKey ? "隱藏" : "顯示"}</Button>
+                </div></div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" className="min-h-11 rounded-full" disabled={busy}
                   onClick={() => run(async () => {
                     await apiPost("/api/admin/site-content/ai-settings",
-                      { provider: aiProvider, model: aiModel, baseUrl: aiBaseUrl, apiKey: aiKey });
+                      { provider: aiProvider, model: aiModel, baseUrl: aiBaseUrl, apiKey: normalizeAiKey(aiKey) });
                     setAiKey(""); toast.success("你的 AI 設定已儲存"); await load(); })}>儲存我的 AI 設定</Button>
                 <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy}
                   onClick={() => run(async () => {
                     const d = await apiPost<{ message: string }>("/api/admin/site-content/ai-settings",
-                      { action: "test", provider: aiProvider, model: aiModel, baseUrl: aiBaseUrl, apiKey: aiKey });
+                      { action: "test", provider: aiProvider, model: aiModel, baseUrl: aiBaseUrl, apiKey: normalizeAiKey(aiKey) });
                     toast.success(d.message || "連線成功"); })}>測試連線</Button>
                 {aiConfigured && <Button type="button" variant="destructive" className="min-h-11 rounded-full"
                   disabled={busy} onClick={() => run(async () => {
@@ -1721,7 +1747,7 @@ export default function SiteContentAdmin() {
                   const blob = new Blob([JSON.stringify(d.content, null, 2)], { type: "application/json" });
                   const a = document.createElement("a");
                   a.href = URL.createObjectURL(blob); a.download = "frc7526-site-content.json"; a.click();
-                  URL.revokeObjectURL(a.href); toast.success("備份已下載，請交給下一屆幹部保管"); })}>匯出內容備份</Button>
+                  setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast.success("備份已下載，請交給下一屆幹部保管"); })}>匯出內容備份</Button>
               <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy}
                 onClick={() => importRef.current?.click()}>匯入內容備份</Button>
               <input ref={importRef} type="file" accept="application/json" className="hidden"
@@ -1746,7 +1772,7 @@ export default function SiteContentAdmin() {
             <p><b>常用操作：</b>上方工具列有「改招募狀態」「新增消息」「換照片」「套造型模板」「設倒數」捷徑；找不到欄位用上方搜尋（例如搜「頁尾」）。英文欄位預設收合、點「＋ 英文」展開，留空自動顯示中文。</p>
             <p><b>取消、刪除與加回：</b>編輯到一半不想改了，按下方「取消編輯」捨棄未儲存修改（會先確認，已發布內容不受影響）。「區塊管理與可用資源」可逐小區（細區塊）開關、編輯、刪除，大區塊與自訂區塊也可刪除；刪除後官網不顯示，內容保留在「可用資源區」，可「加回原位置」或「加到最後」再排序。刪除/加回一樣先存草稿、預覽、發布才生效。</p>
             <p><b>改錯了怎麼辦：</b>發布前先看「變更清單」，可逐項還原；已發布改錯到「版本與備份」找上一版（有修改者與變更摘要），幹部即可按「回復此版」一鍵還原。</p>
-            <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。AI 金鑰各幹部自備：到「AI 助理與我的金鑰」區塊「我的 AI 設定」選供應商（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/自訂端點）填自己的金鑰，可先按測試連線；沒設定自己的金鑰時 AI 功能停用，人工管理不受影響。管理員不提供共用金鑰，你的金鑰別人看不到也用不了。</p>
+            <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。AI 金鑰各幹部自備：到「AI 助理與我的金鑰」區塊「我的 AI 設定」選供應商（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/Groq/Grok(xAI)/自訂端點）填自己的金鑰，可先按測試連線；沒設定自己的金鑰時 AI 功能停用，人工管理不受影響。管理員不提供共用金鑰，你的金鑰別人看不到也用不了。</p>
             <p><b>文件辨識：</b>「文件辨識」上傳贊助企劃、賽季資料等 PDF/Word/簡報/Excel/圖片，AI 擷取後逐項勾選才成草稿。文件會送 AI 服務辨識，勿傳個資與內部機密；數字日期請對照來源頁碼核對。</p>
             <p><b>英文自動翻譯：</b>上方工具列「一鍵翻譯未填英文」只補空白、不覆蓋手動英文；每個欄位展開英文後也有「自動翻譯英文」。譯文先顯示對照，勾選確認後套用到草稿，再發布。英文也可隨時手動修改。</p>
             <p><b>全部文字可編輯：</b>官網每一處文字都在對應區塊裡（導覽與頁尾在「頁首、頁尾與聯絡」），冷門欄位用上方搜尋或「全部文字欄位」。唯一例外：目前在隊成員數自動計算，以及登入/錯誤訊息等系統文字。</p>

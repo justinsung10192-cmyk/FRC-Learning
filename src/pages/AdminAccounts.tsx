@@ -626,7 +626,17 @@ export default function AdminAccounts() {
               className="rounded-lg"
               disabled={!teamKey}
               onClick={() => {
-                if (teamKey) void navigator.clipboard.writeText(teamKey).then(() => toast.success("已複製金鑰"));
+                if (!teamKey) return;
+                // 剪貼簿可能被瀏覽器拒絕（權限/未聚焦/不支援），失敗要明說，
+                // 不可無聲失敗讓幹部以為已複製到加入金鑰。
+                void (async () => {
+                  try {
+                    await navigator.clipboard.writeText(teamKey);
+                    toast.success("已複製金鑰");
+                  } catch {
+                    toast.error("複製失敗，請手動選取上方金鑰複製");
+                  }
+                })();
               }}
             >
               複製金鑰

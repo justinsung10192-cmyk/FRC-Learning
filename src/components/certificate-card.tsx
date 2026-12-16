@@ -176,7 +176,7 @@ export function CertificateCard({ headingLevel = 2 }: { headingLevel?: 2 | 3 } =
     a.href = url;
     a.download = "frc7526-certificate.png";
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNotice("證書 PNG 已下載。");
   };
 
@@ -342,7 +342,7 @@ export function TrackCertificateCard({ track, headingLevel = 2 }: { track: Track
     a.href = url;
     a.download = `frc7526-${track}-certificate.png`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNotice("證書 PNG 已下載。");
   };
 

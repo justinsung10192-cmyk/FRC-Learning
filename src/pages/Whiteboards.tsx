@@ -140,7 +140,13 @@ export default function Whiteboards() {
     const timer = window.setInterval(() => {
       if (!document.hidden) void loadBoards(true);
     }, 10_000);
-    return () => window.clearInterval(timer);
+    // 回到前景立刻重抓，不等下一個 10 秒輪詢。
+    const onVisible = () => { if (!document.hidden) void loadBoards(true); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadBoards]);
 
   // ---- 儲存：便條與畫布共用同一份 scene_data，debounce 自動存檔 ----

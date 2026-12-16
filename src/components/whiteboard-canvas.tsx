@@ -351,7 +351,7 @@ export function WhiteboardCanvas({
       a.href = url;
       a.download = `${boardTitle.replace(/[\\/:*?"<>|]/g, "_") || "白板"}.png`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }, "image/png");
   }
 
