@@ -1,0 +1,70 @@
+{
+  "background_color": "#0b1220",
+  "categories": [
+    "education"
+  ],
+  "description": "FRC Team 7526「Welcome to Team」官方網站 — 高雄中學 × 高雄女中聯隊。認識我們的組別、賽季成績與贊助資訊；隊員教學與隊務平台需登入使用。",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icon-512.png",
+      "type": "image/png"
+    }
+  ],
+  "id": "/",
+  "lang": "zh-Hant-TW",
+  "name": "FRC Team 7526｜Welcome to Team",
+  "scope": "/",
+  "short_name": "7526 線上基地",
+  "shortcuts": [
+    {
+      "description": "六主線課程（需登入）",
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icon-192.png",
+          "type": "image/png"
+        }
+      ],
+      "name": "教學主線",
+      "short_name": "教學",
+      "url": "/learn"
+    },
+    {
+      "description": "課程教材與影片（需登入）",
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icon-192.png",
+          "type": "image/png"
+        }
+      ],
+      "name": "課程教材",
+      "short_name": "教材",
+      "url": "/courses"
+    },
+    {
+      "description": "集會簽到與簽退（需登入）",
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icon-192.png",
+          "type": "image/png"
+        }
+      ],
+      "name": "集會簽到",
+      "short_name": "簽到",
+      "url": "/attendance"
+    }
+  ],
+  "start_url": "/",
+  "theme_color": "#0b1220"
+}

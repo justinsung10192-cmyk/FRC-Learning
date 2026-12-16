@@ -51,6 +51,7 @@ for h in missing:
     rel, v = by_hash[h]
     ct = mimetypes.guess_type(rel)[0] or "application/octet-stream"
     if rel.endswith(".js"): ct = "application/javascript"
+    if rel.endswith(".webmanifest"): ct = "application/manifest+json"
     if rel in ("/_headers", "/_redirects"): ct = "text/plain"
     batch.append({"key": h, "value": base64.b64encode(v["data"]).decode(),
                   "metadata": {"contentType": ct}, "base64": True})

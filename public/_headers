@@ -46,3 +46,6 @@
 
 /sitemap.xml
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
