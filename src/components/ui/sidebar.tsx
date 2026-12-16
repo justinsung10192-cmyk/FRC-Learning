@@ -102,6 +102,22 @@ const SidebarProvider = React.forwardRef<
     // Adds a keyboard shortcut to toggle the sidebar.
     React.useEffect(() => {
       const handleKeyDown = (event: KeyboardEvent) => {
+        // 編輯文字時不攔截：程式編輯器/輸入框內按 Ctrl/Cmd+B
+        // （macOS 為游標後移、使用者預期粗體）不應誤觸側欄開合
+        // 造成版面跳動；比照 whiteboard-canvas 的全域快捷鍵防護。
+        // 長按連發（repeat）與輸入法組字中也不觸發，避免閃爍開合。
+        const target = event.target as HTMLElement | null;
+        if (
+          event.repeat ||
+          event.isComposing ||
+          (target &&
+            (target.tagName === "INPUT" ||
+              target.tagName === "TEXTAREA" ||
+              target.tagName === "SELECT" ||
+              target.isContentEditable))
+        ) {
+          return;
+        }
         if (
           event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
           (event.metaKey || event.ctrlKey)

@@ -27,6 +27,24 @@ check("方塊程式：自動積木+小幫手真的影響行為",
 check("三打三：6 台機器人", game.includes("starts.map") && game.includes("i < 3 ? 0 : 1"));
 check("Hub 輪流啟動+最後全亮（官方階段）", game.includes("activeHub") && game.includes("firstShiftBlue"));
 check("爬塔得分", game.includes("climbPts") && game.includes("climbAwarded"));
+check("自動→手動有3秒transition暫停階段", game.includes("transition: 3")
+  && game.includes('t < MATCH.auto + MATCH.transition ? "transition"')
+  && game.includes("自動結束！切換手動模式中——暫停 3 秒"));
+check("切換暫停明顯顯示大字倒數與邊框", game.includes('hud.phase === "transition"')
+  && game.includes("border-8 border-amber-400") && game.includes("text-8xl")
+  && game.includes("自動 → 手動模式") && game.includes("暫停切換中，倒數結束才能操作"));
+check("自動爬塔切手動先下降回地面", game.includes("bot.climbState = 3")
+  && game.includes("bot.g.position.y - dt * 1.35")
+  && game.includes("手動開始前所有機器人一定回到地面")
+  && game.includes("爬塔機器人正在從塔上下來"));
+check("下降後可終局再爬且成就保留", game.includes("everClimbed")
+  && game.includes("climbed: bots[0].everClimbed")
+  && game.includes("已回到地面，終局可再爬塔得分"));
+check("切換暫停玩家與AI同步停住", game.includes('phase === "auto" || phase === "teleop") aiControl')
+  && game.includes("transition 階段玩家與 AI 全部暫停")
+  && game.includes("keysRef.current.clear()"));
+check("切換暫停球與撿球也停住", game.includes('if (phase !== "transition") for (const b of balls)')
+  && game.includes('phase !== "transition" && bot.climbState === 0'));
 check("手機搖桿+射球/爬塔按鈕", game.includes("虛擬搖桿") && game.includes("joyRef.current.shoot"));
 check("全螢幕含 iOS 替代說明", game.includes("requestFullscreen") && game.includes("加入主畫面"));
 check("畫質選項+自動降級", game.includes("qualityRef") && game.includes("自動降級"));
@@ -46,7 +64,7 @@ check("球進洞掉回聯盟區", game.includes('"drop"') && game.includes("掉�
 check("開始前玩法簡介影片可跳過重播", game.includes("IntroMovie") && game.includes("/videos/robot-game-intro.mp4") && game.includes("跳過，開始玩") && game.includes("poster="));
 check("Fuel 球量接近官方密度", game.includes("i < 160") && game.includes("官方 24"));
 check("建議橫螢幕遊玩提示", game.includes("建議橫螢幕遊玩") && game.includes("landscape"));
-check("射回聯盟區：玩家按鍵F+手機傳回按鈕", game.includes('k.has("f")') && game.includes("joyRef.current.pass") && game.includes("射回聯盟區（按住連傳）"));
+check("射回聯盟區：按鈕B（K/F+手機B傳回）", game.includes('k.has("f")') && game.includes("joyRef.current.pass") && game.includes("按鈕 B 射回聯盟區"));
 check("射回聯盟區：高拋傳球不計分、落點聯盟區", game.includes("passBack") && game.includes('ball.kind = "pass"') && game.includes('b.kind !== "pass"'));
 check("AI中場傳球回聯盟區(ferry)", game.includes("inMidfield") && game.includes("ferry"));
 check("中場射不到提示改傳球", game.includes("中場有遮擋、射不到 Hub"));
@@ -64,14 +82,18 @@ check("選完模式才播簡介影片", game.includes("mode !== null && showIntr
 check("進階不提供部件選擇：固定大吸球+自動砲塔+高吊掛",
   game.includes('ADVANCED_BUILD: BuildChoice = {') && game.includes('intake: "wide", shooter: "turret", climber: "high"')
   && game.includes("不選部件，全部自己加工") && !game.includes("MachiningPanel"));
-check("加工模擬操作機具：切板材拖鋸沿線", game.includes("CutGame") && game.includes("拖著鋸子沿虛線切割") && game.includes("targetY"));
+check("加工依部件不同機具：雷射/帶鋸/CNC/斜切", game.includes("CUT_CONFIG")
+  && ["雷射切割機", "帶鋸機", "CNC 銑床", "斜切鋸"].every((x) => game.includes(x))
+  && game.includes("partKey={activeKey}"));
 check("加工組裝：零件拖進虛線框拼合", game.includes("AssembleGame") && game.includes("拖進對應的虛線框") && game.includes("tryDrop"));
-check("加工鎖螺絲：按住起子停綠區", game.includes("ScrewGame") && game.includes("按住鎖第") && game.includes("滑牙"));
-check("每部件切板材→組裝→鎖螺絲依序", game.includes('WORKSHOP_STAGES') && ["cut","assemble","screw"].every((k)=>game.includes(`id: "${k}"`)));
+check("加工校準依部件不同：輪組/皮帶/飛輪/繩索", game.includes("SCREW_CONFIG")
+  && ["鎖輪組螺絲", "調皮帶張力", "鎖馬達校飛輪平衡", "拉緊繩索鎖棘輪"].every((x) => game.includes(x)));
+check("每部件三段專屬流程依序", game.includes("part.stages[i]")
+  && ["雷射切車架板", "串大滾輪與皮帶", "裝飛輪與瞄準鏡頭", "穿絞盤繩索"].every((x) => game.includes(x)));
 check("做完四部件再組裝成一台車", game.includes("WorkshopPanel") && game.includes("把四個部件裝成一台車")
   && game.includes("mounted.length === WORKSHOP_PARTS.length"));
 check("加工品質影響比賽性能、失敗可重做", game.includes("partQuality") && game.includes("buildQuality")
-  && game.includes("重新切一塊") && game.includes("拆掉重組") && game.includes("全部重鎖"));
+  && game.includes("重新切一塊") && game.includes("拆掉重組") && game.includes("全部重校準"));
 check("Scratch 分類積木（事件/動作/控制/感測）",
   ["event","action","control","sensing"].every((k)=>game.includes(`id: "${k}"`))
   && game.includes("ScratchEditor") && game.includes("SCRATCH_DEFS"));
@@ -83,5 +105,31 @@ check("Scratch 拼滿才上場（自動4動作+射/傳/爬/駕駛）", game.incl
   && game.includes("scratchAutoActionCount(scratch) === AUTO_STEPS_REQUIRED"));
 check("影片來源可替換（CMS 連結）", lib.includes("gameVideoUrl") && gamePage.includes("fetchSiteContent") && game.includes("videoSrc"));
 check("字幕軌支援（WebVTT track）", game.includes('kind="subtitles"') && lib.includes("gameVideoSubtitle"));
+
+check("加工組裝版型依部件不同", game.includes("ASSEMBLE_LAYOUTS")
+  && ["四個全向輪", "弧形支架", "砲塔座", "吊桿"].every((x) => game.includes(x)));
+check("Scratch排版：分類軌+積木盤+點陣程式區", game.includes("Scratch 式三欄")
+  && game.includes("Scratch 積木分類") && game.includes("Scratch 程式區")
+  && game.includes("radial-gradient"));
+check("Scratch邏輯：搖桿移動旋轉", game.includes("當使用搖桿時")
+  && game.includes("移動底盤（水平移動）") && game.includes("旋轉底盤")
+  && game.includes("deriveLogicRules"));
+check("Scratch邏輯：按鈕A轉向Hub射球真的執行", game.includes("當按下按鈕 A")
+  && game.includes("轉向 Hub") && game.includes('action === "aimHub"')
+  && game.includes('action === "shootNow"'));
+check("Scratch舊積木隱藏但相容", game.includes("hidden: true") && game.includes("!def.hidden")
+  && game.includes("legacyComplete"));
+check("四輪全向底盤：移動與旋轉分開", game.includes("四輪全向底盤：移動與旋轉分開")
+  && game.includes('k.has("q")') && game.includes("joyRef.current.rotate")
+  && game.includes("逆時針旋轉底盤") && game.includes("順時針旋轉底盤"));
+check("A/B/X按鈕標示", ["按鈕 A 射球", "按鈕 B 射回聯盟區", "按鈕 X 爬塔"].every((x) => game.includes(x)));
+check("穿模：機器人輪組外露與名牌深度", game.includes("保險桿邊框")
+  && game.includes("depthTest: true") && game.includes("全向輪小滾子"));
+check("穿模：場地碰撞與Bump高度", game.includes("circleObstacles")
+  && game.includes("postObstacles") && game.includes("groundHeight")
+  && game.includes("resolveCollisions(bot)"));
+check("穿模：球格狀配置不重疊", game.includes("gridPlace") && game.includes("格狀配置避免球彼此重疊"));
+check("爬塔對齊塔面不斜穿", game.includes("對齊塔面") && game.includes("車尾吊桿靠塔"));
+
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

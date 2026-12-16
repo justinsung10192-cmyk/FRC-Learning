@@ -1,0 +1,59 @@
+// robots.txt / sitemap.xml 與路由一致性測試（2026-12-16 持續優化）。
+// 用法：node scripts/test-robots-sitemap.mjs
+// 問題：公開頁 /game（機器人遊戲，官網有入口卡）不在 sitemap，搜尋引擎
+// 只能靠首頁連結發現；/login、/register 只是轉址到 /account，卻未被
+// robots 排除，爬蟲會白爬登入頁。修法：sitemap 補 /game、robots 補
+// /login 與 /register 的 Disallow。
+// 守衛：新增公開路由時要同步 sitemap；新增需登入路由時要同步 robots，
+// 本測試會以 App.tsx 路由清單核對，漏同步就失敗。
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+let passed = 0, failed = 0;
+function check(name, ok, detail = "") {
+  if (ok) { passed += 1; console.log("  ✓ " + name + (detail ? " — " + detail : "")); }
+  else { failed += 1; console.log("  ✗ " + name + (detail ? " — " + detail : "")); }
+}
+const root = new URL("../", import.meta.url).pathname;
+const read = (p) => readFileSync(join(root, p), "utf8");
+
+const robots = read("public/robots.txt");
+const sitemap = read("public/sitemap.xml");
+const app = read("src/App.tsx");
+
+// App.tsx 全部路由（去掉萬用 * 與參數段，取第一段）
+const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]);
+const topSegments = [...new Set(routes
+  .filter((p) => p !== "*" && p !== "/")
+  .map((p) => "/" + p.split("/")[1]))];
+
+// 公開路由白名單：官網首頁與遊戲；其餘皆需登入或轉址到登入頁。
+const PUBLIC = ["/", "/game"];
+const disallowed = [...robots.matchAll(/^Disallow: (\S+)$/gm)].map((m) => m[1]);
+
+for (const seg of topSegments) {
+  if (PUBLIC.includes(seg)) {
+    check(`公開路由 ${seg} 未被 robots 排除`, !disallowed.includes(seg));
+  } else {
+    check(`需登入/轉址路由 ${seg} 已被 robots 排除`, disallowed.includes(seg));
+  }
+}
+check("robots 有指向 sitemap",
+  robots.includes("Sitemap: https://frc-learning.pages.dev/sitemap.xml"));
+
+const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+check("sitemap 含官網首頁", locs.includes("https://frc-learning.pages.dev/"));
+check("sitemap 含公開遊戲頁 /game",
+  locs.includes("https://frc-learning.pages.dev/game"));
+check("sitemap 含隱私頁", locs.includes("https://frc-learning.pages.dev/privacy.html"));
+check("sitemap 不含需登入頁面",
+  locs.every((u) => {
+    const path = new URL(u).pathname;
+    return PUBLIC.includes(path) || path === "/privacy.html";
+  }), locs.join(", "));
+check("sitemap url 標籤成對",
+  (sitemap.match(/<url>/g) || []).length === (sitemap.match(/<\/url>/g) || []).length
+    && (sitemap.match(/<url>/g) || []).length === locs.length);
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -159,7 +159,9 @@ export function AppHeader() {
               <Label htmlFor="admin-code">授權代碼</Label>
               <Input
                 id="admin-code"
-                autoFocus
+                // 手機上 autoFocus 會立刻跳出鍵盤遮住對話框；比照登入頁，
+                // 只有桌面寬度才自動聚焦。
+                autoFocus={typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
                 autoComplete="off"
                 placeholder="請輸入授權代碼"
                 value={code}
