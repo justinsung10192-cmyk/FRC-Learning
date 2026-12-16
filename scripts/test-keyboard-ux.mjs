@@ -42,7 +42,7 @@ for (const needle of [
   "QUIZ_KEYBOARD_HINT",
   // 作答/判分邏輯不變
   "onClick={() => setAnswers((prev) => ({ ...prev, [qi]: oi }))}",
-  "{ quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) }",
+  "{ quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? \"\" })) }",
 ]) check(`LessonPage 含 ${needle.slice(0, 44)}`, lesson.includes(needle));
 check("LessonPage 送出後方向鍵不改答案（submitted 守衛）", lesson.includes("if (next == null || submitted) return;"));
 

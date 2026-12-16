@@ -41,7 +41,7 @@ check("判題錯誤 role=alert", lesson.includes('{error && <p role="alert" clas
 check("模擬保存錯誤 role=alert", lesson.includes('{saveError && <p role="alert" className="text-sm text-red-600'));
 check("匯出錯誤 role=alert", lesson.includes('{error && <p role="alert" className="text-sm text-red-600'));
 check("測驗得分 role=status", lesson.includes('<span role="status" className="text-sm text-muted-foreground">'));
-check("判分邏輯未動（scoreQuiz 呼叫保留）", lesson.includes("{ quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) }"));
+check("判分邏輯未動（scoreQuiz 呼叫保留）", lesson.includes("{ quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? \"\" })) }"));
 const track = read("src/pages/learn/TrackLessonPage.tsx");
 check("記錄錯誤 role=alert", track.includes('{recordError && <p role="alert"'));
 check("幾何錯誤 role=alert", track.includes('{geometryError && <p role="alert"'));
