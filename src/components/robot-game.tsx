@@ -2,7 +2,7 @@
 // 主題查證：2026 FRC「REBUILT presented by Haas」，考古/重建過去主題；
 // 機器人收集黃色泡棉球 Fuel 射入 Hub 得分，Hub 輪流啟動，終局爬 Tower。
 // 本遊戲為試玩簡化版：比賽時間縮短、三打三、計分依公開規則概念（Fuel 1 分、爬塔分級）。
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { setGameActive } from "@/lib/chunk-recovery";
 import * as THREE from "three";
 
@@ -155,7 +155,10 @@ export interface AdvancedProgram {
 }
 export const EMPTY_ADVANCED: AdvancedProgram = { shoot: null, pass: null, climb: null, drive: null };
 export type ScratchCategory = "event" | "action" | "control" | "sensing";
-export interface ScratchBlock { uid: string; kind: string }
+/** Scratch 樹狀積木：帽子/if 積木用 children 包住動作，if 另有 elseChildren（否則分支）。
+ *  遙控程式是多條獨立程式（多頂帽子並存），每條裡可放多個「如果」分支。 */
+export interface ScratchBlock { uid: string; kind: string;
+  children?: ScratchBlock[]; elseChildren?: ScratchBlock[] }
 export interface ScratchProgram { auto: ScratchBlock[]; teleop: ScratchBlock[] }
 export const EMPTY_SCRATCH: ScratchProgram = { auto: [], teleop: [] };
 export const SCRATCH_CATEGORIES: { id: ScratchCategory; name: [string, string]; color: string }[] = [
@@ -167,8 +170,8 @@ export const SCRATCH_CATEGORIES: { id: ScratchCategory; name: [string, string]; 
 export const SCRATCH_DEFS: Record<string, {
   cat: ScratchCategory; target: "auto" | "teleop"; label: [string, string];
   group?: keyof AdvancedProgram; value?: string;
-  /** trigger = 事件/條件帽子積木，後面接的動作積木屬於這條邏輯 */
-  trigger?: boolean; hidden?: boolean;
+  /** trigger = 事件帽子積木（自己一條程式）；ifBlock = 「如果…那麼…否則…」C 型分支積木 */
+  trigger?: boolean; ifBlock?: boolean; hidden?: boolean;
 }> = {
   // 自動積木（動作）：真的依序執行
   depotPickup: { cat: "action", target: "auto", label: ["去 Depot 撿球", "Pick up at the Depot"] },
@@ -202,14 +205,20 @@ export const SCRATCH_DEFS: Record<string, {
     label: ["開到塔旁", "Drive to the tower"] },
   climbNow: { cat: "action", target: "teleop",
     label: ["爬塔吊掛", "Climb the tower"] },
-  ifHubLit: { cat: "control", target: "teleop", trigger: true,
-    label: ["如果 Hub 亮起", "If the Hub is lit"] },
-  ifFullMidfield: { cat: "control", target: "teleop", trigger: true,
-    label: ["如果球裝滿又在中場", "If full in midfield"] },
-  ifTimeLeft: { cat: "sensing", target: "teleop", trigger: true,
-    label: ["感測到只剩 12 秒", "When 12 seconds remain"] },
-  ifCargoFull: { cat: "sensing", target: "teleop", trigger: true,
-    label: ["感測到車上裝滿球", "When cargo is full"] },
+  ifHubLit: { cat: "control", target: "teleop", ifBlock: true,
+    label: ["如果 Hub 亮起，那麼…", "If the Hub is lit, then…"] },
+  ifHubDark: { cat: "control", target: "teleop", ifBlock: true,
+    label: ["如果 Hub 還沒亮，那麼…", "If the Hub is not lit, then…"] },
+  ifHasCargo: { cat: "sensing", target: "teleop", ifBlock: true,
+    label: ["如果車上有球，那麼…", "If carrying Fuel, then…"] },
+  ifNearTower: { cat: "sensing", target: "teleop", ifBlock: true,
+    label: ["如果在塔旁邊，那麼…", "If next to the tower, then…"] },
+  ifFullMidfield: { cat: "control", target: "teleop", ifBlock: true,
+    label: ["如果球裝滿又在中場，那麼…", "If full in midfield, then…"] },
+  ifTimeLeft: { cat: "sensing", target: "teleop", ifBlock: true,
+    label: ["如果只剩 12 秒，那麼…", "If 12 seconds remain, then…"] },
+  ifCargoFull: { cat: "sensing", target: "teleop", ifBlock: true,
+    label: ["如果車上裝滿球，那麼…", "If cargo is full, then…"] },
   // 舊版遙控積木（已保存程式仍可執行，新版積木盤改用上面的邏輯積木）
   shootHold: { cat: "event", target: "teleop", group: "shoot", value: "hold", hidden: true,
     label: ["當按住射球鍵 → 連射", "While shoot key held → fire"] },
@@ -249,31 +258,66 @@ export function scratchAutoSequence(scratch: ScratchProgram): AutoBlock[] {
 }
 export const scratchAutoActionCount = (scratch: ScratchProgram) =>
   scratchAutoSequence(scratch).filter((k) => k !== "wait").length;
-/** 遙控積木拼出操作邏輯：同類積木後拼的蓋掉先拼的。 */
-export function deriveAdvanced(scratch: ScratchProgram): AdvancedProgram {
-  const out: AdvancedProgram = { ...EMPTY_ADVANCED };
-  for (const b of scratch.teleop) {
-    const def = SCRATCH_DEFS[b.kind];
-    if (def?.group && def.value) out[def.group] = def.value;
-  }
-  return out;
-}
-/** 遙控邏輯規則：事件/條件帽子積木 + 後面接的動作積木。 */
-export interface LogicRule { trigger: string; actions: string[] }
-export function deriveLogicRules(scratch: ScratchProgram): LogicRule[] {
-  const rules: LogicRule[] = [];
-  let current: LogicRule | null = null;
-  for (const b of scratch.teleop) {
+/** 把舊版扁平遙控積木（帽子後面接動作）轉成樹狀多分支；新版原樣通過。 */
+export function normalizeTeleop(list: ScratchBlock[]): ScratchBlock[] {
+  const out: ScratchBlock[] = [];
+  let current: ScratchBlock | null = null;
+  for (const b of list) {
     const def = SCRATCH_DEFS[b.kind];
     if (!def) continue;
     if (def.trigger) {
-      current = { trigger: b.kind, actions: [] };
-      rules.push(current);
-    } else if (current && !def.group) {
-      current.actions.push(b.kind);
+      current = { ...b, children: b.children ?? [] };
+      out.push(current);
+    } else if (def.ifBlock && !b.children && current) {
+      // 舊版條件帽子：後面動作屬於這個如果分支
+      const ifBlock: ScratchBlock = { ...b, children: [], elseChildren: [] };
+      current.children!.push(ifBlock);
+      current = ifBlock;
+    } else if (def.group) {
+      out.push(b); current = null;
+    } else if (current) {
+      (current.children ??= []).push(b);
+    } else {
+      out.push(b);
     }
   }
-  return rules;
+  return out;
+}
+/** 遞迴走訪所有積木（含分支裡面）。 */
+export function walkBlocks(list: ScratchBlock[], fn: (b: ScratchBlock) => void) {
+  for (const b of list) { fn(b); walkBlocks(b.children ?? [], fn); walkBlocks(b.elseChildren ?? [], fn); }
+}
+/** 遙控積木拼出操作邏輯：同類積木後拼的蓋掉先拼的。 */
+export function deriveAdvanced(scratch: ScratchProgram): AdvancedProgram {
+  const out: AdvancedProgram = { ...EMPTY_ADVANCED };
+  walkBlocks(normalizeTeleop(scratch.teleop), (b) => {
+    const def = SCRATCH_DEFS[b.kind];
+    if (def?.group && def.value) out[def.group] = def.value;
+  });
+  return out;
+}
+/** 多分支邏輯：每頂帽子是一條獨立程式，body 是樹（動作或如果分支）。 */
+export type LogicNode =
+  | { type: "action"; kind: string }
+  | { type: "if"; condition: string; then: LogicNode[]; else: LogicNode[] };
+export interface LogicRule { trigger: string; actions: string[]; body: LogicNode[] }
+const toLogicNodes = (list: ScratchBlock[]): LogicNode[] => list.flatMap((b): LogicNode[] => {
+  const def = SCRATCH_DEFS[b.kind];
+  if (!def) return [];
+  if (def.ifBlock) return [{ type: "if", condition: b.kind,
+    then: toLogicNodes(b.children ?? []), else: toLogicNodes(b.elseChildren ?? []) }];
+  if (def.group) return [];
+  return [{ type: "action", kind: b.kind }];
+});
+const collectActions = (nodes: LogicNode[]): string[] => nodes.flatMap((n) =>
+  n.type === "action" ? [n.kind] : [...collectActions(n.then), ...collectActions(n.else)]);
+export function deriveLogicRules(scratch: ScratchProgram): LogicRule[] {
+  return normalizeTeleop(scratch.teleop)
+    .filter((b) => SCRATCH_DEFS[b.kind]?.trigger)
+    .map((b) => {
+      const body = toLogicNodes(b.children ?? []);
+      return { trigger: b.kind, actions: collectActions(body), body };
+    });
 }
 export function logicChecklist(scratch: ScratchProgram) {
   const rules = deriveLogicRules(scratch);
@@ -1112,38 +1156,52 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
               }
             }
             if (hasLogic) {
-              // Scratch 邏輯真的執行：事件/條件帽子後面的動作依序作用
+              // Scratch 多分支真的執行：多條程式各自跑，「如果…那麼…否則…」依條件選分支
+              const conditionActive = (condition: string) =>
+                condition === "ifHubLit" ? hubActive && bot.cargo > 0 &&
+                    bot.g.position.distanceTo(hubs[0]) < bot.stats.range
+                : condition === "ifHubDark" ? !hubActive
+                : condition === "ifHasCargo" ? bot.cargo > 0
+                : condition === "ifNearTower" ? bot.g.position.distanceTo(towers[0]) < 1.6
+                : condition === "ifFullMidfield" ? bot.cargo >= bot.stats.capacity && bot.g.position.x > -3.4
+                : condition === "ifCargoFull" ? bot.cargo >= bot.stats.capacity
+                : condition === "ifTimeLeft" ? timeLeft < 12
+                : false;
               const triggerActive = (trigger: string) =>
                 trigger === "joystickEvent" ? moveLen > 0.08 || Math.abs(rotateInput) > 0.08
                 : trigger === "buttonAEvent" ? buttonA
                 : trigger === "buttonBEvent" ? buttonB
                 : trigger === "buttonXEvent" ? buttonX
-                : trigger === "ifHubLit" ? hubActive && bot.cargo > 0 &&
-                    bot.g.position.distanceTo(hubs[0]) < bot.stats.range
-                : trigger === "ifFullMidfield" ? bot.cargo >= bot.stats.capacity && bot.g.position.x > -3.4
-                : trigger === "ifCargoFull" ? bot.cargo >= bot.stats.capacity
-                : trigger === "ifTimeLeft" ? timeLeft < 12
-                : false;
+                : conditionActive(trigger);
+              const runAction = (action: string, ruleActions: string[]) => {
+                if (action === "aimHub") {
+                  const want = Math.atan2(hubs[0].x - bot.g.position.x, hubs[0].z - bot.g.position.z);
+                  let diff = want - bot.heading;
+                  while (diff > Math.PI) diff -= Math.PI * 2;
+                  while (diff < -Math.PI) diff += Math.PI * 2;
+                  bot.heading += THREE.MathUtils.clamp(diff, -bot.stats.turn * 1.6 * dt, bot.stats.turn * 1.6 * dt);
+                } else if (action === "shootNow") shoot(bot);
+                else if (action === "passNow") passBack(bot);
+                else if (action === "driveTower") {
+                  if (driveToward(bot, towers[0].x, towers[0].z + 0.9, dt) < 0.7 &&
+                    ruleActions.includes("climbNow") && bot.build.climber !== "none")
+                    bot.climbState = 1;
+                } else if (action === "climbNow") {
+                  if (bot.build.climber !== "none" &&
+                    bot.g.position.distanceTo(towers[0]) < 1.6) bot.climbState = 1;
+                }
+              };
+              const runNodes = (nodes: LogicNode[], ruleActions: string[]) => {
+                for (const node of nodes) {
+                  if (node.type === "if") {
+                    // 如果分支：條件成立跑「那麼」，不成立跑「否則」；多個如果各自判斷
+                    runNodes(conditionActive(node.condition) ? node.then : node.else, ruleActions);
+                  } else runAction(node.kind, ruleActions);
+                }
+              };
               for (const rule of logicRules) {
                 if (!triggerActive(rule.trigger)) continue;
-                for (const action of rule.actions) {
-                  if (action === "aimHub") {
-                    const want = Math.atan2(hubs[0].x - bot.g.position.x, hubs[0].z - bot.g.position.z);
-                    let diff = want - bot.heading;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-                    bot.heading += THREE.MathUtils.clamp(diff, -bot.stats.turn * 1.6 * dt, bot.stats.turn * 1.6 * dt);
-                  } else if (action === "shootNow") shoot(bot);
-                  else if (action === "passNow") passBack(bot);
-                  else if (action === "driveTower") {
-                    if (driveToward(bot, towers[0].x, towers[0].z + 0.9, dt) < 0.7 &&
-                      rule.actions.includes("climbNow") && bot.build.climber !== "none")
-                      bot.climbState = 1;
-                  } else if (action === "climbNow") {
-                    if (bot.build.climber !== "none" &&
-                      bot.g.position.distanceTo(towers[0]) < 1.6) bot.climbState = 1;
-                  }
-                }
+                runNodes(rule.body, rule.actions);
               }
             } else {
               // 簡單模式 / 舊版進階積木：按住操作，開關積木仍相容
@@ -1973,78 +2031,190 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted }: {
   );
 }
 
-/* ---------- 進階程式：Scratch 積木編輯器（分類積木拖拉拼接） ---------- */
+/* ---------- 進階程式：Scratch 積木編輯器（多條程式＋如果分支，像 Scratch） ---------- */
 function ScratchEditor({ lang, scratch, setScratch }: {
   lang: Lang; scratch: ScratchProgram; setScratch: (s: ScratchProgram) => void;
 }) {
-  const dragRef = useRef<{ source: "palette" | "auto" | "teleop"; kind?: string; index?: number } | null>(null);
+  const dragRef = useRef<{ source: "palette" | "auto" | "teleop"; kind?: string; uid?: string } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [category, setCategory] = useState("event");
+  // 插入點：點一條程式/一個分支的內部，之後點積木就加到那裡（手機不用拖）
+  const [insertAt, setInsertAt] = useState<string | null>(null);
   const logic = logicChecklist(scratch);
   const autoCount = scratchAutoActionCount(scratch);
+  const teleop = normalizeTeleop(scratch.teleop);
   const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const addBlock = (target: "auto" | "teleop", kind: string, at?: number) => {
-    const list = [...scratch[target]];
-    list.splice(at ?? list.length, 0, { uid: uid(), kind });
-    setScratch({ ...scratch, [target]: list.slice(0, 18) });
+  const totalBlocks = (() => { let n = 0; walkBlocks([...scratch.auto, ...teleop], () => n++); return n; })();
+
+  const makeBlock = (kind: string): ScratchBlock => {
+    const def = SCRATCH_DEFS[kind];
+    return { uid: uid(), kind,
+      ...(def?.trigger ? { children: [] } : {}),
+      ...(def?.ifBlock ? { children: [], elseChildren: [] } : {}) };
   };
-  const moveBlock = (target: "auto" | "teleop", from: number, to: number) => {
-    const list = [...scratch[target]];
-    const [b] = list.splice(from, 1);
-    list.splice(to, 0, b);
-    setScratch({ ...scratch, [target]: list });
+  // 在樹裡依 path 找容器陣列：path = "root" 或 "<uid>:children" / "<uid>:elseChildren"
+  const findList = (root: ScratchBlock[], path: string): ScratchBlock[] | null => {
+    if (path === "root") return root;
+    const [id, slot] = path.split(":");
+    let found: ScratchBlock[] | null = null;
+    walkBlocks(root, (b) => {
+      if (b.uid === id) found = slot === "elseChildren" ? (b.elseChildren ??= []) : (b.children ??= []);
+    });
+    return found;
   };
-  const dropOn = (target: "auto" | "teleop", at?: number) => {
+  const removeByUid = (list: ScratchBlock[], id: string): ScratchBlock | null => {
+    const i = list.findIndex((b) => b.uid === id);
+    if (i >= 0) return list.splice(i, 1)[0];
+    for (const b of list) {
+      const hit = removeByUid(b.children ?? [], id) ?? removeByUid(b.elseChildren ?? [], id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const updateTeleop = (mutate: (root: ScratchBlock[]) => void) => {
+    const root = structuredClone(teleop);
+    mutate(root);
+    setScratch({ ...scratch, teleop: root });
+  };
+  const addBlock = (target: "auto" | "teleop", kind: string, atPath?: string) => {
+    if (totalBlocks >= 48) return;
+    if (target === "auto") {
+      setScratch({ ...scratch, auto: [...scratch.auto, makeBlock(kind)].slice(0, 12) });
+      return;
+    }
+    const def = SCRATCH_DEFS[kind];
+    updateTeleop((root) => {
+      if (def?.trigger || def?.group) { // 帽子/駕駛模式：新的一條程式
+        root.push(makeBlock(kind));
+        setInsertAt(null);
+        return;
+      }
+      const list = ((atPath ?? insertAt) && findList(root, (atPath ?? insertAt)!))
+        || [...root].reverse().find((b) => SCRATCH_DEFS[b.kind]?.trigger)?.children
+        || null;
+      if (list) list.push(makeBlock(kind));
+      else root.push(makeBlock("joystickEvent"), );
+      if (!list) root[root.length - 1].children!.push(makeBlock(kind));
+    });
+  };
+  const moveBlock = (target: "auto" | "teleop", id: string, dir: -1 | 1) => {
+    if (target === "auto") {
+      const list = [...scratch.auto];
+      const i = list.findIndex((b) => b.uid === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      setScratch({ ...scratch, auto: list });
+      return;
+    }
+    updateTeleop((root) => {
+      const swapIn = (list: ScratchBlock[]): boolean => {
+        const i = list.findIndex((b) => b.uid === id);
+        if (i >= 0) {
+          const j = i + dir;
+          if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+          return true;
+        }
+        return list.some((b) => swapIn(b.children ?? []) || swapIn(b.elseChildren ?? []));
+      };
+      swapIn(root);
+    });
+  };
+  const removeBlock = (target: "auto" | "teleop", id: string) => {
+    if (target === "auto") setScratch({ ...scratch, auto: scratch.auto.filter((b) => b.uid !== id) });
+    else updateTeleop((root) => { removeByUid(root, id); });
+  };
+  const dropOn = (target: "auto" | "teleop", path = "root") => {
     const d = dragRef.current; dragRef.current = null; setHover(null);
     if (!d) return;
-    if (d.source === "palette" && d.kind && SCRATCH_DEFS[d.kind]?.target === target) addBlock(target, d.kind, at);
-    else if (d.source === target && d.index !== undefined) moveBlock(target, d.index, at ?? scratch[target].length - 1);
+    if (d.source === "palette" && d.kind && SCRATCH_DEFS[d.kind]?.target === target) {
+      if (target === "teleop" && path !== "root") setInsertAt(path);
+      addBlock(target, d.kind, path !== "root" ? path : undefined);
+    } else if (d.source === "teleop" && d.uid && target === "teleop") {
+      updateTeleop((root) => {
+        const block = removeByUid(root, d.uid!);
+        if (!block) return;
+        const list = findList(root, path) ?? root;
+        list.push(block);
+      });
+    }
   };
   const blockClass = (kind: string) =>
     SCRATCH_CATEGORIES.find((c) => c.id === SCRATCH_DEFS[kind]?.cat)?.color ?? "bg-slate-500 text-white";
-  const stack = (target: "auto" | "teleop", hat: string, emptyHint: string) => (
-    <div className={`min-h-56 rounded-2xl border-2 p-3 transition ${hover === target
-      ? "border-blue-500 bg-blue-500/10" : "border-dashed bg-white/70 dark:bg-slate-900/70"}`}
-      aria-label={hat}
-      onDragOver={(e) => { e.preventDefault(); setHover(target); }}
-      onDragLeave={() => setHover(null)}
-      onDrop={(e) => { e.preventDefault(); dropOn(target); }}>
-      <div className="relative inline-block rounded-t-[1.6rem] rounded-b-xl bg-amber-500 px-5 py-2.5 font-black text-slate-950 shadow">
-        {hat}
-        <span className="absolute -bottom-1.5 left-6 h-3 w-8 rounded-b-lg bg-amber-500" aria-hidden />
-      </div>
-      <div className="mt-3 grid gap-1.5">
-        {scratch[target].length === 0 && (
-          <p className="py-6 text-center font-bold text-muted-foreground">{emptyHint}</p>)}
-        {scratch[target].map((b, i) => {
-          const def = SCRATCH_DEFS[b.kind];
-          const nested = target === "teleop" && !def?.trigger && !def?.group;
-          return (
-          <div key={b.uid} draggable
-            onDragStart={() => { dragRef.current = { source: target, index: i }; }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropOn(target, i); }}
-            className={`relative flex cursor-grab items-center gap-1 px-4 py-2.5 font-black shadow active:cursor-grabbing ${blockClass(b.kind)} ${def?.trigger ? "rounded-t-[1.3rem] rounded-b-xl" : "rounded-xl"}`}
-            style={{ marginLeft: nested ? "34px" : "0px" }}>
-            <span className="absolute -top-1 left-6 h-2 w-7 rounded-t-md opacity-90" aria-hidden
-              style={{ backgroundColor: "inherit" }} />
-            <span className="flex-1">{def?.trigger ? "⚡ " : nested ? "↳ " : ""}{L(lang, def?.label[0] ?? b.kind, def?.label[1] ?? b.kind)}</span>
-            <button type="button" aria-label={L(lang, "上移積木", "Move block up")} disabled={i === 0}
-              className="min-h-9 min-w-9 rounded-full bg-black/20 font-black disabled:opacity-35"
-              onClick={() => moveBlock(target, i, i - 1)}>↑</button>
-            <button type="button" aria-label={L(lang, "下移積木", "Move block down")}
-              disabled={i === scratch[target].length - 1}
-              className="min-h-9 min-w-9 rounded-full bg-black/20 font-black disabled:opacity-35"
-              onClick={() => moveBlock(target, i, i + 1)}>↓</button>
-            <button type="button" aria-label={L(lang, "移除積木", "Remove block")}
-              className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
-              onClick={() => setScratch({ ...scratch, [target]: scratch[target].filter((_, j) => j !== i) })}>✕</button>
-          </div>
-          );
-        })}
-      </div>
+
+  const blockRow = (target: "auto" | "teleop", b: ScratchBlock, label: string, hat = false) => (
+    <div draggable
+      onDragStart={(e) => { e.stopPropagation(); dragRef.current = { source: target, uid: b.uid }; }}
+      className={`relative flex cursor-grab items-center gap-1 px-4 py-2.5 font-black shadow active:cursor-grabbing ${blockClass(b.kind)} ${hat ? "rounded-t-[1.3rem] rounded-b-xl" : "rounded-xl"}`}>
+      <span className="flex-1">{label}</span>
+      <button type="button" aria-label={L(lang, "上移積木", "Move block up")}
+        className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+        onClick={(e) => { e.stopPropagation(); moveBlock(target, b.uid, -1); }}>↑</button>
+      <button type="button" aria-label={L(lang, "下移積木", "Move block down")}
+        className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+        onClick={(e) => { e.stopPropagation(); moveBlock(target, b.uid, 1); }}>↓</button>
+      <button type="button" aria-label={L(lang, "移除積木", "Remove block")}
+        className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+        onClick={(e) => { e.stopPropagation(); removeBlock(target, b.uid); }}>✕</button>
     </div>
   );
+
+  // 分支容器（帽子裡面 / 如果的「那麼」/「否則」）：可點選為插入點、可拖放
+  const container = (path: string, list: ScratchBlock[], emptyHint: string) => (
+    <div
+      onClick={(e) => { e.stopPropagation(); setInsertAt(path); }}
+      onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setHover(path); }}
+      onDragLeave={() => setHover(null)}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropOn("teleop", path); }}
+      className={`grid min-h-14 gap-1.5 rounded-xl border-2 border-dashed p-2 transition ${insertAt === path
+        ? "border-sky-500 bg-sky-500/15" : hover === path ? "border-blue-500 bg-blue-500/10" : "border-slate-300/70 dark:border-slate-600"}`}
+      aria-label={L(lang, "積木分支區，點一下選為加入位置", "Block branch area — tap to choose where new blocks go")}>
+      {list.length === 0 && (
+        <p className="py-2 text-center text-sm font-bold text-muted-foreground">{emptyHint}</p>)}
+      {list.map((b) => renderTeleopBlock(b))}
+      {insertAt === path && (
+        <p className="text-center text-sm font-black text-sky-700 dark:text-sky-300">
+          ＋ {L(lang, "點左邊積木，就加到這裡", "Tap a block on the left to add it here")}</p>)}
+    </div>
+  );
+
+  const renderTeleopBlock = (b: ScratchBlock): ReactNode => {
+    const def = SCRATCH_DEFS[b.kind];
+    const label = L(lang, def?.label[0] ?? b.kind, def?.label[1] ?? b.kind);
+    if (def?.trigger) {
+      return (
+        <div key={b.uid} className="grid gap-1.5 rounded-2xl bg-white/60 p-2 shadow-sm dark:bg-slate-900/60">
+          {blockRow("teleop", b, `⚡ ${label}`, true)}
+          <div className="ml-4 border-l-4 border-amber-400 pl-2">
+            {container(`${b.uid}:children`, b.children ?? [],
+              L(lang, "點這裡，再點左邊積木加進這條程式（可以放「如果」分支！）",
+                "Tap here, then tap blocks to add to this script (try an If branch!)"))}
+          </div>
+        </div>
+      );
+    }
+    if (def?.ifBlock) {
+      return (
+        <div key={b.uid} className="grid gap-1.5">
+          {blockRow("teleop", b, `🔀 ${label}`)}
+          <div className="ml-4 grid gap-1.5 border-l-4 border-orange-400 pl-2">
+            <span className="text-sm font-black text-orange-700 dark:text-orange-300">
+              {L(lang, "那麼就做：", "then do:")}</span>
+            {container(`${b.uid}:children`, b.children ?? [],
+              L(lang, "條件成立時做的動作放這裡", "Actions when the condition is true"))}
+            <span className="text-sm font-black text-orange-700 dark:text-orange-300">
+              {L(lang, "否則就做：", "else do:")}</span>
+            {container(`${b.uid}:elseChildren`, b.elseChildren ?? [],
+              L(lang, "條件不成立時做的動作放這裡（可留空）", "Actions when false (can stay empty)"))}
+          </div>
+          <div className={`rounded-b-xl px-4 py-1.5 text-sm font-black ${blockClass(b.kind)}`}>
+            {L(lang, "結束如果", "End if")}</div>
+        </div>
+      );
+    }
+    return <div key={b.uid}>{blockRow("teleop", b, `↳ ${label}`)}</div>;
+  };
+
   const checklist: [string, boolean][] = [
     [L(lang, `自動動作 ${autoCount}/${AUTO_STEPS_REQUIRED}`, `Auto actions ${autoCount}/${AUTO_STEPS_REQUIRED}`),
       autoCount === AUTO_STEPS_REQUIRED],
@@ -2055,6 +2225,8 @@ function ScratchEditor({ lang, scratch, setScratch }: {
     [L(lang, "駕駛模式", "Drive mode"), logic.drive],
   ];
   const selectedCat = SCRATCH_CATEGORIES.find((c) => c.id === category) ?? SCRATCH_CATEGORIES[0];
+  const scriptCount = teleop.filter((b) => SCRATCH_DEFS[b.kind]?.trigger).length;
+  let ifCount = 0; walkBlocks(teleop, (b) => { if (SCRATCH_DEFS[b.kind]?.ifBlock) ifCount++; });
   return (
     <div className="overflow-hidden rounded-3xl border-2 bg-card shadow">
       {/* Scratch 式頂欄 */}
@@ -2062,12 +2234,13 @@ function ScratchEditor({ lang, scratch, setScratch }: {
         <span className="text-xl font-black">🧩 Scratch</span>
         <span className="font-black">{L(lang, "積木程式：所有操作都由你拼", "Blocks: program every operation")}</span>
         <span className="ml-auto rounded-full bg-white/20 px-3 py-1 text-sm font-black">
-          {L(lang, "事件帽子下面接動作", "Actions go under event hats")}</span>
+          {L(lang, `目前 ${scriptCount} 條程式、${ifCount} 個如果分支`,
+            `${scriptCount} script(s), ${ifCount} if-branch(es)`)}</span>
       </div>
       <div className="border-b p-4">
         <p className="text-sm text-muted-foreground">
-          {L(lang, "像 Scratch 一樣：左邊選分類，中間挑積木，右邊程式區拼接。範例：「當使用搖桿時 → 移動底盤 → 旋轉底盤」、「當按下按鈕 A → 轉向 Hub → 射球」。手機點一下積木也會加進去，拼好的邏輯真的會在比賽執行！",
-            "Like Scratch: pick a category on the left, choose blocks in the middle, build scripts on the right. Example: “When joystick is used → Move chassis → Rotate chassis” and “When button A is pressed → Turn to Hub → Shoot”. Tap blocks on phones; your logic really runs!")}</p>
+          {L(lang, "像 Scratch 一樣可以寫很多條程式：每頂 ⚡ 事件帽子就是一條獨立程式，可以同時有很多條（搖桿一條、按鈕 A 一條、按鈕 B 一條…）。「如果…那麼…否則…」積木可以包住動作，一條程式裡放好幾個如果分支也可以。點一條程式或分支的裡面選好位置，再點左邊積木就加進去；也可以直接拖拉。",
+            "Like Scratch, you can write many scripts: each ⚡ event hat is its own script, and many can run at once (joystick, button A, button B…). “If…then…else…” blocks wrap actions, and one script can hold several if-branches. Tap inside a script or branch to choose where new blocks go, then tap blocks on the left — or drag them.")}</p>
         <div className="mt-3 flex flex-wrap gap-2" role="status">
           {checklist.map(([name, ok]) => (
             <span key={name} className={`rounded-full px-3 py-1 text-sm font-black ${ok
@@ -2102,24 +2275,53 @@ function ScratchEditor({ lang, scratch, setScratch }: {
               <button key={kind} type="button" draggable
                 onDragStart={() => { dragRef.current = { source: "palette", kind }; }}
                 onClick={() => addBlock(def.target, kind)}
-                title={L(lang, def.target === "auto" ? "加到自動程式" : "加到遙控程式",
-                  def.target === "auto" ? "Add to autonomous" : "Add to teleop")}
+                title={L(lang, def.target === "auto" ? "加到自動程式"
+                  : def.trigger ? "新增一條程式" : "加到選好的程式/分支",
+                  def.target === "auto" ? "Add to autonomous"
+                  : def.trigger ? "Start a new script" : "Add to the chosen script/branch")}
                 className={`min-h-11 cursor-grab px-4 py-2 text-left font-black shadow transition hover:scale-[1.03] active:cursor-grabbing ${selectedCat.color} ${def.trigger ? "rounded-t-[1.3rem] rounded-b-xl" : "rounded-xl"}`}>
-                {def.trigger ? "⚡ " : def.target === "auto" ? "🤖 " : "↳ "}{L(lang, def.label[0], def.label[1])}
+                {def.trigger ? "⚡ " : def.ifBlock ? "🔀 " : def.target === "auto" ? "🤖 " : "↳ "}{L(lang, def.label[0], def.label[1])}
               </button>
             ))}
           </div>
           <p className="mt-4 text-sm font-bold text-muted-foreground">
-            💡 {L(lang, "⚡ 是事件/條件帽子，動作積木要接在帽子下面才會執行。🤖 自動積木拼滿 4 個動作。",
-              "⚡ blocks are event/condition hats; actions must sit under a hat to run. 🤖 auto needs 4 actions.")}</p>
+            💡 {L(lang, "⚡ 帽子＝新的一條程式，可以放很多頂。🔀 如果積木包住「那麼/否則」兩個分支。🤖 自動積木拼滿 4 個動作。",
+              "⚡ hats start new scripts — use as many as you like. 🔀 If blocks hold then/else branches. 🤖 auto needs 4 actions.")}</p>
         </div>
         <div className="grid content-start gap-4 bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-3 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
           aria-label={L(lang, "Scratch 程式區", "Scratch script area")}>
-          {stack("auto", L(lang, "🏁 當自動開始", "🏁 When autonomous starts"),
-            L(lang, "還沒有積木，從「動作」分類把 🤖 積木拖進來拼滿 4 個動作！", "No blocks yet — drag 🤖 blocks from Motion, 4 actions total!"))}
-          {stack("teleop", L(lang, "🕹️ 當遙控開始", "🕹️ When teleop starts"),
-            L(lang, "先放 ⚡「當使用搖桿時」，下面接「移動底盤」「旋轉底盤」；再放 ⚡「當按下按鈕 A」，下面接「轉向 Hub」「射球」！",
-              "Start with ⚡ When joystick is used, then Move chassis + Rotate chassis; then ⚡ When button A is pressed, then Turn to Hub + Shoot!"))}
+          {/* 自動程式（一條） */}
+          <div className="min-h-40 rounded-2xl border-2 border-dashed bg-white/70 p-3 dark:bg-slate-900/70"
+            aria-label={L(lang, "🏁 當自動開始", "🏁 When autonomous starts")}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); dropOn("auto"); }}>
+            <div className="relative inline-block rounded-t-[1.6rem] rounded-b-xl bg-amber-500 px-5 py-2.5 font-black text-slate-950 shadow">
+              {L(lang, "🏁 當自動開始", "🏁 When autonomous starts")}
+            </div>
+            <div className="mt-3 grid gap-1.5">
+              {scratch.auto.length === 0 && (
+                <p className="py-4 text-center font-bold text-muted-foreground">
+                  {L(lang, "還沒有積木，從「動作」分類把 🤖 積木拖進來拼滿 4 個動作！",
+                    "No blocks yet — drag 🤖 blocks from Motion, 4 actions total!")}</p>)}
+              {scratch.auto.map((b) => (
+                <div key={b.uid}>{blockRow("auto", b,
+                  `🤖 ${L(lang, SCRATCH_DEFS[b.kind]?.label[0] ?? b.kind, SCRATCH_DEFS[b.kind]?.label[1] ?? b.kind)}`)}</div>
+              ))}
+            </div>
+          </div>
+          {/* 遙控多條程式 */}
+          <div className="grid gap-3"
+            aria-label={L(lang, "🕹️ 遙控程式（可以很多條）", "🕹️ Teleop scripts (many allowed)")}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); dropOn("teleop"); }}>
+            <p className="font-black">🕹️ {L(lang, "遙控程式（可以很多條，每頂帽子一條）",
+              "Teleop scripts (as many as you want — one hat each)")}</p>
+            {teleop.length === 0 && (
+              <p className="rounded-2xl border-2 border-dashed bg-white/70 py-8 text-center font-bold text-muted-foreground dark:bg-slate-900/70">
+                {L(lang, "先從「事件」分類放一頂 ⚡ 帽子開始第一條程式，例如「當使用搖桿時」，再往裡面加動作和「如果」分支！",
+                  "Start your first script with an ⚡ hat from Events, e.g. “When joystick is used”, then add actions and If branches inside!")}</p>)}
+            {teleop.map((b) => renderTeleopBlock(b))}
+          </div>
         </div>
       </div>
     </div>
@@ -2154,15 +2356,18 @@ function loadGameSave(): GameSave | null {
     const mounted = Array.isArray((d as { mounted?: unknown }).mounted)
       ? ((d as { mounted: unknown[] }).mounted.filter((k): k is PartKey =>
           WORKSHOP_PARTS.some((part) => part.key === k))) : [];
-    const cleanBlocks = (list: unknown, target: "auto" | "teleop"): ScratchBlock[] =>
-      Array.isArray(list) ? list.filter((b): b is ScratchBlock =>
+    const cleanBlocks = (list: unknown, target: "auto" | "teleop", depth = 0): ScratchBlock[] =>
+      Array.isArray(list) && depth < 6 ? list.filter((b): b is ScratchBlock =>
         !!b && typeof (b as ScratchBlock).kind === "string" &&
         SCRATCH_DEFS[(b as ScratchBlock).kind]?.target === target)
-        .map((b, i) => ({ uid: typeof b.uid === "string" ? b.uid : `saved-${target}-${i}`, kind: b.kind }))
-        .slice(0, 18) : [];
+        .map((b, i) => ({ uid: typeof b.uid === "string" ? b.uid : `saved-${target}-${depth}-${i}`, kind: b.kind,
+          ...(Array.isArray(b.children) ? { children: cleanBlocks(b.children, target, depth + 1) } : {}),
+          ...(Array.isArray(b.elseChildren) ? { elseChildren: cleanBlocks(b.elseChildren, target, depth + 1) } : {}) }))
+        .slice(0, 48) : [];
     const scratch: ScratchProgram = {
       auto: cleanBlocks((d as { scratch?: ScratchProgram }).scratch?.auto, "auto"),
-      teleop: cleanBlocks((d as { scratch?: ScratchProgram }).scratch?.teleop, "teleop"),
+      // 舊版扁平程式自動轉成多分支樹狀，進度不遺失
+      teleop: normalizeTeleop(cleanBlocks((d as { scratch?: ScratchProgram }).scratch?.teleop, "teleop")),
     };
     const hasProgress = Object.values(build).some((v) => v !== null) || auto.length > 0;
     const mode: GameMode | null = d.mode === "advanced" ? "advanced"
@@ -2183,7 +2388,7 @@ function loadGameSave(): GameSave | null {
 export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }: {
   lang: Lang; videoSrc?: string; videoPoster?: string; videoSubtitle?: string;
 }) {
-  const [saved] = useState(loadGameSave);
+  const [saved, setSaved] = useState(loadGameSave);
   const [step, setStep] = useState<0 | 1 | 2>(saved?.step ?? 0);
   const [introSeen, setIntroSeen] = useState(!!saved?.introSeen);
   const [showIntro, setShowIntro] = useState(false); // 先選模式，選完才播玩法簡介影片（可跳過，看過不再自動播）
@@ -2210,13 +2415,49 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
   const [workshop, setWorkshop] = useState<WorkshopMap>(saved?.workshop ?? EMPTY_WORKSHOP);
   const [mounted, setMounted] = useState<PartKey[]>(saved?.mounted ?? []);
   const [scratch, setScratch] = useState<ScratchProgram>(saved?.scratch ?? EMPTY_SCRATCH);
+  // 刪除遊戲紀錄：分項（簡單/進階）或全部，刪除前確認，刪後回到選模式
+  const [showDeleteRecords, setShowDeleteRecords] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<"simple" | "advanced" | "all" | null>(null);
+  const [deleteNote, setDeleteNote] = useState("");
+  const hasSimpleRecord = Object.values(build).some((v) => v !== null)
+    || program.auto.length > 0 || program.autoAim || program.rapid || program.autoClimb;
+  const hasAdvancedRecord = WORKSHOP_PARTS.some((part) =>
+      workshop[part.key].cut !== null || workshop[part.key].assemble !== null || workshop[part.key].screw !== null)
+    || mounted.length > 0 || scratch.auto.length > 0 || scratch.teleop.length > 0;
+  const hasAnyRecord = hasSimpleRecord || hasAdvancedRecord || introSeen || step !== 0;
+  const deleteRecords = (kind: "simple" | "advanced" | "all") => {
+    if (kind === "simple" || kind === "all") { setBuild({ ...EMPTY_BUILD }); setProgram({ ...EMPTY_PROGRAM, auto: [] }); }
+    if (kind === "advanced" || kind === "all") {
+      setWorkshop(structuredClone(EMPTY_WORKSHOP)); setMounted([]); setScratch({ auto: [], teleop: [] });
+    }
+    if (kind === "all") {
+      setIntroSeen(false); setShowIntro(false);
+      try { localStorage.removeItem(GAME_SAVE_KEY); } catch { /* 隱私模式略過 */ }
+      setSaved(null);
+    } else if (saved) {
+      setSaved({ ...saved,
+        ...(kind === "simple" ? { build: { ...EMPTY_BUILD }, program: { ...EMPTY_PROGRAM, auto: [] } } : {}),
+        ...(kind === "advanced" ? { workshop: structuredClone(EMPTY_WORKSHOP), mounted: [], scratch: { auto: [], teleop: [] } } : {}),
+      });
+    }
+    // 刪掉目前模式的紀錄（或全部）就乾淨回到選模式；比賽進行中也會離開比賽、清掉本場成績/成就顯示
+    if (kind === "all" || mode === kind) { setMode(null); setStep(0); }
+    setConfirmDelete(null); setShowDeleteRecords(false);
+    setDeleteNote(kind === "all"
+      ? L(lang, "🗑️ 全部遊戲紀錄已刪除，回到最開始選模式。", "🗑️ All game records deleted — back to choosing a mode.")
+      : kind === "simple"
+        ? L(lang, "🗑️ 簡單模式紀錄已刪除（進階紀錄保留）。", "🗑️ Simple mode records deleted (advanced records kept).")
+        : L(lang, "🗑️ 進階模式紀錄已刪除（簡單紀錄保留）。", "🗑️ Advanced mode records deleted (simple records kept)."));
+  };
   // 狀態保存：重載/回來不從頭（組裝/程式/步驟/簡介看過）
   useEffect(() => {
     try {
-      localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(
+      const empty = !hasAnyRecord && mode === null;
+      if (empty) localStorage.removeItem(GAME_SAVE_KEY); // 全部刪完不留空紀錄
+      else localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(
         { build, program, step, introSeen, mode: mode ?? saved?.mode ?? null, workshop, mounted, scratch } satisfies GameSave));
     } catch { /* 隱私模式等存不了就略過 */ }
-  }, [build, program, step, introSeen, mode, workshop, mounted, scratch]);
+  }, [build, program, step, introSeen, mode, workshop, mounted, scratch, hasAnyRecord, saved?.mode]);
   // 遊戲進行中（已開始選/比賽中）禁止 chunk 自動重載中斷遊戲
   const gameStarted = mode !== null || step === 2 || program.auto.length > 0 || Object.values(build).some((v) => v !== null);
   useEffect(() => {
@@ -2284,7 +2525,63 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       <p className="mb-3 flex flex-wrap items-center gap-2 text-sm font-black">
         <span className="rounded-full bg-amber-500 px-3 py-1 text-slate-950">📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
         <span className="font-bold text-muted-foreground">{L(lang, "手機橫過來畫面更大、搖桿更好操作", "Turn your phone sideways for a bigger view and easier joystick")}</span>
+        <button type="button" onClick={() => { setShowDeleteRecords((v) => !v); setConfirmDelete(null); setDeleteNote(""); }}
+          aria-expanded={showDeleteRecords}
+          className="ml-auto min-h-11 rounded-full border-2 border-red-300 px-4 font-black text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950">
+          🗑️ {L(lang, "刪除遊戲紀錄", "Delete game records")}</button>
       </p>
+      {deleteNote && <p className="mb-3 rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">{deleteNote}</p>}
+      {showDeleteRecords && (
+        <div className="mb-4 rounded-3xl border-2 border-red-300 bg-card p-4 dark:border-red-800"
+          role="group" aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}>
+          <p className="text-lg font-black">🗑️ {L(lang, "刪除遊戲紀錄", "Delete game records")}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            {L(lang, "紀錄只存在這台裝置的瀏覽器裡。可以只刪一個模式，或全部刪掉重新開始；比賽成績與成就只顯示在本場，刪紀錄也會離開比賽清掉。刪了不能復原。",
+              "Records live only in this browser. Delete one mode or everything and start over; match results/achievements are shown for the current match only, and deleting also leaves the match. This cannot be undone.")}</p>
+          {confirmDelete === null ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <button type="button" disabled={!hasSimpleRecord} onClick={() => setConfirmDelete("simple")}
+                className="min-h-14 rounded-2xl border-2 px-4 text-left font-black hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45">
+                😊 {L(lang, "刪簡單模式紀錄", "Delete simple records")}
+                <span className="block text-sm font-bold text-muted-foreground">
+                  {hasSimpleRecord ? L(lang, "組裝選擇＋方塊程式", "Build picks + block program") : L(lang, "目前沒有紀錄", "No records yet")}</span>
+              </button>
+              <button type="button" disabled={!hasAdvancedRecord} onClick={() => setConfirmDelete("advanced")}
+                className="min-h-14 rounded-2xl border-2 px-4 text-left font-black hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45">
+                🏭 {L(lang, "刪進階模式紀錄", "Delete advanced records")}
+                <span className="block text-sm font-bold text-muted-foreground">
+                  {hasAdvancedRecord ? L(lang, "加工進度＋Scratch 程式", "Machining progress + Scratch program") : L(lang, "目前沒有紀錄", "No records yet")}</span>
+              </button>
+              <button type="button" disabled={!hasAnyRecord} onClick={() => setConfirmDelete("all")}
+                className="min-h-14 rounded-2xl border-2 border-red-400 px-4 text-left font-black text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45 dark:text-red-300 dark:hover:bg-red-950">
+                🗑️ {L(lang, "全部刪除", "Delete everything")}
+                <span className="block text-sm font-bold text-muted-foreground">
+                  {hasAnyRecord ? L(lang, "兩種模式＋簡介紀錄，回到選模式", "Both modes + intro, back to mode select") : L(lang, "目前沒有紀錄", "No records yet")}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3 rounded-2xl bg-red-500/10 px-4 py-3" role="alert">
+              <p className="font-black text-red-800 dark:text-red-200">
+                {confirmDelete === "all"
+                  ? L(lang, "確定要刪除全部遊戲紀錄嗎？刪了不能復原，會回到選模式重新開始。",
+                      "Delete ALL game records? This cannot be undone and returns you to mode select.")
+                  : confirmDelete === "simple"
+                    ? L(lang, "確定要刪除簡單模式紀錄嗎？組裝和程式都會清空，不能復原。",
+                        "Delete simple mode records? Build and program will be cleared. This cannot be undone.")
+                    : L(lang, "確定要刪除進階模式紀錄嗎？加工進度和 Scratch 程式都會清空，不能復原。",
+                        "Delete advanced mode records? Machining and Scratch program will be cleared. This cannot be undone.")}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => deleteRecords(confirmDelete)}
+                  className="min-h-12 rounded-full bg-red-600 px-6 font-black text-white hover:bg-red-500">
+                  🗑️ {L(lang, "確定刪除", "Yes, delete")}</button>
+                <button type="button" onClick={() => setConfirmDelete(null)}
+                  className="min-h-12 rounded-full border px-6 font-black hover:bg-muted">
+                  {L(lang, "取消", "Cancel")}</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {portrait && !landscapeTipClosed && (
         <div className="mb-3 flex items-center gap-3 rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
           <span className="text-2xl" aria-hidden>🔄📱</span>

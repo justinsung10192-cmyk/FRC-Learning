@@ -1,7 +1,7 @@
 // 繪圖/加工主線管理（2026-12-14）：待簽核清單（核准/退回＋評語）、
 // 技能主線全班總覽。權限 moderator（admin/officer，後端 requireModerator 驗證）；
 // 教學管理分頁（admin）與 /admin/tracks（幹部）共用這兩個區塊。
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useProfile } from "@/context/ProfileContext";
 import { getTrackLessons, trackLessonTitle } from "@/lib/track-courses";
@@ -47,20 +47,27 @@ export function SignoffReviewAdmin() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchConfirm, setBatchConfirm] = useState(false);
+  // 狀態快速切換或審核後重載可能交錯完成：只接受目前狀態且序號最新的回應。
+  const statusRef = useRef<SignoffStatus | "all">(status);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async (nextStatus: SignoffStatus | "all") => {
+    if (nextStatus !== statusRef.current) return;
+    const seq = ++loadSeqRef.current;
+    const isLatest = () => seq === loadSeqRef.current && nextStatus === statusRef.current;
     setLoading(true);
     setError("");
     try {
       const data = await fetchAdminSignoffs(nextStatus);
+      if (!isLatest()) return;
       setSubmissions(data.submissions);
       setPendingCount(data.pendingCount);
       setSelected(new Set());
       setBatchConfirm(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "讀取待簽核清單失敗。");
+      if (isLatest()) setError(err instanceof Error ? err.message : "讀取待簽核清單失敗。");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, []);
 
@@ -155,7 +162,7 @@ export function SignoffReviewAdmin() {
             type="button"
             role="tab"
             aria-selected={status === filter.id}
-            onClick={() => setStatus(filter.id)}
+            onClick={() => { statusRef.current = filter.id; setStatus(filter.id); }}
             className={`min-h-11 rounded-xl px-4 py-2 text-sm ${
               status === filter.id ? "bg-blue-600 font-medium text-white" : "border"
             }`}

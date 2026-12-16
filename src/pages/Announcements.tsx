@@ -2,7 +2,7 @@
 // 與 Discord/推播關係：站內公告是正式紀錄；發佈時勾選才同步 Discord
 // 公告頻道與 Web Push，不勾選只進站內訊息匣。Discord 頻道新訊息會
 // 推播並進訊息匣，但不會自動變成站內公告。
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Pin, PinOff, Plus, Archive, ArchiveRestore, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile } from "@/context/ProfileContext";
@@ -43,16 +43,28 @@ export default function Announcements() {
   const [query, setQuery] = useState("");
   const [visible, setVisible] = useState(20);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // 封存篩選/權限變化或操作後重載可能交錯完成：只接受目前條件且序號最新的回應。
+  const includeArchivedRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  useEffect(() => {
+    includeArchivedRef.current = canModerate && showArchived;
+  }, [canModerate, showArchived]);
 
   const load = useCallback(async () => {
+    const includeArchived = canModerate && showArchived;
+    if (includeArchived !== includeArchivedRef.current) return;
+    const seq = ++loadSeqRef.current;
+    const isLatest = () =>
+      seq === loadSeqRef.current && includeArchived === includeArchivedRef.current;
     try {
-      const d = await fetchAnnouncements(canModerate && showArchived);
+      const d = await fetchAnnouncements(includeArchived);
+      if (!isLatest()) return;
       setItems(d.announcements);
       setLoadError("");
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "讀取公告失敗");
+      if (isLatest()) setLoadError(err instanceof Error ? err.message : "讀取公告失敗");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [canModerate, showArchived]);
 
@@ -165,7 +177,10 @@ export default function Announcements() {
           <label className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
             <Checkbox
               checked={showArchived}
-              onCheckedChange={(v) => setShowArchived(v === true)}
+              onCheckedChange={(v) => {
+                includeArchivedRef.current = canModerate && v === true;
+                setShowArchived(v === true);
+              }}
             />
             顯示已下架公告（幹部/管理員）
           </label>

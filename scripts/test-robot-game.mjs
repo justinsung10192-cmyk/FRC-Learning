@@ -131,5 +131,27 @@ check("穿模：場地碰撞與Bump高度", game.includes("circleObstacles")
 check("穿模：球格狀配置不重疊", game.includes("gridPlace") && game.includes("格狀配置避免球彼此重疊"));
 check("爬塔對齊塔面不斜穿", game.includes("對齊塔面") && game.includes("車尾吊桿靠塔"));
 
+
+check("刪除紀錄入口明顯（模式選擇與遊玩時都在）", game.includes("刪除遊戲紀錄") && game.includes("setShowDeleteRecords"));
+check("刪除紀錄可分項：簡單/進階/全部", ["刪簡單模式紀錄","刪進階模式紀錄","全部刪除"].every((x)=>game.includes(x))
+  && game.includes('deleteRecords(confirmDelete)'));
+check("刪除前確認且可取消", game.includes("確定要刪除全部遊戲紀錄嗎") && game.includes("確定刪除") && game.includes("setConfirmDelete(null)"));
+check("全部刪除清 localStorage 並回到選模式", game.includes("localStorage.removeItem(GAME_SAVE_KEY)")
+  && game.includes('if (kind === "all" || mode === kind) { setMode(null); setStep(0); }')
+  && game.includes("全部刪完不留空紀錄"));
+check("分項刪除保留另一模式紀錄", game.includes("進階紀錄保留") && game.includes("簡單紀錄保留"));
+check("無紀錄時刪除按鈕停用", game.includes("disabled={!hasSimpleRecord}") && game.includes("disabled={!hasAdvancedRecord}") && game.includes("disabled={!hasAnyRecord}"));
+
+
+check("Scratch多條程式：每頂帽子一條、可很多條", game.includes("遙控程式（可以很多條")
+  && game.includes("每頂 ⚡ 事件帽子就是一條獨立程式") && game.includes("目前 ${scriptCount} 條程式"));
+check("Scratch如果分支：那麼/否則包住動作", game.includes("ifBlock: true") && game.includes("那麼就做：")
+  && game.includes("否則就做：") && game.includes("結束如果") && game.includes("elseChildren"));
+check("Scratch多個如果並存且各自判斷執行", game.includes("多個如果各自判斷")
+  && game.includes("runNodes(conditionActive(node.condition) ? node.then : node.else"));
+check("Scratch分支條件齊全", ["ifHubLit","ifHubDark","ifHasCargo","ifNearTower","ifFullMidfield","ifCargoFull","ifTimeLeft"].every((k)=>game.includes(k+":")));
+check("Scratch舊扁平程式自動轉樹狀不遺失", game.includes("normalizeTeleop") && game.includes("舊版扁平程式自動轉成多分支樹狀"));
+check("Scratch插入點：點分支再點積木加入", game.includes("點左邊積木，就加到這裡") && game.includes("setInsertAt(path)"));
+
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

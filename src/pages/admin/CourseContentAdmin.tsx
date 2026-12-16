@@ -1,7 +1,7 @@
 // 課程內容管理（2026-12-16 雙版本架構）：幹部編輯六主線課程與
 // 引擎介面設定，草稿/預覽/發布/版本回復；引擎發布、版本切換、
 // 匯入匯出限管理員。學員只看啟用版本，進度以 lesson id 對應保留。
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { apiGet, apiPost } from "@/lib/api";
@@ -120,11 +120,20 @@ export default function CourseContentAdmin() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [aiExcluded, setAiExcluded] = useState<any[]>([]);
   const [aiNotes, setAiNotes] = useState<string[]>([]);
+  // 版本切換/操作後重載可能交錯完成：只接受目前版本且序號最新的回應，
+  // 避免舊版內容被配上新版 edition 後儲存或發布。
+  const editionRef = useRef<Edition>(edition);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async (ed: Edition) => {
+    if (ed !== editionRef.current) return;
+    const seq = ++loadSeqRef.current;
+    const isLatest = () => seq === loadSeqRef.current && ed === editionRef.current;
     setLoadError("");
     try {
       const d = await apiGet<AdminData>(`/api/admin/course?edition=${ed}`);
+      if (!isLatest()) return;
+      if (d.edition !== ed) throw new Error("課程版本回應不一致，請重新載入。");
       setData(d);
       const initial = d.draft || d.published || pristineSeedCourseContent(ed);
       setContent(clone(initial));
@@ -139,15 +148,15 @@ export default function CourseContentAdmin() {
       try {
         const chk = await apiGet<{ ok: boolean; checks: { name: string; ok: boolean; detail: string }[] }>(
           `/api/admin/course/edition-check?edition=${ed}`);
-        setEditionCheck(chk);
-      } catch { setEditionCheck(null); }
+        if (isLatest()) setEditionCheck(chk);
+      } catch { if (isLatest()) setEditionCheck(null); }
       try {
         const ai = await apiGet<{ aiSettings: { configured: boolean } }>(
           "/api/admin/site-content/ai-settings");
-        setAiConfigured(ai.aiSettings.configured);
-      } catch { setAiConfigured(null); }
+        if (isLatest()) setAiConfigured(ai.aiSettings.configured);
+      } catch { if (isLatest()) setAiConfigured(null); }
     } catch (e) {
-      setLoadError(errMsg(e));
+      if (isLatest()) setLoadError(errMsg(e));
     }
   }, []);
 
@@ -221,7 +230,9 @@ export default function CourseContentAdmin() {
     toast.success("已取消編輯，回到上次儲存的狀態");
   };
   if (loadError) return <LoadError message={loadError} onRetry={() => void load(edition)} />;
-  if (!data || !content) return <p role="status" className="text-sm text-slate-500">載入課程內容中…</p>;
+  // 切換版本載入期間不顯示舊版編輯器，避免把舊內容存進新版。
+  if (!data || !content || data.edition !== edition)
+    return <p role="status" className="text-sm text-slate-500">載入 {edition} 版課程內容中…</p>;
 
   const isActive = data.activeEdition === edition;
 
@@ -238,7 +249,13 @@ export default function CourseContentAdmin() {
           {(["2026", "2027"] as Edition[]).map((ed, edIdx, arr) => (
             <button key={ed} type="button" role="radio" aria-checked={edition === ed}
               tabIndex={radioTabIndex(edIdx, arr.indexOf(edition))}
-              onClick={() => setEdition(ed)}
+              onClick={() => {
+                if (ed === edition) return;
+                if (courseDirty && !window.confirm(
+                  `切換到 ${ed} 版會捨棄目前未儲存的課程/引擎修改，確定切換？`)) return;
+                editionRef.current = ed;
+                setEdition(ed);
+              }}
               className={`rounded-lg px-3 py-1.5 text-sm font-medium ${edition === ed ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "bg-slate-100"}`}>
               {ed} 版{data.activeEdition === ed ? "（學員目前看到）" : ""}
             </button>

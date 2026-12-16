@@ -1,7 +1,7 @@
 // 教學管理新增分頁（2026-12-14）：全班徽章總覽、賽季日曆編輯。
 // 徽章資料走 /api/leaderboard（管理員看全班）；賽季隊伍日期走
 // /api/admin/season-calendar（admin 限定，後端驗證），官網公開讀取。
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchLeaderboard, fetchSeasonTeamEvents, saveSeasonTeamEvents,
   type LeaderboardData, type SeasonEventKind, type SeasonTeamEvent,
@@ -304,16 +304,23 @@ export function AuditLogAdmin() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [visible, setVisible] = useState(50);
+  // 篩選快速切換時只接受目前條件且序號最新的回應，避免舊篩選結果覆蓋。
+  const actionRef = useRef(action);
+  const loadSeqRef = useRef(0);
 
   const load = async (nextAction: string) => {
+    if (nextAction !== actionRef.current) return;
+    const seq = ++loadSeqRef.current;
+    const isLatest = () => seq === loadSeqRef.current && nextAction === actionRef.current;
     setLoading(true);
     setError("");
     try {
-      setLogs(await fetchAuditLogs(nextAction));
+      const nextLogs = await fetchAuditLogs(nextAction);
+      if (isLatest()) setLogs(nextLogs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "讀取審計紀錄失敗。");
+      if (isLatest()) setError(err instanceof Error ? err.message : "讀取審計紀錄失敗。");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   };
 
@@ -333,7 +340,7 @@ export function AuditLogAdmin() {
       <div className="flex flex-wrap items-center gap-2">
         <select
           value={action}
-          onChange={(e) => { setAction(e.target.value); void load(e.target.value); }}
+          onChange={(e) => { actionRef.current = e.target.value; setAction(e.target.value); void load(e.target.value); }}
           className="min-h-11 rounded-lg border px-3 py-2 text-sm"
           aria-label="依操作類型篩選"
         >
@@ -357,7 +364,7 @@ export function AuditLogAdmin() {
           title={query || action ? "沒有符合條件的審計紀錄" : "尚無審計紀錄"}
           hint={query || action ? "清除搜尋或改選「全部操作」看其他紀錄。" : "功能上線後的管理操作（改角色、公告、匯出等）會出現在這裡。"}
           action={query || action ? (
-            <button type="button" onClick={() => { setQuery(""); setAction(""); void load(""); }}
+            <button type="button" onClick={() => { setQuery(""); actionRef.current = ""; setAction(""); void load(""); }}
               className="mt-2 min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">清除篩選</button>
           ) : undefined}
         />
