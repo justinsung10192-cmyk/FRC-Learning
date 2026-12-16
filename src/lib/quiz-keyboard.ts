@@ -31,7 +31,8 @@ export function nextRadioIndex(key: string, current: number, count: number): num
  * 其餘選項用方向鍵到達，避免每題每個選項都佔一個 Tab 停點。
  */
 export function radioTabIndex(index: number, chosen: number | null | undefined): 0 | -1 {
-  const tabbable = chosen == null ? 0 : chosen;
+  // findIndex 找不到回 -1 也視同未選（第一個可 Tab），整組永遠有一個 Tab 停點。
+  const tabbable = chosen == null || chosen < 0 ? 0 : chosen;
   return index === tabbable ? 0 : -1;
 }
 
@@ -56,6 +57,33 @@ export function radioGroupKeyDown(e: {
   const next = nextRadioIndex(e.key, current, items.length);
   if (next == null) return;
   e.preventDefault();
+  // Home/End 停在目前這顆時不重複 click：可取消選取的群組（如遊戲彩繪/組裝
+  // 再點一次取消）才不會被 Home/End 誤觸取消；一般單選群重選同項本就是 no-op。
+  if (next === current) return;
   items[next].focus();
   items[next].click();
+}
+
+/**
+ * 動作型按鈕群（如遊戲選模式點了就開始、步驟導覽、刪除紀錄選項）的方向鍵：
+ * 只移動焦點、不觸發 click，避免方向鍵瀏覽時誤觸進入下一階段；
+ * 選定仍用 Enter/Space 或點擊。群組內要納入的按鈕標 data-arrow-nav，
+ * 容器掛 onKeyDown={buttonGroupFocusKeyDown}；按鈕維持原生語意與逐一 Tab。
+ */
+export function buttonGroupFocusKeyDown(e: {
+  key: string;
+  preventDefault: () => void;
+  currentTarget: HTMLElement;
+  target: EventTarget | null;
+}): void {
+  const items = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-arrow-nav]:not([disabled])"),
+  );
+  const from = e.target instanceof HTMLElement ? e.target.closest("button[data-arrow-nav]") : null;
+  const current = from ? items.indexOf(from as HTMLButtonElement) : -1;
+  if (current < 0) return;
+  const next = nextRadioIndex(e.key, current, items.length);
+  if (next == null) return;
+  e.preventDefault();
+  items[next].focus();
 }

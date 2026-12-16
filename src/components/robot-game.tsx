@@ -4,6 +4,7 @@
 // 本遊戲為試玩簡化版：比賽時間縮短、三打三、計分依公開規則概念（Fuel 1 分、爬塔分級）。
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { setGameActive } from "@/lib/chunk-recovery";
+import { buttonGroupFocusKeyDown, radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import * as THREE from "three";
 
 type Lang = "zh" | "en";
@@ -2443,9 +2444,10 @@ function PaintPanel({ lang, paint, setPaint }: {
         <span className={`ml-2 rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${paint[field]
           ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
           {paint[field] ? L(lang, "✅ 已選", "✅ Picked") : L(lang, "未選", "Not picked")}</span></p>
-      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={L(lang, title[0], title[1])}>
-        {PAINT_COLORS.map((c) => (
-          <button key={c.id} type="button" aria-pressed={paint[field] === c.id}
+      <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={L(lang, title[0], title[1])} onKeyDown={radioGroupKeyDown}>
+        {PAINT_COLORS.map((c, i) => (
+          <button key={c.id} type="button" role="radio" aria-checked={paint[field] === c.id}
+            tabIndex={radioTabIndex(i, PAINT_COLORS.findIndex((x) => x.id === paint[field]))}
             aria-label={L(lang, c.name[0], c.name[1])} title={L(lang, c.name[0], c.name[1])}
             onClick={() => setPaint({ ...paint, [field]: paint[field] === c.id ? null : c.id, skipped: false })}
             className={`h-12 w-12 rounded-full border-4 shadow transition hover:scale-110 ${paint[field] === c.id
@@ -2470,9 +2472,10 @@ function PaintPanel({ lang, paint, setPaint }: {
             <span className={`ml-2 rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${paint.pattern
               ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
               {paint.pattern ? L(lang, "✅ 已選", "✅ Picked") : L(lang, "未選", "Not picked")}</span></p>
-          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={L(lang, "彩繪圖案", "Paint pattern")}>
-            {PAINT_PATTERNS.map((pat) => (
-              <button key={pat.id} type="button" aria-pressed={paint.pattern === pat.id}
+          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={L(lang, "彩繪圖案", "Paint pattern")} onKeyDown={radioGroupKeyDown}>
+            {PAINT_PATTERNS.map((pat, i) => (
+              <button key={pat.id} type="button" role="radio" aria-checked={paint.pattern === pat.id}
+                tabIndex={radioTabIndex(i, PAINT_PATTERNS.findIndex((x) => x.id === paint.pattern))}
                 onClick={() => setPaint({ ...paint, pattern: paint.pattern === pat.id ? null : pat.id, skipped: false })}
                 className={`min-h-12 rounded-full px-4 font-black ${paint.pattern === pat.id
                   ? "bg-violet-600 text-white shadow" : "border-2 border-dashed hover:bg-muted"}`}>
@@ -2552,12 +2555,13 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
           {L(lang, "固定做四輪全向底盤、大吸球、自動砲塔和高吊掛，全部在 3D 加工坊操作真的機具：雷射切割機拖切割頭、帶鋸機推板材過鋸片、CNC 銑床拖主軸繞圓、斜切鋸對準刻度壓下鋸片；組裝在 3D 空間拖曳零件拼合。做完四個組裝成車，再彩繪車身！品質真的影響比賽性能。",
             "Build the omni chassis, big intake, auto turret, and high climber in a 3D workshop: drag the laser head, push plate through the bandsaw, orbit the CNC spindle, chop with the miter saw, then drag parts together in 3D and paint the body! Quality really affects match performance.")}</p>
       </div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")}>
-        {WORKSHOP_PARTS.map((x) => {
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")} onKeyDown={radioGroupKeyDown}>
+        {WORKSHOP_PARTS.map((x, i) => {
           const q = partQuality(workshop[x.key]);
           const doneStages = WORKSHOP_STAGES.filter((s) => workshop[x.key][s.id] !== null).length;
           return (
-            <button key={x.key} type="button" role="tab" aria-selected={activeKey === x.key}
+            <button key={x.key} type="button" role="radio" aria-checked={activeKey === x.key}
+              tabIndex={radioTabIndex(i, WORKSHOP_PARTS.findIndex((p) => p.key === activeKey))}
               onClick={() => setSel({ part: x.key, stage: WORKSHOP_STAGES.find((s) => workshop[x.key][s.id] === null)?.id ?? "screw" })}
               className={`min-h-12 rounded-full px-4 font-black ${activeKey === x.key
                 ? "bg-blue-600 text-white shadow" : "border bg-card hover:bg-muted"}`}>
@@ -2572,12 +2576,12 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
           {quality !== null && <span className="ml-2 rounded-full bg-emerald-600 px-2.5 py-0.5 align-middle text-xs font-black text-white">
             {L(lang, `品質 ${quality}`, `Quality ${quality}`)} {qualityLabel(quality, lang)}</span>}
         </legend>
-        <ol className="mb-4 flex flex-wrap gap-2" aria-label={L(lang, "加工步驟", "Machining steps")}>
+        <ol className="mb-4 flex flex-wrap gap-2" aria-label={L(lang, "加工步驟", "Machining steps")} onKeyDown={buttonGroupFocusKeyDown}>
           {WORKSHOP_STAGES.map((s, i) => {
             const locked = i > 0 && work[WORKSHOP_STAGES[i - 1].id] === null;
             return (
               <li key={s.id}>
-                <button type="button" disabled={locked}
+                <button type="button" disabled={locked} data-arrow-nav
                   onClick={() => setSel({ part: activeKey, stage: s.id })}
                   aria-current={stage === s.id ? "step" : undefined}
                   className={`min-h-11 rounded-full px-3.5 font-black disabled:cursor-not-allowed disabled:opacity-45 ${stage === s.id
@@ -2853,10 +2857,12 @@ function ScratchEditor({ lang, scratch, setScratch }: {
       {/* Scratch 式三欄：分類軌 / 積木盤 / 程式區 */}
       <div className="grid lg:grid-cols-[92px_250px_minmax(0,1fr)]">
         <div className="flex gap-1 overflow-x-auto border-b bg-slate-100 p-2 dark:bg-slate-800 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r"
+          role="radiogroup" onKeyDown={radioGroupKeyDown}
           aria-label={L(lang, "Scratch 積木分類", "Scratch block categories")}>
-          {SCRATCH_CATEGORIES.map((cat) => (
+          {SCRATCH_CATEGORIES.map((cat, i) => (
             <button key={cat.id} type="button" onClick={() => setCategory(cat.id)}
-              aria-pressed={category === cat.id}
+              role="radio" aria-checked={category === cat.id}
+              tabIndex={radioTabIndex(i, SCRATCH_CATEGORIES.findIndex((c) => c.id === category))}
               className={`flex min-h-14 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-xs font-black lg:w-full ${category === cat.id
                 ? "bg-white shadow ring-2 ring-sky-500 dark:bg-slate-950" : "hover:bg-white/70 dark:hover:bg-slate-900"}`}>
               <span className={`h-6 w-6 rounded-full ${cat.color}`} aria-hidden />
@@ -3155,20 +3161,20 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
             {L(lang, "紀錄只存在這台裝置的瀏覽器裡。可以只刪一個模式，或全部刪掉重新開始；比賽成績與成就只顯示在本場，刪紀錄也會離開比賽清掉。刪了不能復原。",
               "Records live only in this browser. Delete one mode or everything and start over; match results/achievements are shown for the current match only, and deleting also leaves the match. This cannot be undone.")}</p>
           {confirmDelete === null ? (
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
-              <button type="button" disabled={!hasSimpleRecord} onClick={() => setConfirmDelete("simple")}
+            <div className="mt-3 grid gap-2 sm:grid-cols-3" onKeyDown={buttonGroupFocusKeyDown}>
+              <button type="button" data-arrow-nav disabled={!hasSimpleRecord} onClick={() => setConfirmDelete("simple")}
                 className="min-h-14 rounded-2xl border-2 px-4 text-left font-black hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45">
                 😊 {L(lang, "刪簡單模式紀錄", "Delete simple records")}
                 <span className="block text-sm font-bold text-muted-foreground">
                   {hasSimpleRecord ? L(lang, "組裝選擇＋方塊程式", "Build picks + block program") : L(lang, "目前沒有紀錄", "No records yet")}</span>
               </button>
-              <button type="button" disabled={!hasAdvancedRecord} onClick={() => setConfirmDelete("advanced")}
+              <button type="button" data-arrow-nav disabled={!hasAdvancedRecord} onClick={() => setConfirmDelete("advanced")}
                 className="min-h-14 rounded-2xl border-2 px-4 text-left font-black hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45">
                 🏭 {L(lang, "刪進階模式紀錄", "Delete advanced records")}
                 <span className="block text-sm font-bold text-muted-foreground">
                   {hasAdvancedRecord ? L(lang, "加工進度＋車身彩繪＋Scratch 程式", "Machining + body paint + Scratch") : L(lang, "目前沒有紀錄", "No records yet")}</span>
               </button>
-              <button type="button" disabled={!hasAnyRecord} onClick={() => setConfirmDelete("all")}
+              <button type="button" data-arrow-nav disabled={!hasAnyRecord} onClick={() => setConfirmDelete("all")}
                 className="min-h-14 rounded-2xl border-2 border-red-400 px-4 text-left font-black text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45 dark:text-red-300 dark:hover:bg-red-950">
                 🗑️ {L(lang, "全部刪除", "Delete everything")}
                 <span className="block text-sm font-bold text-muted-foreground">
@@ -3209,9 +3215,9 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       )}
 
       {mode === null && (
-        <div className="grid gap-4 sm:grid-cols-2" role="group"
+        <div className="grid gap-4 sm:grid-cols-2" role="group" onKeyDown={buttonGroupFocusKeyDown}
           aria-label={L(lang, "選擇玩法模式", "Choose a game mode")}>
-          <button type="button" onClick={() => chooseMode("simple")}
+          <button type="button" data-arrow-nav onClick={() => chooseMode("simple")}
             className="rounded-3xl border-2 border-dashed bg-card p-6 text-left transition hover:scale-[1.02] hover:border-blue-600">
             <span className="text-4xl" aria-hidden>😊</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "簡單模式", "Simple mode")}</span>
@@ -3219,7 +3225,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
               {L(lang, "選部件組裝、拼自動程式，幾分鐘就上場。小孩大人都適合！",
                 "Pick parts, snap auto blocks, play in minutes. Great for everyone!")}</span>
           </button>
-          <button type="button" onClick={() => chooseMode("advanced")}
+          <button type="button" data-arrow-nav onClick={() => chooseMode("advanced")}
             className="rounded-3xl border-2 border-dashed bg-card p-6 text-left transition hover:scale-[1.02] hover:border-violet-600">
             <span className="text-4xl" aria-hidden>🏭</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "進階模式", "Advanced mode")}</span>
@@ -3233,12 +3239,12 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
         </div>
       )}
       {mode !== null && (<>
-      <ol className="flex flex-wrap gap-2" aria-label={L(lang, "遊戲步驟", "Game steps")}>
+      <ol className="flex flex-wrap gap-2" aria-label={L(lang, "遊戲步驟", "Game steps")} onKeyDown={buttonGroupFocusKeyDown}>
         {steps.map((s, i) => {
           const locked = (i === 1 && !buildDone) || (i === 2 && !(buildDone && programDone));
           return (
           <li key={s}>
-            <button type="button" disabled={locked} onClick={() => setStep(i as 0 | 1 | 2)}
+            <button type="button" data-arrow-nav disabled={locked} onClick={() => setStep(i as 0 | 1 | 2)}
               aria-current={step === i ? "step" : undefined}
               title={locked ? L(lang, "先選完前面的步驟", "Finish the earlier steps first") : undefined}
               className={`min-h-12 rounded-full px-4 font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${step === i
@@ -3310,9 +3316,11 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
                     ? "bg-amber-500 text-slate-950" : "bg-emerald-600 text-white"}`}>
                     {build[part.key] === null ? L(lang, "未選", "Not picked") : L(lang, "✅ 已選", "✅ Picked")}</span>
                 </legend>
-                <div className="flex flex-wrap gap-2">
-                  {part.options.map((opt) => (
-                    <button key={opt.id} type="button" aria-pressed={build[part.key] === opt.id}
+                <div className="flex flex-wrap gap-2" role="radiogroup"
+                  aria-label={L(lang, part.title[0], part.title[1])} onKeyDown={radioGroupKeyDown}>
+                  {part.options.map((opt, i) => (
+                    <button key={opt.id} type="button" role="radio" aria-checked={build[part.key] === opt.id}
+                      tabIndex={radioTabIndex(i, part.options.findIndex((o) => o.id === build[part.key]))}
                       onClick={() => setBuild({ ...build, [part.key]: build[part.key] === opt.id ? null : opt.id })}
                       className={`min-h-14 flex-1 rounded-2xl border-2 px-3 py-2 text-left transition ${build[part.key] === opt.id
                         ? "border-blue-600 bg-blue-600/10 shadow" : "border-dashed hover:bg-muted"}`}>

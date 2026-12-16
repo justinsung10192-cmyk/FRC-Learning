@@ -1,7 +1,7 @@
 // 自製 tablist 盤點守衛（2026-12-17 持續優化）：
 // role=tab 卻無方向鍵/roving tabindex/tabpanel 會誤導螢幕閱讀器與鍵盤使用者；
 // 單選切換群（排序/篩選/分頁切換）比照全站慣例改 radiogroup＋radioGroupKeyDown。
-// 真 tablist 只剩官網組別（有 tabpanel/aria-controls/roving/方向鍵）與 robot-game（另案）。
+// 真 tablist 只剩官網組別（有 tabpanel/aria-controls/roving/方向鍵）；robot-game 加工部件已轉 radiogroup（2026-12-17）。
 // 用法：node scripts/test-tablist-pattern.mjs
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -57,13 +57,13 @@ function walk(dir) {
     return e.isDirectory() ? walk(p) : e.name.endsWith(".tsx") ? [p] : [];
   });
 }
-const allowed = new Set(["pages/public/OfficialSite.tsx", "components/robot-game.tsx"]);
+const allowed = new Set(["pages/public/OfficialSite.tsx"]);
 const offenders = [];
 for (const file of walk(new URL("../src", import.meta.url).pathname)) {
   const rel = file.split("/src/")[1];
   if (readFileSync(file, "utf8").includes('role="tablist"') && !allowed.has(rel)) offenders.push(rel);
 }
-check("tablist 僅官網組別與 robot-game", offenders.length === 0, offenders.join(", "));
+check("tablist 僅官網組別（robot-game 已轉 radiogroup）", offenders.length === 0, offenders.join(", "));
 const official = read("src/pages/public/OfficialSite.tsx");
 check("官網組別 tablist 為完整模式（tabpanel+aria-controls+roving+方向鍵）",
   official.includes('role="tabpanel"') && official.includes('aria-controls="official-group-panel"')
