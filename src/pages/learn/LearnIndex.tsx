@@ -1,6 +1,6 @@
 // 課程總覽（技能主線入口）：程式（實戰主線 24 課）/ 繪圖
 // （Fusion）/ 加工 / 配電氣動 / 比賽實務 / 公關行政 入口卡與各自進度，下方保留程式主線「我的機器人」
-// 累積進度與 5 階段 20 課卡片。程式進度以 robot-code 驗收紀錄為準，
+// 累積進度與 6 階段 24 課卡片。程式進度以 robot-code 驗收紀錄為準，
 // 繪圖/加工進度以 /api/tracks/progress 為準。
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -370,7 +370,7 @@ export default function LearnIndex() {
       <div id="programming-track">
         <h2 className="text-xl font-bold">程式主線：組裝你的機器人</h2>
         <p className="text-sm text-muted-foreground">
-          階段一判題驗收，課 6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，
+          階段一判題驗收，課 6–24 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，
           隨時可在第 20／24 課積木式匯出 WPILib 專案 zip（未通過的課以骨架標示）。
         </p>
       </div>

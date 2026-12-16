@@ -48,7 +48,7 @@ export interface WpilibProjectFile {
   content: string;
 }
 
-/** 課 6–20 的 lessonId 順序（同 server/SPEC.md），決定同名類別取捨先後。 */
+/** 課 6–24 的 lessonId 順序（同 server/SPEC.md），決定同名類別取捨先後。 */
 export const WPILIB_LESSON_ORDER: string[] = [
   "wpilib-2",
   "wpilib-3",
@@ -822,7 +822,7 @@ function readmeRealRobot(
       "",
     );
   } else if (included.length > 0) {
-    lines.push("第 6–20 課全部通過驗收，匯出為完整累積程式。", "");
+    lines.push("匯出涵蓋課次全部通過驗收，匯出為完整累積程式。", "");
   }
   if (included.some((u) => u.className === "RobotProgram")) {
     lines.push(
