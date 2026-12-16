@@ -4,7 +4,7 @@
 // CMS 儲存列、離線橫幅、toast）不得蓋住焦點元素。修法是
 // scroll-padding 補償（globals.css 以 :has() 只在固定層存在時
 // 加大，正常版面不變）＋頁尾 padding 保證最後元素捲得出來。
-// 刻意取捨：modal（Dialog/Sheet/AlertDialog、全螢幕預覽）焦點鎖在
+// 刻意取捨：modal（Dialog/Sheet/AlertDialog/Drawer、全螢幕預覽）焦點鎖在
 // 內部、搜尋下拉是使用者開啟的浮層、進度條 h-1 裝飾、側欄桌面
 // fixed 靠左且內容有 inset、白板/模擬器畫布絕對定位屬二維內容。
 // 新增 sticky/fixed 層未補償會在此失敗。真瀏覽器 Tab 實測不在範圍。
@@ -57,10 +57,22 @@ for (const [f, s] of all) {
       fixedBottom.push([f, lines.slice(Math.max(0, i - 2), i + 1).join(" ")]);
   });
 }
-check("fixed bottom-0 固定層恰 3 處（官網CTA/CMS儲存列/離線橫幅），新增未盤點會失敗",
-  fixedBottom.length === 3, fixedBottom.map(([f]) => f).join(" "));
-check("每處 fixed 底欄都帶 data 標記且 globals.css 有對應 :has 補償",
-  fixedBottom.every(([, line]) => {
+// 2026-12-16 盤點修正：另有 2 處 fixed bottom-0 不需 scroll-padding 補償，
+// 明列例外、其餘新增仍失敗——drawer.tsx 是 vaul modal（焦點鎖在內部，
+// 同 Dialog/Sheet 取捨）；toast.tsx 是 Radix Toast viewport，目前未掛載
+// （App 掛的是 sonner，已有 data-sonner-toast 補償），若日後掛載須比照
+// sonner 加 data 標記與 :has 補償並移出例外清單。
+const fixedBottomExceptions = [
+  "src/components/ui/drawer.tsx", "src/components/ui/toast.tsx"];
+const fixedBottomCompensated = fixedBottom.filter(
+  ([f]) => !fixedBottomExceptions.includes(f));
+check("fixed bottom-0 固定層恰 3 處需補償（官網CTA/CMS儲存列/離線橫幅）+2 處明列例外（drawer modal/未掛載 radix toast），新增未盤點會失敗",
+  fixedBottomCompensated.length === 3
+  && fixedBottom.length === 3 + fixedBottomExceptions.length
+  && fixedBottomExceptions.every((f) => fixedBottom.some(([g]) => g === f)),
+  fixedBottom.map(([f]) => f).join(" "));
+check("每處需補償 fixed 底欄都帶 data 標記且 globals.css 有對應 :has 補償",
+  fixedBottomCompensated.every(([, line]) => {
     const m = line.match(/data-[a-z-]+/);
     return m && padBottom.some(([k]) => k === m[0]);
   }));
