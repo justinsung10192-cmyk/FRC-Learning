@@ -33,7 +33,7 @@ check("ShowMore 顯示更多帶單位標籤",
   read("src/components/page-header.tsx").includes("aria-label={`顯示更多${unit}`}"));
 const pp = read("src/pages/admin/PublicProfilesAdmin.tsx");
 for (const label of ["編輯指導老師：${m.name}", "刪除指導老師：${m.name}",
-  "儲存屆次：${m.name}", "下架公開頁：${m.name}"]) {
+  "儲存屆次：${m.name}", "下架公開個人資料：${m.name}"]) {
   check(`公開資料管理標籤 ${label.split("：")[0]}`, pp.includes(label));
 }
 const oj = read("src/pages/oj/OjIndex.tsx");
@@ -42,8 +42,8 @@ check("OJ 分類/難度篩選 select 有標籤",
 const bs = read("src/pages/Brainstorming.tsx");
 check("留言刪除標籤帶日期/作者、無重複模糊標籤",
   !bs.includes('aria-label="刪除這則留言"') &&
-  bs.includes("刪除留言（${formatDate(c.created_at, true)}）") &&
-  bs.includes("刪除留言（${c.author_name"));
+  bs.includes("刪除留言 ${cIdx + 1}（${formatDate(c.created_at, true)}）：${c.content.slice(0, 30)}") &&
+  bs.includes("刪除留言 ${cIdx + 1}（${c.author_name ?? \"成員\"}，${formatDate(c.created_at, true)}）：${c.content.slice(0, 30)}"));
 const sc = read("src/pages/admin/SiteContentAdmin.tsx");
 check("CMS 手機編輯/預覽標籤描述目的",
   sc.includes('aria-label="編輯官網內容"') && sc.includes('aria-label="即時預覽官網"'));

@@ -527,6 +527,7 @@ export default function TrackLessonPage() {
                   </span>
                 </figcaption>
                 <video
+                  aria-label={video.title}
                   controls
                   preload="none"
                   playsInline

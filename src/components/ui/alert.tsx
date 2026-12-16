@@ -32,11 +32,13 @@ const Alert = React.forwardRef<
 ));
 Alert.displayName = "Alert";
 
+// 標題用 <p> 而非固定階層 heading：Alert 嵌入位置的標題脈絡未知，
+// 固定 h5 會在多數頁面跳級；role="alert" 容器本身已宣告內容。
 const AlertTitle = React.forwardRef<
   HTMLParagraphElement,
-  React.HTMLAttributes<HTMLHeadingElement>
+  React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => (
-  <h5
+  <p
     ref={ref}
     className={cn("mb-1 font-medium leading-none tracking-tight", className)}
     {...props}

@@ -153,7 +153,7 @@ check("B10：管理後台不以 innerHTML 清空容器", !teachingAdminSrc.inclu
 has(apiSrc, 'headers["Authorization"] = `Bearer ${token}`', "B11：前端請求帶 Bearer token");
 has(teachingAdminSrc, "賽季日曆、帳號管理與環境設定限管理員", "B11：教學管理標示管理員專屬分頁");
 has(apiSrc, "upgrade_required", "B11：api.ts 處理舊帳號更新導向");
-has(lessonPageSrc, "const isCorrect = submitted && oi === q.answerIndex", "B14：送出後才公布答案（submitted 守門）");
+has(lessonPageSrc, "const isCorrect = quizPassed && oi === q.answer", "B14：通過才公布答案（quizPassed 守門，題庫版答錯只給提示）");
 has(lessonPageSrc, "setAnswers((prev) => ({ ...prev, [qi]: oi }))", "B14：點選只記錄、不標對錯");
 has(profileCtxSrc, "沿用本機快取", "B16：後端連線失敗有清楚備援說明");
 has(apiSrc, "請求失敗（HTTP", "B16：api() 失敗顯示清楚提示");

@@ -1061,6 +1061,8 @@ function SimTaskSection({
       </div>
 
       <canvas
+        role="img"
+        aria-label="機器人模擬軌跡畫布"
         ref={canvasRef}
         width={640}
         height={360}
