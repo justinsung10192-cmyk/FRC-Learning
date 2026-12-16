@@ -149,6 +149,27 @@ export const qualityLabel = (q: number, lang: Lang) =>
   q >= 90 ? L(lang, "🌟 大師級", "🌟 Masterwork") : q >= 75 ? L(lang, "👍 很不錯", "👍 Great")
     : q >= 55 ? L(lang, "🙂 還可以", "🙂 OK") : L(lang, "🔧 可以重做更好", "🔧 Could redo better");
 
+/* ---------- 車身彩繪：組裝完成後選色/圖案/隊號，比賽中真的呈現 ---------- */
+export interface RobotPaint { body: string | null; accent: string | null; pattern: string | null;
+  number: string; skipped: boolean }
+export const EMPTY_PAINT: RobotPaint = { body: null, accent: null, pattern: null, number: "", skipped: false };
+export const PAINT_COLORS: { id: string; name: [string, string] }[] = [
+  { id: "#2563eb", name: ["海洋藍", "Ocean blue"] }, { id: "#dc2626", name: ["火焰紅", "Flame red"] },
+  { id: "#f59e0b", name: ["陽光橘", "Sunny orange"] }, { id: "#16a34a", name: ["森林綠", "Forest green"] },
+  { id: "#9333ea", name: ["星空紫", "Galaxy purple"] }, { id: "#ec4899", name: ["櫻花粉", "Sakura pink"] },
+  { id: "#0f172a", name: ["夜空黑", "Midnight"] }, { id: "#f8fafc", name: ["雪白", "Snow white"] },
+  { id: "#14b8a6", name: ["湖水青", "Lagoon teal"] }, { id: "#facc15", name: ["閃電黃", "Lightning yellow"] },
+];
+export const PAINT_PATTERNS: { id: string; name: [string, string] }[] = [
+  { id: "stripes", name: ["🏁 斜條紋", "🏁 Racing stripes"] },
+  { id: "stars", name: ["⭐ 星星", "⭐ Stars"] },
+  { id: "lightning", name: ["⚡ 閃電", "⚡ Lightning"] },
+  { id: "checker", name: ["🏎️ 格紋", "🏎️ Checker"] },
+  { id: "plain", name: ["🎨 純色", "🎨 Plain"] },
+];
+export const isPaintComplete = (paint: RobotPaint) => paint.skipped ||
+  (!!paint.body && !!paint.accent && !!paint.pattern && /^\d{1,5}$/.test(paint.number));
+
 /* ---------- Scratch 積木程式：分類積木拖拉拼接，自動＋遙控全部由積木執行 ---------- */
 export interface AdvancedProgram {
   shoot: string | null; pass: string | null; climb: string | null; drive: string | null;
@@ -353,7 +374,7 @@ function ghost(w: number, h: number, d: number, x = 0, y = 0, z = 0) {
     new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.55 }));
   m.position.set(x, y, z); return m;
 }
-function makeRobot(build: PartialBuild, teamColor: number, label?: string) {
+function makeRobot(build: PartialBuild, teamColor: number, label?: string, paint?: RobotPaint | null) {
   const g = new THREE.Group();
   const dark = 0x1e293b;
   // 四輪全向底盤：輪子在四角外露，保險桿改邊框，避免實心盒子吞掉輪組（穿模）
@@ -386,11 +407,41 @@ function makeRobot(build: PartialBuild, teamColor: number, label?: string) {
     }
     g.add(box(0.18, 0.1, 0.18, teamColor, x, 0.43, z)); // 輪組馬達座（車架板上方）
   }
-  // 車身骨架：與側板/前板留間距，不互相穿入
-  g.add(box(0.72, 0.5, 0.72, 0xd6c9a8, 0, 0.64, -0.04));
-  g.add(box(0.76, 0.3, 0.06, teamColor, 0, 0.64, 0.36));
-  g.add(box(0.06, 0.36, 0.62, teamColor, -0.41, 0.64, -0.04));
-  g.add(box(0.06, 0.36, 0.62, teamColor, 0.41, 0.64, -0.04));
+  // 車身骨架：與側板/前板留間距，不互相穿入；彩繪改車身主色與側板副色（保險桿保留聯盟色好辨認）
+  const bodyColor = paint?.body ? parseInt(paint.body.slice(1), 16) : 0xd6c9a8;
+  const accentColor = paint?.accent ? parseInt(paint.accent.slice(1), 16) : teamColor;
+  g.add(box(0.72, 0.5, 0.72, bodyColor, 0, 0.64, -0.04));
+  g.add(box(0.76, 0.3, 0.06, accentColor, 0, 0.64, 0.36));
+  g.add(box(0.06, 0.36, 0.62, accentColor, -0.41, 0.64, -0.04));
+  g.add(box(0.06, 0.36, 0.62, accentColor, 0.41, 0.64, -0.04));
+  // 車身彩繪圖案：貼在兩側板外表面（不穿入車身），比賽中看得到
+  if (paint?.pattern && paint.pattern !== "plain") {
+    for (const side of [-1, 1]) {
+      const px = side * 0.445;
+      if (paint.pattern === "stripes") {
+        for (let i = 0; i < 3; i++) {
+          const stripe = box(0.02, 0.09, 0.5, bodyColor, px, 0.52 + i * 0.13, -0.04);
+          stripe.rotation.x = 0.5; g.add(stripe);
+        }
+      } else if (paint.pattern === "checker") {
+        for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) {
+          if ((r + c) % 2) continue;
+          g.add(box(0.02, 0.11, 0.11, bodyColor, px, 0.56 + r * 0.13, -0.28 + c * 0.13));
+        }
+      } else if (paint.pattern === "stars") {
+        for (const [sy, sz] of [[0.72, -0.24], [0.56, 0.02], [0.74, 0.2]] as const) {
+          const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.075),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xa16207, emissiveIntensity: 0.45, roughness: 0.4 }));
+          star.scale.x = 0.35; star.position.set(px, sy, sz); g.add(star);
+        }
+      } else if (paint.pattern === "lightning") {
+        for (const [ly, lz, rot] of [[0.74, -0.16, 0.7], [0.58, 0.02, -0.55], [0.46, 0.16, 0.7]] as const) {
+          const bolt = box(0.02, 0.2, 0.07, 0xfacc15, px, ly, lz);
+          bolt.rotation.x = rot; g.add(bolt);
+        }
+      }
+    }
+  }
   // intake：滾輪在車頭外側，支架連接車身，護蓋在滾輪上方不重疊
   if (build.intake === null) g.add(ghost(0.95, 0.3, 0.28, 0, 0.24, 0.72));
   const wide = build.intake === "wide";
@@ -434,7 +485,24 @@ function makeRobot(build: PartialBuild, teamColor: number, label?: string) {
     hb.position.set(i % 2 === 0 ? -0.27 : 0.27, 0.98, -0.34 + Math.floor(i / 2) * 0.24);
     hb.name = `cargo${i}`; hb.visible = false; hb.castShadow = true; g.add(hb);
   }
-  const plate = box(0.48, 0.24, 0.04, 0xf8fafc, 0, 0.64, -0.43); g.add(plate);
+  // 隊號牌：彩繪選的隊號真的寫在車尾（與兩側小牌），沒彩繪就用白牌
+  if (paint?.number) {
+    const pc = document.createElement("canvas"); pc.width = 256; pc.height = 128;
+    const pctx = pc.getContext("2d")!;
+    pctx.fillStyle = paint.accent ?? "#2563eb"; pctx.fillRect(0, 0, 256, 128);
+    pctx.strokeStyle = "#ffffff"; pctx.lineWidth = 8; pctx.strokeRect(6, 6, 244, 116);
+    pctx.fillStyle = "#ffffff"; pctx.font = "900 72px sans-serif";
+    pctx.textAlign = "center"; pctx.textBaseline = "middle";
+    pctx.fillText(paint.number, 128, 68);
+    const plateTex = new THREE.CanvasTexture(pc);
+    const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.5 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.03), plateMat);
+    plate.position.set(0, 0.64, -0.435); plate.rotation.y = Math.PI; g.add(plate);
+    const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.03), plateMat);
+    frontPlate.position.set(0, 0.64, 0.405); g.add(frontPlate);
+  } else {
+    g.add(box(0.48, 0.24, 0.04, 0xf8fafc, 0, 0.64, -0.43));
+  }
   if (label) {
     const c = document.createElement("canvas"); c.width = 256; c.height = 80;
     const ctx = c.getContext("2d")!;
@@ -545,11 +613,13 @@ function makeTower(color: number) {
 }
 
 /* ---------- 組裝 3D 預覽（可拖拉旋轉） ---------- */
-function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
+function BuildPreview({ build, lang, paint = null }: { build: PartialBuild; lang: Lang; paint?: RobotPaint | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const holderRef = useRef<{ scene: THREE.Scene; robot: THREE.Group | null } | null>(null);
   const buildRef = useRef(build);
   buildRef.current = build;
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
   // renderer 只建一次（選部件不再重建 WebGL context，避免手機 context 耗盡/頁面重載）
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -572,7 +642,7 @@ function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
         new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 }));
       b.position.set(x, 0.19, z); b.castShadow = true; scene.add(b);
     }
-    const robot = makeRobot(buildRef.current, 0x2563eb, "7526");
+    const robot = makeRobot(buildRef.current, 0x2563eb, paintRef.current?.number || "7526", paintRef.current);
     scene.add(robot);
     holderRef.current = { scene, robot };
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
@@ -624,10 +694,10 @@ function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
     if (firstBuild.current) { firstBuild.current = false; return; }
     const holder = holderRef.current; if (!holder) return;
     if (holder.robot) { holder.scene.remove(holder.robot); disposeObject(holder.robot); }
-    const robot = makeRobot(build, 0x2563eb, "7526");
+    const robot = makeRobot(build, 0x2563eb, paint?.number || "7526", paint);
     holder.scene.add(robot);
     holder.robot = robot;
-  }, [build]);
+  }, [build, paint]);
   return <div ref={ref} className="h-64 w-full overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-amber-100 dark:from-slate-900 dark:to-slate-800 sm:h-80"
     role="img" aria-label={L(lang, "你的機器人 3D 預覽，可拖拉旋轉", "3D preview of your robot, drag to rotate")} />;
 }
@@ -638,8 +708,8 @@ interface Hud { blue: number; red: number; time: number; phase: string; cargo: n
   transitionLeft: number; descending: boolean }
 const MATCH = { auto: 8, transition: 3, shift: 8, shifts: 4, end: 12 };
 const MATCH_TOTAL = MATCH.auto + MATCH.transition + MATCH.shift * MATCH.shifts + MATCH.end;
-function MatchGame({ build, program, lang, onExit, advanced = null, logicRules = [], buildQuality = null }: {
-  build: BuildChoice; program: Program; lang: Lang; onExit: () => void;
+function MatchGame({ build, program, lang, onExit, advanced = null, logicRules = [], buildQuality = null, paint = null }: {
+  build: BuildChoice; program: Program; lang: Lang; onExit: () => void; paint?: RobotPaint | null;
   /** 進階模式：積木定義所有操作；加工品質影響玩家機器人性能 */
   advanced?: AdvancedProgram | null; logicRules?: LogicRule[]; buildQuality?: number | null;
 }) {
@@ -740,7 +810,7 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
     const bots: Bot[] = starts.map(([x, z], i) => {
       const team = (i < 3 ? 0 : 1) as 0 | 1;
       const b = i === 0 ? build : aiBuilds[i - 1];
-      const g = makeRobot(b, team === 0 ? 0x2563eb : 0xdc2626, names[i]);
+      const g = makeRobot(b, team === 0 ? 0x2563eb : 0xdc2626, names[i], i === 0 ? paint : null); // 玩家車身彩繪在比賽中呈現
       g.position.set(x, 0, z); scene.add(g);
       return { g, team, player: i === 0, heading: team === 0 ? Math.PI / 2 : -Math.PI / 2,
         cargo: 2, stats: buildStats(b), build: b, cool: 0, skill: 0.72 + Math.random() * 0.26,
@@ -1565,370 +1635,894 @@ function IntroMovie({ lang, onClose, videoSrc = "/videos/robot-game-intro.mp4",
 }
 
 
-/* ---------- 進階加工 1：依部件使用不同機具切削 ---------- */
+/* ---------- 進階加工：3D 機具操作（每部件不同機具、不同玩法） ----------
+   車架=雷射切割機拖切割頭沿框線；大吸球=帶鋸機推板材過鋸片走弧線；
+   砲塔=CNC 銑床拖主軸繞圓；高吊掛=斜切鋸對準刻度壓下鋸片切兩刀。
+   組裝=3D 空間拖曳零件到虛線幽靈位置（可旋轉視角）；校準=3D 鎖固工具按住放開。 */
 const CUT_CONFIG: Record<PartKey, {
-  tool: string; machine: [string, string]; instruction: [string, string]; tolerance: number;
-  targetY: (x: number) => number;
+  tool: string; machine: [string, string]; instruction: [string, string]; scoreFactor: number;
 }> = {
-  chassis: { tool: "⚡", machine: ["雷射切割機", "laser cutter"], tolerance: 2.8,
-    instruction: ["沿著直角折線切車架板，轉角要俐落", "Follow the right-angle frame outline with crisp corners"],
-    targetY: (x) => x < 0.28 ? 34 : x < 0.52 ? 34 + (x - 0.28) / 0.24 * 34
-      : x < 0.76 ? 68 : 68 - (x - 0.76) / 0.24 * 34 },
-  intake: { tool: "🪚", machine: ["帶鋸機", "bandsaw"], tolerance: 2.2,
-    instruction: ["沿著弧線慢慢推，做出大吸球支架", "Push slowly along the curve for the intake arms"],
-    targetY: (x) => 50 + 17 * Math.sin(x * Math.PI * 1.35) },
-  shooter: { tool: "🌀", machine: ["CNC 銑床", "CNC mill"], tolerance: 3.1,
-    instruction: ["沿著圓形路徑銑出砲塔旋轉座，圓要順", "Mill the round turret base in one smooth circle path"],
-    targetY: (x) => 50 + 25 * Math.sin(x * Math.PI * 2) },
-  climber: { tool: "📐", machine: ["斜切鋸", "miter saw"], tolerance: 2.5,
-    instruction: ["沿著斜線切高吊桿，角度不能歪", "Cut the tall mast on the diagonal — keep the angle true"],
-    targetY: (x) => 28 + x * 46 },
+  chassis: { tool: "⚡", machine: ["雷射切割機", "laser cutter"], scoreFactor: 58,
+    instruction: ["拖著雷射切割頭，沿發光框線切出車架板，轉角要俐落",
+      "Drag the laser head along the glowing frame outline, crisp corners"] },
+  intake: { tool: "🪚", machine: ["帶鋸機", "bandsaw"], scoreFactor: 68,
+    instruction: ["鋸片固定不動——拖著板材慢慢推進，讓鋸片沿弧線切出支架",
+      "The blade stays put — push the plate through it along the curve"] },
+  shooter: { tool: "🌀", machine: ["CNC 銑床", "CNC mill"], scoreFactor: 48,
+    instruction: ["拖著旋轉的主軸，繞圓銑出砲塔旋轉座，圓要順",
+      "Drag the spinning spindle around the circle to mill the turret base"] },
+  climber: { tool: "📐", machine: ["斜切鋸", "miter saw"], scoreFactor: 90,
+    instruction: ["左右拖鋸片對準發光刻度，再往下拖壓下鋸片切斷吊桿，共切兩刀",
+      "Slide the saw to the glowing mark, then drag down to chop — two cuts"] },
 };
-function CutGame({ lang, partKey, partName, value, onDone }: {
-  lang: Lang; partKey: PartKey; partName: string; value: number | null; onDone: (score: number) => void;
-}) {
-  const config = CUT_CONFIG[partKey];
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [x, setX] = useState(0.08);
-  const [y, setY] = useState(() => config.targetY(0.08));
-  const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
-  const [cutting, setCutting] = useState(false);
-  const [score, setScore] = useState<number | null>(null);
-  const devRef = useRef({ sum: 0, n: 0, maxX: 0.08, finished: false });
-  const targetY = config.targetY;
-  const reset = () => {
-    devRef.current = { sum: 0, n: 0, maxX: 0.08, finished: false };
-    setX(0.08); setY(config.targetY(0.08)); setPoints([]); setScore(null); setCutting(false);
-  };
-  const advance = (nx: number, ny: number) => {
-    const d = devRef.current;
-    if (d.finished) return;
-    const cy = Math.min(92, Math.max(8, ny));
-    setY(cy);
-    if (nx > d.maxX) {
-      d.sum += Math.abs(cy - targetY(nx)); d.n++;
-      if (nx - d.maxX > 0.012) setPoints((p) => [...p, { x: nx, y: cy }]);
-      d.maxX = nx; setX(nx);
-      if (nx >= 0.97) {
-        d.finished = true; setCutting(false);
-        const avg = d.n ? d.sum / d.n : 30;
-        const s = Math.max(35, Math.min(100, Math.round(100 - avg * config.tolerance)));
-        setScore(s); onDone(s);
-      }
-    }
-  };
-  const fromPointer = (e: React.PointerEvent) => {
-    const r = boxRef.current?.getBoundingClientRect(); if (!r) return;
-    advance((e.clientX - r.left) / r.width, ((e.clientY - r.top) / r.height) * 100);
-  };
-  const targetPath = Array.from({ length: 41 }, (_, i) => {
-    const px = i / 40; return `${px * 100},${targetY(px)}`;
-  }).join(" ");
-  return (
-    <div>
-      <p className="text-sm font-bold text-muted-foreground">
-        🥽 {L(lang, `戴上護目鏡！使用${config.machine[0]}加工${partName}：${config.instruction[0]}。按住工具沿虛線往右推，越貼線品質越高。`,
-          `Goggles on! Use the ${config.machine[1]} for the ${partName}: ${config.instruction[1]}. Hold the tool and push right along the dashed line.`)}</p>
-      <div ref={boxRef} className="relative mt-2 h-52 touch-none select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-br from-slate-200 via-slate-100 to-slate-300 dark:from-slate-700 dark:via-slate-600 dark:to-slate-800"
-        role="application" aria-label={L(lang, `${config.machine[0]}：拖著工具沿虛線加工`, `${config.machine[1]}: drag the tool along the dashed line`)}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setCutting(true); fromPointer(e); }}
-        onPointerMove={(e) => { if (e.buttons) fromPointer(e); }}
-        onPointerUp={() => setCutting(false)} onPointerCancel={() => setCutting(false)}>
-        <span className="absolute left-3 top-2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white">
-          {config.tool} {partName} · {L(lang, config.machine[0], config.machine[1])}</span>
-        <span className="absolute right-3 top-2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-amber-300">
-          {Math.round(Math.min(1, x) * 100)}%</span>
-        <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-          <polyline points={targetPath} fill="none" stroke="#2563eb" strokeWidth="0.7" strokeDasharray="2.4 1.8" />
-          {points.length > 1 && (
-            <polyline points={points.map((p) => `${p.x * 100},${p.y}`).join(" ")}
-              fill="none" stroke="#f59e0b" strokeWidth="1.1" />)}
-        </svg>
-        {cutting && <span className="absolute text-lg" aria-hidden
-          style={{ left: `calc(${x * 100}% + 14px)`, top: `calc(${y}% - 26px)` }}>✨💥</span>}
-        <button type="button" aria-label={L(lang, "加工工具：拖動切割，或用方向鍵", "Machining tool: drag to cut, or use arrow keys")}
-          className="absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-4 border-amber-500 bg-white text-3xl shadow-xl active:cursor-grabbing"
-          style={{ left: `${x * 100}%`, top: `${y}%` }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight") { e.preventDefault(); advance(x + 0.03, y); }
-            if (e.key === "ArrowUp") { e.preventDefault(); advance(x, y - 4); }
-            if (e.key === "ArrowDown") { e.preventDefault(); advance(x, y + 4); }
-          }}>{config.tool}</button>
-        <span className="absolute bottom-2 left-3 text-xs font-black text-slate-600 dark:text-slate-200">
-          {L(lang, "◀ 從左邊開始，推到右邊 ▶", "◀ Start left, push to the right ▶")}</span>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {(score !== null || value !== null) && (
-          <span className="font-black" role="status">
-            {L(lang, `切割品質 ${score ?? value} 分`, `Cut quality ${score ?? value}`)}
-            {(score ?? value ?? 0) >= 85 ? " 🎯" : (score ?? value ?? 0) >= 60 ? " 👍" : L(lang, "（可以重切更好）", " (recut for better)")}</span>)}
-        <button type="button" onClick={reset}
-          className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
-          🔁 {L(lang, "重新切一塊", "Cut a fresh plate")}</button>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- 進階加工 2：依部件特性用不同方式組裝 ---------- */
-const ASSEMBLE_LAYOUTS: Record<PartKey, {
-  slots: { x: number; y: number }[]; start: { x: number; y: number }[];
+const SCREW_CONFIG: Record<PartKey, {
+  target: [number, number]; duration: number; tool: string;
+  action: [string, string]; gauge: [string, string]; warning: [string, string];
+  points: [number, number, number][];
+}> = {
+  chassis: { target: [62, 80], duration: 1400, tool: "🔧",
+    action: ["鎖輪組螺絲", "bolt wheel modules"], gauge: ["輪組鎖緊力道", "wheel bolt torque"],
+    warning: ["太鬆輪子會晃、太緊軸承會卡", "Too loose wobbles; too tight binds the bearings"],
+    points: [[-1.1, 0.62, -0.75], [1.1, 0.62, -0.75], [-1.1, 0.62, 0.75], [1.1, 0.62, 0.75]] },
+  intake: { target: [55, 72], duration: 1900, tool: "🎚️",
+    action: ["調皮帶張力", "tune belt tension"], gauge: ["皮帶張力", "belt tension"],
+    warning: ["太鬆皮帶打滑、太緊滾輪轉不動", "Too loose slips; too tight stalls the roller"],
+    points: [[-1.1, 0.75, 0], [0, 0.8, 0], [1.1, 0.75, 0]] },
+  shooter: { target: [76, 90], duration: 1200, tool: "⚖️",
+    action: ["鎖馬達校飛輪平衡", "bolt motor & balance flywheel"], gauge: ["飛輪平衡力道", "flywheel balance"],
+    warning: ["力道不均飛輪會震、射球會歪", "Uneven force vibrates and skews shots"],
+    points: [[-0.55, 0.55, -0.55], [0.55, 0.55, -0.55], [-0.55, 0.55, 0.55], [0.55, 0.55, 0.55]] },
+  climber: { target: [80, 94], duration: 2100, tool: "🧗",
+    action: ["拉緊繩索鎖棘輪", "tension rope & lock ratchet"], gauge: ["繩索張力", "rope tension"],
+    warning: ["太鬆吊不起來、太緊繩索會受傷", "Too loose cannot lift; too tight damages rope"],
+    points: [[-0.8, 1.55, 0], [0, 0.75, 0.35], [0.8, 1.55, 0]] },
+};
+const ASSEMBLE_3D: Record<PartKey, {
   icon: string; instruction: [string, string];
+  targets: [number, number, number][];
 }> = {
   chassis: { icon: "🛞",
-    slots: [{ x: 22, y: 24 }, { x: 78, y: 24 }, { x: 22, y: 58 }, { x: 78, y: 58 }],
-    start: [{ x: 14, y: 88 }, { x: 38, y: 88 }, { x: 62, y: 88 }, { x: 86, y: 88 }],
-    instruction: ["把四個全向輪裝到車架四角，之後才能水平移動加旋轉", "Mount the four omni wheels at the frame corners for strafing plus rotation"] },
+    instruction: ["把四個全向輪拖到車架四角的幽靈位置，之後才能水平移動加旋轉",
+      "Drag the four omni wheels to the ghost spots at the frame corners"],
+    targets: [[-1.1, 0.34, -0.75], [1.1, 0.34, -0.75], [-1.1, 0.34, 0.75], [1.1, 0.34, 0.75]] },
   intake: { icon: "🌀",
-    slots: [{ x: 18, y: 42 }, { x: 50, y: 42 }, { x: 82, y: 42 }],
-    start: [{ x: 20, y: 86 }, { x: 50, y: 86 }, { x: 80, y: 86 }],
-    instruction: ["先放左右支架，再把大滾輪橫串進中間", "Place both arms, then thread the big roller across the middle"] },
+    instruction: ["先放左右支架，再把大滾輪橫串進中間",
+      "Place both arms, then thread the big roller across the middle"],
+    targets: [[-1.1, 0.45, 0], [0, 0.45, 0], [1.1, 0.45, 0]] },
   shooter: { icon: "🎯",
-    slots: [{ x: 50, y: 58 }, { x: 50, y: 28 }, { x: 78, y: 30 }],
-    start: [{ x: 20, y: 86 }, { x: 50, y: 86 }, { x: 80, y: 86 }],
-    instruction: ["旋轉底座在下、飛輪在上、瞄準鏡頭朝前", "Rotating base below, flywheel above, camera facing forward"] },
+    instruction: ["旋轉底座在下、飛輪在上、瞄準鏡頭朝前右邊",
+      "Rotating base below, flywheel above, camera front-right"],
+    targets: [[0, 0.28, 0], [0, 1.0, 0], [0.9, 0.9, 0.55]] },
   climber: { icon: "🪢",
-    slots: [{ x: 30, y: 38 }, { x: 50, y: 62 }, { x: 70, y: 38 }],
-    start: [{ x: 20, y: 88 }, { x: 50, y: 88 }, { x: 80, y: 88 }],
-    instruction: ["兩支高吊桿直立，絞盤放中間下方穿繩", "Stand both tall masts upright with the winch centered below"] },
+    instruction: ["兩支高吊桿直立，絞盤放中間前方穿繩",
+      "Stand both tall masts upright with the winch centered in front"],
+    targets: [[-0.8, 0.85, 0], [0, 0.4, 0.4], [0.8, 0.85, 0]] },
 };
-const PIECE_COLORS = ["bg-sky-500", "bg-amber-500", "bg-emerald-500", "bg-violet-500"];
-function AssembleGame({ lang, part, value, onDone }: {
-  lang: Lang; part: (typeof WORKSHOP_PARTS)[number]; value: number | null;
-  onDone: (score: number) => void;
+function cyl(r: number, h: number, color: number, x = 0, y = 0, z = 0, seg = 18) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.3 }));
+  m.position.set(x, y, z); m.castShadow = true; return m;
+}
+function labelSprite(text: string, bg = "rgba(2,6,23,0.78)") {
+  const c = document.createElement("canvas"); c.width = 320; c.height = 84;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(6, 8, 308, 68, 20); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 36px sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, 160, 44);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+  sp.scale.set(1.25, 0.33, 1); return sp;
+}
+/** 進階部件的 3D 零件模型（組裝拖曳與校準共用） */
+function makeWorkshopPiece(partKey: PartKey, index: number) {
+  const g = new THREE.Group();
+  const colors = [0x38bdf8, 0xf59e0b, 0x34d399, 0xa78bfa];
+  const c = colors[index % colors.length];
+  if (partKey === "chassis") { // 全向輪
+    const tire = cyl(0.34, 0.2, 0x0f172a); tire.rotation.z = Math.PI / 2; g.add(tire);
+    const hub = cyl(0.13, 0.24, c); hub.rotation.z = Math.PI / 2; g.add(hub);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 }));
+      dot.position.set(0.11, Math.sin(a) * 0.29, Math.cos(a) * 0.29); g.add(dot);
+    }
+    g.add(box(0.3, 0.16, 0.3, c, 0, 0.38, 0)); // 馬達座
+  } else if (partKey === "intake" && index === 1) { // 大滾輪
+    const roller = cyl(0.3, 1.9, 0xf59e0b); roller.rotation.z = Math.PI / 2; g.add(roller);
+    for (const x of [-0.7, -0.25, 0.25, 0.7]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.035, 8, 24),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.7 }));
+      ring.rotation.y = Math.PI / 2; ring.position.x = x; g.add(ring);
+    }
+  } else if (partKey === "intake") { // 支架（弧形兩段）
+    const lower = box(0.16, 0.85, 0.3, c, 0, -0.1, 0.12); lower.rotation.x = 0.35; g.add(lower);
+    const upper = box(0.16, 0.7, 0.3, c, 0, 0.32, -0.12); upper.rotation.x = -0.3; g.add(upper);
+    const axle = cyl(0.09, 0.3, 0x334155, 0, 0.05, 0); axle.rotation.z = Math.PI / 2; g.add(axle);
+  } else if (partKey === "shooter" && index === 0) { // 旋轉底座
+    g.add(cyl(0.72, 0.3, 0x475569, 0, -0.05, 0, 24));
+    g.add(cyl(0.55, 0.24, c, 0, 0.2, 0, 24));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.add(box(0.1, 0.12, 0.1, 0xfacc15, Math.cos(a) * 0.68, -0.05, Math.sin(a) * 0.68));
+    }
+  } else if (partKey === "shooter" && index === 1) { // 飛輪＋砲管
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.14, 12, 28),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.4 }));
+    wheel.castShadow = true; g.add(wheel);
+    const hub = cyl(0.14, 0.3, c); hub.rotation.x = Math.PI / 2; g.add(hub);
+    for (let i = 0; i < 3; i++) {
+      const spoke = box(0.09, 0.78, 0.08, c); spoke.rotation.z = (i / 3) * Math.PI; g.add(spoke);
+    }
+    const barrel = box(0.26, 0.26, 0.7, 0x334155, 0, 0.18, 0.55); barrel.rotation.x = -0.35; g.add(barrel);
+  } else if (partKey === "shooter") { // 瞄準鏡頭
+    g.add(box(0.42, 0.34, 0.42, 0x0f172a));
+    const lens = cyl(0.13, 0.18, 0x38bdf8, 0, 0.02, 0.28); lens.rotation.x = Math.PI / 2; g.add(lens);
+    const eye = cyl(0.07, 0.2, 0x020617, 0, 0.02, 0.3); eye.rotation.x = Math.PI / 2; g.add(eye);
+    g.add(box(0.1, 0.4, 0.1, c, 0, -0.36, 0));
+  } else if (partKey === "climber" && index === 1) { // 絞盤
+    const drum = cyl(0.3, 0.8, 0x92400e); drum.rotation.z = Math.PI / 2; g.add(drum);
+    for (const x of [-0.45, 0.45]) {
+      const flange = cyl(0.42, 0.08, c, x, 0, 0); flange.rotation.z = Math.PI / 2; g.add(flange);
+    }
+    for (let i = 0; i < 4; i++) {
+      const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.03, 8, 24),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 }));
+      wrap.rotation.y = Math.PI / 2; wrap.position.x = -0.24 + i * 0.16; g.add(wrap);
+    }
+  } else { // 高吊桿
+    g.add(box(0.18, 1.7, 0.18, 0x94a3b8));
+    g.add(box(0.26, 0.14, 0.26, c, 0, 0.88, 0));
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 8, 18, Math.PI * 1.4),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.5 }));
+    hook.position.set(0, 1.05, 0); hook.rotation.z = 2.4; hook.castShadow = true; g.add(hook);
+    for (const y of [-0.55, 0, 0.55]) g.add(box(0.24, 0.08, 0.24, c, 0, y, 0));
+  }
+  g.traverse((o) => { o.userData.pieceIndex = index; });
+  return g;
+}
+function Workshop3D({ lang, part, stage, value, onDone }: {
+  lang: Lang; part: (typeof WORKSHOP_PARTS)[number]; stage: WorkshopStage;
+  value: number | null; onDone: (score: number) => void;
 }) {
-  const layout = ASSEMBLE_LAYOUTS[part.key];
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState(layout.start);
-  const [placed, setPlaced] = useState(() => part.pieces.map(() => false));
-  const [mistakes, setMistakes] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const [resetKey, setResetKey] = useState(0);
+  const [progress, setProgress] = useState(0); // 0–100
   const [score, setScore] = useState<number | null>(null);
-  const dragRef = useRef<number | null>(null);
-  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
-  const doneRef = useRef(false);
+  const [note, setNote] = useState("");
+  const [gauge, setGauge] = useState(0);
+  const [placed, setPlaced] = useState<boolean[]>(() => part.pieces.map(() => false));
+  const onDoneRef = useRef(onDone); onDoneRef.current = onDone;
+  const actionRef = useRef<{ rotate: (d: number) => void; placePiece: (i: number) => void;
+    holdStart: () => void; holdEnd: () => void }>(
+    { rotate: () => {}, placePiece: () => {}, holdStart: () => {}, holdEnd: () => {} });
+  const partKey = part.key;
+  const cutCfg = CUT_CONFIG[partKey];
+  const screwCfg = SCREW_CONFIG[partKey];
+  const asmCfg = ASSEMBLE_3D[partKey];
   const reset = () => {
-    setPos(layout.start); setPlaced(part.pieces.map(() => false));
-    setMistakes(0); setSelected(null); setScore(null); doneRef.current = false;
+    setScore(null); setProgress(0); setNote(""); setGauge(0);
+    setPlaced(part.pieces.map(() => false)); setResetKey((k) => k + 1);
   };
-  const place = (i: number, nextPlaced: boolean[], nextMistakes: number) => {
-    setPos((p) => p.map((v, j) => (j === i ? layout.slots[i] : v)));
-    setPlaced(nextPlaced); setSelected(null);
-    if (nextPlaced.every(Boolean) && !doneRef.current) {
-      doneRef.current = true;
-      const s = Math.max(40, 100 - nextMistakes * 12);
-      setScore(s); onDone(s);
+
+  useEffect(() => {
+    const el = mountRef.current; if (!el) return;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // 中階手機可玩：像素比上限 1.5
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.touchAction = "none"; // 手機觸控拖曳不捲頁
+    renderer.domElement.style.cursor = "grab";
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x475569, 1.25));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    sun.position.set(4, 7, 4); sun.castShadow = true;
+    sun.shadow.mapSize.set(512, 512);
+    sun.shadow.camera.left = -4; sun.shadow.camera.right = 4;
+    sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -4;
+    scene.add(sun);
+    // 工作台＋洞洞板背景
+    const bench = box(6.2, 0.18, 4.2, 0xb45309, 0, -0.09, 0); bench.receiveShadow = true; scene.add(bench);
+    scene.add(box(6.2, 0.1, 4.2, 0x92400e, 0, -0.24, 0));
+    for (const [x, z] of [[-2.8, -1.8], [2.8, -1.8], [-2.8, 1.8], [2.8, 1.8]] as const)
+      scene.add(box(0.18, 1.1, 0.18, 0x57534e, x, -0.8, z));
+    const peg = box(6.2, 3.0, 0.1, 0x334155, 0, 1.5, -2.15); scene.add(peg);
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 11; c++)
+      scene.add(box(0.07, 0.07, 0.04, 0x1e293b, -2.7 + c * 0.54, 0.45 + r * 0.55, -2.08));
+    const title = labelSprite(`${part.emoji} ${L(lang, part.name[0], part.name[1])}`);
+    title.position.set(-2.1, 2.75, -1.9); scene.add(title);
+
+    // 火花/碎屑粒子池（共用幾何材質，中階手機不卡）
+    interface Spark { m: THREE.Mesh; vel: THREE.Vector3; life: number }
+    const sparks: Spark[] = [];
+    const sparkGeo = new THREE.SphereGeometry(0.035, 6, 5);
+    const sparkMats = [0xfacc15, 0xfb923c, 0xe2e8f0].map((c) => new THREE.MeshBasicMaterial({ color: c }));
+    const spawnSparks = (pos: THREE.Vector3, n = 5) => {
+      for (let i = 0; i < n && sparks.length < 90; i++) {
+        const m = new THREE.Mesh(sparkGeo, sparkMats[i % sparkMats.length]);
+        m.position.copy(pos); scene.add(m);
+        sparks.push({ m, life: 0.55, vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 2.4, 1.2 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4) });
+      }
+    };
+
+    let finished = false;
+    const finish = (s: number) => {
+      if (finished) return; finished = true;
+      const clamped = Math.max(25, Math.min(100, Math.round(s)));
+      setScore(clamped); setProgress(100); onDoneRef.current(clamped);
+    };
+    const report = (pct: number) => setProgress((prev) =>
+      Math.abs(prev - Math.round(pct)) >= 1 ? Math.round(pct) : prev);
+
+    /* ---- 各階段場景與互動 ---- */
+    let tickExtra: (dt: number, now: number) => void = () => {};
+    let pointerDown: (e: PointerEvent, pt: THREE.Vector3 | null) => void = () => {};
+    let pointerMove: (e: PointerEvent, pt: THREE.Vector3 | null) => void = () => {};
+    let pointerUp: () => void = () => {};
+    const raycaster = new THREE.Raycaster();
+    const planeY = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 60);
+    let camAngle = 0.62, camDist = 7.4, camH = 4.4;
+    actionRef.current.rotate = (d) => { camAngle += d; };
+    const pointerPoint = (e: PointerEvent): THREE.Vector3 | null => {
+      const r = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
+        -((e.clientY - r.top) / r.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const out = new THREE.Vector3();
+      return raycaster.ray.intersectPlane(planeY, out) ? out : null;
+    };
+    const pick = (e: PointerEvent, objs: THREE.Object3D[]) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
+        -((e.clientY - r.top) / r.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(objs, true);
+      return hits.length ? hits[0].object : null;
+    };
+    const pathLine = (pts: THREE.Vector3[], color: number, dashed = true) => {
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const line = new THREE.Line(geo, dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: 0.14, gapSize: 0.1, linewidth: 2 })
+        : new THREE.LineBasicMaterial({ color }));
+      line.computeLineDistances(); return line;
+    };
+
+    if (stage === "cut" && partKey !== "climber") {
+      // 路徑型機具：雷射（框線）/ 帶鋸（推板走弧線）/ CNC（繞圓）
+      const checkpoints: THREE.Vector3[] = [];
+      if (partKey === "chassis") {
+        const corners: [number, number][] = [[-1.25, -0.75], [1.25, -0.75], [1.25, 0.75], [-1.25, 0.75]];
+        for (let eIdx = 0; eIdx < 4; eIdx++) {
+          const [x1, z1] = corners[eIdx], [x2, z2] = corners[(eIdx + 1) % 4];
+          const n = eIdx % 2 === 0 ? 8 : 5;
+          for (let i = 0; i < n; i++)
+            checkpoints.push(new THREE.Vector3(x1 + (x2 - x1) * (i / n), 0.1, z1 + (z2 - z1) * (i / n)));
+        }
+      } else if (partKey === "intake") {
+        for (let i = 0; i <= 24; i++) {
+          const t = i / 24;
+          checkpoints.push(new THREE.Vector3(-1.2 + t * 2.4, 0.1, 0.5 * Math.sin(t * Math.PI * 1.35)));
+        }
+      } else {
+        for (let i = 0; i < 28; i++) {
+          const a = (i / 28) * Math.PI * 2;
+          checkpoints.push(new THREE.Vector3(Math.cos(a) * 0.85, 0.26, Math.sin(a) * 0.85));
+        }
+      }
+      let idx = 0, devSum = 0, devN = 0, active = false;
+      const toolPos = checkpoints[0].clone();
+      const toolTarget = checkpoints[0].clone();
+      let plateGroup: THREE.Group | null = null;
+      let headGroup: THREE.Group | null = null;
+      let spinner: THREE.Object3D | null = null;
+      if (partKey === "chassis") { // 雷射切割機：龍門架＋切割頭＋紅色光束
+        scene.add(box(3.4, 0.12, 2.4, 0x475569, 0, 0.02, 0)); // 切割床
+        const plate = box(3.0, 0.07, 2.0, 0x93c5fd, 0, 0.08, 0); plate.receiveShadow = true; scene.add(plate);
+        for (const z of [-1.15, 1.15]) scene.add(box(3.4, 0.14, 0.14, 0x1e293b, 0, 0.55, z));
+        headGroup = new THREE.Group();
+        headGroup.add(box(0.22, 0.16, 2.5, 0xf59e0b, 0, 0.62, 0)); // 龍門橫樑（隨頭 X 移動）
+        const carriage = box(0.42, 0.34, 0.42, 0xdc2626, 0, 0.62, 0); carriage.name = "carriage";
+        headGroup.add(carriage);
+        const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.3, 14),
+          new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.5 }));
+        nozzle.rotation.x = Math.PI; nozzle.position.y = 0.32; nozzle.name = "nozzle"; headGroup.add(nozzle);
+        const beam = cyl(0.022, 0.24, 0xef4444, 0, 0.12, 0, 8);
+        (beam.material as THREE.MeshStandardMaterial).emissive = new THREE.Color(0xef4444);
+        beam.name = "beam"; headGroup.add(beam);
+        scene.add(headGroup);
+        scene.add(pathLine([...checkpoints, checkpoints[0]], 0x2563eb));
+      } else if (partKey === "intake") { // 帶鋸機：機身＋固定鋸片，板材被推動
+        scene.add(box(0.7, 2.2, 0.8, 0x166534, 0, 1.1, -1.25)); // 機柱
+        scene.add(box(0.7, 0.5, 1.5, 0x15803d, 0, 2.15, -0.6)); // 上臂
+        scene.add(box(2.6, 0.1, 2.2, 0x78716c, 0, 0.0, 0.25)); // 鋸台
+        const blade = box(0.035, 1.5, 0.16, 0xe2e8f0, 0, 0.85, 0);
+        (blade.material as THREE.MeshStandardMaterial).metalness = 0.85;
+        scene.add(blade); spinner = blade;
+        scene.add(box(0.3, 0.5, 0.34, 0xfacc15, 0, 1.45, 0)); // 護罩
+        const bladeLabel = labelSprite(L(lang, "🪚 鋸片在這裡", "🪚 Blade here"), "rgba(22,101,52,0.85)");
+        bladeLabel.position.set(0, 2.0, 0.35); scene.add(bladeLabel);
+        plateGroup = new THREE.Group();
+        const plate = box(2.9, 0.08, 1.8, 0xd6c9a8, 0, 0.06, 0); plate.receiveShadow = true;
+        plateGroup.add(plate);
+        plateGroup.add(pathLine(checkpoints, 0x166534));
+        plateGroup.position.set(-checkpoints[0].x, 0.06, -checkpoints[0].z);
+        scene.add(plateGroup);
+      } else { // CNC 銑床：圓形毛坯＋旋轉主軸
+        scene.add(box(3.2, 0.16, 2.6, 0x475569, 0, 0.02, 0));
+        for (let i = -2; i <= 2; i++) scene.add(box(3.2, 0.04, 0.08, 0x1e293b, 0, 0.11, i * 0.5));
+        const blank = cyl(1.1, 0.24, 0xc0c8d4, 0, 0.14, 0, 36); blank.receiveShadow = true; scene.add(blank);
+        scene.add(box(0.8, 2.4, 0.7, 0x1d4ed8, 0, 1.2, -1.55)); // 立柱
+        scene.add(box(0.7, 0.55, 1.7, 0x2563eb, 0, 2.3, -0.8)); // 主軸箱臂
+        headGroup = new THREE.Group();
+        const motor = cyl(0.3, 0.75, 0x334155, 0, 0.95, 0, 20); headGroup.add(motor);
+        const bit = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.5, 12),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.7 }));
+        bit.rotation.x = Math.PI; bit.position.y = 0.42; bit.name = "bit"; headGroup.add(bit);
+        spinner = bit;
+        scene.add(headGroup);
+        scene.add(pathLine([...checkpoints, checkpoints[0]], 0x7c3aed));
+      }
+      // 路徑發光點＋下一個目標標記（線太細時也看得清楚往哪走）
+      const dotColor = partKey === "chassis" ? 0x2563eb : partKey === "intake" ? 0x16a34a : 0x7c3aed;
+      const dotGeo = new THREE.SphereGeometry(0.045, 8, 6);
+      const dotMat = new THREE.MeshStandardMaterial({ color: dotColor, emissive: dotColor, emissiveIntensity: 0.85 });
+      checkpoints.forEach((cp, i) => {
+        if (i % 2) return;
+        const dot = new THREE.Mesh(dotGeo, dotMat);
+        dot.position.set(cp.x, cp.y + 0.05, cp.z);
+        if (plateGroup) plateGroup.add(dot); else scene.add(dot);
+      });
+      const nextMarker = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 1.1 }));
+      scene.add(nextMarker);
+      // 切痕（橘色線跟著工具走）
+      const trailMax = 700;
+      const trailPos = new Float32Array(trailMax * 3);
+      const trailGeo = new THREE.BufferGeometry();
+      trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPos, 3));
+      trailGeo.setDrawRange(0, 0);
+      const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xf97316 }));
+      scene.add(trail);
+      let trailN = 0, lastTrail = new THREE.Vector3(99, 99, 99);
+      const dragOffset = new THREE.Vector3();
+      pointerDown = (_e, pt) => {
+        if (!pt || finished) return; active = true;
+        if (plateGroup) dragOffset.copy(pt).sub(plateGroup.position);
+        else toolTarget.set(THREE.MathUtils.clamp(pt.x, -1.7, 1.7), toolPos.y,
+          THREE.MathUtils.clamp(pt.z, -1.2, 1.2));
+      };
+      pointerMove = (_e, pt) => {
+        if (!active || !pt || finished) return;
+        if (plateGroup) {
+          plateGroup.position.x = THREE.MathUtils.clamp(pt.x - dragOffset.x, -2.4, 2.4);
+          plateGroup.position.z = THREE.MathUtils.clamp(pt.z - dragOffset.z, -1.6, 1.6);
+        } else {
+          toolTarget.set(THREE.MathUtils.clamp(pt.x, -1.7, 1.7), toolPos.y,
+            THREE.MathUtils.clamp(pt.z, -1.2, 1.2));
+        }
+      };
+      pointerUp = () => { active = false; };
+      tickExtra = (dt) => {
+        if (spinner && partKey === "shooter") spinner.rotation.y += dt * (active ? 22 : 6);
+        if (spinner && partKey === "intake") spinner.position.y = 0.85 + Math.sin(performance.now() * 0.09) * 0.012;
+        // 工具實際位置（帶鋸：鋸片在板材座標的位置）
+        const toolWorld = plateGroup
+          ? new THREE.Vector3(-plateGroup.position.x, 0.1, -plateGroup.position.z)
+          : toolPos;
+        if (!plateGroup) toolPos.lerp(toolTarget, Math.min(1, dt * 10));
+        if (headGroup) {
+          headGroup.position.set(toolPos.x, 0, 0);
+          const carriage = headGroup.getObjectByName("carriage");
+          const nozzle = headGroup.getObjectByName("nozzle");
+          const beam = headGroup.getObjectByName("beam");
+          const bit = headGroup.getObjectByName("bit");
+          if (carriage) carriage.position.z = toolPos.z;
+          if (nozzle) nozzle.position.z = toolPos.z;
+          if (beam) { beam.position.z = toolPos.z; beam.visible = active && !finished; }
+          if (bit) bit.position.z = 0;
+          if (partKey === "shooter") headGroup.position.z = toolPos.z;
+        }
+        if (idx < checkpoints.length) {
+          const cp = checkpoints[idx];
+          nextMarker.position.set(cp.x + (plateGroup?.position.x ?? 0), cp.y + 0.14,
+            cp.z + (plateGroup?.position.z ?? 0));
+          nextMarker.scale.setScalar(1 + Math.sin(performance.now() * 0.01) * 0.3);
+          nextMarker.visible = !finished;
+        } else nextMarker.visible = false;
+        if (active && !finished && idx < checkpoints.length) {
+          const cp = checkpoints[idx];
+          const prev = idx === 0 ? cp : checkpoints[idx - 1];
+          // 到目前線段的距離當偏差
+          const seg = cp.clone().sub(prev); const len2 = seg.lengthSq() || 1;
+          const t = THREE.MathUtils.clamp(toolWorld.clone().sub(prev).dot(seg) / len2, 0, 1);
+          const closest = prev.clone().add(seg.multiplyScalar(t));
+          devSum += Math.hypot(toolWorld.x - closest.x, toolWorld.z - closest.z); devN++;
+          while (idx < checkpoints.length &&
+            Math.hypot(toolWorld.x - checkpoints[idx].x, toolWorld.z - checkpoints[idx].z) < 0.42) idx++;
+          report((idx / checkpoints.length) * 100);
+          const sparkAt = plateGroup ? new THREE.Vector3(0, 0.18, 0)
+            : new THREE.Vector3(toolPos.x, 0.16, toolPos.z);
+          if (Math.random() < 0.75) spawnSparks(sparkAt, 4);
+          if (trailN < trailMax && sparkAt.distanceTo(lastTrail) > 0.07) {
+            const p = plateGroup
+              ? new THREE.Vector3(toolWorld.x, 0.16, toolWorld.z).add(plateGroup.position)
+              : sparkAt;
+            trailPos[trailN * 3] = p.x; trailPos[trailN * 3 + 1] = 0.16; trailPos[trailN * 3 + 2] = p.z;
+            trailN++; trailGeo.setDrawRange(0, trailN);
+            (trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+            lastTrail.copy(sparkAt);
+          }
+          if (idx >= checkpoints.length) {
+            const avg = devN ? devSum / devN : 0.4;
+            finish(100 - avg * cutCfg.scoreFactor);
+          }
+        }
+      };
+    } else if (stage === "cut") { // 高吊掛：斜切鋸（對準刻度＋壓下鋸片，兩刀）
+      scene.add(box(4.4, 0.16, 1.6, 0x475569, 0, 0.0, 0.15));
+      scene.add(box(4.4, 0.5, 0.12, 0x334155, 0, 0.3, -0.55)); // 靠山
+      const bar = box(3.6, 0.22, 0.22, 0x94a3b8, 0, 0.2, 0); scene.add(bar);
+      const marks = [-0.85, 0.85];
+      const markRings = marks.map((mx) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.9 }));
+        ring.rotation.y = Math.PI / 2; ring.position.set(mx, 0.2, 0); scene.add(ring); return ring;
+      });
+      const saw = new THREE.Group();
+      const disc = cyl(0.58, 0.05, 0xe2e8f0, 0, 0, 0, 36); disc.rotation.z = Math.PI / 2; saw.add(disc);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        saw.add(box(0.06, 0.09, 0.09, 0x94a3b8, 0, Math.sin(a) * 0.58, Math.cos(a) * 0.58));
+      }
+      const guard = box(0.16, 0.4, 1.0, 0xdc2626, 0, 0.42, 0); saw.add(guard);
+      saw.add(box(0.14, 0.14, 0.8, 0x1e293b, 0, 0.68, 0.45)); // 把手
+      scene.add(saw);
+      scene.add(box(0.5, 1.6, 0.5, 0x7c2d12, -2.0, 0.8, -0.4)); // 機身柱
+      let cutIdx = 0, sawX = -1.7, depth = 0, devSum = 0, dragging = false;
+      let startClient = { x: 0, y: 0 }, startSawX = sawX, startDepth = 0;
+      const cutPieces: THREE.Mesh[] = [];
+      pointerDown = (e) => {
+        if (finished) return; dragging = true;
+        startClient = { x: e.clientX, y: e.clientY }; startSawX = sawX; startDepth = depth;
+      };
+      pointerMove = (e) => {
+        if (!dragging || finished) return;
+        sawX = THREE.MathUtils.clamp(startSawX + (e.clientX - startClient.x) * 0.008, -1.8, 1.8);
+        depth = THREE.MathUtils.clamp(startDepth + (e.clientY - startClient.y) * 0.006, 0, 1);
+        if (depth >= 0.98 && cutIdx < marks.length) {
+          devSum += Math.abs(sawX - marks[cutIdx]);
+          markRings[cutIdx].visible = false;
+          const piece = box(0.75, 0.22, 0.22, 0xcbd5e1, marks[cutIdx] + (cutIdx === 0 ? -0.45 : 0.45), 0.2, 0.35);
+          scene.add(piece); cutPieces.push(piece);
+          spawnSparks(new THREE.Vector3(sawX, 0.25, 0), 16);
+          cutIdx++; depth = 0; startDepth = 0; startClient = { x: e.clientX, y: e.clientY }; startSawX = sawX;
+          report((cutIdx / marks.length) * 100);
+          setNote(cutIdx < marks.length
+            ? L(lang, `切好一刀！再對準第 ${cutIdx + 1} 個綠色刻度壓下鋸片`, `One cut done! Line up mark ${cutIdx + 1} and chop again`)
+            : "");
+          if (cutIdx >= marks.length) finish(100 - (devSum / marks.length) * cutCfg.scoreFactor);
+        }
+      };
+      pointerUp = () => { dragging = false; if (depth < 0.98) depth = Math.max(0, depth - 0.4); };
+      tickExtra = (dt) => {
+        saw.position.set(sawX, 1.02 - depth * 0.72, 0);
+        disc.rotation.x += dt * (dragging ? 26 : 8);
+        markRings.forEach((ring, i) => {
+          if (ring.visible) ring.scale.setScalar(i === cutIdx ? 1 + Math.sin(performance.now() * 0.008) * 0.18 : 0.8);
+        });
+        for (const piece of cutPieces) {
+          if (piece.position.y > 0.12) { piece.position.y -= dt * 0.7; piece.rotation.z += dt * 1.6; }
+        }
+        if (dragging && depth > 0.55 && Math.random() < 0.8)
+          spawnSparks(new THREE.Vector3(sawX, 0.28, 0), 5);
+      };
+    } else if (stage === "assemble") { // 3D 拖曳零件組裝
+      camDist = 6.9; camH = 4.3;
+      // 底座/骨架（已固定在工作台上）
+      if (partKey === "chassis") {
+        const frame = box(2.5, 0.16, 1.8, 0x334155, 0, 0.52, 0); frame.receiveShadow = true; scene.add(frame);
+        scene.add(box(2.7, 0.1, 0.14, 0x2563eb, 0, 0.42, 0.95));
+        scene.add(box(2.7, 0.1, 0.14, 0x2563eb, 0, 0.42, -0.95));
+      } else if (partKey === "intake") {
+        scene.add(box(2.9, 0.14, 1.1, 0x57534e, 0, 0.08, 0));
+        scene.add(box(2.9, 0.5, 0.12, 0x78716c, 0, 0.35, -0.55));
+      } else if (partKey === "shooter") {
+        const table = cyl(1.15, 0.16, 0x475569, 0, 0.08, 0, 28); table.receiveShadow = true; scene.add(table);
+        scene.add(box(0.16, 0.9, 0.16, 0x334155, 0.9, 0.45, 0.55));
+      } else {
+        scene.add(box(2.4, 0.16, 1.2, 0x334155, 0, 0.08, 0.1));
+      }
+      const tray = box(4.6, 0.1, 1.15, 0x92400e, 0, 0.03, 1.95); scene.add(tray);
+
+      const pieces: THREE.Group[] = [];
+      const ghosts: THREE.Group[] = [];
+      const starts: THREE.Vector3[] = [];
+      const placedFlags = part.pieces.map(() => false);
+      let mistakes = 0, selected: number | null = null, dragging: number | null = null;
+      let rotating = false, lastClientX = 0;
+      const dragOffset = new THREE.Vector3();
+      const returning = new Map<number, THREE.Vector3>();
+      part.pieces.forEach((pieceName, i) => {
+        const target = new THREE.Vector3(...asmCfg.targets[i]);
+        const ghostPiece = makeWorkshopPiece(partKey, i);
+        ghostPiece.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh) mesh.material = new THREE.MeshBasicMaterial({
+            color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.5 });
+          o.userData.ghostIndex = i;
+        });
+        ghostPiece.position.copy(target); scene.add(ghostPiece); ghosts.push(ghostPiece);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 8, 28),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.8 }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(target.x, Math.max(0.06, target.y - 0.42), target.z);
+        ring.name = `ring${i}`; scene.add(ring);
+        const piece = makeWorkshopPiece(partKey, i);
+        const start = new THREE.Vector3((i - (part.pieces.length - 1) / 2) * 1.35, 0.45, 1.95);
+        starts.push(start); piece.position.copy(start); scene.add(piece); pieces.push(piece);
+        const lbl = labelSprite(L(lang, pieceName[0], pieceName[1]));
+        lbl.scale.set(0.88, 0.24, 1); lbl.position.set(0, 0.72, 0); piece.add(lbl);
+      });
+      const tryDrop = (i: number) => {
+        const target = new THREE.Vector3(...asmCfg.targets[i]);
+        const p = pieces[i].position;
+        if (Math.hypot(p.x - target.x, p.z - target.z) < 0.62) {
+          pieces[i].position.copy(target); placedFlags[i] = true; selected = null;
+          ghosts[i].visible = false;
+          const ring = scene.getObjectByName(`ring${i}`) as THREE.Mesh | undefined;
+          if (ring) (ring.material as THREE.MeshStandardMaterial).color.set(0x22c55e);
+          setPlaced([...placedFlags]);
+          report((placedFlags.filter(Boolean).length / placedFlags.length) * 100);
+          spawnSparks(target.clone().add(new THREE.Vector3(0, 0.4, 0)), 10);
+          setNote(L(lang, `✅ ${part.pieces[i][0]}裝好了！`, `✅ ${part.pieces[i][1]} mounted!`));
+          if (placedFlags.every(Boolean)) finish(Math.max(40, 100 - mistakes * 12));
+        } else {
+          mistakes++; returning.set(i, starts[i].clone());
+          setNote(L(lang, `放錯位置彈回來了（${mistakes} 次），對準發光幽靈位置再放`,
+            `Wrong spot — it bounced back (${mistakes}). Aim for the glowing ghost`));
+        }
+      };
+      actionRef.current.placePiece = (i) => {
+        if (finished || placedFlags[i]) return;
+        pieces[i].position.set(asmCfg.targets[i][0], asmCfg.targets[i][1], asmCfg.targets[i][2]);
+        tryDrop(i);
+      };
+      pointerDown = (e, pt) => {
+        if (finished) return;
+        const hitPiece = pick(e, pieces.filter((_, i) => !placedFlags[i]));
+        if (hitPiece && typeof hitPiece.userData.pieceIndex === "number") {
+          dragging = hitPiece.userData.pieceIndex; selected = dragging;
+          returning.delete(dragging);
+          if (pt) dragOffset.copy(pt).sub(pieces[dragging].position);
+          pieces[dragging].position.y = Math.max(pieces[dragging].position.y, 0.9);
+          return;
+        }
+        const hitGhost = pick(e, ghosts.filter((_, i) => !placedFlags[i]));
+        if (hitGhost && selected !== null && !placedFlags[selected]) {
+          if (hitGhost.userData.ghostIndex === selected) {
+            pieces[selected].position.set(asmCfg.targets[selected][0],
+              asmCfg.targets[selected][1], asmCfg.targets[selected][2]);
+            tryDrop(selected); return;
+          }
+          mistakes++;
+          setNote(L(lang, "那是別的零件的位置喔，先點正確的幽靈位置",
+            "That ghost spot belongs to another piece"));
+          return;
+        }
+        rotating = true; lastClientX = e.clientX; // 拖背景旋轉視角
+      };
+      pointerMove = (e, pt) => {
+        if (dragging !== null && pt) {
+          pieces[dragging].position.x = THREE.MathUtils.clamp(pt.x - dragOffset.x, -2.8, 2.8);
+          pieces[dragging].position.z = THREE.MathUtils.clamp(pt.z - dragOffset.z, -1.7, 2.5);
+          pieces[dragging].position.y = 0.95;
+        } else if (rotating) {
+          camAngle += (e.clientX - lastClientX) * 0.01; lastClientX = e.clientX;
+        }
+      };
+      pointerUp = () => {
+        if (dragging !== null) { tryDrop(dragging); dragging = null; }
+        rotating = false;
+      };
+      tickExtra = (dt) => {
+        ghosts.forEach((g, i) => { if (g.visible) g.rotation.y += dt * 0.7; });
+        for (const [i, dest] of [...returning]) {
+          pieces[i].position.lerp(dest, Math.min(1, dt * 7));
+          if (pieces[i].position.distanceTo(dest) < 0.05) returning.delete(i);
+        }
+      };
+    } else { // screw：3D 鎖固/校準（組裝好的部件＋工具壓下旋轉）
+      if (partKey === "chassis") scene.add(box(2.5, 0.16, 1.8, 0x334155, 0, 0.52, 0));
+      if (partKey === "intake") scene.add(box(2.9, 0.14, 1.1, 0x57534e, 0, 0.08, 0));
+      if (partKey === "shooter") scene.add(cyl(1.15, 0.16, 0x475569, 0, 0.08, 0, 28));
+      if (partKey === "climber") scene.add(box(2.4, 0.16, 1.2, 0x334155, 0, 0.08, 0.1));
+      part.pieces.forEach((_, i) => {
+        const piece = makeWorkshopPiece(partKey, i);
+        piece.position.set(asmCfg.targets[i][0], asmCfg.targets[i][1], asmCfg.targets[i][2]);
+        scene.add(piece);
+      });
+      const points = screwCfg.points.map((p) => new THREE.Vector3(...p));
+      const heads = points.map((p) => {
+        const head = cyl(0.17, 0.12, 0xe2e8f0, p.x, p.y, p.z, 6);
+        scene.add(head);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 }));
+        ring.rotation.x = Math.PI / 2; ring.position.copy(p).y += 0.05; scene.add(ring);
+        return { head, ring };
+      });
+      const driver = new THREE.Group();
+      driver.add(cyl(0.16, 0.55, 0xdc2626, 0, 0.75, 0, 14)); // 把手
+      driver.add(cyl(0.05, 0.55, 0x94a3b8, 0, 0.28, 0, 10)); // 軸
+      const bit = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 10),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.3 }));
+      bit.rotation.x = Math.PI; bit.position.y = -0.05; driver.add(bit);
+      scene.add(driver);
+      let activeIdx = 0, holding = false, holdT0 = 0, gaugeVal = 0;
+      const scores: (number | null)[] = points.map(() => null);
+      const holdStart = () => {
+        if (finished || holding || activeIdx >= points.length) return;
+        holding = true; holdT0 = performance.now();
+      };
+      const holdEnd = () => {
+        if (!holding) return; holding = false;
+        const [lo, hi] = screwCfg.target;
+        const s = gaugeVal >= lo && gaugeVal <= hi ? 100
+          : gaugeVal < lo ? Math.round(40 + (gaugeVal / lo) * 45)
+          : Math.max(25, Math.round(100 - (gaugeVal - hi) * 5));
+        scores[activeIdx] = s;
+        (heads[activeIdx].head.material as THREE.MeshStandardMaterial).color.set(s >= 85 ? 0x22c55e : 0xf59e0b);
+        heads[activeIdx].ring.visible = false;
+        spawnSparks(points[activeIdx].clone().add(new THREE.Vector3(0, 0.15, 0)), 8);
+        activeIdx++; gaugeVal = 0; setGauge(0);
+        report((activeIdx / points.length) * 100);
+        if (activeIdx >= points.length)
+          finish(scores.reduce((a, b) => a + (b ?? 0), 0) / scores.length);
+      };
+      actionRef.current.holdStart = holdStart;
+      actionRef.current.holdEnd = holdEnd;
+      pointerDown = () => holdStart();
+      pointerUp = () => holdEnd();
+      tickExtra = (dt) => {
+        const target = points[Math.min(activeIdx, points.length - 1)];
+        driver.position.lerp(new THREE.Vector3(target.x, target.y + 0.32 - gaugeVal * 0.0016, target.z),
+          Math.min(1, dt * 8));
+        if (holding) {
+          gaugeVal = Math.min(100, ((performance.now() - holdT0) / screwCfg.duration) * 100);
+          setGauge(Math.round(gaugeVal));
+          driver.rotation.y += dt * 14;
+          if (gaugeVal >= 100) holdEnd();
+        }
+        heads.forEach(({ ring }, i) => {
+          if (ring.visible) ring.scale.setScalar(i === activeIdx
+            ? 1 + Math.sin(performance.now() * 0.008) * 0.2 : 0.75);
+        });
+      };
     }
-  };
-  const tryDrop = (i: number) => {
-    const p = pos[i], slot = layout.slots[i];
-    if (Math.hypot(p.x - slot.x, (p.y - slot.y) * 0.7) < 15) {
-      place(i, placed.map((v, j) => v || j === i), mistakes);
-    } else {
-      setMistakes((m) => m + 1);
-      setPos((pp) => pp.map((v, j) => (j === i ? layout.start[i] : v)));
-    }
-  };
-  const fromPointer = (e: React.PointerEvent) => {
-    const i = dragRef.current; if (i === null) return;
-    const r = boxRef.current?.getBoundingClientRect(); if (!r) return;
-    const nx = Math.min(92, Math.max(8, ((e.clientX - r.left) / r.width) * 100));
-    const ny = Math.min(92, Math.max(10, ((e.clientY - r.top) / r.height) * 100));
-    setPos((p) => p.map((v, j) => (j === i ? { x: nx, y: ny } : v)));
-  };
+
+    const onPointerDown = (e: PointerEvent) => {
+      renderer.domElement.setPointerCapture(e.pointerId);
+      pointerDown(e, pointerPoint(e));
+    };
+    const onPointerMove = (e: PointerEvent) => { if (e.buttons) pointerMove(e, pointerPoint(e)); };
+    const onPointerUp = () => pointerUp();
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("pointercancel", onPointerUp);
+    let onScreen = true;
+    const io = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; }) : null;
+    io?.observe(el);
+    let raf = 0; const clock = new THREE.Clock();
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (!onScreen || document.hidden) return; // 離屏/背景暫停，省電省記憶體
+      tickExtra(dt, performance.now());
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i]; sp.life -= dt;
+        sp.vel.y -= dt * 6; sp.m.position.addScaledVector(sp.vel, dt);
+        if (sp.life <= 0) { scene.remove(sp.m); sparks.splice(i, 1); }
+      }
+      const w = el.clientWidth || 360, h = el.clientHeight || 340;
+      if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio())) {
+        renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+      }
+      camera.position.set(Math.sin(camAngle) * camDist, camH, Math.cos(camAngle) * camDist);
+      camera.lookAt(0, 0.45, 0);
+      renderer.render(scene, camera);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(raf); io?.disconnect();
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointermove", onPointerMove);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("pointercancel", onPointerUp);
+      releaseRenderer(renderer, scene);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partKey, stage, resetKey, lang]);
+
+  const instruction = stage === "cut"
+    ? L(lang, `🥽 戴上護目鏡！3D 操作${cutCfg.machine[0]}：${cutCfg.instruction[0]}。越貼線品質越高。`,
+        `🥽 Goggles on! Operate the 3D ${cutCfg.machine[1]}: ${cutCfg.instruction[1]}.`)
+    : stage === "assemble"
+      ? L(lang, `${asmCfg.icon} 3D 拖曳組裝：${asmCfg.instruction[0]}。把零件拖到發光的幽靈位置，也可以先點零件、再點幽靈位置；拖空白處旋轉視角。放錯會彈回來喔！`,
+          `${asmCfg.icon} 3D drag assembly: ${asmCfg.instruction[1]}. Drag pieces to the glowing ghosts, or tap a piece then its ghost; drag empty space to orbit.`)
+      : L(lang, `${screwCfg.tool} 3D 校準：${screwCfg.action[0]}。按住畫面或按鈕，工具會壓下旋轉，看${screwCfg.gauge[0]}表在綠色區放開。${screwCfg.warning[0]}！`,
+          `${screwCfg.tool} 3D calibration: ${screwCfg.action[1]}. Hold the scene or button — the tool presses and spins; release in the green. ${screwCfg.warning[1]}!`);
+  const shownScore = score ?? value;
   return (
     <div>
-      <p className="text-sm font-bold text-muted-foreground">
-        {layout.icon} {L(lang, `${layout.instruction[0]}。把零件拖進對應的虛線框，也可以先點零件、再點虛線框。放錯位置會彈回來喔！`,
-          `${layout.instruction[1]}. Drag pieces into their dashed outlines, or tap a piece then its outline. Wrong spots bounce back!`)}</p>
-      <div ref={boxRef} className="relative mt-2 h-72 select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-b from-amber-100 to-amber-200 dark:from-slate-800 dark:to-slate-900"
-        role="application" aria-label={L(lang, "組裝零件工作台", "Assembly workbench")}
-        onPointerMove={(e) => { if (e.buttons) fromPointer(e); }}
-        onPointerUp={() => {
-          if (dragRef.current !== null) {
-            const i = dragRef.current, start = dragStartRef.current;
-            // 只是點選零件（幾乎沒拖動）不算放錯，留給點虛線框組裝
-            if (!start || Math.hypot(pos[i].x - start.x, pos[i].y - start.y) > 4) tryDrop(i);
-            dragRef.current = null; dragStartRef.current = null;
-          }
-        }}
-        onPointerCancel={() => { dragRef.current = null; }}>
-        <span className="absolute left-3 top-2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white">
-          {part.emoji} {L(lang, part.name[0], part.name[1])}</span>
-        {layout.slots.map((slot, i) => (
-          <button key={i} type="button" disabled={placed[i]}
-            aria-label={L(lang, `${part.pieces[i][0]}的組裝位置`, `Slot for ${part.pieces[i][1]}`)}
-            className={`absolute flex h-16 w-28 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl border-[3px] border-dashed px-2 text-center text-sm font-black ${placed[i]
-              ? "border-emerald-600 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
-              : "border-slate-500 bg-white/40 text-slate-600 dark:text-slate-300"}`}
-            style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-            onClick={() => {
-              if (selected === null || placed[i]) return;
-              if (selected === i) place(i, placed.map((v, j) => v || j === i), mistakes);
-              else setMistakes((m) => m + 1);
-            }}>
-            {placed[i] ? `✅ ${L(lang, part.pieces[i][0], part.pieces[i][1])}` : L(lang, part.pieces[i][0], part.pieces[i][1])}
-          </button>
-        ))}
-        {part.pieces.map((piece, i) => !placed[i] && (
-          <button key={i} type="button"
-            aria-label={L(lang, `零件：${piece[0]}，拖到虛線框`, `Piece: ${piece[1]}, drag to its outline`)}
-            aria-pressed={selected === i}
-            className={`absolute flex h-14 w-24 -translate-x-1/2 -translate-y-1/2 touch-none cursor-grab items-center justify-center rounded-2xl px-2 text-center text-sm font-black text-white shadow-lg active:cursor-grabbing ${PIECE_COLORS[i]} ${selected === i ? "ring-4 ring-slate-950/60" : ""}`}
-            style={{ left: `${pos[i].x}%`, top: `${pos[i].y}%`, zIndex: dragRef.current === i ? 5 : 2 }}
-            onPointerDown={(e) => { dragRef.current = i; dragStartRef.current = pos[i]; setSelected(i); e.currentTarget.setPointerCapture(e.pointerId); }}
-            onClick={() => setSelected(i)}>
-            {layout.icon} {L(lang, piece[0], piece[1])}
-          </button>
-        ))}
-        <span className="absolute bottom-1 left-3 text-xs font-black text-slate-600 dark:text-slate-300">
-          {L(lang, "零件區（從這裡拖上去）", "Parts tray — drag up from here")}</span>
+      <p className="text-sm font-bold text-muted-foreground">{instruction}</p>
+      <div className="relative mt-2">
+        <div ref={mountRef}
+          className="h-80 w-full touch-none select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-b from-sky-200 via-amber-50 to-amber-200 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 sm:h-96"
+          role="application"
+          aria-label={L(lang, `3D 加工坊：${part.name[0]}${stage === "cut" ? cutCfg.machine[0] : stage === "assemble" ? "拖曳組裝" : screwCfg.action[0]}`,
+            `3D workshop: ${part.name[1]}`)} />
+        <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white">
+          {stage === "cut" ? `${cutCfg.tool} ${L(lang, cutCfg.machine[0], cutCfg.machine[1])}`
+            : stage === "assemble" ? `🧩 ${L(lang, "3D 拖曳組裝", "3D drag assembly")}`
+            : `${screwCfg.tool} ${L(lang, screwCfg.action[0], screwCfg.action[1])}`}
+          {" · "}{L(lang, part.name[0], part.name[1])}</span>
+        <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-amber-300">
+          {progress}%</span>
+        <span className="absolute bottom-3 right-3 flex gap-1.5">
+          <button type="button" aria-label={L(lang, "向左旋轉 3D 視角", "Orbit view left")}
+            onClick={() => actionRef.current.rotate(-0.45)}
+            className="min-h-11 min-w-11 rounded-full bg-slate-950/70 font-black text-white">↺</button>
+          <button type="button" aria-label={L(lang, "向右旋轉 3D 視角", "Orbit view right")}
+            onClick={() => actionRef.current.rotate(0.45)}
+            className="min-h-11 min-w-11 rounded-full bg-slate-950/70 font-black text-white">↻</button>
+        </span>
       </div>
+      <div className="mt-2 h-3 overflow-hidden rounded-full bg-muted" role="progressbar"
+        aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
+        aria-label={L(lang, "加工進度", "Machining progress")}>
+        <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all"
+          style={{ width: `${progress}%` }} />
+      </div>
+      {stage === "screw" && (
+        <div className="relative mt-3 h-8 overflow-hidden rounded-full bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
+          role="img" aria-label={L(lang, `${screwCfg.gauge[0]}表，綠色區最剛好`, `${screwCfg.gauge[1]} gauge — green is just right`)}>
+          <div className="absolute inset-y-0 bg-emerald-500/80"
+            style={{ left: `${screwCfg.target[0]}%`, width: `${screwCfg.target[1] - screwCfg.target[0]}%` }} aria-hidden />
+          <span className="absolute inset-y-0 flex items-center justify-center text-xs font-black text-white"
+            style={{ left: `${screwCfg.target[0]}%`, width: `${screwCfg.target[1] - screwCfg.target[0]}%` }}>
+            {L(lang, "剛好", "Just right")}</span>
+          <div className="absolute inset-y-0 w-1.5 bg-slate-950" style={{ left: `calc(${gauge}% - 3px)` }} aria-hidden />
+        </div>
+      )}
+      {note && <p className="mt-2 text-sm font-black text-amber-800 dark:text-amber-200" role="status">{note}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {(score !== null || value !== null) && (
+        {stage === "screw" && (
+          <button type="button" disabled={score !== null}
+            className="min-h-14 touch-none select-none rounded-full bg-blue-600 px-6 font-black text-white shadow hover:bg-blue-500 disabled:opacity-45"
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); actionRef.current.holdStart(); }}
+            onPointerUp={() => actionRef.current.holdEnd()}
+            onPointerCancel={() => actionRef.current.holdEnd()}
+            onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); actionRef.current.holdStart(); } }}
+            onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") actionRef.current.holdEnd(); }}>
+            {screwCfg.tool} {score !== null ? L(lang, "全部校準完成！", "Calibration complete!")
+              : L(lang, `按住${screwCfg.action[0]}，綠區放開`, `Hold to ${screwCfg.action[1]}, release in green`)}</button>
+        )}
+        {stage === "assemble" && part.pieces.map((pieceName, i) => (
+          <button key={i} type="button" disabled={placed[i]}
+            onClick={() => actionRef.current.placePiece(i)}
+            className="min-h-11 rounded-full border px-3.5 text-sm font-black hover:bg-muted disabled:opacity-45">
+            {placed[i] ? "✅ " : "🧩 "}{L(lang, `裝上${pieceName[0]}`, `Mount ${pieceName[1]}`)}</button>
+        ))}
+        {shownScore !== null && (
           <span className="font-black" role="status">
-            {L(lang, `組裝品質 ${score ?? value} 分`, `Assembly quality ${score ?? value}`)}
-            {(score ?? value ?? 0) >= 85 ? " 🎯" : (score ?? value ?? 0) >= 60 ? " 👍" : L(lang, "（可以重組更好）", " (rebuild for better)")}</span>)}
-        {mistakes > 0 && score === null && (
-          <span className="text-sm font-bold text-muted-foreground">
-            {L(lang, `放錯 ${mistakes} 次，慢慢來沒關係`, `${mistakes} miss(es) — take your time`)}</span>)}
+            {L(lang, `${stage === "cut" ? "切割" : stage === "assemble" ? "組裝" : "校準"}品質 ${shownScore} 分`,
+              `Quality ${shownScore}`)}
+            {shownScore >= 85 ? " 🎯" : shownScore >= 60 ? " 👍"
+              : L(lang, "（可以重做更好）", " (redo for better)")}</span>)}
         <button type="button" onClick={reset}
           className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
-          🔁 {L(lang, "拆掉重組", "Take apart & rebuild")}</button>
+          🔁 {stage === "cut" ? L(lang, "重新切一塊", "Cut a fresh plate")
+            : stage === "assemble" ? L(lang, "拆掉重組", "Take apart & rebuild")
+            : L(lang, "全部重校準", "Redo calibration")}</button>
       </div>
     </div>
   );
 }
 
-/* ---------- 進階加工 3：依部件鎖固/校準（目標區與手感都不同） ---------- */
-const SCREW_CONFIG: Record<PartKey, {
-  positions: { x: number; y: number }[]; target: [number, number]; duration: number;
-  tool: string; action: [string, string]; gauge: [string, string]; warning: [string, string];
-}> = {
-  chassis: { positions: [{ x: 22, y: 28 }, { x: 78, y: 28 }, { x: 22, y: 72 }, { x: 78, y: 72 }],
-    target: [62, 80], duration: 1400, tool: "🔧",
-    action: ["鎖輪組螺絲", "bolt wheel modules"], gauge: ["輪組鎖緊力道", "wheel bolt torque"],
-    warning: ["太鬆輪子會晃、太緊軸承會卡", "Too loose wobbles; too tight binds the bearings"] },
-  intake: { positions: [{ x: 24, y: 50 }, { x: 50, y: 50 }, { x: 76, y: 50 }],
-    target: [55, 72], duration: 1900, tool: "🎚️",
-    action: ["調皮帶張力", "tune belt tension"], gauge: ["皮帶張力", "belt tension"],
-    warning: ["太鬆皮帶打滑、太緊滾輪轉不動", "Too loose slips; too tight stalls the roller"] },
-  shooter: { positions: [{ x: 30, y: 30 }, { x: 70, y: 30 }, { x: 30, y: 72 }, { x: 70, y: 72 }],
-    target: [76, 90], duration: 1200, tool: "⚖️",
-    action: ["鎖馬達校飛輪平衡", "bolt motor & balance flywheel"], gauge: ["飛輪平衡力道", "flywheel balance"],
-    warning: ["力道不均飛輪會震、射球會歪", "Uneven force vibrates and skews shots"] },
-  climber: { positions: [{ x: 30, y: 34 }, { x: 50, y: 66 }, { x: 70, y: 34 }],
-    target: [80, 94], duration: 2100, tool: "🧗",
-    action: ["拉緊繩索鎖棘輪", "tension rope & lock ratchet"], gauge: ["繩索張力", "rope tension"],
-    warning: ["太鬆吊不起來、太緊繩索會受傷", "Too loose cannot lift; too tight damages rope"] },
-};
-function ScrewGame({ lang, partKey, partName, value, onDone }: {
-  lang: Lang; partKey: PartKey; partName: string; value: number | null; onDone: (score: number) => void;
+/* ---------- 車身彩繪面板：選主色/副色/圖案/隊號（無預設，可略過） ---------- */
+function PaintPanel({ lang, paint, setPaint }: {
+  lang: Lang; paint: RobotPaint; setPaint: (p: RobotPaint) => void;
 }) {
-  const config = SCREW_CONFIG[partKey];
-  const [scores, setScores] = useState<(number | null)[]>(() => config.positions.map(() => null));
-  const [gauge, setGauge] = useState(0);
-  const [holding, setHolding] = useState(false);
-  const [rotation, setRotation] = useState(0);
-  const [score, setScore] = useState<number | null>(null);
-  const rafRef = useRef(0);
-  const gaugeRef = useRef(0);
-  const doneRef = useRef(false);
-  const active = scores.findIndex((s) => s === null);
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
-  const reset = () => {
-    cancelAnimationFrame(rafRef.current);
-    setScores(config.positions.map(() => null)); setGauge(0); gaugeRef.current = 0;
-    setHolding(false); setRotation(0); setScore(null); doneRef.current = false;
-  };
-  const release = () => {
-    if (!holding) return;
-    cancelAnimationFrame(rafRef.current);
-    setHolding(false);
-    const g = gaugeRef.current;
-    const [lo, hi] = config.target;
-    const s = g >= lo && g <= hi ? 100
-      : g < lo ? Math.round(40 + (g / lo) * 45)
-      : Math.max(25, Math.round(100 - (g - hi) * 5));
-    const next = scores.map((v, i) => (i === active ? s : v));
-    setScores(next); setGauge(0); gaugeRef.current = 0;
-    if (next.every((v) => v !== null) && !doneRef.current) {
-      doneRef.current = true;
-      const avg = Math.round(next.reduce((a, b) => a + (b ?? 0), 0) / next.length);
-      setScore(avg); onDone(avg);
-    }
-  };
-  const hold = () => {
-    if (holding || active < 0) return;
-    setHolding(true);
-    const t0 = performance.now();
-    const tick = (now: number) => {
-      const g = Math.min(100, ((now - t0) / config.duration) * 100);
-      gaugeRef.current = g; setGauge(g); setRotation(g * 7.2);
-      if (g >= 100) { release(); return; }
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-  };
-  return (
+  const done = isPaintComplete(paint);
+  const colorRow = (field: "body" | "accent", title: [string, string]) => (
     <div>
-      <p className="text-sm font-bold text-muted-foreground">
-        {config.tool} {L(lang, `${partName}最後校準：${config.action[0]}。按住工具看${config.gauge[0]}表，在綠色區放開。${config.warning[0]}！`,
-          `Final ${partName} calibration: ${config.action[1]}. Hold the tool, watch the ${config.gauge[1]} gauge, release in the green. ${config.warning[1]}!`)}</p>
-      <div className="relative mt-2 h-64 select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-700 dark:to-slate-800"
-        role="img" aria-label={L(lang, `${partName}${config.action[0]}工作台`, `${partName} ${config.action[1]} workbench`)}>
-        <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-slate-950/70 px-4 py-2 font-black text-white">
-          {partName}</span>
-        {config.positions.map((p, i) => (
-          <span key={i} className={`absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-4 text-3xl font-black shadow ${scores[i] !== null
-            ? scores[i]! >= 85 ? "border-emerald-600 bg-emerald-100 text-emerald-800"
-              : "border-amber-500 bg-amber-100 text-amber-800"
-            : i === active ? "border-blue-600 bg-white text-slate-700 ring-4 ring-blue-400/50"
-              : "border-slate-400 bg-slate-100 text-slate-400"}`}
-            style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden>
-            <span style={{ transform: `rotate(${i === active ? rotation : scores[i] !== null ? 320 : 0}deg)` }}>✚</span>
-            {scores[i] !== null && <span className="absolute -bottom-2 rounded-full bg-slate-950 px-2 text-xs font-black text-white">{scores[i]}</span>}
-          </span>
+      <p className="font-black">{L(lang, title[0], title[1])}
+        <span className={`ml-2 rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${paint[field]
+          ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
+          {paint[field] ? L(lang, "✅ 已選", "✅ Picked") : L(lang, "未選", "Not picked")}</span></p>
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={L(lang, title[0], title[1])}>
+        {PAINT_COLORS.map((c) => (
+          <button key={c.id} type="button" aria-pressed={paint[field] === c.id}
+            aria-label={L(lang, c.name[0], c.name[1])} title={L(lang, c.name[0], c.name[1])}
+            onClick={() => setPaint({ ...paint, [field]: paint[field] === c.id ? null : c.id, skipped: false })}
+            className={`h-12 w-12 rounded-full border-4 shadow transition hover:scale-110 ${paint[field] === c.id
+              ? "border-slate-950 ring-4 ring-emerald-500/60 dark:border-white" : "border-white/70"}`}
+            style={{ backgroundColor: c.id }} />
         ))}
-        {active >= 0 && (
-          <span className="absolute text-4xl" aria-hidden
-            style={{ left: `calc(${config.positions[active].x}% + 18px)`,
-              top: `calc(${config.positions[active].y}% - ${holding ? 44 : 58}px)`, transition: "top 120ms" }}>{config.tool}</span>)}
       </div>
-      <div className="relative mt-3 h-8 overflow-hidden rounded-full bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
-        role="img" aria-label={L(lang, `${config.gauge[0]}表，綠色區最剛好`, `${config.gauge[1]} gauge — green zone is just right`)}>
-        <div className="absolute inset-y-0 bg-emerald-500/80" style={{ left: `${config.target[0]}%`, width: `${config.target[1] - config.target[0]}%` }} aria-hidden />
-        <span className="absolute inset-y-0 flex items-center justify-center text-xs font-black text-white" style={{ left: `${config.target[0]}%`, width: `${config.target[1] - config.target[0]}%` }}>
-          {L(lang, "剛好", "Just right")}</span>
-        <div className="absolute inset-y-0 w-1.5 bg-slate-950" style={{ left: `calc(${gauge}% - 3px)` }} aria-hidden />
+    </div>
+  );
+  return (
+    <div className={`rounded-3xl border-2 p-4 ${done && !paint.skipped
+      ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
+      <h3 className="font-black">🎨 {L(lang, "車身彩繪：讓你的機器人獨一無二", "Body paint: make your robot one of a kind")}</h3>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {L(lang, "選車身主色、側板副色、圖案和隊號，左邊 3D 預覽馬上變色，比賽時你的機器人就穿這套彩繪上場！全部自己選、沒有預設。",
+          "Pick body color, panel color, pattern, and team number — the 3D preview updates instantly and your robot wears it in the match! Nothing is pre-selected.")}</p>
+      <div className="mt-4 grid gap-4">
+        {colorRow("body", ["🚗 車身主色", "🚗 Body color"])}
+        {colorRow("accent", ["🪟 側板副色", "🪟 Panel color"])}
+        <div>
+          <p className="font-black">{L(lang, "✨ 圖案", "✨ Pattern")}
+            <span className={`ml-2 rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${paint.pattern
+              ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
+              {paint.pattern ? L(lang, "✅ 已選", "✅ Picked") : L(lang, "未選", "Not picked")}</span></p>
+          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={L(lang, "彩繪圖案", "Paint pattern")}>
+            {PAINT_PATTERNS.map((pat) => (
+              <button key={pat.id} type="button" aria-pressed={paint.pattern === pat.id}
+                onClick={() => setPaint({ ...paint, pattern: paint.pattern === pat.id ? null : pat.id, skipped: false })}
+                className={`min-h-12 rounded-full px-4 font-black ${paint.pattern === pat.id
+                  ? "bg-violet-600 text-white shadow" : "border-2 border-dashed hover:bg-muted"}`}>
+                {paint.pattern === pat.id ? "✅ " : "⬜ "}{L(lang, pat.name[0], pat.name[1])}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label htmlFor="paint-team-number" className="font-black">
+            🔢 {L(lang, "隊號（1–5 位數字，寫在車身號碼牌上）", "Team number (1–5 digits, on the number plate)")}</label>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input id="paint-team-number" inputMode="numeric" autoComplete="off" maxLength={5}
+              value={paint.number} placeholder={L(lang, "例如 7526", "e.g. 7526")}
+              onChange={(e) => setPaint({ ...paint, number: e.target.value.replace(/\D/g, "").slice(0, 5), skipped: false })}
+              className="min-h-12 w-36 rounded-2xl border-2 bg-background px-4 text-center text-xl font-black tracking-widest" />
+            <button type="button" onClick={() => setPaint({ ...paint, number: "7526", skipped: false })}
+              className="min-h-12 rounded-full border-2 border-dashed px-4 font-black hover:bg-muted">
+              {L(lang, "用 7526（我們隊）", "Use 7526 (our team)")}</button>
+            {paint.number && !/^\d{1,5}$/.test(paint.number) && (
+              <span className="text-sm font-bold text-red-600">{L(lang, "隊號要是 1–5 位數字", "1–5 digits please")}</span>)}
+          </div>
+        </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" disabled={active < 0}
-          className="min-h-14 touch-none select-none rounded-full bg-blue-600 px-6 font-black text-white shadow hover:bg-blue-500 disabled:opacity-45"
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); hold(); }}
-          onPointerUp={release} onPointerCancel={release}
-          onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); hold(); } }}
-          onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") release(); }}>
-          {config.tool} {active < 0 ? L(lang, "全部校準完成！", "Calibration complete!")
-            : holding ? L(lang, "校準中…到綠區放開！", "Calibrating… release in the green!")
-            : L(lang, `按住${config.action[0]}（第 ${active + 1}/${config.positions.length} 處）`,
-                `Hold to ${config.action[1]} (${active + 1}/${config.positions.length})`)}</button>
-        {(score !== null || value !== null) && (
-          <span className="font-black" role="status">
-            {L(lang, `校準品質 ${score ?? value} 分`, `Calibration quality ${score ?? value}`)}
-            {(score ?? value ?? 0) >= 85 ? " 🎯" : (score ?? value ?? 0) >= 60 ? " 👍" : L(lang, "（可以重鎖更好）", " (redo for better)")}</span>)}
-        <button type="button" onClick={reset}
-          className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
-          🔁 {L(lang, "全部重校準", "Redo calibration")}</button>
+      {done && !paint.skipped && (
+        <p className="mt-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
+          🎉 {L(lang, `彩繪完成！${paint.number} 號機器人準備上場！`, `Paint done! Robot #${paint.number} is ready!`)}</p>)}
+      {paint.skipped && (
+        <p className="mt-3 font-black text-muted-foreground" role="status">
+          {L(lang, "已略過彩繪，用原本的配色上場。想畫隨時回來選！",
+            "Paint skipped — racing in the original colors. Come back anytime!")}</p>)}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {!paint.skipped && (
+          <button type="button" onClick={() => setPaint({ ...EMPTY_PAINT, skipped: true })}
+            className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
+            {L(lang, "先不彩繪，直接下一步", "Skip paint for now")}</button>)}
+        {(paint.body || paint.accent || paint.pattern || paint.number || paint.skipped) && (
+          <button type="button" onClick={() => setPaint({ ...EMPTY_PAINT })}
+            className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
+            🧽 {L(lang, "清除彩繪重畫", "Clear paint & repaint")}</button>)}
       </div>
     </div>
   );
 }
+
 
 /* ---------- 進階加工總覽：四部件依序加工 → 逐件組裝成一台車 ---------- */
-function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted }: {
+function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint, setPaint }: {
   lang: Lang; workshop: WorkshopMap; setWorkshop: (w: WorkshopMap) => void;
   mounted: PartKey[]; setMounted: (m: PartKey[]) => void;
+  paint: RobotPaint; setPaint: (p: RobotPaint) => void;
 }) {
   const firstIncompletePart = WORKSHOP_PARTS.find((p) => partQuality(workshop[p.key]) === null)?.key;
   const [sel, setSel] = useState<{ part: PartKey; stage: WorkshopStage } | null>(null);
@@ -1955,8 +2549,8 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted }: {
       <div className="rounded-3xl border bg-card p-4">
         <h3 className="font-black">🏭 {L(lang, "加工坊：不選部件，全部自己做！", "Workshop: no picking — make everything yourself!")}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          {L(lang, "固定做四輪全向底盤、大吸球、自動砲塔和高吊掛。每個部件的機具與流程都不同：雷射切車架、帶鋸切支架、CNC 銑砲塔、斜切吊桿，再用不同方式組裝與校準。做完四個再組裝成一台車，品質真的影響比賽性能！",
-            "You build the four-wheel omni chassis, big intake, auto turret, and high climber. Every part uses different machines and steps: laser-cut frame, bandsaw arms, CNC turret, angled masts, then different assembly and calibration. Quality really affects match performance!")}</p>
+          {L(lang, "固定做四輪全向底盤、大吸球、自動砲塔和高吊掛，全部在 3D 加工坊操作真的機具：雷射切割機拖切割頭、帶鋸機推板材過鋸片、CNC 銑床拖主軸繞圓、斜切鋸對準刻度壓下鋸片；組裝在 3D 空間拖曳零件拼合。做完四個組裝成車，再彩繪車身！品質真的影響比賽性能。",
+            "Build the omni chassis, big intake, auto turret, and high climber in a 3D workshop: drag the laser head, push plate through the bandsaw, orbit the CNC spindle, chop with the miter saw, then drag parts together in 3D and paint the body! Quality really affects match performance.")}</p>
       </div>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")}>
         {WORKSHOP_PARTS.map((x) => {
@@ -1993,15 +2587,8 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted }: {
             );
           })}
         </ol>
-        {stage === "cut" && (
-          <CutGame key={`${activeKey}-cut`} lang={lang} partKey={activeKey} partName={L(lang, part.name[0], part.name[1])}
-            value={work.cut} onDone={onStageDone} />)}
-        {stage === "assemble" && (
-          <AssembleGame key={`${activeKey}-assemble`} lang={lang} part={part}
-            value={work.assemble} onDone={onStageDone} />)}
-        {stage === "screw" && (
-          <ScrewGame key={`${activeKey}-screw`} lang={lang} partKey={activeKey} partName={L(lang, part.name[0], part.name[1])}
-            value={work.screw} onDone={onStageDone} />)}
+        <Workshop3D key={`${activeKey}-${stage}`} lang={lang} part={part} stage={stage}
+          value={work[stage]} onDone={onStageDone} />
       </fieldset>
       <div className={`rounded-3xl border-2 p-4 ${allDone ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
         <h3 className="font-black">🚗 {L(lang, "最後組裝：把四個部件裝成一台車", "Final assembly: mount all four parts into one robot")}</h3>
@@ -2025,8 +2612,11 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted }: {
         </div>
         {mounted.length === WORKSHOP_PARTS.length && (
           <p className="mt-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
-            🎉 {L(lang, "組裝完成！這台車全部是你親手加工出來的！", "Assembly complete — you machined this whole robot yourself!")}</p>)}
+            🎉 {L(lang, "組裝完成！這台車全部是你親手加工出來的！最後來彩繪車身吧！",
+              "Assembly complete — you machined this whole robot! Now paint the body!")}</p>)}
       </div>
+      {mounted.length === WORKSHOP_PARTS.length && (
+        <PaintPanel lang={lang} paint={paint} setPaint={setPaint} />)}
     </div>
   );
 }
@@ -2331,7 +2921,7 @@ function ScratchEditor({ lang, scratch, setScratch }: {
 /* ---------- 主流程：組裝 → 方塊程式 → 比賽（全年齡、簡單好懂） ---------- */
 const GAME_SAVE_KEY = "frc7526:robot-game:v1";
 interface GameSave { build: PartialBuild; program: Program; step: 0 | 1 | 2; introSeen: boolean;
-  mode: GameMode | null; workshop: WorkshopMap; mounted: PartKey[]; scratch: ScratchProgram }
+  mode: GameMode | null; workshop: WorkshopMap; mounted: PartKey[]; scratch: ScratchProgram; paint: RobotPaint }
 function loadGameSave(): GameSave | null {
   try {
     const raw = localStorage.getItem(GAME_SAVE_KEY);
@@ -2372,8 +2962,18 @@ function loadGameSave(): GameSave | null {
     const hasProgress = Object.values(build).some((v) => v !== null) || auto.length > 0;
     const mode: GameMode | null = d.mode === "advanced" ? "advanced"
       : d.mode === "simple" || hasProgress ? "simple" : null;
+    const paintRaw = (d as { paint?: Partial<RobotPaint> }).paint;
+    const paintColor = (v: unknown) =>
+      typeof v === "string" && PAINT_COLORS.some((c) => c.id === v) ? v : null;
+    const paint: RobotPaint = {
+      body: paintColor(paintRaw?.body), accent: paintColor(paintRaw?.accent),
+      pattern: typeof paintRaw?.pattern === "string" && PAINT_PATTERNS.some((x) => x.id === paintRaw.pattern)
+        ? paintRaw.pattern : null,
+      number: typeof paintRaw?.number === "string" && /^\d{0,5}$/.test(paintRaw.number) ? paintRaw.number : "",
+      skipped: !!paintRaw?.skipped,
+    };
     const buildReady = mode === "advanced"
-      ? isWorkshopComplete(workshop) && mounted.length === WORKSHOP_PARTS.length
+      ? isWorkshopComplete(workshop) && mounted.length === WORKSHOP_PARTS.length && isPaintComplete(paint)
       : isBuildComplete(build);
     const programReady = mode === "advanced"
       ? isScratchComplete(scratch)
@@ -2381,7 +2981,7 @@ function loadGameSave(): GameSave | null {
     let step = (d.step === 1 || d.step === 2 ? d.step : 0) as 0 | 1 | 2;
     if (step === 2 && !(buildReady && programReady)) step = buildReady ? 1 : 0;
     if (step === 1 && !buildReady) step = 0;
-    return { build, program, step, introSeen: !!d.introSeen, mode, workshop, mounted, scratch };
+    return { build, program, step, introSeen: !!d.introSeen, mode, workshop, mounted, scratch, paint };
   } catch { return null; }
 }
 
@@ -2415,6 +3015,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
   const [workshop, setWorkshop] = useState<WorkshopMap>(saved?.workshop ?? EMPTY_WORKSHOP);
   const [mounted, setMounted] = useState<PartKey[]>(saved?.mounted ?? []);
   const [scratch, setScratch] = useState<ScratchProgram>(saved?.scratch ?? EMPTY_SCRATCH);
+  const [paint, setPaint] = useState<RobotPaint>(saved?.paint ?? EMPTY_PAINT);
   // 刪除遊戲紀錄：分項（簡單/進階）或全部，刪除前確認，刪後回到選模式
   const [showDeleteRecords, setShowDeleteRecords] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<"simple" | "advanced" | "all" | null>(null);
@@ -2423,12 +3024,14 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
     || program.auto.length > 0 || program.autoAim || program.rapid || program.autoClimb;
   const hasAdvancedRecord = WORKSHOP_PARTS.some((part) =>
       workshop[part.key].cut !== null || workshop[part.key].assemble !== null || workshop[part.key].screw !== null)
-    || mounted.length > 0 || scratch.auto.length > 0 || scratch.teleop.length > 0;
+    || mounted.length > 0 || scratch.auto.length > 0 || scratch.teleop.length > 0
+    || !!paint.body || !!paint.accent || !!paint.pattern || !!paint.number || paint.skipped;
   const hasAnyRecord = hasSimpleRecord || hasAdvancedRecord || introSeen || step !== 0;
   const deleteRecords = (kind: "simple" | "advanced" | "all") => {
     if (kind === "simple" || kind === "all") { setBuild({ ...EMPTY_BUILD }); setProgram({ ...EMPTY_PROGRAM, auto: [] }); }
     if (kind === "advanced" || kind === "all") {
       setWorkshop(structuredClone(EMPTY_WORKSHOP)); setMounted([]); setScratch({ auto: [], teleop: [] });
+      setPaint({ ...EMPTY_PAINT }); // 車身彩繪紀錄一併刪除
     }
     if (kind === "all") {
       setIntroSeen(false); setShowIntro(false);
@@ -2437,7 +3040,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
     } else if (saved) {
       setSaved({ ...saved,
         ...(kind === "simple" ? { build: { ...EMPTY_BUILD }, program: { ...EMPTY_PROGRAM, auto: [] } } : {}),
-        ...(kind === "advanced" ? { workshop: structuredClone(EMPTY_WORKSHOP), mounted: [], scratch: { auto: [], teleop: [] } } : {}),
+        ...(kind === "advanced" ? { workshop: structuredClone(EMPTY_WORKSHOP), mounted: [], scratch: { auto: [], teleop: [] }, paint: { ...EMPTY_PAINT } } : {}),
       });
     }
     // 刪掉目前模式的紀錄（或全部）就乾淨回到選模式；比賽進行中也會離開比賽、清掉本場成績/成就顯示
@@ -2447,7 +3050,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       ? L(lang, "🗑️ 全部遊戲紀錄已刪除，回到最開始選模式。", "🗑️ All game records deleted — back to choosing a mode.")
       : kind === "simple"
         ? L(lang, "🗑️ 簡單模式紀錄已刪除（進階紀錄保留）。", "🗑️ Simple mode records deleted (advanced records kept).")
-        : L(lang, "🗑️ 進階模式紀錄已刪除（簡單紀錄保留）。", "🗑️ Advanced mode records deleted (simple records kept)."));
+        : L(lang, "🗑️ 進階模式紀錄已刪除（加工、彩繪、Scratch 都清掉，簡單紀錄保留）。", "🗑️ Advanced records deleted (machining, paint, Scratch cleared; simple records kept)."));
   };
   // 狀態保存：重載/回來不從頭（組裝/程式/步驟/簡介看過）
   useEffect(() => {
@@ -2455,9 +3058,9 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       const empty = !hasAnyRecord && mode === null;
       if (empty) localStorage.removeItem(GAME_SAVE_KEY); // 全部刪完不留空紀錄
       else localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(
-        { build, program, step, introSeen, mode: mode ?? saved?.mode ?? null, workshop, mounted, scratch } satisfies GameSave));
+        { build, program, step, introSeen, mode: mode ?? saved?.mode ?? null, workshop, mounted, scratch, paint } satisfies GameSave));
     } catch { /* 隱私模式等存不了就略過 */ }
-  }, [build, program, step, introSeen, mode, workshop, mounted, scratch, hasAnyRecord, saved?.mode]);
+  }, [build, program, step, introSeen, mode, workshop, mounted, scratch, paint, hasAnyRecord, saved?.mode]);
   // 遊戲進行中（已開始選/比賽中）禁止 chunk 自動重載中斷遊戲
   const gameStarted = mode !== null || step === 2 || program.auto.length > 0 || Object.values(build).some((v) => v !== null);
   useEffect(() => {
@@ -2467,14 +3070,16 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
   const partsDone = isBuildComplete(build);
   const workshopDone = isWorkshopComplete(workshop);
   const buildDone = mode === "advanced"
-    ? workshopDone && mounted.length === WORKSHOP_PARTS.length
+    ? workshopDone && mounted.length === WORKSHOP_PARTS.length && isPaintComplete(paint)
     : partsDone;
   const quality = mode === "advanced" ? averageQuality(workshop) : null;
   const missingNames = mode === "advanced"
     ? [...WORKSHOP_PARTS.filter((part) => partQuality(workshop[part.key]) === null)
         .map((part) => L(lang, `${part.name[0]}加工`, `${part.name[1]} machining`)),
        ...(workshopDone && mounted.length < WORKSHOP_PARTS.length
-        ? [L(lang, "組裝成一台車", "final assembly")] : [])].join("、")
+        ? [L(lang, "組裝成一台車", "final assembly")] : []),
+       ...(workshopDone && mounted.length === WORKSHOP_PARTS.length && !isPaintComplete(paint)
+        ? [L(lang, "車身彩繪（或略過）", "body paint (or skip)")] : [])].join("、")
     : missingParts(build).map((part) => L(lang, part.title[0], part.title[1])).join("、");
   const programDone = mode === "advanced"
     ? isScratchComplete(scratch)
@@ -2550,7 +3155,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
                 className="min-h-14 rounded-2xl border-2 px-4 text-left font-black hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45">
                 🏭 {L(lang, "刪進階模式紀錄", "Delete advanced records")}
                 <span className="block text-sm font-bold text-muted-foreground">
-                  {hasAdvancedRecord ? L(lang, "加工進度＋Scratch 程式", "Machining progress + Scratch program") : L(lang, "目前沒有紀錄", "No records yet")}</span>
+                  {hasAdvancedRecord ? L(lang, "加工進度＋車身彩繪＋Scratch 程式", "Machining + body paint + Scratch") : L(lang, "目前沒有紀錄", "No records yet")}</span>
               </button>
               <button type="button" disabled={!hasAnyRecord} onClick={() => setConfirmDelete("all")}
                 className="min-h-14 rounded-2xl border-2 border-red-400 px-4 text-left font-black text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45 dark:text-red-300 dark:hover:bg-red-950">
@@ -2568,8 +3173,8 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
                   : confirmDelete === "simple"
                     ? L(lang, "確定要刪除簡單模式紀錄嗎？組裝和程式都會清空，不能復原。",
                         "Delete simple mode records? Build and program will be cleared. This cannot be undone.")
-                    : L(lang, "確定要刪除進階模式紀錄嗎？加工進度和 Scratch 程式都會清空，不能復原。",
-                        "Delete advanced mode records? Machining and Scratch program will be cleared. This cannot be undone.")}</p>
+                    : L(lang, "確定要刪除進階模式紀錄嗎？加工進度、車身彩繪和 Scratch 程式都會清空，不能復原。",
+                        "Delete advanced mode records? Machining, body paint, and Scratch will be cleared. This cannot be undone.")}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" onClick={() => deleteRecords(confirmDelete)}
                   className="min-h-12 rounded-full bg-red-600 px-6 font-black text-white hover:bg-red-500">
@@ -2608,8 +3213,8 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
             <span className="text-4xl" aria-hidden>🏭</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "進階模式", "Advanced mode")}</span>
             <span className="mt-1 block leading-relaxed text-muted-foreground">
-              {L(lang, "不選部件，全部自己加工：切板材、組裝、鎖螺絲，做出大吸球、自動砲塔、高吊掛，再用 Scratch 積木寫所有操作。像真的 FRC 隊員一樣！",
-                "No picking parts — machine everything: cut plates, assemble, drive screws to build the big intake, auto turret, and high climber, then program it all with Scratch blocks!")}</span>
+              {L(lang, "不選部件，全部自己加工：在 3D 加工坊操作雷射、帶鋸、CNC、斜切鋸，3D 拖曳零件組裝，再彩繪車身，用 Scratch 積木寫所有操作。像真的 FRC 隊員一樣！",
+                "No picking parts — operate laser, bandsaw, CNC, and miter saw in a 3D workshop, drag parts together in 3D, paint the body, then program it all with Scratch blocks!")}</span>
           </button>
           <p className="text-center font-bold text-muted-foreground sm:col-span-2">
             {L(lang, "兩種模式同層級，選一個開始（沒有預設，之後也能換）",
@@ -2648,7 +3253,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       {step === 0 && (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <div>
-            <BuildPreview build={previewBuild} lang={lang} />
+            <BuildPreview build={previewBuild} lang={lang} paint={mode === "advanced" ? paint : null} />
             <p className="mt-2 text-center text-sm font-bold text-muted-foreground">
               👆 {L(lang, "拖拉可以旋轉看你的機器人", "Drag to spin your robot")}</p>
             <div className="mt-3 grid gap-2 rounded-3xl border bg-card p-4">
@@ -2674,7 +3279,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
           {mode === "advanced" ? (
             <div className="grid content-start gap-4">
               <WorkshopPanel lang={lang} workshop={workshop} setWorkshop={setWorkshop}
-                mounted={mounted} setMounted={setMounted} />
+                mounted={mounted} setMounted={setMounted} paint={paint} setPaint={setPaint} />
               {!buildDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
                 {L(lang, `還差：${missingNames}，全部做完才能下一步喔！`, `Still missing: ${missingNames} — finish to continue!`)}</p>}
               {quality !== null && buildDone && <p className="rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
@@ -2820,7 +3425,8 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
         <div className="mt-5">
           <MatchGame build={effectiveBuild} program={effectiveProgram} lang={lang} onExit={() => setStep(0)}
             advanced={mode === "advanced" ? deriveAdvanced(scratch) : null}
-            logicRules={mode === "advanced" ? deriveLogicRules(scratch) : []} buildQuality={quality} />
+            logicRules={mode === "advanced" ? deriveLogicRules(scratch) : []} buildQuality={quality}
+            paint={mode === "advanced" ? paint : null} />
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
             {L(lang, "規則依 2026 官方 REBUILT：場地 54×27 英尺（16.5×8.2 公尺）、三打三、Fuel 射進啟動中的 Hub 得 1 分、Hub 輪流啟動（自動得分較少的一方先亮）、爬 Tower 低/中/高層 10/20/30 分（自動爬低層 15 分）。只有比賽時間等比例縮短（官方自動 20 秒＋轉換 10 秒＋四輪各 25 秒＋終局 30 秒；本遊戲 8＋3＋4×8＋12 秒），場地元件位置為試玩簡化。",
               "Rules follow official 2026 REBUILT: 54×27 ft field, 3v3, Fuel in an active Hub = 1 point, Hubs alternate (lower auto scorer lights first), Tower climb 10/20/30 (auto low climb 15). Only the clock is scaled down (official 20+10+4×25+30s; here 8+3+4×8+12s); element positions are simplified for play.")}

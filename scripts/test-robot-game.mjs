@@ -84,8 +84,8 @@ check("進階不提供部件選擇：固定大吸球+自動砲塔+高吊掛",
   && game.includes("不選部件，全部自己加工") && !game.includes("MachiningPanel"));
 check("加工依部件不同機具：雷射/帶鋸/CNC/斜切", game.includes("CUT_CONFIG")
   && ["雷射切割機", "帶鋸機", "CNC 銑床", "斜切鋸"].every((x) => game.includes(x))
-  && game.includes("partKey={activeKey}"));
-check("加工組裝：零件拖進虛線框拼合", game.includes("AssembleGame") && game.includes("拖進對應的虛線框") && game.includes("tryDrop"));
+  && game.includes("Workshop3D"));
+check("加工組裝：3D拖曳零件到幽靈位置拼合", game.includes("3D 拖曳組裝") && game.includes("發光的幽靈位置") && game.includes("tryDrop"));
 check("加工校準依部件不同：輪組/皮帶/飛輪/繩索", game.includes("SCREW_CONFIG")
   && ["鎖輪組螺絲", "調皮帶張力", "鎖馬達校飛輪平衡", "拉緊繩索鎖棘輪"].every((x) => game.includes(x)));
 check("每部件三段專屬流程依序", game.includes("part.stages[i]")
@@ -106,7 +106,7 @@ check("Scratch 拼滿才上場（自動4動作+射/傳/爬/駕駛）", game.incl
 check("影片來源可替換（CMS 連結）", lib.includes("gameVideoUrl") && gamePage.includes("fetchSiteContent") && game.includes("videoSrc"));
 check("字幕軌支援（WebVTT track）", game.includes('kind="subtitles"') && lib.includes("gameVideoSubtitle"));
 
-check("加工組裝版型依部件不同", game.includes("ASSEMBLE_LAYOUTS")
+check("加工組裝版型依部件不同", game.includes("ASSEMBLE_3D")
   && ["四個全向輪", "弧形支架", "砲塔座", "吊桿"].every((x) => game.includes(x)));
 check("Scratch排版：分類軌+積木盤+點陣程式區", game.includes("Scratch 式三欄")
   && game.includes("Scratch 積木分類") && game.includes("Scratch 程式區")
@@ -152,6 +152,22 @@ check("Scratch多個如果並存且各自判斷執行", game.includes("多個如
 check("Scratch分支條件齊全", ["ifHubLit","ifHubDark","ifHasCargo","ifNearTower","ifFullMidfield","ifCargoFull","ifTimeLeft"].every((k)=>game.includes(k+":")));
 check("Scratch舊扁平程式自動轉樹狀不遺失", game.includes("normalizeTeleop") && game.includes("舊版扁平程式自動轉成多分支樹狀"));
 check("Scratch插入點：點分支再點積木加入", game.includes("點左邊積木，就加到這裡") && game.includes("setInsertAt(path)"));
+
+
+check("3D機具操作：雷射拖切割頭/帶鋸推板/CNC主軸/斜切壓鋸片（不同玩法）",
+  game.includes("拖著雷射切割頭") && game.includes("拖著板材慢慢推進")
+  && game.includes("拖著旋轉的主軸") && game.includes("壓下鋸片切斷吊桿")
+  && game.includes("plateGroup") && game.includes("markRings"));
+check("3D組裝：raycast拖曳+幽靈位置+旋轉視角+手機觸控",
+  game.includes("raycaster.intersectObjects") && game.includes("ghostIndex")
+  && game.includes("拖空白處旋轉視角") && game.includes('touchAction = "none"'));
+check("3D校準：工具壓下旋轉+力道表", game.includes("工具會壓下旋轉") && game.includes("holdStart"));
+check("車身彩繪：選色/圖案/隊號無預設可略過", game.includes("PaintPanel")
+  && game.includes("PAINT_COLORS") && game.includes("PAINT_PATTERNS")
+  && game.includes("EMPTY_PAINT") && game.includes("先不彩繪"));
+check("彩繪呈現：預覽與比賽玩家車+隊號牌", game.includes("paint={mode === \"advanced\" ? paint : null}")
+  && game.includes("玩家車身彩繪在比賽中呈現") && game.includes("隊號牌"));
+check("彩繪保存且可刪除", game.includes("paint: RobotPaint") && game.includes("車身彩繪紀錄一併刪除"));
 
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
