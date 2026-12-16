@@ -3175,11 +3175,12 @@ async function handleFetch(request, env) {
     const now = new Date().toISOString();
     // 先確保資料列存在（completed 預設 0，絕不寫入 NULL，否則 NOT NULL 檢查會失敗），
     // 再依傳入的欄位更新；沒傳的欄位保留原本的值，不會把已完成的狀態蓋回 0。
+    // quiz_score 保留最高分：重試低分不覆寫先前通過成績（與 robot_code passed 不倒退同原則）。
     await env.DB.prepare(
       "INSERT OR IGNORE INTO lesson_progress (profile_id, lesson_id, completed, quiz_score, updated_at) VALUES (?, ?, 0, NULL, ?)"
     ).bind(body.profileId, body.lessonId, now).run();
     await env.DB.prepare(
-      "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN ? ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN ? ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
+      "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN ? ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
     ).bind(completed, completed, quizScore, quizScore, now, body.profileId, body.lessonId).run();
     return jsonResponse({ ok: true }, 200, request);
   }

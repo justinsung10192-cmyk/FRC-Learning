@@ -158,6 +158,10 @@ check("LessonPage 解析僅通過後顯示", lessonPage.includes("quizPassed ? (
 // 未作答完不給送出（避免空白送出覆蓋先前通過成績）
 check("LessonPage 未作答防呆", lessonPage.includes("unansweredCount") && lessonPage.includes("disabled={unansweredCount > 0}") && lessonPage.includes("題未作答，全部作答後才能送出"));
 check("TrackLessonPage 未作答防呆", trackPage.includes("unansweredQuizCount") && trackPage.includes("disabled={unansweredQuizCount > 0}") && trackPage.includes("題未作答，全部作答後才能送出"));
+// 保留最高分：重試低分不覆寫先前通過成績（前端不送出＋Worker MAX 雙層）
+check("LessonPage 保留最高分", lessonPage.includes("保留先前最高分") && lessonPage.includes("s <= score") && lessonPage.includes("成績保留最高分"));
+const workerSrc = readFileSync("worker/src/index.js", "utf8");
+check("Worker quiz_score 保留最高分", workerSrc.includes("MAX(COALESCE(quiz_score, 0), ?)"));
 
 console.log(`\ntest-quiz-bank: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

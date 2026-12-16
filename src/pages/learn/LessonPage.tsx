@@ -115,7 +115,10 @@ function CodeEditor({
 function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string | null }) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
+  // score = 帳號上保留的最高分；submittedScore = 本次送出分數（判定通過/解析用）。
   const [score, setScore] = useState<number | null>(null);
+  const [submittedScore, setSubmittedScore] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   // 題庫抽題：每次作答從本課題庫隨機抽題＋選項洗牌。
   const [drawnQuiz, setDrawnQuiz] = useState<DrawnQuestion[]>([]);
@@ -127,6 +130,8 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
     setAnswers({});
     setSubmitted(false);
     setScore(null);
+    setSubmittedScore(null);
+    setNotice("");
     setError("");
     setDrawnQuiz(
       drawQuiz((lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex }))),
@@ -153,7 +158,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   const correctCount = submitted
     ? quiz.filter((q, qi) => answers[qi] === q.answer).length
     : 0;
-  const quizPassed = submitted && score != null && score >= 80;
+  const quizPassed = submitted && submittedScore != null && submittedScore >= 80;
   // 未作答完不給送出：避免誤按空白送出把先前通過成績覆蓋成低分。
   const unansweredCount = quiz.filter((_, qi) => answers[qi] == null).length;
 
@@ -163,13 +168,21 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
       { quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) },
       answers,
     );
-    setScore(s);
+    setSubmittedScore(s);
     setSubmitted(true);
     setError("");
+    setNotice("");
     if (!profileId) {
+      setScore(s);
       setError("未登入，成績只存在本頁，不會記到帳號上。");
       return;
     }
+    // 保留最高分：重試分數較低時不送出覆寫，先前通過成績不倒退。
+    if (score != null && s <= score) {
+      setNotice(`本次 ${s} 分，保留先前最高分 ${score} 分。`);
+      return;
+    }
+    setScore(s);
     try {
       // 不傳 completed，避免覆蓋驗收完成狀態（worker 未傳欄位保留原值）。
       await apiPost("/api/progress", { lessonId: lesson.id, profileId, quizScore: s });
@@ -271,10 +284,13 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
             還有 {unansweredCount} 題未作答，全部作答後才能送出。
           </span>
         )}
-        {submitted && score != null && (
+        {submitted && submittedScore != null && (
           <span role="status" className="text-sm text-muted-foreground">
-            答對 {correctCount} / {quiz.length} 題，得分 {score} 分
+            答對 {correctCount} / {quiz.length} 題，得分 {submittedScore} 分
           </span>
+        )}
+        {notice && (
+          <span role="status" className="text-sm text-muted-foreground">{notice}</span>
         )}
         {submitted && (
           <button type="button"
@@ -291,6 +307,8 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
               );
               setAnswers({});
               setSubmitted(false);
+              setSubmittedScore(null);
+              setNotice("");
               setError("");
             }}
             className="min-h-11 rounded-xl border px-4 py-2 text-sm"
@@ -300,7 +318,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        測驗是選做練習，不影響本課驗收完成；每次從題庫隨機抽 {quiz.length} 題，答錯只給提示、不公布答案，通過（80%）後顯示完整解析，成績以最後一次送出為準。{QUIZ_KEYBOARD_HINT}
+        測驗是選做練習，不影響本課驗收完成；每次從題庫隨機抽 {quiz.length} 題，答錯只給提示、不公布答案，通過（80%）後顯示完整解析，成績保留最高分，重試不會把已通過成績洗掉。{QUIZ_KEYBOARD_HINT}
       </p>
       {error && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{error}</p>}
     </section>
