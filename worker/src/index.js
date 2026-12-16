@@ -11,6 +11,10 @@
 import { OJ_PROBLEMS } from "./oj-problems.js";
 import { ROBOT_PROBLEMS } from "./robot-problems.js";
 import { getJudge0Pool, JudgeBusyError } from "./judge0-pool.js";
+import {
+  handleCourseRoutes, getActiveCourse,
+  programmingLessonIdsFrom, simLessonIdsFrom,
+} from "./course-content.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -1303,7 +1307,14 @@ function ojOutputMatches(actual, expected, floatTolerance) {
 // 排隊或全組冷卻 throw JudgeBusyError（呼叫端轉 503 友善訊息），
 // 其他判題服務錯誤 throw JudgeUnavailableError（呼叫端轉 502）。
 async function ojRunOne(env, code, stdin) {
-  return getJudge0Pool(env).run(code, stdin);
+  // 判題語言由引擎設定決定（預設 Java JDK17=91）；無發布設定用 pool 預設。
+  let languageId;
+  try {
+    const active = await getActiveCourse(env, parseJsonText);
+    const id = active.engine && active.engine.judge && active.engine.judge.judge0LanguageId;
+    if (Number.isInteger(id)) languageId = id;
+  } catch { /* 設定讀取失敗不擋判題 */ }
+  return getJudge0Pool(env).run(code, stdin, languageId);
 }
 
 function ojPublicProblem(p) {
@@ -1323,11 +1334,26 @@ const ROBOT_LESSON_IDS = [
   "wpilib-2", "wpilib-3", "sensors-1", "sensors-3", "sensors-2",
   "ir-3", "command-1", "command-2", "ir-1", "command-3",
   "sensors-4", "ir-2", "wpilib-1", "git-2", "ir-4",
+  "router-1", "climber-1", "vision-2", "turret-1",
 ];
 const ROBOT_CODE_MAX_CHARS = 20000;
 const ROBOT_METRICS_MAX_CHARS = 4000;
 // 行為模擬情境課（課 6-20）；伺服器模式走自有模擬伺服器，未設定/連不上時前端備援執行。
 const SIM_LESSON_IDS = ROBOT_LESSON_IDS.slice(5);
+
+// 課程雙版本（2026-12-16）：啟用版已發布內容的課 id 清單（isolate 快取，
+// 由 getActiveCourse 30 秒 TTL 控制）；無發布內容時退回上方種子清單。
+// 進度以 lesson id 對應保留，切換版本不重置學員資料。
+let activeLessonIds = ROBOT_LESSON_IDS;
+let activeSimLessonIds = SIM_LESSON_IDS;
+async function refreshCourseIds(env) {
+  try {
+    const active = await getActiveCourse(env, parseJsonText);
+    activeLessonIds = programmingLessonIdsFrom(active.content) || ROBOT_LESSON_IDS;
+    activeSimLessonIds = simLessonIdsFrom(active.content) || SIM_LESSON_IDS;
+  } catch { /* 讀取失敗維持種子清單 */ }
+  return activeLessonIds;
+}
 
 function robotRecord(row) {
   return {
@@ -1344,8 +1370,8 @@ function robotRecord(row) {
 // 依 20 課順序彙總：已通過課數、已通過課 id、目前課程（第一課未通過者；全通過為 null）。
 function robotProgressSummary(rows) {
   const byLesson = new Map(rows.map((r) => [r.lesson_id, r]));
-  const completedLessonIds = ROBOT_LESSON_IDS.filter((id) => byLesson.get(id)?.passed === 1);
-  const currentLessonId = ROBOT_LESSON_IDS.find((id) => byLesson.get(id)?.passed !== 1) ?? null;
+  const completedLessonIds = activeLessonIds.filter((id) => byLesson.get(id)?.passed === 1);
+  const currentLessonId = activeLessonIds.find((id) => byLesson.get(id)?.passed !== 1) ?? null;
   return { byLesson, completedLessonIds, completedLessons: completedLessonIds.length, currentLessonId };
 }
 
@@ -2687,6 +2713,18 @@ async function handleFetch(request, env) {
     if (error) return error;
   }
 
+
+  // ---- 課程內容管理（雙版本，2026-12-16）----
+  if (path === "/api/course/content" || path.startsWith("/api/admin/course")) {
+    const courseResponse = await handleCourseRoutes(request, env, path, url, {
+      jsonResponse, errorResponse, readJson, requireModerator, requireAdmin,
+      auditLog, newId, parseJsonText,
+    });
+    if (courseResponse) {
+      await refreshCourseIds(env);
+      return courseResponse;
+    }
+  }
 
   // ---- 官網內容管理 + AI 介面助理 ----
   if (request.method === "GET" && path === "/api/public/site-content") {
@@ -4278,18 +4316,19 @@ async function handleFetch(request, env) {
   if (request.method === "GET" && path === "/api/robot-code") {
     const { caller, error } = await requireCaller(request, env);
     if (error) return error;
+    await refreshCourseIds(env);
     const rows = await env.DB.prepare(
       "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ?"
     ).bind(caller.id).all();
     const summary = robotProgressSummary(rows.results);
-    const records = ROBOT_LESSON_IDS
+    const records = activeLessonIds
       .filter((id) => summary.byLesson.has(id))
       .map((id) => robotRecord(summary.byLesson.get(id)));
     return jsonResponse({
       ok: true, records,
       completedLessons: summary.completedLessons,
       currentLessonId: summary.currentLessonId,
-      totalLessons: ROBOT_LESSON_IDS.length,
+      totalLessons: activeLessonIds.length,
     }, 200, request);
   }
 
@@ -4298,8 +4337,9 @@ async function handleFetch(request, env) {
   if (request.method === "PUT" && path === "/api/robot-code") {
     const { caller, error } = await requireCaller(request, env);
     if (error) return error;
+    await refreshCourseIds(env);
     const body = await readJson(request);
-    if (!body || typeof body.lessonId !== "string" || !ROBOT_LESSON_IDS.includes(body.lessonId)) {
+    if (!body || typeof body.lessonId !== "string" || !activeLessonIds.includes(body.lessonId)) {
       return errorResponse("課程不存在。", 400, request);
     }
     if (typeof body.code !== "string") return errorResponse("缺少程式碼。", 400, request);
@@ -4318,7 +4358,7 @@ async function handleFetch(request, env) {
     // 階段一（前 5 課）由伺服器判題：passed 須有該課全部 rb 題 AC 紀錄佐證，
     // 否則降級為未通過（嘗試照常記錄），擋直接打 API 自報通過。
     // 階段二至五為行為模擬（瀏覽器備援模式無伺服器佐證），維持前端判定。
-    if (passed === 1 && ROBOT_LESSON_IDS.indexOf(body.lessonId) < 5) {
+    if (passed === 1 && ROBOT_PROBLEMS.some((pr) => pr.lessonId === body.lessonId)) {
       const lessonProblems = ROBOT_PROBLEMS.filter((pr) => pr.lessonId === body.lessonId);
       if (lessonProblems.length > 0) {
         const placeholders = lessonProblems.map(() => "?").join(",");
@@ -4358,7 +4398,8 @@ async function handleFetch(request, env) {
     const { caller, error } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
-    if (!body || typeof body.lessonId !== "string" || !SIM_LESSON_IDS.includes(body.lessonId)) {
+    await refreshCourseIds(env);
+    if (!body || typeof body.lessonId !== "string" || !activeSimLessonIds.includes(body.lessonId)) {
       return errorResponse("課程不存在或本課不使用模擬驗收。", 400, request);
     }
     if (typeof body.code !== "string" || body.code.length === 0) {

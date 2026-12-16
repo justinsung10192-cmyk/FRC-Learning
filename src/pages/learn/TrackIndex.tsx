@@ -2,6 +2,7 @@
 // 進度、鎖定（加工安全課）、我的簽核狀態、主線證書。
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useCourseState } from "@/components/course-content-provider";
 import { getTrackLessons } from "@/lib/track-courses";
 import {
   ACCEPTANCE_LABEL,
@@ -26,7 +27,9 @@ import { pickContinueLesson, searchLessons } from "@/lib/teaching";
 import { LoadError } from "@/components/page-header";
 
 export default function TrackIndex({ track }: { track: TrackId }) {
-  const lessons = useMemo(() => getTrackLessons(track), [track]);
+  const courseVersion = useCourseState().version;
+  const lessons = useMemo(
+    () => getTrackLessons(track), [track, courseVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const meta = TRACK_META[track];
   const [progress, setProgress] = useState<TrackProgressRow[]>([]);
   const [signoffs, setSignoffs] = useState<SignoffSubmission[]>([]);

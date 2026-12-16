@@ -46,6 +46,7 @@ const AiDebug = lazyRoute(() => import("./pages/AiDebug"));
 const TeachingAdmin = lazyRoute(routeLoaders["/admin/teaching"]);
 const PublicProfilesAdmin = lazyRoute(routeLoaders["/admin/public-profiles"]);
 const SiteContentAdmin = lazyRoute(routeLoaders["/admin/site-content"]);
+const CourseContentAdmin = lazyRoute(routeLoaders["/admin/course-content"]);
 const Leaderboard = lazyRoute(routeLoaders["/leaderboard"]);
 const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
 const Announcements = lazyRoute(routeLoaders["/announcements"]);
@@ -114,6 +115,7 @@ const App = () => (
                 <Route path="/admin/teaching" element={<TeachingAdmin />} />
                 <Route path="/admin/public-profiles" element={<PublicProfilesAdmin />} />
                 <Route path="/admin/site-content" element={<SiteContentAdmin />} />
+                <Route path="/admin/course-content" element={<CourseContentAdmin />} />
                 <Route element={<ProtectedRoute adminOnly />}>
                   <Route path="/admin" element={<AdminAccounts />} />
                 </Route>

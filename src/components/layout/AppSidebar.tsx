@@ -28,6 +28,7 @@ import {
   BookOpenCheck,
   ContactRound,
   LayoutTemplate,
+  BookOpenText,
   ChevronRight,
   Briefcase,
   type LucideIcon,
@@ -405,6 +406,18 @@ export function AppSidebar() {
                   <Link to="/admin/site-content" onClick={closeOnMobile} {...preloadProps("/admin/site-content")} aria-current={isActive("/admin/site-content") ? "page" : undefined}>
                     <LayoutTemplate />
                     <span>官網內容管理</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={isActive("/admin/course-content")}
+                  tooltip="課程內容管理"
+                >
+                  <Link to="/admin/course-content" onClick={closeOnMobile} {...preloadProps("/admin/course-content")} aria-current={isActive("/admin/course-content") ? "page" : undefined}>
+                    <BookOpenText />
+                    <span>課程內容管理</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

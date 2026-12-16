@@ -1,0 +1,525 @@
+// 課程內容管理（2026-12-16 雙版本架構）：幹部編輯六主線課程與
+// 引擎介面設定，草稿/預覽/發布/版本回復；引擎發布、版本切換、
+// 匯入匯出限管理員。學員只看啟用版本，進度以 lesson id 對應保留。
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { apiGet, apiPost } from "@/lib/api";
+import {
+  applyCourseContent, pristineSeedCourseContent, type CourseContent,
+} from "@/lib/course-content";
+import { buildSeedEngineConfig, type EngineConfig } from "@/lib/engine-config";
+import { ROBOT_TASKS } from "@/lib/robot-sim";
+import { runHarnessFallback } from "@/lib/harness-fallback";
+import type { TrackId } from "@/lib/track-model";
+import { PageHeader, LoadError } from "@/components/page-header";
+
+type Edition = "2026" | "2027";
+type TrackKey = "programming" | TrackId;
+
+interface VersionRow {
+  id: string; edition: string; status: string; note: string;
+  created_at: string; published_at: string | null;
+  created_by_name: string | null; summary: string;
+}
+interface AdminData {
+  ok: boolean; edition: Edition; activeEdition: Edition; isAdmin: boolean;
+  published: CourseContent | null; draft: CourseContent | null;
+  versions: VersionRow[];
+  enginePublished: EngineConfig | null; engineDraft: EngineConfig | null;
+  engineVersions: VersionRow[];
+}
+
+const TRACK_LABELS: Record<TrackKey, string> = {
+  programming: "程式主線", fusion: "繪圖（Fusion）", machining: "加工",
+  electrical: "配電與氣動", competition: "比賽實務", outreach: "公關行政",
+};
+
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
+
+/** 以候選引擎設定組裝驗證夾具（CAN/dashboard 鍵/套件跟著設定走）。 */
+function validationFixture(cfg: EngineConfig, wrong: boolean): string {
+  const can = cfg.motorCanIds || {};
+  const dk = cfg.dashboardKeys?.TargetDistance || "TargetDistance";
+  const pkg = (cls: string, fallback: string) => cfg.packages?.[cls] || fallback;
+  return `package frc.robot.subsystems;
+import ${pkg("SparkMax", "com.revrobotics.spark")}.SparkMax;
+import com.revrobotics.spark.SparkLowLevel.MotorType;
+import ${pkg("MathUtil", "edu.wpi.first.math")}.MathUtil;
+import ${pkg("DifferentialDrive", "edu.wpi.first.wpilibj.drive")}.DifferentialDrive;
+import ${pkg("SmartDashboard", "edu.wpi.first.wpilibj.smartdashboard")}.SmartDashboard;
+import ${pkg("SubsystemBase", "edu.wpi.first.wpilibj2.command")}.SubsystemBase;
+import ${pkg("Encoder", "edu.wpi.first.wpilibj")}.Encoder;
+
+public class DriveSubsystem extends SubsystemBase {
+  private final SparkMax leftMotor = new SparkMax(${can.leftDrive ?? 1}, MotorType.kBrushless);
+  private final SparkMax rightMotor = new SparkMax(${can.rightDrive ?? 2}, MotorType.kBrushless);
+  private final DifferentialDrive drive = new DifferentialDrive(leftMotor, rightMotor);
+  private final Encoder encoder = new Encoder(0, 1);
+
+  public DriveSubsystem() {
+    rightMotor.setInverted(true);
+    encoder.setDistancePerPulse(Math.PI * ${cfg.parameters.wheelDiameterM} / (${cfg.parameters.encoderTicksPerRev} * ${cfg.parameters.gearRatio}));
+  }
+
+  @Override
+  public void periodic() {
+    ${wrong
+      ? "leftMotor.set(0.8);\n    rightMotor.set(0.8);"
+      : `double error = SmartDashboard.getNumber("${dk}", 3) - encoder.getDistance();
+    double power = MathUtil.clamp(error * 0.55 - encoder.getRate() * 0.12, -0.85, 0.85);
+    leftMotor.set(power);
+    rightMotor.set(power);`}
+  }
+}
+`;
+}
+
+export default function CourseContentAdmin() {
+  const [edition, setEdition] = useState<Edition>("2026");
+  const [data, setData] = useState<AdminData | null>(null);
+  const [content, setContent] = useState<CourseContent | null>(null);
+  const [engineText, setEngineText] = useState("");
+  const [track, setTrack] = useState<TrackKey>("programming");
+  const [lessonId, setLessonId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [validation, setValidation] = useState<string[]>([]);
+  const [showJson, setShowJson] = useState(false);
+
+  const load = useCallback(async (ed: Edition) => {
+    setLoadError("");
+    try {
+      const d = await apiGet<AdminData>(`/api/admin/course?edition=${ed}`);
+      setData(d);
+      const initial = d.draft || d.published || pristineSeedCourseContent(ed);
+      setContent(clone(initial));
+      setLessonId(initial.programming.lessons[0]?.id || "");
+      setEngineText(JSON.stringify(
+        d.engineDraft || d.enginePublished || buildSeedEngineConfig(ed), null, 2));
+      setValidation([]);
+    } catch (e) {
+      setLoadError(errMsg(e));
+    }
+  }, []);
+
+  useEffect(() => { void load(edition); }, [edition, load]);
+
+  const lessons = useMemo(() => {
+    if (!content) return [];
+    return track === "programming"
+      ? content.programming.lessons
+      : content.tracks[track];
+  }, [content, track]);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const lesson: any = lessons.find((l) => l.id === lessonId) || lessons[0] || null;
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try { await fn(); } catch (e) { toast.error(errMsg(e)); }
+    finally { setBusy(false); }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function patchLesson(patch: Record<string, any>) {
+    if (!content || !lesson) return;
+    const next = clone(content);
+    const arr = track === "programming"
+      ? next.programming.lessons : next.tracks[track];
+    const target = arr.find((l) => l.id === lesson.id);
+    if (target) Object.assign(target, patch);
+    setContent(next);
+  }
+
+  function parseEngine(): EngineConfig {
+    return JSON.parse(engineText) as EngineConfig;
+  }
+
+  /** 發布前行為驗證：參考解應通過、錯誤解應失敗（用候選設定跑備援引擎）。 */
+  async function validateEngineBehavior(cfg: EngineConfig): Promise<string[]> {
+    const report: string[] = [];
+    const structural = await apiPost<{ ok: boolean; warnings: string[] }>(
+      "/api/admin/course/engine/validate", { edition, config: cfg });
+    report.push("結構驗證通過");
+    for (const w of structural.warnings || []) report.push(`警告：${w}`);
+    const task = ROBOT_TASKS["wpilib-2"];
+    const ref = await runHarnessFallback(task, validationFixture(cfg, false), { config: cfg });
+    report.push(ref.passed
+      ? "參考解通過（課 6 定距停車）"
+      : `參考解未通過：${ref.compileError || ref.message}`);
+    const wrong = await runHarnessFallback(task, validationFixture(cfg, true), { config: cfg });
+    report.push(!wrong.passed
+      ? "錯誤解正確失敗（固定 power 不停車）"
+      : "錯誤解竟然通過，設定可能改壞了判定");
+    if (!ref.passed || wrong.passed)
+      throw new Error(`行為驗證未通過，已擋下發布。${report.join("；")}`);
+    return report;
+  }
+
+  if (loadError) return <LoadError message={loadError} onRetry={() => void load(edition)} />;
+  if (!data || !content) return <p role="status" className="text-sm text-slate-500">載入課程內容中…</p>;
+
+  const isActive = data.activeEdition === edition;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="課程內容管理"
+        description="六主線課程與引擎介面設定存資料庫，幹部編輯、預覽、發布，不必寫程式。學員只看啟用版本；進度以課程 id 對應保留，切換版本不重置。"
+      />
+
+      <section aria-label="版本切換" className="rounded-2xl border p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(["2026", "2027"] as Edition[]).map((ed) => (
+            <button key={ed} type="button" onClick={() => setEdition(ed)}
+              aria-pressed={edition === ed}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${edition === ed ? "bg-slate-900 text-white" : "bg-slate-100"}`}>
+              {ed} 版{data.activeEdition === ed ? "（學員目前看到）" : ""}
+            </button>
+          ))}
+          {!isActive && (
+            <button type="button" disabled={busy || !data.isAdmin}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+              onClick={() => void run(async () => {
+                if (!window.confirm(`切換學員看到的版本為 ${edition}？進度對應保留，不會刪除。`)) return;
+                await apiPost("/api/admin/course/edition", { edition });
+                toast.success(`學員版本已切換為 ${edition}`);
+                await load(edition);
+              })}>
+              切換學員到 {edition} 版{data.isAdmin ? "" : "（限管理員）"}
+            </button>
+          )}
+        </div>
+        <p className="text-sm text-slate-600">
+          {edition} 版狀態：{data.published ? "已有已發布內容（網站即時讀取）" : "尚無已發布內容（網站用程式碼種子）"}
+          {data.draft ? "；有未發布草稿" : ""}。引擎設定：
+          {data.enginePublished ? "已發布" : "用程式碼種子"}
+          {data.engineDraft ? "；有草稿" : ""}。
+        </p>
+        {data.isAdmin && (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+              onClick={() => void run(async () => {
+                if (!window.confirm(`把程式碼種子匯入 ${edition} 版並發布？會覆蓋目前已發布內容（歷史版本保留可回復）。`)) return;
+                await apiPost("/api/admin/course/import", {
+                  edition, publish: true,
+                  content: pristineSeedCourseContent(edition),
+                  engineConfig: buildSeedEngineConfig(edition),
+                  note: "匯入程式碼種子（發布）",
+                });
+                toast.success("種子已匯入並發布");
+                await load(edition);
+              })}>匯入程式碼種子並發布</button>
+            <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+              onClick={() => void run(async () => {
+                if (!window.confirm(`封存 ${edition} 版資料庫內容，網站退回程式碼種子？歷史版本保留可回復。`)) return;
+                await apiPost("/api/admin/course/reset-seed", { edition });
+                toast.success("已回復程式碼種子");
+                await load(edition);
+              })}>回復程式碼種子</button>
+            <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+              onClick={() => void run(async () => {
+                const exp = await apiGet(`/api/admin/course/export?edition=${edition}`);
+                const blob = new Blob([JSON.stringify(exp, null, 2)], { type: "application/json" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = `course-${edition}-export.json`;
+                a.click();
+                URL.revokeObjectURL(a.href);
+              })}>匯出備份 JSON</button>
+          </div>
+        )}
+      </section>
+
+      <section aria-label="課程編輯" className="rounded-2xl border p-4 space-y-4">
+        <h2 className="font-bold">課程編輯（{edition} 版）</h2>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(TRACK_LABELS) as TrackKey[]).map((t) => (
+            <button key={t} type="button" aria-pressed={track === t}
+              className={`rounded-lg px-3 py-1.5 text-sm ${track === t ? "bg-slate-900 text-white" : "bg-slate-100"}`}
+              onClick={() => {
+                setTrack(t);
+                const arr = t === "programming" ? content.programming.lessons : content.tracks[t];
+                setLessonId(arr[0]?.id || "");
+              }}>{TRACK_LABELS[t]}</button>
+          ))}
+        </div>
+        <label className="block text-sm">
+          課程
+          <select className="mt-1 w-full rounded-lg border p-2" value={lesson?.id || ""}
+            onChange={(e) => setLessonId(e.target.value)}>
+            {lessons.map((l) => (
+              <option key={l.id} value={l.id}>第 {l.number} 課：{l.title}（{l.id}）</option>
+            ))}
+          </select>
+        </label>
+        {lesson && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-3">
+              <label className="block text-sm">標題
+                <input className="mt-1 w-full rounded-lg border p-2" value={lesson.title}
+                  onChange={(e) => patchLesson({ title: e.target.value })} />
+              </label>
+              <label className="block text-sm">摘要
+                <textarea className="mt-1 w-full rounded-lg border p-2" rows={2} value={lesson.summary}
+                  onChange={(e) => patchLesson({ summary: e.target.value })} />
+              </label>
+              <label className="block text-sm">課文（段落以空行分隔）
+                <textarea className="mt-1 w-full rounded-lg border p-2" rows={8}
+                  value={(lesson.content || []).join("\n\n")}
+                  onChange={(e) => patchLesson({
+                    content: e.target.value.split(/\n\s*\n/).filter((x) => x.trim()),
+                  })} />
+              </label>
+              {track === "programming" ? (
+                <>
+                  <label className="block text-sm">驗收任務說明
+                    <textarea className="mt-1 w-full rounded-lg border p-2" rows={3}
+                      value={lesson.taskIntro || ""}
+                      onChange={(e) => patchLesson({ taskIntro: e.target.value })} />
+                  </label>
+                  {lesson.task && (
+                    <>
+                      <label className="block text-sm">模擬驗收條件（goal）
+                        <textarea className="mt-1 w-full rounded-lg border p-2" rows={2}
+                          value={lesson.task.goal}
+                          onChange={(e) => patchLesson({ task: { ...lesson.task, goal: e.target.value } })} />
+                      </label>
+                      <label className="block text-sm">API 說明（每行一項）
+                        <textarea className="mt-1 w-full rounded-lg border p-2" rows={4}
+                          value={(lesson.task.apiDoc || []).join("\n")}
+                          onChange={(e) => patchLesson({
+                            task: { ...lesson.task, apiDoc: e.target.value.split("\n").filter(Boolean) },
+                          })} />
+                      </label>
+                      <label className="block text-sm">模擬提示
+                        <textarea className="mt-1 w-full rounded-lg border p-2" rows={2}
+                          value={lesson.task.hint || ""}
+                          onChange={(e) => patchLesson({ task: { ...lesson.task, hint: e.target.value } })} />
+                      </label>
+                    </>
+                  )}
+                  {lesson.starter !== undefined && (
+                    <label className="block text-sm">Starter 範例程式
+                      <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={10}
+                        value={lesson.starter || ""}
+                        onChange={(e) => patchLesson({ starter: e.target.value })} />
+                    </label>
+                  )}
+                </>
+              ) : (
+                <label className="block text-sm">任務說明
+                  <textarea className="mt-1 w-full rounded-lg border p-2" rows={3}
+                    value={lesson.task || ""}
+                    onChange={(e) => patchLesson({ task: e.target.value })} />
+                </label>
+              )}
+              <QuizEditor
+                quiz={lesson.quiz || []}
+                answerKey={track === "programming" ? "answerIndex" : "answer"}
+                onChange={(quiz) => patchLesson({ quiz })}
+              />
+            </div>
+            <div aria-label="預覽" className="rounded-xl bg-slate-50 p-4 space-y-2">
+              <p className="text-xs font-medium text-slate-500">預覽（未發布）</p>
+              <h3 className="text-lg font-bold">第 {lesson.number} 課：{lesson.title}</h3>
+              <p className="text-sm text-slate-600">{lesson.summary}</p>
+              {(lesson.content || []).map((p: string, i: number) => (
+                <p key={i} className="text-sm">{p}</p>
+              ))}
+              <p className="text-sm text-slate-600">
+                題庫 {(lesson.quiz || []).length} 題
+                {track === "programming" && lesson.judgeProblemIds?.length
+                  ? `；判題 ${lesson.judgeProblemIds.join("、")}` : ""}
+                {lesson.task?.goal ? `；驗收：${lesson.task.goal}` : ""}
+              </p>
+              <button type="button" className="rounded-lg bg-slate-200 px-3 py-1.5 text-sm"
+                onClick={() => {
+                  applyCourseContent(clone(content));
+                  toast.success("草稿已套用到本機預覽，前往課程頁查看（重新整理後回復已發布版）");
+                }}>套用到本機預覽</button>{" "}
+              <Link className="text-sm underline" to="/learn">前往課程頁</Link>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+            onClick={() => void run(async () => {
+              await apiPost("/api/admin/course/draft", { edition, content });
+              toast.success("草稿已儲存");
+              await load(edition);
+            })}>儲存草稿</button>
+          <button type="button" disabled={busy}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            onClick={() => void run(async () => {
+              if (!window.confirm(`發布 ${edition} 版課程內容？學員重新整理後看到新版。`)) return;
+              await apiPost("/api/admin/course/publish", { edition, content });
+              toast.success("課程內容已發布");
+              await load(edition);
+            })}>發布課程內容</button>
+          <button type="button" className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+            onClick={() => setShowJson((v) => !v)}>
+            {showJson ? "隱藏" : "進階：整份文件 JSON（含部件註冊表）"}
+          </button>
+        </div>
+        {showJson && (
+          <label className="block text-sm">課程文件 JSON（部件 router/climber/turret、匯出組裝預留都在 subsystems/exportAssembly）
+            <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={16}
+              value={JSON.stringify(content, null, 2)}
+              onChange={(e) => {
+                try { setContent(JSON.parse(e.target.value) as CourseContent); }
+                catch { /* 輸入中暫不合法時不覆蓋 */ }
+              }} />
+          </label>
+        )}
+        <VersionList title="課程版本" versions={data.versions} busy={busy}
+          onRestore={(id) => void run(async () => {
+            if (!window.confirm("回復到這個版本並發布？")) return;
+            await apiPost("/api/admin/course/restore", { versionId: id });
+            toast.success("已回復版本");
+            await load(edition);
+          })} />
+      </section>
+
+      <section aria-label="引擎設定" className="rounded-2xl border p-4 space-y-3">
+        <h2 className="font-bold">引擎介面設定（{edition} 版）</h2>
+        <p className="text-sm text-slate-600">
+          判題/模擬 API 對照：套件名、類別/方法別名、版本參數、CAN id、
+          dashboard 鍵。發布前自動驗證（結構＋參考解通過/錯誤解失敗），
+          發布與回復限管理員，改壞可退回歷史版本或種子。
+        </p>
+        <label className="block text-sm">引擎設定 JSON
+          <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={18}
+            value={engineText} onChange={(e) => setEngineText(e.target.value)} />
+        </label>
+        {validation.length > 0 && (
+          <ul className="rounded-lg bg-slate-50 p-3 text-sm space-y-1" aria-label="驗證報告">
+            {validation.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+            onClick={() => void run(async () => {
+              setValidation(await validateEngineBehavior(parseEngine()));
+              toast.success("引擎設定驗證通過");
+            })}>驗證（結構＋行為）</button>
+          <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+            onClick={() => void run(async () => {
+              await apiPost("/api/admin/course/engine/draft",
+                { edition, config: parseEngine() });
+              toast.success("引擎設定草稿已儲存");
+              await load(edition);
+            })}>儲存草稿</button>
+          <button type="button" disabled={busy || !data.isAdmin}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            onClick={() => void run(async () => {
+              const cfg = parseEngine();
+              setValidation(await validateEngineBehavior(cfg));
+              if (!window.confirm(`發布 ${edition} 版引擎設定？`)) return;
+              await apiPost("/api/admin/course/engine/publish", { edition, config: cfg });
+              toast.success("引擎設定已發布");
+              await load(edition);
+            })}>驗證並發布{data.isAdmin ? "" : "（限管理員）"}</button>
+        </div>
+        <VersionList title="引擎設定版本" versions={data.engineVersions} busy={busy}
+          onRestore={(id) => void run(async () => {
+            if (!window.confirm("回復到這個引擎設定版本並發布？")) return;
+            await apiPost("/api/admin/course/engine/restore", { versionId: id });
+            toast.success("已回復引擎設定");
+            await load(edition);
+          })} />
+      </section>
+    </div>
+  );
+}
+
+function VersionList({ title, versions, busy, onRestore }: {
+  title: string; versions: VersionRow[]; busy: boolean;
+  onRestore: (id: string) => void;
+}) {
+  if (versions.length === 0) return null;
+  return (
+    <div>
+      <h3 className="text-sm font-bold">{title}</h3>
+      <ul className="mt-1 divide-y text-sm">
+        {versions.map((v) => (
+          <li key={v.id} className="flex flex-wrap items-center gap-2 py-1.5">
+            <span className="font-medium">{v.status}</span>
+            <span>{v.note || "（無備註）"}</span>
+            <span className="text-slate-500">{v.summary}</span>
+            <span className="text-slate-500">
+              {v.created_by_name || "系統"}・{new Date(v.created_at).toLocaleString("zh-TW")}
+            </span>
+            {v.status !== "published" && (
+              <button type="button" disabled={busy}
+                className="rounded bg-slate-100 px-2 py-0.5 text-xs"
+                onClick={() => onRestore(v.id)}>回復此版</button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function QuizEditor({ quiz, answerKey, onChange }: {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  quiz: any[]; answerKey: string; onChange: (quiz: any[]) => void;
+}) {
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-medium">題庫（{quiz.length} 題，隨機抽題）</legend>
+      {quiz.map((q, i) => (
+        <div key={i} className="rounded-lg border p-3 space-y-2">
+          <label className="block text-sm">第 {i + 1} 題
+            <textarea className="mt-1 w-full rounded-lg border p-2" rows={2} value={q.question}
+              onChange={(e) => {
+                const next = clone(quiz); next[i].question = e.target.value; onChange(next);
+              }} />
+          </label>
+          {(q.options as string[]).map((opt, oi) => (
+            <label key={oi} className="flex items-center gap-2 text-sm">
+              <input type="radio" name={`quiz-${i}`} checked={q[answerKey] === oi}
+                aria-label={`第 ${i + 1} 題選項 ${oi + 1} 為正解`}
+                onChange={() => {
+                  const next = clone(quiz); next[i][answerKey] = oi; onChange(next);
+                }} />
+              <input className="w-full rounded-lg border p-1.5" value={opt}
+                aria-label={`第 ${i + 1} 題選項 ${oi + 1}`}
+                onChange={(e) => {
+                  const next = clone(quiz); next[i].options[oi] = e.target.value; onChange(next);
+                }} />
+            </label>
+          ))}
+          <label className="block text-sm">解析
+            <textarea className="mt-1 w-full rounded-lg border p-2" rows={2}
+              value={q.explanation || ""}
+              onChange={(e) => {
+                const next = clone(quiz); next[i].explanation = e.target.value; onChange(next);
+              }} />
+          </label>
+          <label className="block text-sm">答錯提示（不揭露正解）
+            <input className="mt-1 w-full rounded-lg border p-1.5" value={q.hint || ""}
+              onChange={(e) => {
+                const next = clone(quiz); next[i].hint = e.target.value; onChange(next);
+              }} />
+          </label>
+          <button type="button" className="rounded bg-slate-100 px-2 py-0.5 text-xs"
+            onClick={() => onChange(quiz.filter((_, x) => x !== i))}>
+            刪除第 {i + 1} 題
+          </button>
+        </div>
+      ))}
+      <button type="button" className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
+        onClick={() => onChange([...quiz, {
+          question: "", options: ["", "", "", ""], [answerKey]: 0,
+          explanation: "", hint: "",
+        }])}>新增題目</button>
+    </fieldset>
+  );
+}

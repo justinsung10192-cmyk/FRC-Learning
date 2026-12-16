@@ -28,7 +28,7 @@ export interface CertificateLines {
 }
 
 const DEFAULT_CERT_LINES: CertificateLines = {
-  headline: "完成實戰主線全部 20 課",
+  headline: "完成實戰主線全部 24 課",
   sublineZh: "組裝一台打 2020 Infinite Recharge 的機器人程式",
   sublineEn: "Completed all 20 lessons of the Robot Build Course",
 };
@@ -193,7 +193,7 @@ export function CertificateCard({ headingLevel = 2 }: { headingLevel?: 2 | 3 } =
         await nav.share({
           files: [file],
           title: "FRC 7526 課程完成證書",
-          text: "我完成了 FRC 7526 實戰主線全部 20 課！",
+          text: "我完成了 FRC 7526 實戰主線全部 24 課！",
         });
         setNotice("已開啟分享。");
         return;

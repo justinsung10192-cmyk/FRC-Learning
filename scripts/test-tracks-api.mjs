@@ -146,7 +146,7 @@ console.log("\n== 進度驗證與讀寫 ==");
     empty.status === 200 && empty.data.records.length === 0 &&
     empty.data.summary.fusion.passed === 0 && empty.data.summary.machining.passed === 0 && empty.data.summary.electrical.passed === 0 && empty.data.summary.competition.passed === 0 && empty.data.summary.outreach.passed === 0 &&
     empty.data.programming.completedLessons === 0 &&
-    empty.data.programming.totalLessons === 20 &&
+    empty.data.programming.totalLessons === 24 &&
     empty.data.programming.currentLessonId === "java-1");
 
   const att = await call("PUT", "/api/tracks/progress",
@@ -370,7 +370,7 @@ console.log("\n== 技能主線總覽 ==");
     const u1 = ov.data?.students?.find((s) => s.profileId === "u1");
     const u2 = ov.data?.students?.find((s) => s.profileId === "u2");
     check(`${label} 總覽：u1 程式1/繪圖3、u2 待簽核1、總待簽核1`,
-      ov.status === 200 && ov.data.programmingTotalLessons === 20 &&
+      ov.status === 200 && ov.data.programmingTotalLessons === 24 &&
       u1?.programming.completedLessons === 1 && u1?.fusion.passed === 3 && u1?.pendingSignoffs === 0 &&
       u2?.pendingSignoffs === 1 && ov.data.pendingSignoffs === 1 &&
       typeof u1?.lastActivity === "string",

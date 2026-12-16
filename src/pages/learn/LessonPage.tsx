@@ -18,9 +18,12 @@ import {
   type SimTrajectoryFrame,
 } from "../../lib/harness-fallback";
 import {
-  downloadWpilibProject,
+  downloadBlockProject,
+  EXPORT_BLOCKS,
+  selectedBlockCodes,
   WPILIB_LESSON_ORDER,
 } from "../../lib/wpilib-export";
+import { transpileHarnessJava } from "../../lib/harness-fallback";
 import {
   fetchMyRobotCode,
   formatMetrics,
@@ -45,6 +48,7 @@ import { LoadError } from "../../components/page-header";
 import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
 import { detailTitle, setDetailTitle } from "../../lib/route-meta";
+import { useCourseState } from "../../components/course-content-provider";
 
 const DETAIL_KINDS: Record<string, string> = {
   concept: "概念",
@@ -611,7 +615,7 @@ function JudgeSection({
           {problemIds.length} 題。
           {allAc && <span className="ml-2 font-bold text-green-700">全部通過，本課完成！</span>}
         </p>
-        {allAc && lesson.number < 20 && LESSONS[lesson.number] && (
+        {allAc && lesson.number < LESSONS.length && LESSONS[lesson.number] && (
           <p className="mt-2">
             <Link
               to={`/learn/${LESSONS[lesson.number].id}`}
@@ -803,7 +807,7 @@ function SimTaskSection({
   record: RobotCodeRecord | null;
   onPassed: () => void;
 }) {
-  const starter = HARNESS_STARTERS[lesson.id] ?? task.starter;
+  const starter = lesson.starter ?? HARNESS_STARTERS[lesson.id] ?? task.starter;
   const [code, setCode] = useState(starter);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
@@ -1044,9 +1048,9 @@ function SimTaskSection({
       )}
       <div className="rounded-lg bg-slate-50 p-3 text-sm">
         <p className="font-medium">驗收條件</p>
-        <p className="mt-1">{task.goal}</p>
+        <p className="mt-1">{lesson.task?.goal ?? task.goal}</p>
         <ul className="mt-2 list-disc space-y-0.5 pl-5 text-slate-600">
-          {task.apiDoc.map((line, i) => (
+          {(lesson.task?.apiDoc ?? task.apiDoc).map((line, i) => (
             <li key={i}>{line}</li>
           ))}
         </ul>
@@ -1204,7 +1208,7 @@ function SimTaskSection({
             </div>
           )}
           {result.compileError && <ErrorExplanationBox raw={result.compileError} />}
-          {result.passed && lesson.number < 20 && (
+          {result.passed && lesson.number < LESSONS.length && (
             <p>
               <Link
                 to={`/learn/${LESSONS[lesson.number]?.id}`}
@@ -1256,8 +1260,8 @@ function SimTaskSection({
         </div>
       )}
       <HintBox
-        hint={task.hint}
-        goal={task.goal}
+        hint={lesson.task?.hint ?? task.hint}
+        goal={lesson.task?.goal ?? task.goal}
         failedAttempts={failedRuns}
         ac={Boolean(record?.passed) || Boolean(result?.passed)}
       />
@@ -1279,6 +1283,22 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
   const [error, setError] = useState("");
   const [doneCount, setDoneCount] = useState<number | null>(null);
   const [passedIds, setPassedIds] = useState<Set<string> | null>(null);
+  const [selection, setSelection] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(EXPORT_BLOCKS.map((b) => [b.id, b.defaultOn])),
+  );
+  const [verifyNote, setVerifyNote] = useState("");
+  const toggleBlock = (id: string) => {
+    setSelection((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      const block = EXPORT_BLOCKS.find((b) => b.id === id);
+      if (block?.group && next[id]) {
+        for (const other of EXPORT_BLOCKS) {
+          if (other.group === block.group && other.id !== id) next[other.id] = false;
+        }
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!profileId) return;
@@ -1315,7 +1335,26 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
       });
       setPassedIds(new Set(WPILIB_LESSON_ORDER.filter((id) => codes[id])));
       setDoneCount(WPILIB_LESSON_ORDER.filter((id) => codes[id]).length);
-      downloadWpilibProject(codes, studentName);
+      // 編譯驗證：勾選部件的每課通過程式先做轉換編譯檢查。
+      const selected = selectedBlockCodes(selection, codes);
+      const compileIssues: string[] = [];
+      for (const [lessonId, code] of Object.entries(selected)) {
+        try {
+          transpileHarnessJava(code);
+        } catch (e) {
+          compileIssues.push(lessonId + "：" + (e instanceof Error ? e.message : "編譯檢查失敗"));
+        }
+      }
+      if (compileIssues.length > 0) {
+        setError("編譯驗證未通過，已取消下載：" + compileIssues.join("；"));
+        return;
+      }
+      const issues = downloadBlockProject(selection, codes, studentName);
+      if (issues.length > 0) {
+        setError("組裝驗證未通過，已取消下載：" + issues.join("；"));
+        return;
+      }
+      setVerifyNote("組裝驗證通過（編譯檢查、重複 CAN、重複類別），已下載 zip。");
     } catch (err) {
       setError("匯出失敗：" + (err instanceof Error ? err.message.replace(/。$/, "") : "未知錯誤") + "。請檢查網路後稍後再試。");
     } finally {
@@ -1327,7 +1366,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
     <section className="space-y-3 rounded-2xl border p-4">
       <h2 className="text-lg font-bold">匯出你的完整 WPILib 專案</h2>
       <p className="text-sm">
-        把第 6–20 課通過驗收的子系統程式嵌入完整 WPILib 2026 專案
+        把第 6–24 課通過驗收的子系統程式依勾選部件組裝成完整 WPILib 2026 專案
         （build.gradle、settings.gradle、vendordeps、Main / Robot /
         RobotContainer / subsystems/*），下載成 zip。同名類別以最後一課版本為
         正式檔、較早版本保存在 docs/student-history/；尚未通過的課以骨架標示，
@@ -1372,6 +1411,33 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
           </div>
         );
       })()}
+      <fieldset className="space-y-1.5 rounded-xl border p-3">
+        <legend className="px-1 text-sm font-medium">積木式組裝：勾選最終內容（各部件選自己通過的版本）</legend>
+        {EXPORT_BLOCKS.map((block) => {
+          const passedCount = passedIds
+            ? block.lessonIds.filter((id) => passedIds.has(id)).length
+            : null;
+          return (
+            <label key={block.id} className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={Boolean(selection[block.id])}
+                onChange={() => toggleBlock(block.id)}
+                className="h-5 w-5"
+              />
+              <span>
+                {block.label}
+                {block.group === "shooter" && "（固定/砲塔擇一）"}
+                {passedCount != null && ` — 已通過 ${passedCount}/${block.lessonIds.length} 課`}
+              </span>
+            </label>
+          );
+        })}
+        <p className="text-xs text-slate-500">
+          未勾選部件不產生檔案與實例，不會硬體衝突；下載前自動編譯驗證與重複 CAN 檢查，衝突會擋下並說明。
+        </p>
+      </fieldset>
+      {verifyNote && <p className="text-sm text-emerald-700 dark:text-emerald-400">{verifyNote}</p>}
       <button type="button"
         onClick={download}
         disabled={busy}
@@ -1387,6 +1453,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
 // ---------- 課程頁 ----------
 
 export default function LessonPage() {
+  useCourseState(); // D1 課程內容載入後重繪（種子先行、內容覆蓋）
   const { lessonId } = useParams<{ lessonId: string }>();
   const { profile } = useProfile();
   const lesson = lessonId ? getLesson(lessonId) : null;
@@ -1477,7 +1544,7 @@ export default function LessonPage() {
           {isJudgeLesson
             ? `判題 ${lesson.judgeProblemIds.length} 題全部 AC（行為判定、測資全過才算）。`
             : task
-              ? task.goal
+              ? (lesson.task?.goal ?? task.goal)
               : lesson.taskIntro}
         </p>
         <p className="text-slate-600">
@@ -1589,7 +1656,7 @@ export default function LessonPage() {
         </section>
       )}
 
-      {lesson.number === 20 && (
+      {lesson.number >= 20 && (
         <ExportSection profileId={profile?.id || null} studentName={profile?.name} />
       )}
 

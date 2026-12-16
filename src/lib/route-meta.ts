@@ -38,6 +38,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/admin/teaching": `教學管理${PLATFORM_SUFFIX}`,
   "/admin/public-profiles": `公開資料管理${PLATFORM_SUFFIX}`,
   "/admin/site-content": `官網內容管理${PLATFORM_SUFFIX}`,
+  "/admin/course-content": `課程內容管理${PLATFORM_SUFFIX}`,
 };
 
 /** 依 pathname 回傳分頁標題；未知路徑視為 404 頁。 */

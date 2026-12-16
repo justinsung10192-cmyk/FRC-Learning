@@ -785,7 +785,7 @@ function RobotCourseAdmin() {
       <div>
         <h2 className="text-lg font-bold">機器人課程全班總覽</h2>
         <p className="text-sm text-muted-foreground">
-          實戰主線 20 課驗收進度。點學員姓名看逐課明細與程式碼。
+          實戰主線 24 課驗收進度。點學員姓名看逐課明細與程式碼。
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

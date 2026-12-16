@@ -56,9 +56,13 @@ export const WPILIB_LESSON_ORDER: string[] = [
   "command-3",
   "sensors-4",
   "ir-2",
+  "vision-2",
   "wpilib-1",
   "git-2",
   "ir-4",
+  "router-1",
+  "climber-1",
+  "turret-1",
 ];
 
 const CORE_SUBSYSTEMS = ["DriveSubsystem", "IntakeSubsystem", "ShooterSubsystem"];
@@ -1167,4 +1171,160 @@ export function downloadWpilibProject(
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return files;
+}
+
+// ---------- 積木式組裝匯出（2026-12-16） ----------
+// 學員勾選最終內容：各部件選自己通過的版本（固定/旋轉砲塔擇一、
+// 是否含轉盤/吊掛/視覺/整合），系統只組裝勾選部件，未選部件的檔案與
+// 實例都不產生，避免硬體衝突。下載前 verifyBlockAssembly 檢查
+// 重複 CAN ID（實例化子系統之間）與重複類別；UI 另做轉換編譯檢查。
+
+export interface ExportBlock {
+  id: string;
+  label: string;
+  lessonIds: string[];
+  /** 同 group 只能選一（射手 fixed/turret） */
+  group?: string;
+  defaultOn: boolean;
+}
+
+export const EXPORT_BLOCKS: ExportBlock[] = [
+  { id: "drivetrain", label: "底盤（課 6–10）", lessonIds: ["wpilib-2", "wpilib-3", "sensors-1", "sensors-3", "sensors-2"], defaultOn: true },
+  { id: "intake-indexer", label: "進球與輸送（課 11–13）", lessonIds: ["ir-3", "command-1", "command-2"], defaultOn: true },
+  { id: "shooter-fixed", label: "射手固定版（課 14–15）", lessonIds: ["ir-1", "command-3"], group: "shooter", defaultOn: true },
+  { id: "shooter-turret", label: "射手旋轉砲塔版（課 24）", lessonIds: ["turret-1"], group: "shooter", defaultOn: false },
+  { id: "vision", label: "視覺辨識（課 16–17、23）", lessonIds: ["sensors-4", "ir-2", "vision-2"], defaultOn: true },
+  { id: "router", label: "控制盤轉盤（課 21）", lessonIds: ["router-1"], defaultOn: false },
+  { id: "climber", label: "吊掛（課 22）", lessonIds: ["climber-1"], defaultOn: false },
+  { id: "integration", label: "自動與整合比賽（課 18–20）", lessonIds: ["wpilib-1", "git-2", "ir-4"], defaultOn: true },
+];
+
+export function selectedBlockCodes(
+  selection: Record<string, boolean>,
+  codes: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const block of EXPORT_BLOCKS) {
+    if (!selection[block.id]) continue;
+    for (const lessonId of block.lessonIds) {
+      if (typeof codes[lessonId] === "string" && codes[lessonId].trim() !== "") {
+        out[lessonId] = codes[lessonId];
+      }
+    }
+  }
+  return out;
+}
+
+export function buildBlockProjectFiles(
+  selection: Record<string, boolean>,
+  codes: Record<string, string>,
+  studentName?: string,
+): WpilibProjectFile[] {
+  const selectedCodes = selectedBlockCodes(selection, codes);
+  const files = buildWpilibProjectFiles(selectedCodes, studentName);
+  // 勾選部件實際產生的子系統類別（學員程式）＋勾選的核心骨架。
+  const selectedClasses = new Set<string>();
+  for (const code of Object.values(selectedCodes)) {
+    const cls = extractClassName(code);
+    if (cls && !ROOT_CLASSES.includes(cls)) selectedClasses.add(cls);
+  }
+  if (selection["drivetrain"]) selectedClasses.add("DriveSubsystem");
+  if (selection["intake-indexer"]) selectedClasses.add("IntakeSubsystem");
+  if (selection["shooter-fixed"]) selectedClasses.add("ShooterSubsystem");
+  const integrated = selectedClasses.has("RobotProgram");
+  const instantiated = [...selectedClasses].filter(
+    (cls) => !integrated || !CORE_SUBSYSTEMS.includes(cls),
+  );
+  const kept = files.filter((f) => {
+    const m = f.path.match(/subsystems\/([A-Za-z_$][\w$]*)\.java$/);
+    return !m || selectedClasses.has(m[1]);
+  }).map((f) =>
+    f.path.endsWith("RobotContainer.java")
+      ? { path: f.path, content: robotContainerJava(instantiated, integrated) }
+      : f,
+  );
+  const lines = [
+    "# 積木式組裝清單",
+    "",
+    "勾選部件（未勾選部件不產生檔案與實例，避免硬體衝突）：",
+    "",
+    ...EXPORT_BLOCKS.map(
+      (b) => "- [" + (selection[b.id] ? "x" : " ") + "] " + b.label,
+    ),
+    "",
+    "實例化子系統：" + (instantiated.join("、") || "（無）"),
+    "",
+    "下載前已做組裝驗證：重複 CAN ID 檢查、重複類別檢查、",
+    "各課程式轉換編譯檢查。真 WPILib 編譯請在 VS Code 開啟後執行",
+    "WPILib: Build Robot Code，上實機前依 README-實機調整.md 核對。",
+    "",
+  ];
+  kept.push({ path: "README-組裝清單.md", content: lines.join("\n") });
+  return kept;
+}
+
+/** 組裝驗證：實例化子系統間重複 CAN ID、重複類別檔案。回傳問題清單（空=通過）。 */
+export function verifyBlockAssembly(files: WpilibProjectFile[]): string[] {
+  const issues: string[] = [];
+  const container = files.find((f) => f.path.endsWith("RobotContainer.java"));
+  const instantiated = new Set<string>();
+  if (container) {
+    for (const m of container.content.matchAll(/new\s+([A-Za-z_$][\w$]*)\s*\(\)/g)) {
+      instantiated.add(m[1]);
+    }
+  }
+  const canOwner = new Map<number, string>();
+  const classFiles = new Map<string, number>();
+  for (const f of files) {
+    const m = f.path.match(/subsystems\/([A-Za-z_$][\w$]*)\.java$/);
+    if (!m) continue;
+    classFiles.set(m[1], (classFiles.get(m[1]) || 0) + 1);
+    if (!instantiated.has(m[1])) continue;
+    for (const cm of f.content.matchAll(/new\s+SparkMax\s*\(\s*(\d+)\s*,/g)) {
+      const canId = Number(cm[1]);
+      const owner = canOwner.get(canId);
+      // 課程設計：indexer（CAN 4）由進球/射手/砲塔課共同使用同一顆馬達，
+      // 子系統模式下視為共用機構不算衝突（README 有實機核對提醒）。
+      const sharedIndexer = canId === 4 && owner &&
+        ["IntakeSubsystem", "ShooterSubsystem", "TurretSubsystem"].includes(owner) &&
+        ["IntakeSubsystem", "ShooterSubsystem", "TurretSubsystem"].includes(m[1]);
+      if (owner && owner !== m[1] && !sharedIndexer) {
+        issues.push(
+          "CAN ID " + canId + " 重複：" + owner + " 與 " + m[1] +
+          " 都建立這顆馬達，請取消勾選其中一個部件（例如整合比賽與旋轉砲塔不可同時實例化）。",
+        );
+      } else {
+        canOwner.set(canId, m[1]);
+      }
+    }
+  }
+  for (const [cls, count] of classFiles) {
+    if (count > 1) issues.push("類別 " + cls + " 有 " + count + " 個檔案，重複定義。");
+  }
+  return issues;
+}
+
+/** 積木式組裝下載：組裝＋驗證通過才下載；回傳驗證問題（非空時不下載）。 */
+export function downloadBlockProject(
+  selection: Record<string, boolean>,
+  codes: Record<string, string>,
+  studentName?: string,
+): string[] {
+  const files = buildBlockProjectFiles(selection, codes, studentName);
+  const issues = verifyBlockAssembly(files);
+  if (issues.length > 0) return issues;
+  if (typeof document === "undefined" || typeof URL === "undefined") {
+    throw new Error("downloadBlockProject 只能在瀏覽器環境呼叫");
+  }
+  const bytes = buildZipBytes(files);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/zip" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "frc-7526-wpilib-project.zip";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return [];
 }

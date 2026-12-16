@@ -7,6 +7,7 @@
 // 加工安全第一課未過時，後續課驗收區鎖定（內容可預覽）。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useCourseState } from "@/components/course-content-provider";
 import { getTrackLesson, getTrackLessons } from "@/lib/track-courses";
 import {
   ACCEPTANCE_LABEL,
@@ -48,6 +49,7 @@ import {
 } from "@/lib/quiz-bank";
 
 export default function TrackLessonPage() {
+  const courseVersion = useCourseState().version;
   const params = useParams<{ track: string; lessonId: string }>();
   const track = isTrackId(params.track) ? params.track : null;
   const lesson = track && params.lessonId ? getTrackLesson(track, params.lessonId) : null;
@@ -84,7 +86,7 @@ export default function TrackLessonPage() {
   const [checkedItems, setCheckedItems] = useState<Set<number>>(new Set());
   const recordedPassRef = useRef(false);
 
-  const lessons = useMemo(() => (track ? getTrackLessons(track) : []), [track]);
+  const lessons = useMemo(() => (track ? getTrackLessons(track) : []), [track, courseVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const passedIds = useMemo(
     () => (track ? passedLessonIds(progress, track) : new Set<string>()),
     [progress, track],

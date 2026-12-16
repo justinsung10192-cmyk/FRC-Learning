@@ -410,7 +410,7 @@ export function createJudge0Pool(config, options = {}) {
 
     let outcome;
     try {
-      outcome = await callJudge(s, job.code, job.stdin);
+      outcome = await callJudge(s, job.code, job.stdin, job.languageId);
     } catch (err) {
       outcome = { error: err };
     }
@@ -470,7 +470,7 @@ export function createJudge0Pool(config, options = {}) {
     queue.unshift(job);
   }
 
-  async function callJudge(s, code, stdin) {
+  async function callJudge(s, code, stdin, languageId) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), limits.timeoutMs);
     try {
@@ -488,7 +488,7 @@ export function createJudge0Pool(config, options = {}) {
           method: "POST",
           headers,
           body: JSON.stringify({
-            language_id: s.ep.languageId,
+            language_id: languageId || s.ep.languageId,
             source_code: b64Encode(code),
             stdin: b64Encode(stdin),
             cpu_time_limit: 2,
@@ -535,7 +535,7 @@ export function createJudge0Pool(config, options = {}) {
     }
   }
 
-  function run(code, stdin) {
+  function run(code, stdin, languageId) {
     return new Promise((resolve, reject) => {
       if (queue.length >= limits.queueMaxWaiting && globalRunning >= limits.globalMaxConcurrent) {
         reject(new JudgeBusyError(15, "queue_full"));
@@ -546,7 +546,7 @@ export function createJudge0Pool(config, options = {}) {
         attempts: 0, tried: new Set(), lastError: null,
         enqueuedAt: now(),
         deadline: now() + limits.queueWaitMs,
-        timer: null,
+        timer: null, languageId,
       };
       job.timer = setTimeout(() => pump(), Math.max(1, limits.queueWaitMs));
       queue.push(job);

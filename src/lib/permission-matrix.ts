@@ -83,6 +83,9 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
   { group: "管理", feature: "GitHub repo 設定", guest: "—", student: "唯讀", officer: "唯讀", admin: "✓" },
   { group: "管理", feature: "操作審計紀錄查詢", guest: "—", student: "—", officer: "—", admin: "✓", note: "刪帳號/改角色/金鑰/簽核/公告/推播/匯出等；不含密碼與金鑰內容" },
   { group: "管理", feature: "資料匯出備份（JSON/CSV）", guest: "—", student: "—", officer: "—", admin: "✓", note: "不含密碼 hash、session、推播金鑰、加入金鑰與授權碼" },
+  { group: "管理", feature: "課程內容編輯（草稿／預覽／發布／回復版本，2026/2027）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "學員只看啟用版本；進度對應保留" },
+  { group: "管理", feature: "引擎介面設定（草稿／驗證）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "發布前結構＋行為驗證" },
+  { group: "管理", feature: "引擎設定發布／回復、學員版本切換、課程匯入匯出", guest: "—", student: "—", officer: "—", admin: "✓", note: "邏輯類管理員核准；全部留審計" },
 ];
 
 export const PERMISSION_NOTES: string[] = [

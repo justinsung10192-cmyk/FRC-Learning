@@ -361,7 +361,76 @@ double calculate(double phase, double distance, double headingError,
     turn = 0;
   }
   return 0;
+}`,
+
+  "router-1": `
+double routerPower = 0;
+double calculate(double currentColor, double targetColor, double rotations, double phase) {
+  if (targetColor < 0) {
+    if (rotations < 2.6) routerPower = 0.55;
+    else if (rotations < 3.05) routerPower = 0.18;
+    else routerPower = 0;
+  } else {
+    routerPower = currentColor != targetColor ? 0.16 : 0;
+  }
+  return 0;
+}`,
+  "climber-1": `
+double armPower = 0;
+double leftWinchPower = 0;
+double rightWinchPower = 0;
+double ticks = 0;
+double calculate(double heightM, double tiltDeg, double currentAmps, double armExtended) {
+  ticks = ticks + 1;
+  if (ticks < 85) {
+    armPower = 0.7;
+    leftWinchPower = 0;
+    rightWinchPower = 0;
+  } else {
+    armPower = 0;
+    double power = heightM < 1.0 ? 0.55 : heightM < 1.18 ? 0.35 : 0.22;
+    leftWinchPower = power;
+    rightWinchPower = power;
+  }
+  return 0;
+}`,
+  "vision-2": `
+double turn = 0;
+double voltage = 0;
+double feed = 0;
+double lastTarget = 3200;
+double calculate(double tx, double ty, double tv, double currentRpm) {
+  if (tv > 0.5) {
+    double distance = 2.0 / Math.tan((25 + ty) * Math.PI / 180);
+    lastTarget = 2200 + 400 * distance;
+  }
+  voltage = lastTarget / 473 + (lastTarget - currentRpm) * 0.004;
+  if (voltage > 12) voltage = 12;
+  if (voltage < 0) voltage = 0;
+  turn = tx * 0.06;
+  if (turn > 0.7) turn = 0.7;
+  if (turn < -0.7) turn = -0.7;
+  feed = tv > 0.5 && Math.abs(tx) < 0.8 && Math.abs(currentRpm - lastTarget) < 70 ? 1 : 0;
+  return 0;
+}`,
+  "turret-1": `
+double turretPower = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double turretAngle, double currentRpm) {
+  double power = tx * 0.05;
+  if (power > 0.7) power = 0.7;
+  if (power < -0.7) power = -0.7;
+  if (turretAngle > 112 && power > 0) power = 0;
+  if (turretAngle < -112 && power < 0) power = 0;
+  turretPower = power;
+  voltage = 3500 / 473 + (3500 - currentRpm) * 0.004;
+  if (voltage > 12) voltage = 12;
+  if (voltage < 0) voltage = 0;
+  feed = Math.abs(tx) < 1.0 && Math.abs(currentRpm - 3500) < 70 ? 1 : 0;
+  return 0;
 }`
+
 };
 
 export const ROBOT_WRONG = {
@@ -659,7 +728,44 @@ double calculate(double phase, double distance, double headingError,
     if (Math.abs(tx) < 0.7 && Math.abs(error) <= 50 && ballsStored > 0) feed = 1;
   }
   return 0;
+}`,
+
+  "router-1": `
+double routerPower = 0;
+double calculate(double currentColor, double targetColor, double rotations, double phase) {
+  routerPower = 1;
+  return 0;
+}`,
+  "climber-1": `
+double armPower = 0;
+double leftWinchPower = 0;
+double rightWinchPower = 0;
+double calculate(double heightM, double tiltDeg, double currentAmps, double armExtended) {
+  armPower = 0.7;
+  leftWinchPower = 1;
+  rightWinchPower = 1;
+  return 0;
+}`,
+  "vision-2": `
+double turn = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double ty, double tv, double currentRpm) {
+  voltage = 8;
+  feed = 1;
+  return 0;
+}`,
+  "turret-1": `
+double turretPower = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double turretAngle, double currentRpm) {
+  turretPower = 1;
+  voltage = 8;
+  feed = 1;
+  return 0;
 }`
+
 };
 
 export const ROBOT_WRONG_DESCRIPTIONS = {
@@ -1002,5 +1108,74 @@ double calculate(double phase, double distance, double headingError,
     turn = 0;
   }
   return 0;
+}`,
+
+  "router-1": `
+double routerPower = 0;
+double calculate(double currentColor, double targetColor, double rotations, double phase) {
+  if (targetColor < 0) {
+    if (rotations < 2.8) routerPower = 0.7;
+    else if (rotations < 3.05) routerPower = 0.18;
+    else routerPower = 0;
+  } else {
+    routerPower = currentColor != targetColor ? 0.2 : 0;
+  }
+  return 0;
+}`,
+  "climber-1": `
+double armPower = 0;
+double leftWinchPower = 0;
+double rightWinchPower = 0;
+double ticks = 0;
+double calculate(double heightM, double tiltDeg, double currentAmps, double armExtended) {
+  ticks = ticks + 1;
+  if (ticks < 95) {
+    armPower = 0.7;
+    leftWinchPower = 0;
+    rightWinchPower = 0;
+  } else {
+    armPower = 0;
+    double power = heightM < 1.0 ? 0.7 : heightM < 1.18 ? 0.35 : 0.22;
+    leftWinchPower = power;
+    rightWinchPower = power;
+  }
+  return 0;
+}`,
+  "vision-2": `
+double turn = 0;
+double voltage = 0;
+double feed = 0;
+double lastTarget = 3200;
+double calculate(double tx, double ty, double tv, double currentRpm) {
+  if (tv > 0.5) {
+    double distance = 2.0 / Math.tan((25 + ty) * Math.PI / 180);
+    lastTarget = 2200 + 400 * distance;
+  }
+  voltage = lastTarget / 473 + (lastTarget - currentRpm) * 0.004;
+  if (voltage > 12) voltage = 12;
+  if (voltage < 0) voltage = 0;
+  turn = tx * 0.045;
+  if (turn > 0.7) turn = 0.7;
+  if (turn < -0.7) turn = -0.7;
+  feed = tv > 0.5 && Math.abs(tx) < 0.8 && Math.abs(currentRpm - lastTarget) < 70 ? 1 : 0;
+  return 0;
+}`,
+  "turret-1": `
+double turretPower = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double turretAngle, double currentRpm) {
+  double power = tx * 0.04;
+  if (power > 0.7) power = 0.7;
+  if (power < -0.7) power = -0.7;
+  if (turretAngle > 112 && power > 0) power = 0;
+  if (turretAngle < -112 && power < 0) power = 0;
+  turretPower = power;
+  voltage = 3500 / 473 + (3500 - currentRpm) * 0.004;
+  if (voltage > 12) voltage = 12;
+  if (voltage < 0) voltage = 0;
+  feed = Math.abs(tx) < 1.0 && Math.abs(currentRpm - 3500) < 70 ? 1 : 0;
+  return 0;
 }`
+
 };

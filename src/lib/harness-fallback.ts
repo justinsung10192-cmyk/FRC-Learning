@@ -28,6 +28,9 @@
 // harness 是教學 stub，不是真 WPILib；學員程式可匯出真 WPILib 專案
 // （src/lib/wpilib-export.ts），上實機仍需調整硬體參數。
 import type { RobotTask } from "./robot-sim";
+import {
+  getActiveEngineConfig, type EngineConfig,
+} from "./engine-config.ts";
 
 export interface SimAssertion {
   name: string;
@@ -101,6 +104,7 @@ const DEVICE_TYPES = [
   "DigitalInput", "Encoder", "ADIS16470_IMU", "Timer", "PIDController",
   "NetworkTable", "NetworkTableEntry", "NetworkTableInstance", "Trigger",
   "Command", "SubsystemBase", "MotorType", "String",
+  "ColorSensorV3", "I2C", "Color",
 ];
 const ALLOWED_CAPITALIZED = new Set([
   ...DEVICE_TYPES,
@@ -108,7 +112,7 @@ const ALLOWED_CAPITALIZED = new Set([
   "Math", "System", "Double", "Integer", "Boolean", "Long", "Float",
   "Character", "Number", "RuntimeException", "IllegalArgumentException",
   "IllegalStateException", "Exception", "Throwable", "Override",
-  "Deprecated", "SuppressWarnings",
+  "Deprecated", "SuppressWarnings", "ColorSensorV3", "I2C", "Color",
 ]);
 
 const ALLOWED_PROPERTIES = new Set([
@@ -169,6 +173,9 @@ const ALLOWED_PROPERTIES = new Set([
   "indexOf", "lastIndexOf", "charAt", "substring", "trim", "strip",
   "toUpperCase", "toLowerCase", "toString", "replace", "split", "concat",
   "join",
+  // ColorSensorV3 / Color / I2C
+  "getColor", "getProximity", "getIR", "red", "green", "blue",
+  "Port", "kOnboard", "kMXP", "hasReset",
 ]);
 
 function stripComments(source: string): string {
@@ -593,7 +600,10 @@ export interface TranspiledHarnessCode {
  * class 包裝、欄位、建構子、periodic 與輔助方法、型別剝除、裝置呼叫、
  * lambda/Trigger 綁定。不支援寫法丟中文錯誤（提示伺服器模式）。
  */
-export function transpileHarnessJava(source: string): TranspiledHarnessCode {
+export function transpileHarnessJava(
+  source: string,
+  config: EngineConfig = getActiveEngineConfig(),
+): TranspiledHarnessCode {
   if (!source || !source.trim()) {
     throw new Error("程式是空的，請照 starter 骨架寫子系統程式。");
   }
@@ -612,7 +622,9 @@ export function transpileHarnessJava(source: string): TranspiledHarnessCode {
     if (isStatic) {
       throw unsupported("備援不支援 static import", lineOf(masked, offset));
     }
-    if (!ALLOWED_IMPORT_PREFIXES.some((prefix) => String(path).startsWith(prefix))) {
+    const prefixes = config.allowedImportPrefixes?.length
+      ? config.allowedImportPrefixes : ALLOWED_IMPORT_PREFIXES;
+    if (!prefixes.some((prefix) => String(path).startsWith(prefix))) {
       throw unsupported(
         "不支援的 import「" + path + "」——備援只支援 WPILib/REV stub API",
         lineOf(masked, offset),
@@ -626,6 +638,17 @@ export function transpileHarnessJava(source: string): TranspiledHarnessCode {
     /\b(?:edu\.wpi\.first(?:\.[\w]+)*|com\.revrobotics(?:\.[\w]+)*)\.([A-Z][\w$]*)\b/g,
     "$1",
   );
+
+  // 引擎設定別名映射（2027 API 改名）：新類別/方法名換成引擎已知名稱。
+  // 只在遮罩後程式碼上替換（字串字面值已抽出，不會誤改）。
+  for (const [from, to] of Object.entries(config.classAliases || {})) {
+    if (/^[A-Z][A-Za-z0-9_]*$/.test(from) && /^[A-Z][A-Za-z0-9_]*$/.test(to))
+      clean = clean.replace(new RegExp("\\b" + from + "\\b", "g"), to);
+  }
+  for (const [from, to] of Object.entries(config.methodAliases || {})) {
+    if (/^[a-z][A-Za-z0-9_]*$/.test(from) && /^[a-z][A-Za-z0-9_]*$/.test(to))
+      clean = clean.replace(new RegExp("\\." + from + "\\s*\\(", "g"), "." + to + "(");
+  }
 
   // 白名單安全檢查（沿用 sim-code.ts 精神）：逃逸沙箱手段全擋。
   for (const m of clean.matchAll(/\b[A-Za-z_$][\w$]*\b/g)) {
@@ -859,6 +882,7 @@ function createStudentRuntime(): any {
     axes: {},
     buttons: {},
     motorEncoders: {},
+    color: { red: 0, green: 0, blue: 0, proximity: 0 },
   };
   var motors = {}; // canId -> {value, voltageMode, inverted, pos, vel}
   var logLines = [];
@@ -1244,6 +1268,21 @@ function createStudentRuntime(): any {
     disable() { this.set(0); }
     getEncoder() { return this.encoder; }
   }
+  var I2C = { Port: { kOnboard: "kOnboard", kMXP: "kMXP" } };
+  class Color {
+    constructor(red, green, blue) {
+      this.red = red || 0; this.green = green || 0; this.blue = blue || 0;
+    }
+  }
+  class ColorSensorV3 {
+    constructor(port) { this.port = port; }
+    getColor() {
+      return new Color(world.color.red, world.color.green, world.color.blue);
+    }
+    getProximity() { return world.color.proximity || 0; }
+    getIR() { return 0; }
+    hasReset() { return false; }
+  }
   var MathUtil = {
     clamp: function (v, lo, hi) { return Math.max(lo, Math.min(v, hi)); },
     applyDeadband: function (v, deadband, maxMagnitude) {
@@ -1593,6 +1632,18 @@ function createStudentRuntime(): any {
       return false;
     }
   }
+  var MathShim = {
+    PI: Math.PI, E: Math.E,
+    abs: Math.abs, pow: Math.pow, sqrt: Math.sqrt, min: Math.min,
+    max: Math.max, sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2,
+    floor: Math.floor, ceil: Math.ceil, round: Math.round,
+    sign: Math.sign, exp: Math.exp, log: Math.log, log10: Math.log10,
+    hypot: Math.hypot, random: Math.random,
+  };
+  MathShim.toRadians = function (deg) { return deg * Math.PI / 180; };
+  MathShim.toDegrees = function (rad) { return rad * 180 / Math.PI; };
+  MathShim.signum = function (v) { return Math.sign(v); };
   function StringShim(v) { return String(v); }
   StringShim.format = formatString;
   StringShim.valueOf = function (v) { return String(v); };
@@ -1638,6 +1689,7 @@ function createStudentRuntime(): any {
     if (next.gyro) world.gyro = next.gyro;
     if (next.axes) world.axes = next.axes;
     if (next.buttons) world.buttons = next.buttons;
+    if (next.color) world.color = next.color;
     if (next.motorEncoders) {
       for (var canId in next.motorEncoders) {
         var m = motorState(Number(canId));
@@ -1676,7 +1728,8 @@ function createStudentRuntime(): any {
         "ADIS16470_IMU", "Timer", "SmartDashboard", "MathUtil",
         "PIDController", "NetworkTableInstance", "NetworkTable",
         "NetworkTableEntry", "SubsystemBase", "Command", "Commands",
-        "CommandScheduler", "Trigger", "System", "String", "Double",
+        "CommandScheduler", "Trigger", "ColorSensorV3", "I2C", "Color",
+        "Math", "System", "String", "Double",
         "Integer", "Long", "Float", "Boolean", "Character",
         "RuntimeException", "IllegalArgumentException",
         "IllegalStateException", "Exception", "Throwable",
@@ -1694,7 +1747,8 @@ function createStudentRuntime(): any {
         ADIS16470_IMU, Timer, SmartDashboard, MathUtil,
         PIDController, NetworkTableInstance, NetworkTable,
         NetworkTableEntry, SubsystemBase, Command, Commands,
-        CommandScheduler, Trigger, SystemShim, StringShim, DoubleShim,
+        CommandScheduler, Trigger, ColorSensorV3, I2C, Color,
+        MathShim, SystemShim, StringShim, DoubleShim,
         IntegerShim, IntegerShim, DoubleShim, BooleanShim, StringShim,
         Error, Error, Error, Error, Error,
         function (v) { addLog(v === undefined ? "" : v); },
@@ -1763,6 +1817,7 @@ interface WorldState {
   axes: Record<number, number[]>;
   buttons: Record<number, boolean[]>;
   motorEncoders: Record<number, { position: number; velocity: number }>;
+  color?: { red: number; green: number; blue: number; proximity: number };
 }
 
 function clampValue(v: number, lo: number, hi: number): number {
@@ -1802,7 +1857,16 @@ export function isLegacyCalculateCode(code: string | null | undefined): boolean 
     !code.includes("SubsystemBase");
 }
 
-function createMapping(task: RobotTask) {
+function createMapping(task: RobotTask, config: EngineConfig = getActiveEngineConfig()) {
+  const tickSec = config.parameters?.tickSec || TICK_SEC;
+  const metersPerTick = (Math.PI * (config.parameters?.wheelDiameterM || 0.1524)) /
+    ((config.parameters?.encoderTicksPerRev || 2048) * (config.parameters?.gearRatio || 8.45));
+  const can = (name, fallback) => {
+    const id = config.motorCanIds?.[name];
+    return Number.isInteger(id) ? id : fallback;
+  };
+  const dk = (name) => config.dashboardKeys?.[name] ?? name;
+  const limelightTable = config.networkTables?.limelight || "limelight";
   const lessonId = task.lessonId;
   // 底盤姿態積分（robot-sim 座標：heading 順時針正、y 向南；
   // 對外 frame/dashboard 換算成 harness 座標：逆時針正、y 向北）。
@@ -1823,22 +1887,22 @@ function createMapping(task: RobotTask) {
   const extremes = { minX: 0, maxX: 0, maxBallX: 0 };
 
   function stepPose(left: number, right: number, leftBias: number, rightBias: number) {
-    const k = 1 - Math.exp(-TICK_SEC / 0.25);
+    const k = 1 - Math.exp(-tickSec / 0.25);
     pose.vLeft += (left * 3.0 * leftBias - pose.vLeft) * k;
     pose.vRight += (right * 3.0 * rightBias - pose.vRight) * k;
     pose.speed = (pose.vLeft + pose.vRight) / 2;
     pose.omegaCw = clampValue((pose.vLeft - pose.vRight) / 0.6, -2.5, 2.5);
-    pose.headingCw += pose.omegaCw * TICK_SEC;
-    pose.x += Math.cos(pose.headingCw) * pose.speed * TICK_SEC;
-    pose.y += Math.sin(pose.headingCw) * pose.speed * TICK_SEC;
+    pose.headingCw += pose.omegaCw * tickSec;
+    pose.x += Math.cos(pose.headingCw) * pose.speed * tickSec;
+    pose.y += Math.sin(pose.headingCw) * pose.speed * tickSec;
   }
 
   function driveEncoder(xMeters: number, vMps: number) {
-    const rot = (xMeters / (Math.PI * 0.1524)) * 8.45;
-    const rpm = (vMps / (Math.PI * 0.1524)) * 8.45 * 60;
+    const rot = (xMeters / (Math.PI * (config.parameters?.wheelDiameterM || 0.1524))) * (config.parameters?.gearRatio || 8.45);
+    const rpm = (vMps / (Math.PI * (config.parameters?.wheelDiameterM || 0.1524))) * (config.parameters?.gearRatio || 8.45) * 60;
     return {
-      1: { position: rot, velocity: rpm },
-      2: { position: rot, velocity: rpm },
+      [can("leftDrive", 1)]: { position: rot, velocity: rpm },
+      [can("rightDrive", 2)]: { position: rot, velocity: rpm },
     } as Record<number, { position: number; velocity: number }>;
   }
 
@@ -1860,115 +1924,116 @@ function createMapping(task: RobotTask) {
     let gyroRate = (-pose.omegaCw * 180) / Math.PI;
     let motorEncoders: Record<number, { position: number; velocity: number }> = {};
     const limelight = (tx: number, ty: number) => {
-      networkTables["limelight"] = { tx, ty, tv: 1 };
+      networkTables[limelightTable] = { tx, ty, tv: 1 };
     };
+    let color = { red: 0, green: 0, blue: 0, proximity: 0 };
     const flywheel = (rpm: number) => {
-      motorEncoders[5] = { position: flywheelPosRot, velocity: rpm };
+      motorEncoders[can("flywheel", 5)] = { position: flywheelPosRot, velocity: rpm };
     };
 
     switch (lessonId) {
       case "wpilib-2": {
         const x = 3 - (s.distanceToTarget || 0);
-        dashboard["TargetDistance"] = 3;
-        encoderTicks = x / METERS_PER_TICK;
-        encoderRateTicks = (s.speed || 0) / METERS_PER_TICK;
+        dashboard[dk("TargetDistance")] = 3;
+        encoderTicks = x / metersPerTick;
+        encoderRateTicks = (s.speed || 0) / metersPerTick;
         motorEncoders = driveEncoder(x, s.speed || 0);
         break;
       }
       case "wpilib-3": {
         axes[0][1] = -(s.joyY || 0); // getLeftY 上推為負
         axes[0][4] = s.joyX || 0; // getRightX 右推為正
-        dashboard["WaypointIndex"] = prevMetrics.waypointsReached || 0;
-        dashboard["Distance"] = s.distance || 0;
-        dashboard["HeadingError"] = -(s.headingError || 0); // 逆時針正
-        encoderTicks = pose.x / METERS_PER_TICK;
-        encoderRateTicks = pose.speed / METERS_PER_TICK;
+        dashboard[dk("WaypointIndex")] = prevMetrics.waypointsReached || 0;
+        dashboard[dk("Distance")] = s.distance || 0;
+        dashboard[dk("HeadingError")] = -(s.headingError || 0); // 逆時針正
+        encoderTicks = pose.x / metersPerTick;
+        encoderRateTicks = pose.speed / metersPerTick;
         motorEncoders = driveEncoder(pose.x, pose.speed);
         break;
       }
       case "sensors-1": {
-        dashboard["TargetDistance"] = s.targetMeters ?? 2.5;
+        dashboard[dk("TargetDistance")] = s.targetMeters ?? 2.5;
         encoderTicks = s.encoderTicks || 0;
         encoderRateTicks =
           prevEncoderTicks == null || tick === 0
             ? 0
-            : (encoderTicks - prevEncoderTicks) / TICK_SEC;
+            : (encoderTicks - prevEncoderTicks) / tickSec;
         prevEncoderTicks = encoderTicks;
         motorEncoders = driveEncoder(
-          encoderTicks * METERS_PER_TICK,
-          encoderRateTicks * METERS_PER_TICK,
+          encoderTicks * metersPerTick,
+          encoderRateTicks * metersPerTick,
         );
         break;
       }
       case "sensors-3": {
-        dashboard["TargetAngle"] = -(s.targetDeg ?? 170); // -170（逆時針正）
+        dashboard[dk("TargetAngle")] = -(s.targetDeg ?? 170); // -170（逆時針正）
         gyroAngle = -(s.gyroDeg || 0); // 起始 170
         gyroRate =
           prevGyroDeg == null || tick === 0
             ? 0
-            : normalizeDeg(gyroAngle - prevGyroDeg) / TICK_SEC;
+            : normalizeDeg(gyroAngle - prevGyroDeg) / tickSec;
         prevGyroDeg = gyroAngle;
         break;
       }
       case "sensors-2": {
-        dashboard["TargetDistance"] = s.target ?? 4;
-        encoderTicks = (s.position || 0) / METERS_PER_TICK;
-        encoderRateTicks = (s.velocity || 0) / METERS_PER_TICK;
+        dashboard[dk("TargetDistance")] = s.target ?? 4;
+        encoderTicks = (s.position || 0) / metersPerTick;
+        encoderRateTicks = (s.velocity || 0) / metersPerTick;
         motorEncoders = driveEncoder(s.position || 0, s.velocity || 0);
         break;
       }
       case "ir-3": {
-        dashboard["BallDistance"] = s.ballDistance || 0;
+        dashboard[dk("BallDistance")] = s.ballDistance || 0;
         digital[1] = Boolean(s.hasBall);
-        encoderTicks = robotX1d / METERS_PER_TICK;
-        encoderRateTicks = robotV1d / METERS_PER_TICK;
+        encoderTicks = robotX1d / metersPerTick;
+        encoderRateTicks = robotV1d / metersPerTick;
         motorEncoders = driveEncoder(robotX1d, robotV1d);
         break;
       }
       case "command-1": {
         digital[0] = Boolean(s.sensorA);
         digital[2] = Boolean(s.incoming);
-        dashboard["BallsStored"] = s.ballsStored || 0;
+        dashboard[dk("BallsStored")] = s.ballsStored || 0;
         break;
       }
       case "command-2": {
         digital[1] = Boolean(s.hasBallAtIntake);
         digital[0] = Boolean(s.sensorA);
-        dashboard["BallsStored"] = s.ballsStored || 0;
+        dashboard[dk("BallsStored")] = s.ballsStored || 0;
         break;
       }
       case "ir-1": {
-        dashboard["TargetRpm"] = s.targetRpm ?? 3500;
+        dashboard[dk("TargetRpm")] = s.targetRpm ?? 3500;
         flywheel(s.currentRpm || 0);
         break;
       }
       case "command-3": {
-        dashboard["TargetRpm"] = s.targetRpm ?? 3500;
-        dashboard["BallsRemaining"] = s.ballsRemaining ?? 3;
+        dashboard[dk("TargetRpm")] = s.targetRpm ?? 3500;
+        dashboard[dk("BallsRemaining")] = s.ballsRemaining ?? 3;
         flywheel(s.currentRpm || 0);
         break;
       }
       case "sensors-4": {
-        dashboard["TargetRpm"] = 3500;
-        dashboard["BallsRemaining"] = prevMetrics.ballsRemaining ?? 2;
+        dashboard[dk("TargetRpm")] = 3500;
+        dashboard[dk("BallsRemaining")] = prevMetrics.ballsRemaining ?? 2;
         limelight(s.tx || 0, s.ty ?? 6.2);
         flywheel(s.currentRpm || 0);
         break;
       }
       case "ir-2": {
-        dashboard["DistanceM"] = s.distanceM || 0;
+        dashboard[dk("DistanceM")] = s.distanceM || 0;
         limelight(s.tx || 0, 6.2);
         flywheel(s.currentRpm || 0);
         break;
       }
       case "wpilib-1": {
-        dashboard["Distance"] = s.distance || 0;
-        dashboard["HeadingError"] = -(s.headingError || 0);
-        dashboard["WaypointIndex"] = s.waypointIndex || 0;
-        dashboard["BallsStored"] = s.ballsStored || 0;
-        dashboard["TargetRpm"] = 3500;
-        encoderTicks = pose.x / METERS_PER_TICK;
-        encoderRateTicks = pose.speed / METERS_PER_TICK;
+        dashboard[dk("Distance")] = s.distance || 0;
+        dashboard[dk("HeadingError")] = -(s.headingError || 0);
+        dashboard[dk("WaypointIndex")] = s.waypointIndex || 0;
+        dashboard[dk("BallsStored")] = s.ballsStored || 0;
+        dashboard[dk("TargetRpm")] = 3500;
+        encoderTicks = pose.x / metersPerTick;
+        encoderRateTicks = pose.speed / metersPerTick;
         motorEncoders = driveEncoder(pose.x, pose.speed);
         flywheel(s.currentRpm || 0);
         break;
@@ -1977,23 +2042,56 @@ function createMapping(task: RobotTask) {
         buttons[0][1] = Boolean(s.buttonIntake); // A 鈕吸球
         buttons[0][2] = Boolean(s.buttonShoot); // B 鈕射球
         digital[1] = Boolean(s.hasBall);
-        dashboard["TargetRpm"] = 3500;
+        dashboard[dk("TargetRpm")] = 3500;
         limelight(s.tx || 0, 6.2);
         flywheel(s.currentRpm || 0);
         break;
       }
       case "ir-4": {
-        dashboard["Phase"] = s.phase || 0;
-        dashboard["Distance"] = s.distance || 0;
-        dashboard["HeadingError"] = -(s.headingError || 0);
-        dashboard["WaypointIndex"] = s.waypointIndex || 0;
-        dashboard["BallsStored"] = s.ballsStored || 0;
-        dashboard["TargetRpm"] = 3500;
+        dashboard[dk("Phase")] = s.phase || 0;
+        dashboard[dk("Distance")] = s.distance || 0;
+        dashboard[dk("HeadingError")] = -(s.headingError || 0);
+        dashboard[dk("WaypointIndex")] = s.waypointIndex || 0;
+        dashboard[dk("BallsStored")] = s.ballsStored || 0;
+        dashboard[dk("TargetRpm")] = 3500;
         buttons[0][2] = Boolean(s.buttonShoot); // B 鈕射球
         limelight(s.tx || 0, 6.2);
-        encoderTicks = pose.x / METERS_PER_TICK;
-        encoderRateTicks = pose.speed / METERS_PER_TICK;
+        encoderTicks = pose.x / metersPerTick;
+        encoderRateTicks = pose.speed / metersPerTick;
         motorEncoders = driveEncoder(pose.x, pose.speed);
+        flywheel(s.currentRpm || 0);
+        break;
+      }
+      case "router-1": {
+        dashboard[dk("ControlPanelCurrentColor")] = s.currentColor || 0;
+        dashboard[dk("ControlPanelTargetColor")] = s.targetColor ?? -1;
+        dashboard[dk("ControlPanelRotations")] = s.rotations || 0;
+        const rgb = [
+          { red: 0.55, green: 0.12, blue: 0.1 },
+          { red: 0.5, green: 0.42, blue: 0.08 },
+          { red: 0.1, green: 0.2, blue: 0.55 },
+          { red: 0.12, green: 0.5, blue: 0.18 },
+        ][s.currentColor || 0] || { red: 0, green: 0, blue: 0 };
+        color = { ...rgb, proximity: 1800 };
+        break;
+      }
+      case "climber-1": {
+        dashboard[dk("ClimberHeight")] = s.heightM || 0;
+        dashboard[dk("ClimberCurrent")] = s.currentAmps || 0;
+        gyroAngle = s.tiltDeg || 0;
+        break;
+      }
+      case "vision-2": {
+        networkTables[limelightTable] = {
+          tx: s.tx || 0, ty: s.ty || 0, tv: s.tv || 0,
+        };
+        flywheel(s.currentRpm || 0);
+        break;
+      }
+      case "turret-1": {
+        dashboard[dk("TurretAngle")] = s.turretAngle || 0;
+        dashboard[dk("TargetRpm")] = s.targetRpm ?? 3500;
+        networkTables[limelightTable] = { tx: s.tx || 0, ty: 6.2, tv: 1 };
         flywheel(s.currentRpm || 0);
         break;
       }
@@ -2002,7 +2100,7 @@ function createMapping(task: RobotTask) {
     }
 
     cachedWorld = {
-      timeSec: tick * TICK_SEC,
+      timeSec: tick * tickSec,
       dashboard,
       networkTables,
       digital,
@@ -2011,6 +2109,7 @@ function createMapping(task: RobotTask) {
       axes,
       buttons,
       motorEncoders,
+      color,
     };
     return cachedWorld;
   }
@@ -2034,14 +2133,14 @@ function createMapping(task: RobotTask) {
     const s = sensors;
     // 物理左右輪：左 = CAN1 輸出；右側鏡像安裝，物理右輪 = -CAN2 輸出
     // （學員 setInverted(true) 後 arcadeDrive/同輸出才會直行）。
-    const left = motorPower(snap, 1);
-    const right = -motorPower(snap, 2);
+    const left = motorPower(snap, can("leftDrive", 1));
+    const right = -motorPower(snap, can("rightDrive", 2));
     const driveAvg = (left + right) / 2;
     const turnZ = clampValue((right - left) / 2, -1, 1); // 逆時針正
-    const intake = motorPower(snap, 3);
-    const indexer = motorPower(snap, 4);
+    const intake = motorPower(snap, can("intake", 3));
+    const indexer = motorPower(snap, can("indexer", 4));
     const indexerOn = indexer > 0.3;
-    const voltage = motorVoltage(snap, 5);
+    const voltage = motorVoltage(snap, can("flywheel", 5));
     const throttleTurn = {
       throttle: clampValue((left + right) / 2, -1, 1),
       turn: clampValue((left - right) / 2, -1, 1), // robot-sim turn 順時針正
@@ -2060,9 +2159,9 @@ function createMapping(task: RobotTask) {
       case "sensors-3":
         return { turn: -turnZ };
       case "ir-3": {
-        const k = 1 - Math.exp(-TICK_SEC / 0.25);
+        const k = 1 - Math.exp(-tickSec / 0.25);
         robotV1d += (driveAvg * 3.0 - robotV1d) * k;
-        robotX1d += robotV1d * TICK_SEC;
+        robotX1d += robotV1d * tickSec;
         return { intakePower: intake, drivePower: driveAvg };
       }
       case "command-1":
@@ -2115,6 +2214,21 @@ function createMapping(task: RobotTask) {
           voltage,
           feed: indexerOn ? 1 : 0,
         };
+      case "router-1":
+        return { routerPower: motorPower(snap, can("router", 6)) };
+      case "climber-1":
+        return {
+          armPower: motorPower(snap, 10),
+          leftWinchPower: motorPower(snap, can("climber", 7)),
+          rightWinchPower: motorPower(snap, can("winch", 8)),
+        };
+      case "vision-2":
+        return { turn: -turnZ, voltage, feed: indexerOn ? 1 : 0 };
+      case "turret-1":
+        return {
+          turretPower: motorPower(snap, can("turret", 9)),
+          voltage, feed: indexerOn ? 1 : 0,
+        };
       default:
         return {};
     }
@@ -2148,7 +2262,7 @@ function createMapping(task: RobotTask) {
         extra.waypointIndex = m.waypointsReached || 0;
         break;
       case "sensors-1":
-        x = m.position ?? (s.encoderTicks || 0) * METERS_PER_TICK;
+        x = m.position ?? (s.encoderTicks || 0) * metersPerTick;
         headingDeg = 0;
         break;
       case "sensors-3":
@@ -2217,9 +2331,9 @@ function createMapping(task: RobotTask) {
     }
     extremes.minX = Math.min(extremes.minX, x);
     extremes.maxX = Math.max(extremes.maxX, x);
-    if (rpm) flywheelPosRot += (rpm / 60) * TICK_SEC;
+    if (rpm) flywheelPosRot += (rpm / 60) * tickSec;
     return {
-      t: tick * TICK_SEC,
+      t: tick * tickSec,
       x, y, headingDeg, ballsStored, rpm, tx, score, phase,
       ...extra,
     };
@@ -2293,8 +2407,8 @@ function createMapping(task: RobotTask) {
         break;
       case "command-1":
         add("存滿 5 顆球", (m.ballsStored || 0) >= 5, "已存 " + (m.ballsStored || 0) + " / 5 顆");
-        add("存滿後停下 intake 維持 4 秒", fullHoldTicks * TICK_SEC >= 4 || passed,
-          "停下確認約 " + fmt(fullHoldTicks * TICK_SEC, 1) + " / 4.0 秒");
+        add("存滿後停下 intake 維持 4 秒", fullHoldTicks * tickSec >= 4 || passed,
+          "停下確認約 " + fmt(fullHoldTicks * tickSec, 1) + " / 4.0 秒");
         add("未溢出", !m.overflow, m.overflow ? "存滿後又吸入一顆造成溢出" : "未溢出");
         break;
       case "command-2":
@@ -2365,6 +2479,29 @@ function createMapping(task: RobotTask) {
           "得分 " + (m.score || 0) + " / 25（達標 21；自動進 " + (m.autoHits || 0) +
             " 球、手動進 " + (m.teleopHits || 0) + " 球）");
         break;
+      case "router-1":
+        add("旋轉控制 3–5 圈", (m.rotations || 0) >= 3 && (m.rotations || 0) <= 5.05,
+          "已轉 " + fmt(m.rotations || 0, 2) + " 圈");
+        add("位置控制對齊 FMS 顏色", passed,
+          "目前顏色 " + (s.currentColor ?? 0) + "、指定 " + (s.targetColor ?? -1));
+        break;
+      case "climber-1":
+        add("高度達 1.15m", (m.heightM || 0) >= 1.15,
+          "高度 " + fmt(m.heightM || 0, 2) + " m");
+        add("平衡 |傾斜| ≤3 度", Math.abs(m.tiltDeg || 0) <= 3,
+          "傾斜 " + fmt(m.tiltDeg || 0, 1) + " 度");
+        add("電流未超限", (m.currentAmps || 0) <= 55,
+          "電流 " + Math.round(m.currentAmps || 0) + " A");
+        break;
+      case "vision-2":
+        add("兩段距離命中", passed, "剩餘球數 " + (m.ballsRemaining ?? 2));
+        add("tv 確認後射球", passed, "tv=" + (s.tv || 0) + "、tx=" + fmt(s.tx || 0, 1) + " 度");
+        break;
+      case "turret-1":
+        add("砲塔兩方向命中", passed, "剩餘球數 " + (m.ballsRemaining ?? 2));
+        add("未撞軟限位", Math.abs(m.turretAngle || 0) < 120,
+          "砲塔角度 " + fmt(m.turretAngle || 0, 0) + " 度");
+        break;
       default:
         add("驗收判定", passed, passed ? "通過" : "未通過");
         break;
@@ -2394,6 +2531,7 @@ async function runWithAdapter(
   code: string,
   adapter: RuntimeAdapter,
   reason?: string,
+  config: EngineConfig = getActiveEngineConfig(),
 ): Promise<SimRunResult> {
   const startedAt = Date.now();
   const base: SimRunResult = {
@@ -2410,7 +2548,7 @@ async function runWithAdapter(
   };
   let transpiled: TranspiledHarnessCode;
   try {
-    transpiled = transpileHarnessJava(code);
+    transpiled = transpileHarnessJava(code, config);
   } catch (err) {
     return {
       ...base,
@@ -2419,7 +2557,7 @@ async function runWithAdapter(
     };
   }
   const state = task.create();
-  const mapping = createMapping(task);
+  const mapping = createMapping(task, config);
   const trajectory: SimTrajectoryFrame[] = [];
   let snapshot: RuntimeSnapshot = { motors: {}, dashboard: {}, log: [] };
   try {
@@ -2429,7 +2567,7 @@ async function runWithAdapter(
       transpiled.js,
       mapping.assemble(initialSensors, 0),
     );
-    const maxTicks = Math.ceil(task.timeoutSec / TICK_SEC) + 50;
+    const maxTicks = Math.ceil(task.timeoutSec / (config.parameters?.tickSec || TICK_SEC)) + 50;
     for (let tick = 0; tick < maxTicks; tick++) {
       if (Date.now() - startedAt > 30000) {
         return {
@@ -2613,7 +2751,7 @@ class WorkerAdapter implements RuntimeAdapter {
 export async function runHarnessFallback(
   task: RobotTask,
   code: string,
-  options?: { signal?: AbortSignal; reason?: string },
+  options?: { signal?: AbortSignal; reason?: string; config?: EngineConfig },
 ): Promise<SimRunResult> {
   if (typeof Worker === "undefined" || typeof Blob === "undefined") {
     throw new Error("這個瀏覽器不支援背景執行程式，請改用最新版 Chrome、Edge 或 Safari 再試。");
@@ -2623,6 +2761,7 @@ export async function runHarnessFallback(
     code,
     new WorkerAdapter(options?.signal),
     options?.reason,
+    options?.config,
   );
 }
 
@@ -2634,7 +2773,7 @@ export async function runHarnessFallback(
 export async function runHarnessFallbackInProcess(
   task: RobotTask,
   code: string,
-  options?: { reason?: string },
+  options?: { reason?: string; config?: EngineConfig },
 ): Promise<SimRunResult> {
   const runtime = createStudentRuntime();
   const adapter: RuntimeAdapter = {
@@ -2642,5 +2781,5 @@ export async function runHarnessFallbackInProcess(
     tick: async (world) => runtime.tick(world),
     terminate: () => {},
   };
-  return runWithAdapter(task, code, adapter, options?.reason);
+  return runWithAdapter(task, code, adapter, options?.reason, options?.config);
 }

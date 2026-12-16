@@ -2,9 +2,11 @@ import { Outlet } from "react-router-dom";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppHeader } from "@/components/layout/AppHeader";
+import { CourseContentProvider } from "@/components/course-content-provider";
 
 export function AppLayout() {
   return (
+    <CourseContentProvider>
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset>
@@ -22,5 +24,6 @@ export function AppLayout() {
         </main>
       </SidebarInset>
     </SidebarProvider>
+    </CourseContentProvider>
   );
 }

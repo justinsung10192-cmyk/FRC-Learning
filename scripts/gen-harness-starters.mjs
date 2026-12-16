@@ -27,6 +27,10 @@ export const HARNESS_STARTER_ORDER = [
   "wpilib-1",
   "git-2",
   "ir-4",
+  "router-1",
+  "climber-1",
+  "vision-2",
+  "turret-1",
 ];
 
 const files = readdirSync(startersDir).filter((f) => f.endsWith(".java"));

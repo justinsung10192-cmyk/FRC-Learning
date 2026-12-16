@@ -1,9 +1,10 @@
-// 課程總覽（技能主線入口）：程式（實戰主線 20 課）/ 繪圖
+// 課程總覽（技能主線入口）：程式（實戰主線 24 課）/ 繪圖
 // （Fusion）/ 加工 / 配電氣動 / 比賽實務 / 公關行政 入口卡與各自進度，下方保留程式主線「我的機器人」
 // 累積進度與 5 階段 20 課卡片。程式進度以 robot-code 驗收紀錄為準，
 // 繪圖/加工進度以 /api/tracks/progress 為準。
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useCourseState } from "../../components/course-content-provider";
 import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
 import { ROBOT_TASKS } from "../../lib/robot-sim";
 import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
@@ -26,6 +27,7 @@ import {
 } from "../../lib/tracks-api";
 
 export default function LearnIndex() {
+  useCourseState(); // D1 課程內容載入後重繪
   const { profile } = useProfile();
   const [byLesson, setByLesson] = useState<Record<string, RobotCodeRecord>>({});
   const [currentLessonId, setCurrentLessonId] = useState<string | null>(null);
@@ -369,7 +371,7 @@ export default function LearnIndex() {
         <h2 className="text-xl font-bold">程式主線：組裝你的機器人</h2>
         <p className="text-sm text-muted-foreground">
           階段一判題驗收，課 6–20 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，
-          隨時可在第 20 課匯出完整 WPILib 專案 zip（未通過的課以骨架標示）。
+          隨時可在第 20／24 課積木式匯出 WPILib 專案 zip（未通過的課以骨架標示）。
         </p>
       </div>
 
@@ -443,7 +445,7 @@ export default function LearnIndex() {
         <div className="rounded-xl border p-3 text-sm">
           <p className="font-medium">
             可匯出的機器人程式：已累積 {exportReadyCount} / {WPILIB_LESSON_ORDER.length} 課
-            （第 6–20 課模擬驗收通過的程式）
+            （第 6–24 課模擬驗收通過的程式）
           </p>
           <p className="mt-1 text-muted-foreground">
             {exportReadyCount === WPILIB_LESSON_ORDER.length
@@ -454,7 +456,7 @@ export default function LearnIndex() {
             to="/learn/ir-4"
             className="mt-2 inline-block rounded-xl border px-4 py-2 text-sm font-medium"
           >
-            前往匯出 WPILib 專案（第 20 課）→
+            前往匯出 WPILib 專案（第 20／24 課）→
           </Link>
         </div>
         {continueLesson ? (
@@ -466,7 +468,7 @@ export default function LearnIndex() {
           </Link>
         ) : (
           <p className="text-sm font-medium text-green-700">
-            20 課全部完成！到第 20 課匯出你的完整 WPILib 專案。
+            24 課全部完成！到第 20 或 24 課匯出你的完整 WPILib 專案。
             <Link to="/learn/ir-4" className="ml-2 text-blue-600 underline">
               前往匯出
             </Link>

@@ -46,6 +46,7 @@ export const routeLoaders: Record<string, RouteLoader> = {
   "/admin/teaching": () => import("@/pages/admin/TeachingAdmin"),
   "/admin/public-profiles": () => import("@/pages/admin/PublicProfilesAdmin"),
   "/admin/site-content": () => import("@/pages/admin/SiteContentAdmin"),
+  "/admin/course-content": () => import("@/pages/admin/CourseContentAdmin"),
   "/attendance-report": () => import("@/pages/AttendanceReport"),
   "/admin": () => import("@/pages/AdminAccounts"),
 };

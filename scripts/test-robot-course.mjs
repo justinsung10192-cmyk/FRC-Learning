@@ -405,9 +405,9 @@ for (const [lessonId, [desc, source]] of Object.entries(EXTRA_WRONG_16_20)) {
 }
 
 console.log("\n== 課 16-20 專項：參考解 metrics 與完成狀態 draw ==");
-check("課 6-20 共 15 個任務且順序正確",
+check("課 6-24 共 19 個任務且順序正確",
   ROBOT_TASK_ORDER.join(",") ===
-  "wpilib-2,wpilib-3,sensors-1,sensors-3,sensors-2,ir-3,command-1,command-2,ir-1,command-3,sensors-4,ir-2,wpilib-1,git-2,ir-4",
+  "wpilib-2,wpilib-3,sensors-1,sensors-3,sensors-2,ir-3,command-1,command-2,ir-1,command-3,sensors-4,ir-2,wpilib-1,git-2,ir-4,router-1,climber-1,vision-2,turret-1",
   ROBOT_TASK_ORDER.join(","));
 const refMetrics1620 = {};
 for (const lessonId of ["sensors-4", "ir-2", "wpilib-1", "git-2", "ir-4"]) {
@@ -447,7 +447,7 @@ check("ir-4 參考解滿分 25（自動 3 中 + 手動 4 中）、流程完成",
 
 
 console.log("\n== 課程題目完整性（判題題庫 / 提示 / 測驗） ==");
-check("20 課齊全且編號 1-20", LESSONS.length === 20 &&
+check("24 課齊全且編號 1-24", LESSONS.length === 24 &&
   LESSONS.every((l, i) => l.number === i + 1));
 const problemIds = ROBOT_PROBLEMS.map((p) => p.id);
 check("階段一判題題 id 唯一", new Set(problemIds).size === problemIds.length,

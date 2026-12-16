@@ -1,9 +1,11 @@
-// 實戰主線機器人課程資料：5 階段、20 課（WPILib 2026、2020 Infinite Recharge）。
+// 實戰主線機器人課程資料：6 階段、24 課（主線 20＋部件進階 4）（WPILib 2026、2020 Infinite Recharge）。
 // 內容由 robot-course-batches/content-1.ts（課 1-10）、content-2.ts（課 11-17）、
 // content-3.ts（課 18-20）合併而來；lesson id 沿用舊課程 id 對應既有進度。
 // 階段一（課 1-5）以判題驗收（judgeProblemIds，rb- 前綴題目在 worker 端），
 // 課 6-20 以模擬驗收（任務定義在 src/lib/robot-sim.ts 的 ROBOT_TASKS）。
 // 舊 exercises / simulation / annotatedExample 欄位不再提供。
+
+import { COMPONENT_LESSONS, COMPONENT_STAGE } from "./component-course.ts";
 
 export interface Stage {
   id: string;
@@ -46,9 +48,15 @@ export interface Lesson {
   judgeProblemIds: string[];
   /** 階段一判題每題提示（key 為題目 id；課 6-20 為空物件） */
   judgeHints: Record<string, string>;
+  /** 課 6-20 子系統 starter（D1 課程內容提供；種子來自 harness-starters） */
+  starter?: string;
+  /** 模擬驗收定義顯示層（D1 課程內容提供；物理引擎仍在 robot-sim） */
+  task?: { goal: string; apiDoc: string[]; hint: string; timeoutSec: number };
+  /** 所屬子系統 id（課程內容 subsystems 註冊表） */
+  subsystem?: string;
 }
 
-export const STAGES: Stage[] = [
+export let STAGES: Stage[] = [
   {
     id: "foundation",
     title: "階段一：工具與 Java 基礎",
@@ -79,6 +87,7 @@ export const STAGES: Stage[] = [
     description: "把所有子系統串起來：15 秒自動模式、按鈕一鍵序列，最後跑完整場比賽並匯出你的機器人程式。",
     subsystem: "自動與整合",
   },
+  COMPONENT_STAGE,
 ];
 
 // 階段一判題題目（batch C 題庫，id 前綴 rb-；全部 AC 才完成該課）。
@@ -2963,7 +2972,7 @@ const RAW_LESSONS = [
   }
 ] as unknown as RawLesson[];
 
-export const LESSONS: Lesson[] = RAW_LESSONS
+export let LESSONS: Lesson[] = [...RAW_LESSONS, ...COMPONENT_LESSONS]
   .map((lesson) => ({
     ...lesson,
     judgeProblemIds: JUDGE_PROBLEM_IDS[lesson.id] ?? lesson.judgeProblemIds ?? [],
@@ -2988,4 +2997,15 @@ export function getStage(stageId: string): Stage | null {
 /** 課 6-20 走模擬驗收，課 1-5 走判題。 */
 export function isSimulationLesson(lesson: Lesson): boolean {
   return lesson.judgeProblemIds.length === 0;
+}
+
+/**
+ * D1 課程內容覆蓋（2026-12-16 雙版本架構）：網站載入啟用版已發布內容後
+ * 呼叫本函式替換註冊表；未呼叫時即程式碼種子，畫面與功能不變。
+ * 進度以 lesson id 對應保留，替換內容不動學員資料。
+ */
+export function setProgrammingContent(stages: Stage[], lessons: Lesson[]): void {
+  if (Array.isArray(stages) && stages.length > 0) STAGES = stages;
+  if (Array.isArray(lessons) && lessons.length > 0)
+    LESSONS = [...lessons].sort((a, b) => a.number - b.number);
 }

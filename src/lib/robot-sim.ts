@@ -2483,7 +2483,417 @@ double calculate(double phase, double distance, double headingError,
   }
 };
 
-// ---------- 任務註冊表（課 6-20） ----------
+
+// ---------- 部件進階課 21：控制盤轉盤 Router（router-1） ----------
+// 2020 Infinite Recharge：旋轉控制同方向 3–5 圈停下（超過 5 圈失敗），
+// 之後 FMS 給指定顏色，位置控制把該顏色對齊感測器並維持（模擬 1 秒，
+// 真實比賽 5 秒）。顏色 0=紅 1=黃 2=藍 3=綠，盤面 8 扇區循環。
+
+const PANEL_COLORS = ["#ef4444", "#eab308", "#3b82f6", "#22c55e"];
+const PANEL_COLOR_NAMES = ["紅", "黃", "藍", "綠"];
+
+const lesson21: RobotTask = {
+  lessonId: "router-1",
+  goal: "控制盤轉盤：先同方向轉 3–5 圈停下（旋轉控制，超過 5 圈失敗），再依 FMS 指定顏色把該顏色對齊顏色感測器並維持（位置控制，模擬維持 1 秒、真實比賽 5 秒）。限時 45 秒。",
+  apiDoc: [
+    "ControlPanelSubsystem.periodic() 每 20ms 呼叫；routerMotor.set(power) 帶動摩擦輪轉盤（power 1 約 0.75 圈/秒，勿超速）",
+    "colorSensor.getColor() 回傳 Color（red/green/blue 0–1），用最接近的校正值判色；SmartDashboard: ControlPanelCurrentColor 目前顏色編號（0紅1黃2藍3綠）、ControlPanelRotations 已轉圈數、ControlPanelTargetColor FMS 指定顏色（位置控制階段才出現，未出現為 -1）",
+    "旋轉控制：同方向轉滿 3 圈後停下（3–5 圈內），停穩 0.5 秒進入位置控制；超過 5 圈計數重置＝失敗",
+    "位置控制：慢速轉到目前顏色 = FMS 指定顏色後停下維持（模擬 1 秒，真實 5 秒）；顏色感測器位置與計分感測器有偏移時真機要校正，本模擬同位置",
+    "驗收：旋轉控制 3–5 圈＋位置控制對齊維持，兩段都完成"
+  ],
+  sensorNames: ["currentColor", "targetColor", "rotations", "phase"],
+  outputFields: ["routerPower"],
+  starter: `// 任務：轉盤旋轉控制 3-5 圈停下，再對齊 FMS 顏色
+double routerPower = 0;
+double calculate(double currentColor, double targetColor, double rotations, double phase) {
+  return 0;
+}`,
+  hint: "方向：階段 0 中速轉、接近 3 圈減速停下（不要衝過 5 圈）；階段 1 慢速轉，顏色對了就停。顏色邊界會混色，停穩才算數。",
+  timeoutSec: 45,
+  create(): RobotSimState {
+    let angle = 0; // 盤面累計角度（度）
+    let vel = 0; // 度/秒
+    let phase = 0;
+    let targetColor = -1;
+    let stopTicks = 0;
+    let holdTicks = 0;
+    let ticks = 0;
+    const colorAt = () => {
+      const sector = Math.floor((((angle % 360) + 360) % 360) / 45);
+      return sector % 4;
+    };
+    const rotations = () => Math.abs(angle) / 360;
+    const status = () =>
+      (phase === 0 ? "旋轉控制：已轉 " + rotations().toFixed(2) + " / 3–5 圈" :
+        "位置控制：目前 " + PANEL_COLOR_NAMES[colorAt()] + "、FMS 指定 " +
+        (targetColor >= 0 ? PANEL_COLOR_NAMES[targetColor] : "?")) +
+      "　時間 " + (ticks * ROBOT_TICK_SEC).toFixed(1) + " / 45 s";
+    return {
+      sensors() {
+        return { currentColor: colorAt(), targetColor, rotations: rotations(), phase };
+      },
+      step(output) {
+        const power = out(output, "routerPower", -1, 1);
+        const k = 1 - Math.exp(-ROBOT_TICK_SEC / 0.3);
+        vel += (power * 270 - vel) * k;
+        angle += vel * ROBOT_TICK_SEC;
+        ticks += 1;
+        const metrics = { timeSec: ticks * ROBOT_TICK_SEC, rotations: rotations(), phase, currentColor: colorAt(), targetColor };
+        if (phase === 0) {
+          if (rotations() > 5.05) {
+            return { done: true, passed: false, message: "轉超過 5 圈，旋轉控制計數重置——接近 3 圈就要減速停下。", metrics };
+          }
+          if (rotations() >= 3 && Math.abs(vel) < 8) {
+            stopTicks += 1;
+            if (stopTicks >= 25) {
+              phase = 1;
+              targetColor = (colorAt() + 2) % 4;
+              holdTicks = 0;
+            }
+          } else stopTicks = 0;
+        } else {
+          if (colorAt() === targetColor && Math.abs(vel) < 8) {
+            holdTicks += 1;
+            if (holdTicks >= 50) {
+              return { done: true, passed: true, message: "旋轉控制＋FMS 顏色位置控制完成！真實比賽位置控制要維持 5 秒。", metrics };
+            }
+          } else holdTicks = 0;
+        }
+        if (ticks >= Math.round(lesson21.timeoutSec / ROBOT_TICK_SEC)) {
+          return { done: true, passed: false, message: "45 秒到還沒完成——先轉滿 3 圈停下，再慢速對齊 FMS 顏色。", metrics };
+        }
+        return { done: false, passed: false, message: "", metrics };
+      },
+      draw(ctx, w, h) {
+        drawField(ctx, w, h);
+        const cx = w / 2, cy = (h - 26) / 2, r = Math.min(w, h - 26) * 0.36;
+        for (let i = 0; i < 8; i++) {
+          const a0 = ((i * 45 + angle) * Math.PI) / 180;
+          ctx.fillStyle = PANEL_COLORS[i % 4];
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, r, a0, a0 + Math.PI / 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath(); ctx.arc(cx, cy, r * 0.22, 0, Math.PI * 2); ctx.fill();
+        // 感測器位置（盤面上方）
+        ctx.fillStyle = "#f8fafc";
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy - r - 18); ctx.lineTo(cx + 10, cy - r - 18); ctx.lineTo(cx, cy - r - 2);
+        ctx.closePath(); ctx.fill();
+        ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("顏色感測器：" + PANEL_COLOR_NAMES[colorAt()], cx, cy - r - 26);
+        if (phase === 1 && targetColor >= 0) {
+          ctx.fillStyle = PANEL_COLORS[targetColor];
+          ctx.fillText("FMS 指定：" + PANEL_COLOR_NAMES[targetColor], cx, cy + r + 22);
+        }
+        drawHud(ctx, w, h, status());
+      },
+      statusText: status
+    };
+  }
+};
+
+// ---------- 部件進階課 22：吊掛 Climber（climber-1） ----------
+// 伸縮臂勾桿（armPower）→ 雙絞盤同步拉升（left/rightWinchPower），
+// 電流限制與平衡（tilt）判定；臂未伸出就拉升或全功率硬拉電流超限失敗。
+
+const lesson22: RobotTask = {
+  lessonId: "climber-1",
+  goal: "吊掛：先伸出伸縮臂勾住橫桿，再用雙絞盤同步把機器人拉升到 1.15m 以上並保持平衡（傾斜 ≤3 度）維持 1 秒。電流超過安全上限持續 0.5 秒失敗（臂未勾好就拉、全功率硬拉都會超限）。限時 35 秒。",
+  apiDoc: [
+    "ClimberSubsystem.periodic() 每 20ms 呼叫；armMotor.set(power) 伸縮臂（>0.3 伸出，約 1.5 秒全伸）",
+    "leftWinchMotor/rightWinchMotor.set(power) 雙絞盤（CAN 7/8）；SmartDashboard: ClimberHeight 高度 m、ClimberCurrent 電流 A；tilt 由陀螺儀概念提供（Dashboard 無，模擬感測）",
+    "臂未全伸（勾桿）就拉升：電流暴增；winch power 太大電流也超限——安全電流限制約 40A，模擬持續 >55A 失敗",
+    "左右絞盤出力不一致會傾斜；到達高度後給小 holding power 防下滑並維持平衡",
+    "驗收：高度 ≥1.15m、|傾斜| ≤3 度、維持 1 秒，電流未超限"
+  ],
+  sensorNames: ["heightM", "tiltDeg", "currentAmps", "armExtended"],
+  outputFields: ["armPower", "leftWinchPower", "rightWinchPower"],
+  starter: `// 任務：伸臂勾桿、雙絞盤同步拉升、保持平衡
+double armPower = 0;
+double leftWinchPower = 0;
+double rightWinchPower = 0;
+double calculate(double heightM, double tiltDeg, double currentAmps, double armExtended) {
+  return 0;
+}`,
+  hint: "方向：狀態機分段——先伸臂等勾好，再雙絞盤同出力中速拉升（電流看 ClimberCurrent），接近目標減速，小出力保持高度與平衡。",
+  timeoutSec: 35,
+  create(): RobotSimState {
+    let arm = 0; // 0..1
+    let height = 0;
+    let tilt = 0;
+    let current = 0;
+    let overTicks = 0;
+    let holdTicks = 0;
+    let ticks = 0;
+    const status = () =>
+      "高度 " + height.toFixed(2) + " / 1.15 m　傾斜 " + tilt.toFixed(1) + "°　電流 " +
+      current.toFixed(0) + " A　臂 " + Math.round(arm * 100) + "%　時間 " +
+      (ticks * ROBOT_TICK_SEC).toFixed(1) + " / 35 s";
+    return {
+      sensors() {
+        return { heightM: height, tiltDeg: tilt, currentAmps: current, armExtended: arm };
+      },
+      step(output) {
+        const armPower = out(output, "armPower", -1, 1);
+        const left = out(output, "leftWinchPower", -1, 1);
+        const right = out(output, "rightWinchPower", -1, 1);
+        ticks += 1;
+        if (armPower > 0.3) arm = Math.min(1, arm + ROBOT_TICK_SEC / 1.5);
+        else if (armPower < -0.3) arm = Math.max(0, arm - ROBOT_TICK_SEC / 1.5);
+        const avg = (left + right) / 2;
+        current = 8 + Math.max(0, avg) * 55 + (arm < 0.9 && avg > 0.3 ? 35 : 0);
+        if (arm >= 0.9) {
+          height += (avg * 0.35 - (avg < 0.12 ? 0.05 : 0)) * ROBOT_TICK_SEC;
+          height = clampValue(height, 0, 1.45);
+        }
+        tilt += ((left - right) * 10 - tilt * 0.15) * ROBOT_TICK_SEC;
+        const metrics = { timeSec: ticks * ROBOT_TICK_SEC, heightM: height, tiltDeg: tilt, currentAmps: current, armExtended: arm };
+        if (current > 55) {
+          overTicks += 1;
+          if (overTicks >= 25) {
+            return { done: true, passed: false, message: "電流超限持續過久——臂先勾好、絞盤不要全功率硬拉（安全電流限制）。", metrics };
+          }
+        } else overTicks = 0;
+        if (Math.abs(tilt) > 12) {
+          return { done: true, passed: false, message: "傾斜過大——雙絞盤要同步出力保持平衡。", metrics };
+        }
+        if (height >= 1.15 && Math.abs(tilt) <= 3) {
+          holdTicks += 1;
+          if (holdTicks >= 50) {
+            return { done: true, passed: true, message: "吊掛完成：高度達標、平衡維持、電流在安全範圍！", metrics };
+          }
+        } else holdTicks = 0;
+        if (ticks >= Math.round(lesson22.timeoutSec / ROBOT_TICK_SEC)) {
+          return { done: true, passed: false, message: "35 秒到還沒吊掛完成（高度 " + height.toFixed(2) + "m）——先伸臂勾桿，再同步拉升。", metrics };
+        }
+        return { done: false, passed: false, message: "", metrics };
+      },
+      draw(ctx, w, h) {
+        drawField(ctx, w, h);
+        const groundY = h - 70;
+        const barY = 60;
+        const pxPerM = (groundY - barY) / 1.6;
+        ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(w * 0.2, barY); ctx.lineTo(w * 0.8, barY); ctx.stroke();
+        ctx.fillStyle = "#e2e8f0"; ctx.font = "12px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("橫桿", w / 2, barY - 10);
+        const robotY = groundY - height * pxPerM;
+        ctx.save();
+        ctx.translate(w / 2, robotY);
+        ctx.rotate((tilt * Math.PI) / 180);
+        ctx.fillStyle = "#2563eb";
+        ctx.fillRect(-55, -18, 110, 36);
+        ctx.fillStyle = "#1f2937";
+        ctx.fillRect(-48, -12, 96, 24);
+        ctx.restore();
+        // 伸縮臂
+        ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(w / 2, robotY - 18);
+        ctx.lineTo(w / 2, robotY - 18 - arm * Math.max(0, robotY - 18 - barY));
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(20, groundY + 18); ctx.lineTo(w - 20, groundY + 18); ctx.stroke();
+        drawHud(ctx, w, h, status());
+      },
+      statusText: status
+    };
+  }
+};
+
+// ---------- 部件進階課 23：視覺辨識擴充（vision-2） ----------
+// Limelight tx/ty/tv：ty 三角距離估算、光線干擾 tv 閃斷時不可射球、
+// AprilTag 概念（課文）；兩段距離各射 1 球。
+
+const lesson23: RobotTask = {
+  lessonId: "vision-2",
+  goal: "視覺擴充：用 Limelight ty 估算距離、tx 自動瞄準、飛輪依距離到速後射球，兩個距離各進 1 球。光線干擾會讓 tv 閃斷（看不到目標），tv=0 時射球必失手——先確認 tv 再射。限時 40 秒。",
+  apiDoc: [
+    "RobotProgram.periodic() 每 20ms 呼叫；limelight NetworkTable: tx 水平偏移角（正=目標在右）、ty 垂直偏移角、tv 是否看到目標（1/0）",
+    "距離估算：相機高 0.6m、仰角 25 度、目標高 2.6m，distance = (2.6-0.6) / tan(25°+ty)；目標轉速 = 2200 + 400×distance",
+    "drive.arcadeDrive(0, zRotation, false) 瞄準（z 正=向左，tx 正要給負）；flywheelMotor.setVoltage(v) 前饋+回授；indexerMotor >0.3 送球",
+    "光線干擾：tv 會週期性閃斷約 0.6 秒，期間 tx/ty 不可信，禁止射球；命中需 |tx|<1 度、轉速誤差 ≤100 RPM、tv=1",
+    "驗收：兩段距離（2.5m、4.0m）各進 1 球"
+  ],
+  sensorNames: ["tx", "ty", "tv", "currentRpm"],
+  outputFields: ["turn", "voltage", "feed"],
+  starter: `// 任務：ty 估距、tx 瞄準、tv 確認後射球
+double turn = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double ty, double tv, double currentRpm) {
+  return 0;
+}`,
+  hint: "方向：距離用 ty 公式算（不要用 ta 面積），轉速隨距離變；射球條件三個一起看：tv=1、|tx| 夠小、轉速到速。tv 閃斷時停手等它回來。",
+  timeoutSec: 40,
+  create(): RobotSimState {
+    const distances = [2.5, 4.0];
+    const txStarts = [12, -10];
+    let stage = 0;
+    let tx = txStarts[0];
+    let turnVel = 0;
+    let rpm = 0;
+    let ticks = 0;
+    let feedCooldown = 0;
+    const distance = () => distances[Math.min(stage, 1)];
+    const ty = () => (Math.atan2(2.0, distance()) * 180) / Math.PI - 25;
+    const tv = () => (ticks % 220 >= 190 ? 0 : 1); // 每 4.4 秒閃斷 0.6 秒
+    const status = () =>
+      "距離 " + distance().toFixed(1) + " m　tx " + tx.toFixed(1) + "°　ty " + ty().toFixed(1) +
+      "°　tv " + tv() + "　飛輪 " + Math.round(rpm) + " RPM　已進 " + stage + " / 2　時間 " +
+      (ticks * ROBOT_TICK_SEC).toFixed(1) + " / 40 s";
+    return {
+      sensors() {
+        return { tx, ty: ty(), tv: tv(), currentRpm: rpm };
+      },
+      step(output) {
+        const turn = out(output, "turn", -1, 1);
+        const voltage = out(output, "voltage", 0, 12);
+        const feed = out(output, "feed", 0, 1);
+        ticks += 1;
+        const k = 1 - Math.exp(-ROBOT_TICK_SEC / 0.25);
+        turnVel += (turn * 90 - turnVel) * k; // turn 正=向左，tx 減小
+        tx -= turnVel * ROBOT_TICK_SEC;
+        rpm = stepFlywheelRpm(rpm, voltage);
+        if (feedCooldown > 0) feedCooldown -= 1;
+        const targetRpm = 2200 + 400 * distance();
+        const metrics = { timeSec: ticks * ROBOT_TICK_SEC, tx, ty: ty(), tv: tv(), rpm, targetRpm, ballsRemaining: 2 - stage, distanceM: distance() };
+        if (feed > 0.3 && feedCooldown === 0) {
+          feedCooldown = 25;
+          if (tv() === 0) {
+            return { done: true, passed: false, message: "tv=0（光線干擾看不到目標）時射球失手——射球前先確認 tv。", metrics };
+          }
+          if (Math.abs(tx) >= 1 || Math.abs(rpm - targetRpm) > 100) {
+            return { done: true, passed: false, message: "沒對準或飛輪未到速就射球打偏（|tx|=" + Math.abs(tx).toFixed(1) + "°、轉速誤差 " + Math.round(Math.abs(rpm - targetRpm)) + " RPM）。", metrics };
+          }
+          stage += 1;
+          rpm -= 450;
+          if (stage >= 2) {
+            return { done: true, passed: true, message: "兩段距離都命中：ty 估距、tx 瞄準、tv 確認都正確！", metrics };
+          }
+          tx = txStarts[stage];
+        }
+        if (ticks >= Math.round(lesson23.timeoutSec / ROBOT_TICK_SEC)) {
+          return { done: true, passed: false, message: "40 秒到還沒射完——ty 算距離、tx 瞄準、tv=1 且到速才送球。", metrics };
+        }
+        return { done: false, passed: false, message: "", metrics };
+      },
+      draw(ctx, w, h) {
+        drawField(ctx, w, h);
+        const cx = w / 2, cy = (h - 26) / 2;
+        drawRobotTop(ctx, cx - 140, cy, 0, 52);
+        drawPowerPort(ctx, cx + 150, cy - tx * 4, 34, "目標 " + distance().toFixed(1) + "m");
+        ctx.strokeStyle = tv() ? "rgba(34,197,94,0.7)" : "rgba(239,68,68,0.7)";
+        ctx.setLineDash([6, 6]); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cx - 110, cy); ctx.lineTo(cx + 150, cy - tx * 4); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#e2e8f0"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(tv() ? "tv=1 看到目標" : "tv=0 光線干擾", cx, 28);
+        drawFlywheel(ctx, cx - 140, cy + 70, 22, ticks * 0.3, Math.round(rpm) + " RPM");
+        drawHud(ctx, w, h, status());
+      },
+      statusText: status
+    };
+  }
+};
+
+// ---------- 部件進階課 24：旋轉砲塔 Turret（turret-1） ----------
+// 砲塔角度閉迴路追蹤 tx（不轉車身）、軟限位 ±120 度、飛輪到速射球。
+
+const lesson24: RobotTask = {
+  lessonId: "turret-1",
+  goal: "旋轉砲塔進階：車身不動，用砲塔馬達追蹤 Limelight tx 對準目標、飛輪到速後射球，兩個方向（+40 度、-55 度）各進 1 球。砲塔軟限位 ±120 度，撞限位硬推失敗。限時 35 秒。",
+  apiDoc: [
+    "TurretSubsystem.periodic() 每 20ms 呼叫；turretMotor.set(power) 轉砲塔（CAN 9，power 1 約 90 度/秒）",
+    "limelight tx：目標相對砲塔瞄準線的偏移（正=目標在右，砲塔要向右轉）；SmartDashboard TurretAngle 砲塔角度、TargetRpm 3500",
+    "飛輪 flywheelMotor.setVoltage(v) 前饋+回授；indexerMotor >0.3 送球；命中需 |tx|<1.5 度且轉速誤差 ≤100 RPM",
+    "軟限位 ±120 度：接近限位要減速停下，撞限位還硬推（|power|>0.3）失敗——線纜纏繞保護",
+    "驗收：兩方向各進 1 球，未撞限位"
+  ],
+  sensorNames: ["tx", "turretAngle", "currentRpm"],
+  outputFields: ["turretPower", "voltage", "feed"],
+  starter: `// 任務：砲塔追蹤 tx、飛輪到速射球、守軟限位
+double turretPower = 0;
+double voltage = 0;
+double feed = 0;
+double calculate(double tx, double turretAngle, double currentRpm) {
+  return 0;
+}`,
+  hint: "方向：砲塔 power 依 tx 比例（tx 正向右轉給正 power），接近對準減速；角度接近 ±120 度主動停。飛輪全程預轉，到速且對準才送球。",
+  timeoutSec: 35,
+  create(): RobotSimState {
+    const targetAngles = [40, -55];
+    let stage = 0;
+    let angle = 0;
+    let vel = 0;
+    let rpm = 0;
+    let ticks = 0;
+    let feedCooldown = 0;
+    const tx = () => targetAngles[Math.min(stage, 1)] - angle;
+    const status = () =>
+      "砲塔 " + angle.toFixed(0) + "°　tx " + tx().toFixed(1) + "°　飛輪 " + Math.round(rpm) +
+      " / 3500 RPM　已進 " + stage + " / 2　時間 " + (ticks * ROBOT_TICK_SEC).toFixed(1) + " / 35 s";
+    return {
+      sensors() {
+        return { tx: tx(), turretAngle: angle, currentRpm: rpm };
+      },
+      step(output) {
+        const power = out(output, "turretPower", -1, 1);
+        const voltage = out(output, "voltage", 0, 12);
+        const feed = out(output, "feed", 0, 1);
+        ticks += 1;
+        const k = 1 - Math.exp(-ROBOT_TICK_SEC / 0.2);
+        vel += (power * 90 - vel) * k;
+        angle = clampValue(angle + vel * ROBOT_TICK_SEC, -125, 125);
+        rpm = stepFlywheelRpm(rpm, voltage);
+        if (feedCooldown > 0) feedCooldown -= 1;
+        const metrics = { timeSec: ticks * ROBOT_TICK_SEC, tx: tx(), turretAngle: angle, rpm, ballsRemaining: 2 - stage };
+        if (Math.abs(angle) >= 120 && Math.abs(power) > 0.3) {
+          return { done: true, passed: false, message: "砲塔撞軟限位還硬推——接近 ±120 度要減速停下保護線纜。", metrics };
+        }
+        if (feed > 0.3 && feedCooldown === 0) {
+          feedCooldown = 25;
+          if (Math.abs(tx()) >= 1.5 || Math.abs(rpm - 3500) > 100) {
+            return { done: true, passed: false, message: "砲塔沒對準或飛輪未到速就射球打偏（|tx|=" + Math.abs(tx()).toFixed(1) + "°）。", metrics };
+          }
+          stage += 1;
+          rpm -= 450;
+          if (stage >= 2) {
+            return { done: true, passed: true, message: "砲塔兩方向都命中：追蹤、到速、限位都正確，可採用進匯出！", metrics };
+          }
+        }
+        if (ticks >= Math.round(lesson24.timeoutSec / ROBOT_TICK_SEC)) {
+          return { done: true, passed: false, message: "35 秒到還沒射完——砲塔依 tx 比例追蹤，飛輪預轉到速。", metrics };
+        }
+        return { done: false, passed: false, message: "", metrics };
+      },
+      draw(ctx, w, h) {
+        drawField(ctx, w, h);
+        const cx = w / 2, cy = (h - 26) / 2;
+        drawRobotTop(ctx, cx, cy, 0, 64);
+        const a = (angle * Math.PI) / 180;
+        ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(-a) * 80, cy + Math.sin(-a) * 80);
+        ctx.stroke();
+        const ta = (targetAngles[Math.min(stage, 1)] * Math.PI) / 180;
+        drawPowerPort(ctx, cx + Math.cos(-ta) * 170, cy + Math.sin(-ta) * 170, 30,
+          "目標 " + targetAngles[Math.min(stage, 1)] + "°");
+        drawFlywheel(ctx, cx - 150, cy + 70, 22, ticks * 0.3, Math.round(rpm) + " RPM");
+        drawHud(ctx, w, h, status());
+      },
+      statusText: status
+    };
+  }
+};
+
+// ---------- 任務註冊表（課 6-24） ----------
 
 export const ROBOT_TASKS: Record<string, RobotTask> = {
   [lesson6.lessonId]: lesson6,
@@ -2500,7 +2910,11 @@ export const ROBOT_TASKS: Record<string, RobotTask> = {
   [lesson17.lessonId]: lesson17,
   [lesson18.lessonId]: lesson18,
   [lesson19.lessonId]: lesson19,
-  [lesson20.lessonId]: lesson20
+  [lesson20.lessonId]: lesson20,
+  [lesson21.lessonId]: lesson21,
+  [lesson22.lessonId]: lesson22,
+  [lesson23.lessonId]: lesson23,
+  [lesson24.lessonId]: lesson24
 };
 
 export const ROBOT_TASK_ORDER: string[] = [
@@ -2518,5 +2932,9 @@ export const ROBOT_TASK_ORDER: string[] = [
   "ir-2", // 課 17 距離與角度計算
   "wpilib-1", // 課 18 自動模式
   "git-2", // 課 19 按鈕綁定與指令組合
-  "ir-4" // 課 20 完整比賽與匯出
+  "ir-4", // 課 20 完整比賽與匯出
+  "router-1", // 課 21 控制盤轉盤
+  "climber-1", // 課 22 吊掛
+  "vision-2", // 課 23 視覺辨識擴充
+  "turret-1" // 課 24 旋轉砲塔
 ];

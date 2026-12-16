@@ -90,7 +90,7 @@ const index = [
 check("搜 PID 有結果且標題命中優先", searchLessons(index, "PID").length > 0);
 check("多詞 AND", searchLessons(index, "PID 飛輪").every((r) => r.score > 0));
 check("搜不到回空", searchLessons(index, "不存在的關鍵字xyz").length === 0);
-check("空查詢回全部 39 課", searchLessons(index, "  ").length === 39);
+check("空查詢回全部 43 課", searchLessons(index, "  ").length === 43);
 check("全形英數正規化", searchLessons(index, "ＰＩＤ").length === searchLessons(index, "PID").length);
 
 console.log("\n== 續學建議 ==");
