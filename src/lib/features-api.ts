@@ -2,6 +2,7 @@
 // 後端權限：leaderboard/certificate 登入可讀；season-calendar GET 公開、
 // POST 限 admin；attendance-report 限 admin/officer。
 import { apiGet, apiPost, API_BASE } from "./api";
+import { fetchWithTimeout, PUBLIC_READ_TIMEOUT_MS } from "./fetch-timeout.ts";
 
 export interface BadgeDef { id: string; label: string; icon: string; description: string }
 
@@ -70,10 +71,16 @@ export interface SeasonTeamEvent {
   noteEn: string;
 }
 
-/** 公開讀取（官網未登入也要能看）：不帶 token、失敗回空陣列不擋官網。 */
+/** 公開讀取（官網未登入也要能看）：不帶 token、失敗回空陣列不擋官網。
+ *  直連 fetch 補 15 秒逾時（公開唯讀），逾時/離線一樣回空陣列，
+ *  不讓官網/後台無限等一個無回應的請求。 */
 export async function fetchSeasonTeamEvents(): Promise<SeasonTeamEvent[]> {
   try {
-    const res = await fetch(`${API_BASE.replace(/\/+$/, "")}/api/season-calendar`);
+    const res = await fetchWithTimeout(
+      `${API_BASE.replace(/\/+$/, "")}/api/season-calendar`,
+      {},
+      PUBLIC_READ_TIMEOUT_MS,
+    );
     if (!res.ok) return [];
     const d = (await res.json()) as { teamEvents?: SeasonTeamEvent[] };
     return Array.isArray(d.teamEvents) ? d.teamEvents : [];

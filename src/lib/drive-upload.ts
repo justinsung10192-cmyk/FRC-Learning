@@ -9,6 +9,8 @@
 // 本模組不 import api.ts（後端呼叫用相依注入），方便 scripts/test-upload.mjs
 // 用 mock XHR／mock 後端直接 import 本檔測協定邏輯。
 
+import { fetchWithTimeout, BEST_EFFORT_TIMEOUT_MS } from "./fetch-timeout.ts";
+
 export const UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB（須為 256KB 倍數）
 export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024 * 1024; // 與後端一致：20 GB
 const MAX_CONSECUTIVE_FAILURES = 5; // 連續失敗重試上限（成功一段後重置）
@@ -308,7 +310,7 @@ export function startDriveUpload(
     if (cancelled) {
       // 取消發生在建立 session 期間：通知 Google Drive 取消剛建好的 session。
       try {
-        void fetch(sessionUrl, { method: "DELETE" }).catch(() => undefined);
+        void fetchWithTimeout(sessionUrl, { method: "DELETE" }, BEST_EFFORT_TIMEOUT_MS).catch(() => undefined);
       } catch {
         // 忽略
       }
@@ -494,7 +496,7 @@ export function startDriveUpload(
     if (sessionUrl) {
       // 通知 Google Drive 取消 session（best effort，不等結果）。
       try {
-        void fetch(sessionUrl, { method: "DELETE" }).catch(() => undefined);
+        void fetchWithTimeout(sessionUrl, { method: "DELETE" }, BEST_EFFORT_TIMEOUT_MS).catch(() => undefined);
       } catch {
         // 忽略
       }

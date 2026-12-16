@@ -1,4 +1,17 @@
+import { fetchWithTimeout, GITHUB_TIMEOUT_MS } from "./fetch-timeout.ts";
+
 const GITHUB_API = "https://api.github.com";
+
+// 直連 GitHub API 補 30 秒逾時＋中文逾時/離線訊息（與 lib/api.ts 一致）；
+// HTTP 狀態錯誤仍由各函式照原本文案拋出。
+const GITHUB_MESSAGES = {
+  timeout: "連線 GitHub 逾時，請檢查網路後再試一次。",
+  offline: "無法連線到 GitHub，請檢查網路後再試一次。",
+};
+
+function githubFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetchWithTimeout(url, init, GITHUB_TIMEOUT_MS, GITHUB_MESSAGES);
+}
 
 export interface RepoFile {
   path: string;
@@ -75,7 +88,7 @@ export function githubFileUrl(repo: string, branch: string, path: string): strin
 export async function listBranches(repo: string): Promise<string[]> {
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
-  const res = await fetch(
+  const res = await githubFetch(
     `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/branches?per_page=100`,
   );
   if (!res.ok) throw new Error(`取得分支失敗（HTTP ${res.status}），請確認儲存庫存在且為公開，或稍後再試。`);
@@ -86,7 +99,7 @@ export async function listBranches(repo: string): Promise<string[]> {
 export async function listRepoFiles(repo: string, branch: string): Promise<RepoFile[]> {
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
-  const res = await fetch(
+  const res = await githubFetch(
     `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/git/trees/${encodeURIComponent(
       branch,
     )}?recursive=1`,
@@ -108,7 +121,7 @@ function encodedPath(path: string): string {
 export async function fetchFileText(repo: string, branch: string, path: string): Promise<string> {
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
-  const res = await fetch(
+  const res = await githubFetch(
     `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath(
       path,
     )}?ref=${encodeURIComponent(branch)}`,
@@ -127,7 +140,7 @@ export async function fetchFileBlobUrl(
 ): Promise<string> {
   const parsed = parseRepo(repo);
   if (!parsed) throw new Error("儲存庫格式錯誤，請使用「擁有者/儲存庫」格式");
-  const res = await fetch(
+  const res = await githubFetch(
     `${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath(
       path,
     )}?ref=${encodeURIComponent(branch)}`,
