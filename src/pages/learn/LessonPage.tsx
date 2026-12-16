@@ -1279,6 +1279,8 @@ function SimTaskSection({
 // ---------- 課 20 匯出完整 WPILib 專案 ----------
 
 function ExportSection({ profileId, studentName }: { profileId: string | null; studentName?: string }) {
+  const { edition } = useCourseState();
+  const exportEdition = edition === "2027" ? "2027" : "2026";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [doneCount, setDoneCount] = useState<number | null>(null);
@@ -1349,7 +1351,7 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
         setError("編譯驗證未通過，已取消下載：" + compileIssues.join("；"));
         return;
       }
-      const issues = downloadBlockProject(selection, codes, studentName);
+      const issues = downloadBlockProject(selection, codes, studentName, exportEdition);
       if (issues.length > 0) {
         setError("組裝驗證未通過，已取消下載：" + issues.join("；"));
         return;
@@ -1366,7 +1368,10 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
     <section className="space-y-3 rounded-2xl border p-4">
       <h2 className="text-lg font-bold">匯出你的完整 WPILib 專案</h2>
       <p className="text-sm">
-        把第 6–24 課通過驗收的子系統程式依勾選部件組裝成完整 WPILib 2026 專案
+        把第 6–24 課通過驗收的子系統程式依勾選部件組裝成完整
+        {exportEdition === "2027"
+          ? " WPILib 2027 alpha 專案（Systemcore / Java 25 / org.wpilib，alpha 結構標示、以正式版為準）"
+          : " WPILib 2026 專案"}
         （build.gradle、settings.gradle、vendordeps、Main / Robot /
         RobotContainer / subsystems/*），下載成 zip。同名類別以最後一課版本為
         正式檔、較早版本保存在 docs/student-history/；尚未通過的課以骨架標示，

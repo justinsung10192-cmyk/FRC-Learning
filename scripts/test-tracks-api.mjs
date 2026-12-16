@@ -389,8 +389,8 @@ console.log("\n== 排行榜/徽章納入技能主線 ==");
   check("徽章含 fusion-1、未含 fusion-5",
     me?.badges.includes("fusion-1") &&
     !me?.badges.includes("fusion-5"));
-  check("badgeDefs 33 個（原 24 + 新增三主線各 3）、scoring 註明技能主線",
-    lb.data.badgeDefs.length === 33 && lb.data.scoring.includes("技能主線"),
+  check("badgeDefs 35 個（原 24 + 新增三主線各 3）、scoring 註明技能主線",
+    lb.data.badgeDefs.length === 35 && lb.data.scoring.includes("技能主線"),
     `n=${lb.data.badgeDefs.length}`);
 }
 

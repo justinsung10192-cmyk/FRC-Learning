@@ -100,8 +100,9 @@ db.prepare("INSERT INTO account_status (profile_id, disabled, updated_at) VALUES
 
 const LESSON_IDS = ["java-1", "java-2", "java-3", "java-4", "git-1", "wpilib-2", "wpilib-3",
   "sensors-1", "sensors-3", "sensors-2", "ir-3", "command-1", "command-2", "ir-1",
-  "command-3", "sensors-4", "ir-2", "wpilib-1", "git-2", "ir-4"];
-// stuA 完成全部 20 課；stuB 完成前 5 課（階段一）
+  "command-3", "sensors-4", "ir-2", "wpilib-1", "git-2", "ir-4",
+  "router-1", "climber-1", "vision-2", "turret-1"];
+// stuA 完成全部 24 課；stuB 完成前 5 課（階段一）
 for (const [pid, lessons] of [["stuA", LESSON_IDS], ["stuB", LESSON_IDS.slice(0, 5)]]) {
   for (const lid of lessons) {
     db.prepare(`INSERT INTO robot_code (profile_id, lesson_id, code, passed_code, passed, attempts, metrics, updated_at)
@@ -143,9 +144,9 @@ console.log("\n== 排行榜與徽章 ==");
     !JSON.stringify(r.data).includes("S002") && !("profileId" in r.data.entries[0]));
   const a = r.data.entries.find((e) => e.name === "學生甲");
   const b = r.data.entries.find((e) => e.name === "學生乙");
-  check("stuA 課程 20、OJ AC 10（rb/lesson 不計）、出席 5 天",
-    a.completedLessons === 20 && a.ojAc === 10 && a.attendanceDays === 5, JSON.stringify(a));
-  check("綜合分 = 20×10+10×5+5×2 = 260", a.score === 260, `score=${a.score}`);
+  check("stuA 課程 24、OJ AC 10（rb/lesson 不計）、出席 5 天",
+    a.completedLessons === 24 && a.ojAc === 10 && a.attendanceDays === 5, JSON.stringify(a));
+  check("綜合分 = 24×10+10×5+5×2 = 300", a.score === 300, `score=${a.score}`);
   check("stuA 名次 1、stuB 綜合分 5×10+1×5+2×2=59", a.rank === 1 && b.score === 59);
   check("isMe 標記正確", b.isMe === true && a.isMe === false && r.data.me.name === "學生乙");
   for (const badge of ["stage-foundation", "stage-integration", "lessons-20", "oj-10", "attend-5", "perfect-attendance"]) {
@@ -156,7 +157,7 @@ console.log("\n== 排行榜與徽章 ==");
     b.badges.includes("stage-foundation") && b.badges.includes("lessons-5") &&
     b.badges.includes("oj-1") && !b.badges.includes("perfect-attendance") &&
     !b.badges.includes("stage-drivetrain"));
-  check("badgeDefs 齊全（5 階段+4 課程+4 OJ+4 出席+全勤+五技能主線各3=33）", r.data.badgeDefs.length === 33,
+  check("badgeDefs 齊全（6 階段+5 課程+4 OJ+4 出席+全勤+五技能主線各3=35）", r.data.badgeDefs.length === 35,
     `n=${r.data.badgeDefs.length}`);
   check("totalActivityDays=5", r.data.totalActivityDays === 5);
 }
@@ -165,10 +166,10 @@ console.log("\n== 證書資格 ==");
 {
   check("未登入 GET /api/certificate 回 401", (await call("GET", "/api/certificate", undefined, null)).status === 401);
   const a = await call("GET", "/api/certificate", undefined, "stuA");
-  check("20 課完成者 eligible 且有完成日期",
-    a.data.eligible === true && a.data.completedLessons === 20 && !!a.data.completedAt && a.data.name === "學生甲");
+  check("24 課完成者 eligible 且有完成日期",
+    a.data.eligible === true && a.data.completedLessons === 24 && !!a.data.completedAt && a.data.name === "學生甲");
   const b = await call("GET", "/api/certificate", undefined, "stuB");
-  check("未完成者顯示還差 15 課", b.data.eligible === false && b.data.remainingLessons === 15 && b.data.completedAt === null);
+  check("未完成者顯示還差 19 課", b.data.eligible === false && b.data.remainingLessons === 19 && b.data.completedAt === null);
 }
 
 console.log("\n== 賽季日曆 ==");

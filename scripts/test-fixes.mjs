@@ -82,9 +82,9 @@ check("區間比較寫法通過（B4 偽陰性修復）",
 check("Math.abs 寫法通過",
   runChecks("return Math.abs(currentRpm - targetRpm) <= 50;", { checks: intervalChecks }).results.every((r) => r.passed));
 
-console.log("\n== 實戰主線課程結構：20 課、判題 14 題、模擬驗收 15 課 ==");
-check("5 個階段", STAGES.length === 5, STAGES.map((x) => x.id).join(","));
-check("20 堂課", LESSONS.length === 20);
+console.log("\n== 實戰主線課程結構：24 課、判題 14 題、模擬驗收 19 課 ==");
+check("6 個階段", STAGES.length === 6, STAGES.map((x) => x.id).join(","));
+check("24 堂課", LESSONS.length === 24);
 for (const lesson of LESSONS) {
   check(lesson.id + " 教學細節 3–5 個且含常見錯誤",
     lesson.details.length >= 3 && lesson.details.length <= 5 && lesson.details.some((d) => d.kind === "mistake"));
@@ -98,8 +98,8 @@ for (const lesson of LESSONS) {
 }
 const judgeIds = LESSONS.flatMap((l) => l.judgeProblemIds);
 check("階段一判題共 14 題且不重複", judgeIds.length === 14 && new Set(judgeIds).size === 14, judgeIds.join(","));
-check("ROBOT_TASKS 共 15 課（課 6-20）",
-  Object.keys(ROBOT_TASKS).length === 15 && ROBOT_TASK_ORDER.length === 15 &&
+check("ROBOT_TASKS 共 19 課（課 6-24）",
+  Object.keys(ROBOT_TASKS).length === 19 && ROBOT_TASK_ORDER.length === 19 &&
   ROBOT_TASK_ORDER.join(",") === LESSONS.filter((l) => l.number >= 6).map((l) => l.id).join(","));
 for (const lessonId of ROBOT_TASK_ORDER) {
   const task = ROBOT_TASKS[lessonId];
@@ -123,11 +123,11 @@ check("前端有行為判題驗收（harness starter＋/api/sim/run＋瀏覽器�
 check("前端每次嘗試保存 robot-code（putRobotCodeAttempt）",
   lessonPageSrc.includes("putRobotCodeAttempt(lesson.id"));
 check("前端有教學細節渲染（lesson.details）", lessonPageSrc.includes("lesson.details"));
-check("前端課 20 匯出完整 WPILib 專案",
-  lessonPageSrc.includes("downloadWpilibProject") &&
-  lessonPageSrc.includes("下載 WPILib 專案"));
-check("課程總覽 20 堂課、5 個階段與「我的機器人」",
-  learnIndexSrc.includes("20 堂課") && learnIndexSrc.includes("5 個階段") && learnIndexSrc.includes("我的機器人"));
+check("前端積木式匯出完整 WPILib 專案",
+  (lessonPageSrc.includes("downloadBlockProject") || lessonPageSrc.includes("downloadWpilibProject")) &&
+  lessonPageSrc.includes("WPILib"));
+check("課程總覽 24 堂課、6 個階段與「我的機器人」",
+  learnIndexSrc.includes("24 堂課") && learnIndexSrc.includes("6 個階段") && learnIndexSrc.includes("我的機器人"));
 check("管理員機器人總覽（robot-overview＋robot-student）",
   teachingAdminSrc.includes("/api/admin/robot-overview") && teachingAdminSrc.includes("/api/admin/robot-student/"));
 

@@ -10,9 +10,10 @@ import {
 } from "@/lib/course-content";
 import { buildSeedEngineConfig, type EngineConfig } from "@/lib/engine-config";
 import { ROBOT_TASKS } from "@/lib/robot-sim";
-import { runHarnessFallback } from "@/lib/harness-fallback";
+import { runHarnessFallback, transpileHarnessJava } from "@/lib/harness-fallback";
 import type { TrackId } from "@/lib/track-model";
 import { PageHeader, LoadError } from "@/components/page-header";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 
 type Edition = "2026" | "2027";
 type TrackKey = "programming" | TrackId;
@@ -40,23 +41,35 @@ function errMsg(e: unknown): string {
 }
 function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
-/** 以候選引擎設定組裝驗證夾具（CAN/dashboard 鍵/套件跟著設定走）。 */
+/** 以候選引擎設定組裝驗證夾具（CAN/dashboard 鍵/套件跟著設定走）。
+ * 2027 版夾具用 Telemetry/setThrottle/CANPort 寫法，驗證別名映射
+ * 讓參考解通過、錯誤解失敗（與學員 starter 同一表面）。 */
 function validationFixture(cfg: EngineConfig, wrong: boolean): string {
   const can = cfg.motorCanIds || {};
   const dk = cfg.dashboardKeys?.TargetDistance || "TargetDistance";
   const pkg = (cls: string, fallback: string) => cfg.packages?.[cls] || fallback;
+  const is2027 = cfg.edition === "2027";
+  const dashCls = is2027 ? "Telemetry" : "SmartDashboard";
+  const dashPkg = is2027
+    ? pkg("Telemetry", "org.wpilib.telemetry")
+    : pkg("SmartDashboard", "edu.wpi.first.wpilibj.smartdashboard");
+  const set = is2027 ? "setThrottle" : "set";
+  const ctor = (id: number) => is2027
+    ? `new SparkMax(CANPort.CAN_S0, ${id}, MotorType.kBrushless)`
+    : `new SparkMax(${id}, MotorType.kBrushless)`;
   return `package frc.robot.subsystems;
 import ${pkg("SparkMax", "com.revrobotics.spark")}.SparkMax;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import ${pkg("MathUtil", "edu.wpi.first.math")}.MathUtil;
 import ${pkg("DifferentialDrive", "edu.wpi.first.wpilibj.drive")}.DifferentialDrive;
-import ${pkg("SmartDashboard", "edu.wpi.first.wpilibj.smartdashboard")}.SmartDashboard;
+import ${dashPkg}.${dashCls};
 import ${pkg("SubsystemBase", "edu.wpi.first.wpilibj2.command")}.SubsystemBase;
 import ${pkg("Encoder", "edu.wpi.first.wpilibj")}.Encoder;
+${is2027 ? `import ${pkg("CANPort", "org.wpilib.hardware")}.CANPort;` : ""}
 
 public class DriveSubsystem extends SubsystemBase {
-  private final SparkMax leftMotor = new SparkMax(${can.leftDrive ?? 1}, MotorType.kBrushless);
-  private final SparkMax rightMotor = new SparkMax(${can.rightDrive ?? 2}, MotorType.kBrushless);
+  private final SparkMax leftMotor = ${ctor(can.leftDrive ?? 1)};
+  private final SparkMax rightMotor = ${ctor(can.rightDrive ?? 2)};
   private final DifferentialDrive drive = new DifferentialDrive(leftMotor, rightMotor);
   private final Encoder encoder = new Encoder(0, 1);
 
@@ -68,11 +81,11 @@ public class DriveSubsystem extends SubsystemBase {
   @Override
   public void periodic() {
     ${wrong
-      ? "leftMotor.set(0.8);\n    rightMotor.set(0.8);"
-      : `double error = SmartDashboard.getNumber("${dk}", 3) - encoder.getDistance();
+      ? `leftMotor.${set}(0.8);\n    rightMotor.${set}(0.8);`
+      : `double error = ${dashCls}.getNumber("${dk}", 3) - encoder.getDistance();
     double power = MathUtil.clamp(error * 0.55 - encoder.getRate() * 0.12, -0.85, 0.85);
-    leftMotor.set(power);
-    rightMotor.set(power);`}
+    leftMotor.${set}(power);
+    rightMotor.${set}(power);`}
   }
 }
 `;
@@ -89,6 +102,19 @@ export default function CourseContentAdmin() {
   const [loadError, setLoadError] = useState("");
   const [validation, setValidation] = useState<string[]>([]);
   const [showJson, setShowJson] = useState(false);
+  const [editionCheck, setEditionCheck] = useState<
+    { ok: boolean; checks: { name: string; ok: boolean; detail: string }[] } | null>(null);
+  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [aiSources, setAiSources] = useState(
+    "https://docs.wpilib.org/en/latest/docs/yearly-overview/yearly-changelog.html");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [aiOps, setAiOps] = useState<any[]>([]);
+  const [aiSelected, setAiSelected] = useState<Record<number, boolean>>({});
+  const [aiExpanded, setAiExpanded] = useState<Record<number, boolean>>({});
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [aiExcluded, setAiExcluded] = useState<any[]>([]);
+  const [aiNotes, setAiNotes] = useState<string[]>([]);
 
   const load = useCallback(async (ed: Edition) => {
     setLoadError("");
@@ -101,6 +127,17 @@ export default function CourseContentAdmin() {
       setEngineText(JSON.stringify(
         d.engineDraft || d.enginePublished || buildSeedEngineConfig(ed), null, 2));
       setValidation([]);
+      setAiOps([]); setAiExcluded([]); setAiNotes([]);
+      try {
+        const chk = await apiGet<{ ok: boolean; checks: { name: string; ok: boolean; detail: string }[] }>(
+          `/api/admin/course/edition-check?edition=${ed}`);
+        setEditionCheck(chk);
+      } catch { setEditionCheck(null); }
+      try {
+        const ai = await apiGet<{ aiSettings: { configured: boolean } }>(
+          "/api/admin/site-content/ai-settings");
+        setAiConfigured(ai.aiSettings.configured);
+      } catch { setAiConfigured(null); }
     } catch (e) {
       setLoadError(errMsg(e));
     }
@@ -174,13 +211,16 @@ export default function CourseContentAdmin() {
 
       <section aria-label="版本切換" className="rounded-2xl border p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          {(["2026", "2027"] as Edition[]).map((ed) => (
-            <button key={ed} type="button" onClick={() => setEdition(ed)}
-              aria-pressed={edition === ed}
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="編輯版本" onKeyDown={radioGroupKeyDown}>
+          {(["2026", "2027"] as Edition[]).map((ed, edIdx, arr) => (
+            <button key={ed} type="button" role="radio" aria-checked={edition === ed}
+              tabIndex={radioTabIndex(edIdx, arr.indexOf(edition))}
+              onClick={() => setEdition(ed)}
               className={`rounded-lg px-3 py-1.5 text-sm font-medium ${edition === ed ? "bg-slate-900 text-white" : "bg-slate-100"}`}>
               {ed} 版{data.activeEdition === ed ? "（學員目前看到）" : ""}
             </button>
           ))}
+          </div>
           {!isActive && (
             <button type="button" disabled={busy || !data.isAdmin}
               className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
@@ -200,6 +240,18 @@ export default function CourseContentAdmin() {
           {data.enginePublished ? "已發布" : "用程式碼種子"}
           {data.engineDraft ? "；有草稿" : ""}。
         </p>
+        {editionCheck && !isActive && (
+          <div className="rounded-lg bg-slate-50 p-3 text-sm" aria-label="切換前完整性驗證">
+            <p className="font-medium">
+              切換前完整性驗證：{editionCheck.ok ? "全部通過，可切換" : "尚未通過，切換會被擋下"}
+            </p>
+            <ul className="mt-1 space-y-0.5">
+              {editionCheck.checks.map((c) => (
+                <li key={c.name}>{c.ok ? "✓" : "✗"} {c.name}：{c.detail}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {data.isAdmin && (
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
@@ -237,9 +289,10 @@ export default function CourseContentAdmin() {
 
       <section aria-label="課程編輯" className="rounded-2xl border p-4 space-y-4">
         <h2 className="font-bold">課程編輯（{edition} 版）</h2>
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(TRACK_LABELS) as TrackKey[]).map((t) => (
-            <button key={t} type="button" aria-pressed={track === t}
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="編輯主線" onKeyDown={radioGroupKeyDown}>
+          {(Object.keys(TRACK_LABELS) as TrackKey[]).map((t, tIdx, arr) => (
+            <button key={t} type="button" role="radio" aria-checked={track === t}
+              tabIndex={radioTabIndex(tIdx, arr.indexOf(track))}
               className={`rounded-lg px-3 py-1.5 text-sm ${track === t ? "bg-slate-900 text-white" : "bg-slate-100"}`}
               onClick={() => {
                 setTrack(t);
@@ -383,6 +436,138 @@ export default function CourseContentAdmin() {
             toast.success("已回復版本");
             await load(edition);
           })} />
+      </section>
+
+
+      <section aria-label="AI 改課程助理" className="rounded-2xl border p-4 space-y-3">
+        <h2 className="font-bold">AI 改課程助理（{edition} 版）</h2>
+        <p className="text-sm text-slate-600">
+          用你自己的 AI 金鑰下指令，AI 可查官方新資料（來源限官方白名單），
+          產生逐項對照的修改建議；你勾選核准才存成草稿，AI 不能直接發布。
+          邏輯類變更（引擎設定/starter/驗收/正解）需行為測試全過＋管理員核准，
+          之後仍要人工發布。金鑰在「官網內容管理 → AI 助理與我的金鑰」設定，
+          各幹部自備、加密保存、永不回傳，管理員看不到也用不了別人的金鑰。
+        </p>
+        {aiConfigured === false && (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            你尚未設定自己的 AI 金鑰，AI 改課程助理停用中（人工編輯不受影響）。
+            請先到官網內容管理的「AI 助理與我的金鑰」填入你自己的金鑰。
+          </p>
+        )}
+        <label className="block text-sm">修改指令
+          <textarea className="mt-1 w-full rounded-lg border p-2" rows={3}
+            value={aiInstruction} onChange={(e) => setAiInstruction(e.target.value)}
+            placeholder="例：依 WPILib 2027 alpha 最新變更，更新課 6 的 starter 與課文 API 名稱，並附來源" />
+        </label>
+        <label className="block text-sm">官方來源網址（每行一個，最多 3 個；限 docs.wpilib.org、github.com/wpilibsuite、docs.limelightvision.io、wpilib.org）
+          <textarea className="mt-1 w-full rounded-lg border p-2 font-mono text-xs" rows={2}
+            value={aiSources} onChange={(e) => setAiSources(e.target.value)} />
+        </label>
+        <button type="button" disabled={busy || aiConfigured === false}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          onClick={() => void run(async () => {
+            const d = await apiPost<{
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              ops: any[]; excluded: any[]; notes: string[];
+            }>("/api/admin/course/ai/propose", {
+              edition, instruction: aiInstruction,
+              sourceUrls: aiSources.split("\n").map((x) => x.trim()).filter(Boolean),
+              baseContent: content,
+              baseEngine: (() => { try { return parseEngine(); } catch { return undefined; } })(),
+            });
+            setAiOps(d.ops);
+            setAiSelected(Object.fromEntries(d.ops.map((_, i) => [i, true])));
+            setAiExcluded(d.excluded || []);
+            setAiNotes(d.notes || []);
+            toast.success(d.ops.length
+              ? `AI 提出 ${d.ops.length} 項建議，請逐項檢查後勾選核准`
+              : "AI 未提出可用建議");
+          })}>請 AI 產生修改建議</button>
+        {aiNotes.length > 0 && (
+          <div className="rounded-lg bg-amber-50 p-3 text-sm">
+            <p className="font-medium">待確認事項（AI 不確定處）</p>
+            <ul className="list-disc pl-5">{aiNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+          </div>
+        )}
+        {aiExcluded.length > 0 && (
+          <div className="rounded-lg bg-slate-50 p-3 text-sm">
+            <p className="font-medium">被擋下的建議</p>
+            <ul className="list-disc pl-5">
+              {aiExcluded.map((e, i) => <li key={i}>{e.path}：{e.reason}</li>)}
+            </ul>
+          </div>
+        )}
+        {aiOps.length > 0 && (
+          <div className="space-y-2">
+            {aiOps.map((op, i) => (
+              <div key={i} className="rounded-lg border p-3 text-sm space-y-1">
+                <label className="flex min-h-11 items-start gap-2">
+                  <input type="checkbox" className="mt-1 h-5 w-5"
+                    checked={Boolean(aiSelected[i])}
+                    onChange={(e) => setAiSelected({ ...aiSelected, [i]: e.target.checked })} />
+                  <span>
+                    <span className="font-medium">{op.summary}</span>
+                    {op.logic && <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-800">邏輯類：需測試全過＋管理員核准</span>}
+                    {op.confidence === "low" && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">信心低</span>}
+                    <br />
+                    <span className="text-slate-500">{op.target === "engine" ? "引擎設定" : "課程內容"}・{op.path}・來源：{op.source}</span>
+                  </span>
+                </label>
+                <button type="button" aria-expanded={Boolean(aiExpanded[i])}
+                  className="flex min-h-11 items-center text-sm text-slate-600 underline"
+                  onClick={() => setAiExpanded({ ...aiExpanded, [i]: !aiExpanded[i] })}>
+                  {aiExpanded[i] ? "收起逐項對照" : "逐項對照（修改前 → 修改後）"}
+                </button>
+                {aiExpanded[i] && (
+                  <>
+                    <p className="mt-1 whitespace-pre-wrap break-words rounded bg-slate-50 p-2 font-mono text-xs">修改前：{op.before}</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words rounded bg-emerald-50 p-2 font-mono text-xs">修改後：{op.after}</p>
+                  </>
+                )}
+              </div>
+            ))}
+            <button type="button" disabled={busy}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+              onClick={() => void run(async () => {
+                const selected = aiOps.filter((_, i) => aiSelected[i]);
+                if (selected.length === 0) throw new Error("請至少勾選一項變更。");
+                const logicOps = selected.filter((o) => o.logic);
+                let validationPassed = false;
+                if (logicOps.length > 0) {
+                  if (!data.isAdmin)
+                    throw new Error("勾選含邏輯類變更，需管理員核准；請取消勾選邏輯類，或請管理員操作。");
+                  // 行為測試：候選引擎設定跑參考解/錯誤解；starter 變更做轉換編譯檢查。
+                  let candidate: EngineConfig;
+                  try { candidate = parseEngine(); } catch { candidate = buildSeedEngineConfig(edition); }
+                  for (const op of selected.filter((o) => o.target === "engine")) {
+                    const parts = op.path.split(".");
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    let cur: any = candidate;
+                    for (let k = 0; k < parts.length - 1; k++) cur = cur[parts[k]] ??= {};
+                    cur[parts[parts.length - 1]] = op.value;
+                  }
+                  setValidation(await validateEngineBehavior(candidate));
+                  for (const op of selected.filter(
+                    (o) => o.target === "course" && /\.starter$/.test(o.path))) {
+                    transpileHarnessJava(String(op.value), candidate);
+                  }
+                  validationPassed = true;
+                }
+                if (!window.confirm(
+                  `核准勾選的 ${selected.length} 項變更並存成草稿？（不會直接發布，發布仍需人工操作）`))
+                  return;
+                const d = await apiPost<{ summary: string[] }>(
+                  "/api/admin/course/ai/apply", {
+                    edition, ops: selected, validationPassed,
+                    baseContent: content,
+                    baseEngine: (() => { try { return parseEngine(); } catch { return undefined; } })(),
+                  });
+                toast.success(`AI 草稿已存（${d.summary.length} 項），請檢查後再發布`);
+                setAiOps([]); setAiExcluded([]); setAiNotes([]);
+                await load(edition);
+              })}>勾選核准並存成草稿（不直接發布）</button>
+          </div>
+        )}
       </section>
 
       <section aria-label="引擎設定" className="rounded-2xl border p-4 space-y-3">

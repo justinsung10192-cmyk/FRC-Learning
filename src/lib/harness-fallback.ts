@@ -81,6 +81,7 @@ function lineOf(source: string, index: number): number {
 
 const ALLOWED_IMPORT_PREFIXES = [
   "com.revrobotics.",
+  "org.wpilib.",
   "edu.wpi.first.math.",
   "edu.wpi.first.networktables.",
   "edu.wpi.first.wpilibj.",
@@ -105,6 +106,9 @@ const DEVICE_TYPES = [
   "NetworkTable", "NetworkTableEntry", "NetworkTableInstance", "Trigger",
   "Command", "SubsystemBase", "MotorType", "String",
   "ColorSensorV3", "I2C", "Color",
+  // 2027 alpha：板載 IMU / Gamepad / CANPort / Selectable（其餘 2027 名稱
+  // 由引擎設定 classAliases 映射回已知類別，如 Telemetry→SmartDashboard）
+  "OnboardIMU", "Gamepad", "CANPort", "Selectable",
 ];
 const ALLOWED_CAPITALIZED = new Set([
   ...DEVICE_TYPES,
@@ -113,6 +117,7 @@ const ALLOWED_CAPITALIZED = new Set([
   "Character", "Number", "RuntimeException", "IllegalArgumentException",
   "IllegalStateException", "Exception", "Throwable", "Override",
   "Deprecated", "SuppressWarnings", "ColorSensorV3", "I2C", "Color",
+  "Telemetry", "Tunables", "Selectable", "CommandGamepad", "CANPort",
 ]);
 
 const ALLOWED_PROPERTIES = new Set([
@@ -123,6 +128,10 @@ const ALLOWED_PROPERTIES = new Set([
   "getDeviceId", "getMotorType", "getAppliedOutput", "getBusVoltage",
   "setInverted", "getInverted", "stopMotor", "disable", "kBrushless",
   "kBrushed", "MotorType",
+  // 2027 alpha：setThrottle / ALL_CAPS 常數 / CANPort / Selectable
+  "setThrottle", "BRUSHLESS", "BRUSHED", "CAN_S0", "CAN_S1", "CAN_S2",
+  "publish", "addDefault", "getSelected", "faceUp", "faceDown",
+  "faceLeft", "faceRight",
   // DifferentialDrive
   "arcadeDrive", "tankDrive", "curvatureDrive", "setDeadband",
   "setMaxOutput", "feed",
@@ -175,7 +184,7 @@ const ALLOWED_PROPERTIES = new Set([
   "join",
   // ColorSensorV3 / Color / I2C
   "getColor", "getProximity", "getIR", "red", "green", "blue",
-  "Port", "kOnboard", "kMXP", "hasReset",
+  "Port", "kOnboard", "kMXP", "hasReset", "ONBOARD", "MXP",
 ]);
 
 function stripComments(source: string): string {
@@ -635,7 +644,7 @@ export function transpileHarnessJava(
 
   // Fully-qualified 類別名正規化成簡單名稱（edu.wpi...PIDController -> PIDController）。
   clean = clean.replace(
-    /\b(?:edu\.wpi\.first(?:\.[\w]+)*|com\.revrobotics(?:\.[\w]+)*)\.([A-Z][\w$]*)\b/g,
+    /\b(?:edu\.wpi\.first(?:\.[\w]+)*|org\.wpilib(?:\.[\w]+)*|com\.revrobotics(?:\.[\w]+)*)\.([A-Z][\w$]*)\b/g,
     "$1",
   );
 
@@ -1215,7 +1224,10 @@ function createStudentRuntime(): any {
   };
 
   // ----- 裝置 -----
-  var MotorType = { kBrushless: "kBrushless", kBrushed: "kBrushed" };
+  var MotorType = { kBrushless: "kBrushless", kBrushed: "kBrushed",
+    BRUSHLESS: "kBrushless", BRUSHED: "kBrushed" };
+  // 2027 alpha：Systemcore 多 CAN 匯流排埠（示意名 CAN_S0/S1/S2）
+  var CANPort = { CAN_S0: "CAN_S0", CAN_S1: "CAN_S1", CAN_S2: "CAN_S2" };
   var SparkLowLevel = { MotorType: MotorType };
   class RelativeEncoder {
     constructor(canId) {
@@ -1238,7 +1250,11 @@ function createStudentRuntime(): any {
     getVelocityConversionFactor() { return this.velFactor; }
   }
   class SparkMax {
-    constructor(canId, type) {
+    constructor(a, b, c) {
+      // 2026: (canId, type)；2027 alpha: (CANPort, canId, type)
+      var canId = c === undefined ? a : b;
+      var type = c === undefined ? b : c;
+      this.canPort = c === undefined ? null : a;
       this.canId = canId;
       this.type = type;
       motorState(canId);
@@ -1251,6 +1267,7 @@ function createStudentRuntime(): any {
       m.value = clampNum(speed, -1, 1);
       m.voltageMode = false;
     }
+    setThrottle(speed) { this.set(speed); }
     get() {
       var m = motorState(this.canId);
       return m.voltageMode ? m.value / 12 : m.value;
@@ -1268,7 +1285,8 @@ function createStudentRuntime(): any {
     disable() { this.set(0); }
     getEncoder() { return this.encoder; }
   }
-  var I2C = { Port: { kOnboard: "kOnboard", kMXP: "kMXP" } };
+  var I2C = { Port: { kOnboard: "kOnboard", kMXP: "kMXP",
+    ONBOARD: "kOnboard", MXP: "kMXP" } };
   class Color {
     constructor(red, green, blue) {
       this.red = red || 0; this.green = green || 0; this.blue = blue || 0;
@@ -1468,7 +1486,20 @@ function createStudentRuntime(): any {
     getString: function (k, d) {
       return typeof world.dashboard[k] === "string" ? world.dashboard[k] : d;
     },
+    // 2027 Tunables.publish 示意：發布可調值/選單到儀表板
+    publish: function (k, v) { world.dashboard[k] = v; },
   };
+  // 2027 Selectable（原 SendableChooser）示意 shim
+  class Selectable {
+    constructor() { this.options = {}; this.defaultKey = null; }
+    addDefault(name, value) { this.options[name] = value; this.defaultKey = name; }
+    add(name, value) { this.options[name] = value; }
+    setDefaultOption(name, value) { this.addDefault(name, value); }
+    addOption(name, value) { this.add(name, value); }
+    getSelected() {
+      return this.defaultKey !== null ? this.options[this.defaultKey] : null;
+    }
+  }
   function ntTable(name) {
     if (!world.networkTables[name]) world.networkTables[name] = {};
     return world.networkTables[name];
@@ -1729,6 +1760,7 @@ function createStudentRuntime(): any {
         "PIDController", "NetworkTableInstance", "NetworkTable",
         "NetworkTableEntry", "SubsystemBase", "Command", "Commands",
         "CommandScheduler", "Trigger", "ColorSensorV3", "I2C", "Color",
+        "CANPort", "Selectable",
         "Math", "System", "String", "Double",
         "Integer", "Long", "Float", "Boolean", "Character",
         "RuntimeException", "IllegalArgumentException",
@@ -1748,6 +1780,7 @@ function createStudentRuntime(): any {
         PIDController, NetworkTableInstance, NetworkTable,
         NetworkTableEntry, SubsystemBase, Command, Commands,
         CommandScheduler, Trigger, ColorSensorV3, I2C, Color,
+        CANPort, Selectable,
         MathShim, SystemShim, StringShim, DoubleShim,
         IntegerShim, IntegerShim, DoubleShim, BooleanShim, StringShim,
         Error, Error, Error, Error, Error,

@@ -1,3 +1,4 @@
+import { getActiveEngineConfig } from "./engine-config.ts";
 // 實戰主線機器人課程模擬引擎（課 6-20 共用介面，本檔含課 6-20 全部 task）。
 //
 // 設計原則：
@@ -757,7 +758,16 @@ export const FLYWHEEL_LOAD_RPM = 90;
 export const FLYWHEEL_TARGET_RPM = 3500;
 
 export function stepFlywheelRpm(rpm: number, voltage: number): number {
-  const steady = Math.max(0, voltage * FLYWHEEL_RPM_PER_VOLT - FLYWHEEL_LOAD_RPM);
+  // 飛輪參數改讀引擎設定（幹部後台可調，發布前行為驗證把關）；
+  // 設定缺失/超出合理範圍時退回課程預設 473/90，行為與改版前相同。
+  const params = getActiveEngineConfig().parameters;
+  const rpmPerVolt = params && params.flywheelRpmPerVolt >= 50 &&
+    params.flywheelRpmPerVolt <= 2000
+    ? params.flywheelRpmPerVolt : FLYWHEEL_RPM_PER_VOLT;
+  const loadRpm = params && params.flywheelLoadRpm >= 0 &&
+    params.flywheelLoadRpm <= 1000
+    ? params.flywheelLoadRpm : FLYWHEEL_LOAD_RPM;
+  const steady = Math.max(0, voltage * rpmPerVolt - loadRpm);
   const k = 1 - Math.exp(-ROBOT_TICK_SEC / 0.35);
   return clampValue(rpm + (steady - rpm) * k, 0, 6000);
 }
@@ -2504,7 +2514,7 @@ const lesson21: RobotTask = {
   ],
   sensorNames: ["currentColor", "targetColor", "rotations", "phase"],
   outputFields: ["routerPower"],
-  starter: `// 任務：轉盤旋轉控制 3-5 圈停下，再對齊 FMS 顏色
+  starter: `// TODO 任務：轉盤旋轉控制 3-5 圈停下，再對齊 FMS 顏色
 double routerPower = 0;
 double calculate(double currentColor, double targetColor, double rotations, double phase) {
   return 0;
@@ -2613,7 +2623,7 @@ const lesson22: RobotTask = {
   ],
   sensorNames: ["heightM", "tiltDeg", "currentAmps", "armExtended"],
   outputFields: ["armPower", "leftWinchPower", "rightWinchPower"],
-  starter: `// 任務：伸臂勾桿、雙絞盤同步拉升、保持平衡
+  starter: `// TODO 任務：伸臂勾桿、雙絞盤同步拉升、保持平衡
 double armPower = 0;
 double leftWinchPower = 0;
 double rightWinchPower = 0;
@@ -2722,7 +2732,7 @@ const lesson23: RobotTask = {
   ],
   sensorNames: ["tx", "ty", "tv", "currentRpm"],
   outputFields: ["turn", "voltage", "feed"],
-  starter: `// 任務：ty 估距、tx 瞄準、tv 確認後射球
+  starter: `// TODO 任務：ty 估距、tx 瞄準、tv 確認後射球
 double turn = 0;
 double voltage = 0;
 double feed = 0;
@@ -2817,7 +2827,7 @@ const lesson24: RobotTask = {
   ],
   sensorNames: ["tx", "turretAngle", "currentRpm"],
   outputFields: ["turretPower", "voltage", "feed"],
-  starter: `// 任務：砲塔追蹤 tx、飛輪到速射球、守軟限位
+  starter: `// TODO 任務：砲塔追蹤 tx、飛輪到速射球、守軟限位
 double turretPower = 0;
 double voltage = 0;
 double feed = 0;

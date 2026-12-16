@@ -340,7 +340,7 @@ export default function LearnIndex() {
         <article className="space-y-2 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">🤖 程式主線（實戰主線）</h2>
           <p className="text-sm text-muted-foreground">
-            5 個階段、20 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人程式，
+            6 個階段、24 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人程式，
             最後匯出完整 WPILib 專案。
           </p>
           <p className="text-sm">

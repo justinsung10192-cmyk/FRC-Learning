@@ -37,6 +37,12 @@
 // Limelight 名稱等。zip 內不含 Gradle wrapper（gradlew 二進位），需用
 // WPILib VS Code 開啟或先產生 wrapper，步驟寫在 README。
 
+import {
+  transformJavaTo2027, WPILIB_2027_ALPHA_NOTICE, WPILIB_2027_SOURCES,
+} from "./course-2027.ts";
+
+export type ExportEdition = "2026" | "2027";
+
 export interface WpilibProjectFile {
   path: string;
   content: string;
@@ -917,6 +923,7 @@ function readmeRealRobot(
 export function buildWpilibProjectFiles(
   codes: Record<string, string>,
   studentName?: string,
+  edition: ExportEdition = "2026",
 ): WpilibProjectFile[] {
   const safeCodes: Record<string, string> =
     codes && typeof codes === "object" ? codes : {};
@@ -1038,7 +1045,71 @@ export function buildWpilibProjectFiles(
     ),
   });
 
-  return files;
+  return edition === "2027" ? to2027AlphaProject(files) : files;
+}
+
+/**
+ * 2027 alpha 匯出結構：Java 25、org.wpilib 套件、Telemetry/setThrottle/
+ * CANPort 轉換、Systemcore 標示。alpha 期間 API 可能變動，README 與
+ * 每個 Java 檔頭都標「alpha、以正式版為準」並附官方來源；vendordep
+ * 仍附 2026 REVLib.json 僅供對照，正式版需換 REVLib 2027 / LimelightLib 2。
+ */
+export function to2027AlphaProject(files: WpilibProjectFile[]): WpilibProjectFile[] {
+  const header =
+    "// 【2027 alpha】WPILib 2027 alpha / Systemcore / Java 25；API 以正式版為準。\n" +
+    "// 官方來源：https://docs.wpilib.org/en/latest/docs/yearly-overview/yearly-changelog.html\n";
+  const out = files.map((f) => {
+    if (f.path.endsWith(".java")) {
+      let content = transformJavaTo2027(f.content);
+      // 產生的 Robot 骨架：robotInit() 已移除，初始化改建構子。
+      if (f.path.endsWith("/Robot.java") && content.includes("public void robotInit()")) {
+        content = content.replace(
+          /  @Override\n  public void robotInit\(\) \{\n    robotContainer = new RobotContainer\(\);\n  \}/,
+          "  public Robot() {\n    // 2027：robotInit() 已移除，初始化放建構子（alpha，以正式版為準）。\n    robotContainer = new RobotContainer();\n  }",
+        );
+      }
+      return { ...f, content: header + content };
+    }
+    if (f.path === "build.gradle") {
+      return {
+        ...f,
+        content: f.content
+          .replace("// WPILib 2026 GradleRIO 專案（FRC 7526 課程匯出）。",
+            "// WPILib 2027 alpha GradleRIO 專案（FRC 7526 課程匯出，alpha 結構）。\n" +
+            "// 正式版 GradleRIO 版本與 Systemcore 部署目標以 WPILib 2027 正式文件為準，\n" +
+            "// 下方 plugin 版本為 alpha 佔位，匯入 VS Code 時請依提示更新。")
+          .replace("edu.wpi.first.GradleRIO' version '2026.2.1'",
+            "edu.wpi.first.GradleRIO' version '2027.0.0-alpha-8'")
+          .replace(/JavaVersion\.VERSION_17/g, "JavaVersion.VERSION_25")
+          .replace("// 部署目標：roboRIO。", "// 部署目標：Systemcore（2027 alpha，目標型別以正式版為準）。"),
+      };
+    }
+    if (f.path === ".wpilib/wpilib_preferences.json") {
+      return { ...f, content: f.content.replace('"projectYear": "2026"', '"projectYear": "2027"') };
+    }
+    if (f.path === "README-實機調整.md") {
+      return {
+        ...f,
+        content:
+          "# 2027 alpha 匯出說明\n\n" + WPILIB_2027_ALPHA_NOTICE + "\n\n" +
+          "- 控制器：Systemcore（多 CAN 匯流排，CANPort 埠名為示意，依實際接線調整）。\n" +
+          "- Java 25；套件 org.wpilib；Telemetry/Tunables 取代 SmartDashboard；setThrottle 取代 set。\n" +
+          "- vendordeps/REVLib.json 為 2026 版僅供對照，正式使用請換 REVLib 2027 與 LimelightLib 2。\n" +
+          "- robotInit() 已移除，初始化放 Robot 建構子；OpMode/Commands v3 為可選新框架。\n\n" +
+          "官方來源：\n" +
+          WPILIB_2027_SOURCES.map((x) => `- ${x.label}：${x.url}`).join("\n") +
+          "\n\n---\n\n" + f.content,
+      };
+    }
+    return f;
+  });
+  out.push({
+    path: "README-2027-alpha.md",
+    content:
+      "# 2027 alpha 結構標示\n\n" + WPILIB_2027_ALPHA_NOTICE + "\n\n" +
+      WPILIB_2027_SOURCES.map((x) => `- ${x.label}：${x.url}`).join("\n") + "\n",
+  });
+  return out;
 }
 
 // ---- 最小 store-only zip 產生器（無壓縮、無第三方依賴）----
@@ -1149,11 +1220,12 @@ export function downloadWpilibProject(
   codes: Record<string, string>,
   studentName?: string,
   filename?: string,
+  edition: ExportEdition = "2026",
 ): WpilibProjectFile[] {
   if (typeof document === "undefined" || typeof URL === "undefined") {
     throw new Error("downloadWpilibProject 只能在瀏覽器環境呼叫");
   }
-  const files = buildWpilibProjectFiles(codes, studentName);
+  const files = buildWpilibProjectFiles(codes, studentName, edition);
   const bytes = buildZipBytes(files);
   const blob = new Blob([bytes.buffer as ArrayBuffer], {
     type: "application/zip",
@@ -1219,9 +1291,10 @@ export function buildBlockProjectFiles(
   selection: Record<string, boolean>,
   codes: Record<string, string>,
   studentName?: string,
+  edition: ExportEdition = "2026",
 ): WpilibProjectFile[] {
   const selectedCodes = selectedBlockCodes(selection, codes);
-  const files = buildWpilibProjectFiles(selectedCodes, studentName);
+  const files = buildWpilibProjectFiles(selectedCodes, studentName, edition);
   // 勾選部件實際產生的子系統類別（學員程式）＋勾選的核心骨架。
   const selectedClasses = new Set<string>();
   for (const code of Object.values(selectedCodes)) {
@@ -1280,7 +1353,7 @@ export function verifyBlockAssembly(files: WpilibProjectFile[]): string[] {
     if (!m) continue;
     classFiles.set(m[1], (classFiles.get(m[1]) || 0) + 1);
     if (!instantiated.has(m[1])) continue;
-    for (const cm of f.content.matchAll(/new\s+SparkMax\s*\(\s*(\d+)\s*,/g)) {
+    for (const cm of f.content.matchAll(/new\s+SparkMax\s*\(\s*(?:CANPort\.\w+\s*,\s*)?(\d+)\s*,/g)) {
       const canId = Number(cm[1]);
       const owner = canOwner.get(canId);
       // 課程設計：indexer（CAN 4）由進球/射手/砲塔課共同使用同一顆馬達，
@@ -1309,8 +1382,9 @@ export function downloadBlockProject(
   selection: Record<string, boolean>,
   codes: Record<string, string>,
   studentName?: string,
+  edition: ExportEdition = "2026",
 ): string[] {
-  const files = buildBlockProjectFiles(selection, codes, studentName);
+  const files = buildBlockProjectFiles(selection, codes, studentName, edition);
   const issues = verifyBlockAssembly(files);
   if (issues.length > 0) return issues;
   if (typeof document === "undefined" || typeof URL === "undefined") {

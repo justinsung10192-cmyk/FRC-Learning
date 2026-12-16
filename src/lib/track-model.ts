@@ -93,7 +93,7 @@ export interface TrackOverviewMember {
   profileId: string | null;
   name: string;
   role: string | null;
-  /** 程式主線（robot 20 課）完成數；後端未提供時為 null。 */
+  /** 程式主線（robot 24 課）完成數；後端未提供時為 null。 */
   programmingPassed: number | null;
   programmingTotal: number | null;
   fusionPassed: number;

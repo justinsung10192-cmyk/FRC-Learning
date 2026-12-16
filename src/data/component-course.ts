@@ -200,6 +200,15 @@ export const COMPONENT_LESSONS: RawComponentLesson[] = [
           "開機沒歸零，角度感測器與機械零點不一致",
         ],
       },
+      {
+        kind: "steps", title: "砲塔控制順序",
+        items: [
+          "讀 Limelight tx 與目前砲塔角度，先檢查軟限位",
+          "依 tx 比例給砲塔 power，接近對準自動減速",
+          "飛輪前饋加回授維持目標轉速",
+          "|tx| 夠小且飛輪到速才送球，否則等下一圈",
+        ],
+      },
     ],
     quiz: [
       { question: "旋轉砲塔相對固定版的主要優勢是？", options: ["更便宜", "車身不動就能追蹤瞄準", "不用飛輪", "不用感測器"], answerIndex: 1, explanation: "瞄準與底盤解耦，可邊移動邊瞄。", hint: "想想定點 vs 移動射球。" },

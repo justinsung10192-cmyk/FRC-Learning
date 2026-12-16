@@ -1,5 +1,5 @@
 // 模擬「寫程式控制」測試：Java 子集轉換器/白名單、Worker 隔離與無限迴圈中斷、
-// 課 6-20 模擬驗收任務（ROBOT_TASKS 15 課）starter 簽名與未填不通過。
+// 課 6-24 模擬驗收任務（ROBOT_TASKS 19 課）starter 簽名與未填不通過。
 // 每課參考解通過／典型錯誤不通過由 scripts/test-robot-course.mjs 覆蓋。
 // 用法：node scripts/test-sim-code.mjs
 import { Worker } from "node:worker_threads";
@@ -67,7 +67,7 @@ for (const [name, src] of [
 }
 {
   // 課 6-20 共 15 個驗收任務，starter 都要能通過轉換且參數/欄位齊全
-  check("ROBOT_TASKS 共 15 課", Object.keys(ROBOT_TASKS).length === 15 && ROBOT_TASK_ORDER.length === 15);
+  check("ROBOT_TASKS 共 19 課", Object.keys(ROBOT_TASKS).length === 19 && ROBOT_TASK_ORDER.length === 19);
   for (const lessonId of ROBOT_TASK_ORDER) {
     const task = ROBOT_TASKS[lessonId];
     const { params, fields } = transpileStudentJava(task.starter);

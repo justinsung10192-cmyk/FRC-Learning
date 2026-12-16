@@ -39,10 +39,19 @@ export function CourseContentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     apiGet<CourseContentResponse>("/api/course/content")
-      .then((data) => {
+      .then(async (data) => {
         if (cancelled) return;
-        if (data.content) applyCourseContent(data.content);
-        setActiveEngineConfig(data.engineConfig);
+        const edition = data.edition === "2027" ? "2027" : "2026";
+        if (data.content) {
+          applyCourseContent(data.content);
+        } else if (edition === "2027") {
+          // D1 無發布內容時用 2027 alpha 種子（動態載入，避免登入區
+          // 版面一開始就載入全部課程資料；不可誤顯示 2026 課程）。
+          const { pristineSeedCourseContent } = await import("@/lib/course-content");
+          if (cancelled) return;
+          applyCourseContent(pristineSeedCourseContent("2027"));
+        }
+        setActiveEngineConfig(data.engineConfig, edition);
         setState({
           edition: data.edition || "2026",
           source: data.source || "seed",

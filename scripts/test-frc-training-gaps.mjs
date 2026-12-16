@@ -43,6 +43,6 @@ check("幹部總覽含新主線與待簽核",ov.status===200&&stu.electrical.pas
 const lb=await call("GET","/api/leaderboard",undefined,"u1");
 check("排行榜計入新主線分數與欄位",lb.data.me.electricalPassed===1&&lb.data.me.competitionPassed===1&&lb.data.me.outreachPassed===1&&lb.data.me.score===30,JSON.stringify(lb.data.me));
 check("新主線徽章已發", ["electrical-1","competition-1","outreach-1"].every(id=>lb.data.me.badges.includes(id)));
-check("badgeDefs 33 個",lb.data.badgeDefs.length===33,`n=${lb.data.badgeDefs.length}`);
+check("badgeDefs 35 個",lb.data.badgeDefs.length===35,`n=${lb.data.badgeDefs.length}`);
 console.log(`\nFRC 培訓缺口測試：${passed} 通過，${failed} 失敗`);
 process.exit(failed?1:0);

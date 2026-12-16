@@ -1416,6 +1416,7 @@ const ROBOT_STAGES = [
   { id: "intake", label: "階段三：進球與輸送", lessonIds: ROBOT_LESSON_IDS.slice(10, 13) },
   { id: "shooter", label: "階段四：射手與瞄準", lessonIds: ROBOT_LESSON_IDS.slice(13, 17) },
   { id: "integration", label: "階段五：自動與整合", lessonIds: ROBOT_LESSON_IDS.slice(17, 20) },
+  { id: "components", label: "階段六：部件進階", lessonIds: ROBOT_LESSON_IDS.slice(20, 24) },
 ];
 
 // 徽章定義：依現有資料可判定者。icon 為前端顯示用 emoji，description 說明條件。
@@ -1427,7 +1428,8 @@ const BADGE_DEFS = [
   { id: "lessons-5", label: "課程起步", icon: "🌱", description: "完成 5 課" },
   { id: "lessons-10", label: "課程過半", icon: "🚀", description: "完成 10 課" },
   { id: "lessons-15", label: "課程衝刺", icon: "🔥", description: "完成 15 課" },
-  { id: "lessons-20", label: "機器人完工", icon: "🏆", description: "完成全部 20 課" },
+  { id: "lessons-20", label: "主線完工", icon: "🏆", description: "完成主線 20 課" },
+  { id: "lessons-24", label: "機器人完工", icon: "👑", description: "完成全部 24 課（含部件進階）" },
   { id: "oj-1", label: "判題首 AC", icon: "✅", description: "歷史線上判題 AC 1 題" },
   { id: "oj-10", label: "判題十題", icon: "💻", description: "歷史線上判題 AC 10 題" },
   { id: "oj-20", label: "判題二十題", icon: "🧠", description: "歷史線上判題 AC 20 題" },
@@ -1461,7 +1463,7 @@ function computeBadges(stats, totalActivityDays) {
   for (const st of ROBOT_STAGES) {
     if (st.lessonIds.every((id) => stats.passedLessonIds.has(id))) earned.add(`stage-${st.id}`);
   }
-  for (const n of [5, 10, 15, 20]) if (stats.completedLessons >= n) earned.add(`lessons-${n}`);
+  for (const n of [5, 10, 15, 20, 24]) if (stats.completedLessons >= n) earned.add(`lessons-${n}`);
   for (const n of [1, 10, 20, 30]) if (stats.ojAc >= n) earned.add(`oj-${n}`);
   for (const n of [5, 10, 20, 30]) if (stats.attendanceDays >= n) earned.add(`attend-${n}`);
   if (totalActivityDays >= 5 && stats.attendanceDays >= totalActivityDays) earned.add("perfect-attendance");
@@ -2719,6 +2721,8 @@ async function handleFetch(request, env) {
     const courseResponse = await handleCourseRoutes(request, env, path, url, {
       jsonResponse, errorResponse, readJson, requireModerator, requireAdmin,
       auditLog, newId, parseJsonText,
+      // AI 改課程助理複用官網 CMS 的幹部自備金鑰產生器與每日上限。
+      aiGenerate, aiDailyLimit: AI_DAILY_LIMIT,
     });
     if (courseResponse) {
       await refreshCourseIds(env);

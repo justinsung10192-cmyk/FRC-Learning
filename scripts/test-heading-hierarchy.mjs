@@ -12,9 +12,7 @@
 // Title（h2，對話框脈絡）；ErrorBoundary/NotFound 單一 h1；
 // Watermark 為 aria-hidden div 非標題；多 h1 皆互斥分支
 // （找不到課程/載入分支）；AdminExtras/certificate-card/SimShell
-// 為嵌入元件（h2/h2/h3，宿主頁已有 h1/h2）；AiDebug 的
-// AiKeyTutorial 子元件定義在檔案前段（h2），實際渲染在 PageHeader
-// h1 之後，DOM 順序正確，故列入已分類首標題例外（2026-12-16）。
+// 為嵌入元件（h2/h2/h3，宿主頁已有 h1/h2）。
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -109,8 +107,7 @@ const classifiedFirst = new Set([
   "components/certificate-card.tsx", "components/track-sims/shared.tsx",
   "pages/admin/AdminExtras.tsx", "pages/admin/SiteContentAdmin.tsx",
   "pages/admin/TracksAdmin.tsx", "pages/learn/LearnIndex.tsx",
-  "pages/learn/LessonPage.tsx", "pages/public/OfficialSite.tsx",
-  "pages/AiDebug.tsx",
+  "pages/learn/LessonPage.tsx", "pages/public/OfficialSite.tsx", "pages/AiDebug.tsx",
 ]);
 const badFirst = [];
 for (const [f, t] of srcOf) {

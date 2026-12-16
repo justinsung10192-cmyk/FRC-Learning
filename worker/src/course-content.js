@@ -8,6 +8,11 @@
 // 權限：課程內容草稿/發布/回復 = 幹部（moderator）；引擎設定發布/回復、
 // 版本切換、匯出/匯入/回復種子 = 管理員（邏輯類核准）。全部寫 audit。
 
+import {
+  classifyCourseAiOps, applyCourseAiOps, validateSourceUrl,
+  buildCourseAiPrompt,
+} from "./course-ai.js";
+
 export const COURSE_EDITIONS = ["2026", "2027"];
 export const COURSE_TRACK_IDS = ["fusion", "machining", "electrical", "competition", "outreach"];
 
@@ -20,6 +25,9 @@ export const ENGINE_KNOWN_CLASSES = [
   "NetworkTableInstance", "PIDController", "MathUtil", "Timer",
   "Command", "Commands", "Trigger", "SubsystemBase", "CommandScheduler",
   "RelativeEncoder",
+  // 2027 alpha shim 類別（Telemetry/Tunables/OnboardIMU/Gamepad/
+  // CommandGamepad 走 classAliases 映射，不列已知類別以免擋別名）
+  "Selectable", "CANPort", "ColorSensorV3", "I2C", "Color",
 ];
 export const ENGINE_KNOWN_METHODS = [
   "set", "setVoltage", "get", "getEncoder", "getVelocity", "getPosition",
@@ -30,6 +38,7 @@ export const ENGINE_KNOWN_METHODS = [
   "getAngle", "getRate", "putNumber", "getNumber", "putBoolean", "getBoolean",
   "putString", "getString", "getDefault", "getTable", "getEntry", "getDouble",
   "setDouble", "clamp", "applyDeadband", "inputModulus", "calculate",
+  "setThrottle", "publish", "addDefault", "getSelected",
   "setPID", "atSetpoint", "getFPGATimestamp", "periodic",
 ];
 
@@ -339,6 +348,58 @@ export function validateEngineConfig(cfg, edition) {
   return { warnings };
 }
 
+/**
+ * 版本切換前完整性驗證：目標版課程+引擎都已發布且結構合法、
+ * 程式課齊全（模擬課有 starter、每課有題庫）才准切換，
+ * 避免學員切過去看到半套課程。2026 有程式碼種子備援，永遠可切回。
+ * 回傳 { ok, checks: [{name, ok, detail}] }。
+ */
+export function checkEditionCompleteness(content, engine, edition) {
+  const checks = [];
+  const add = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail: detail || "" });
+  if (edition === "2026") {
+    add("2026 程式碼種子備援", true, "無 D1 發布內容時網站自動用種子，可隨時切回");
+    return { ok: true, checks };
+  }
+  add("課程內容已發布", Boolean(content),
+    content ? `已發布：${content.label || edition}` : "尚無已發布課程內容，先在該版本匯入種子或編輯後發布");
+  if (content) {
+    const err = validateCourseContent(content, edition);
+    add("課程內容結構驗證", !err, err || "通過");
+    const lessons = content.programming?.lessons || [];
+    add("程式主線課數", lessons.length >= 24, `目前 ${lessons.length} 課（需 24 課含部件進階）`);
+    const noStarter = lessons.filter((l) =>
+      (!l.judgeProblemIds || l.judgeProblemIds.length === 0) && !l.starter)
+      .map((l) => l.id);
+    add("模擬課 starter 齊全", noStarter.length === 0,
+      noStarter.length ? `缺少 starter：${noStarter.join("、")}` : "課 6–24 皆有 starter");
+    const noQuiz = lessons.filter((l) => !l.quiz || l.quiz.length === 0)
+      .map((l) => l.id);
+    add("每課題庫齊全", noQuiz.length === 0,
+      noQuiz.length ? `缺少題庫：${noQuiz.join("、")}` : "24 課皆有題庫");
+    const trackMissing = COURSE_TRACK_IDS.filter((t) =>
+      !Array.isArray(content.tracks?.[t]) || content.tracks[t].length === 0);
+    add("其他五主線齊全", trackMissing.length === 0,
+      trackMissing.length ? `缺少：${trackMissing.join("、")}` : "六主線齊全");
+    if (edition === "2027") {
+      const alphaOk = /alpha/i.test(content.label || "") ||
+        /alpha/i.test(content.alphaNotice || "") ||
+        lessons.every((l) => (l.content || []).some((p) => /alpha/i.test(p)));
+      add("2027 alpha 標示", alphaOk,
+        alphaOk ? "課文/標籤含 alpha 標示" : "2027 內容必須標示 alpha、以正式版為準");
+    }
+  }
+  add("引擎設定已發布", Boolean(engine),
+    engine ? `WPILib ${engine.wpilibVersion}` : "尚無已發布引擎設定，先驗證並發布（管理員）");
+  if (engine) {
+    const result = validateEngineConfig(engine, edition);
+    add("引擎設定結構驗證", !result.error,
+      result.error || (result.warnings?.length
+        ? `通過（警告：${result.warnings.join("；")}）` : "通過"));
+  }
+  return { ok: checks.every((c) => c.ok), checks };
+}
+
 // ---- D1 存取（表不存在的舊測試 DB 一律回 null，走種子備援） ----
 
 async function rowByStatus(env, table, edition, status) {
@@ -592,17 +653,191 @@ export async function handleCourseRoutes(request, env, path, url, deps) {
     return jsonResponse({ ok: true, id }, 200, request);
   }
 
-  // ---- 版本切換（管理員）：目標版須已有已發布內容，避免學員看到空白 ----
+  // ---- AI 改課程助理（幹部自備金鑰；只產建議/草稿，永不直接發布） ----
+  if (request.method === "POST" && path === "/api/admin/course/ai/propose") {
+    const body = await readJson(request);
+    const edition = body && body.edition;
+    if (!COURSE_EDITIONS.includes(edition))
+      return errorResponse("edition 必須是 2026 或 2027", 400, request);
+    const instruction = body && typeof body.instruction === "string"
+      ? body.instruction.trim() : "";
+    if (!instruction || instruction.length > 1000)
+      return errorResponse("請輸入 1000 字內的中文指令。", 400, request);
+    if (!deps.aiGenerate)
+      return errorResponse("AI 助理尚未啟用。", 503, request);
+    const today = new Date().toISOString().slice(0, 10);
+    let usedToday = 0;
+    try {
+      const used = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM audit_logs
+         WHERE action IN ('site_ai.request','course_ai.request')
+           AND actor_id=? AND created_at LIKE ?`)
+        .bind(caller.id, today + "%").first();
+      usedToday = used ? used.n : 0;
+    } catch { usedToday = 0; }
+    if (usedToday >= (deps.aiDailyLimit || 30))
+      return errorResponse("今天 AI 使用次數已達上限，明天再試。", 429, request);
+    // 基底：D1 草稿/已發布優先；尚無時可用前端傳入的種子（幹部本來
+    // 就能編輯草稿，權限等價），仍做結構驗證。
+    const [cDraft, cPub, eDraft, ePub] = await Promise.all([
+      rowByStatus(env, "course_content_versions", edition, "draft"),
+      rowByStatus(env, "course_content_versions", edition, "published"),
+      rowByStatus(env, "engine_config_versions", edition, "draft"),
+      rowByStatus(env, "engine_config_versions", edition, "published"),
+    ]);
+    let baseContent = cDraft ? parseJsonText(cDraft.content_json, null)
+      : cPub ? parseJsonText(cPub.content_json, null) : null;
+    let baseEngine = eDraft ? parseJsonText(eDraft.config_json, null)
+      : ePub ? parseJsonText(ePub.config_json, null) : null;
+    if (!baseContent && body.baseContent &&
+        !validateCourseContent(body.baseContent, edition))
+      baseContent = body.baseContent;
+    if (!baseEngine && body.baseEngine &&
+        !validateEngineConfig(body.baseEngine, edition).error)
+      baseEngine = body.baseEngine;
+    if (!baseContent)
+      return errorResponse("尚無課程基底，請先匯入程式碼種子或儲存一版草稿。", 400, request);
+    // 官方來源抓取（白名單網域，附來源給 AI 與幹部核對）。
+    const sourceUrls = Array.isArray(body.sourceUrls)
+      ? body.sourceUrls.slice(0, 3) : [];
+    const sources = [];
+    for (const raw of sourceUrls) {
+      const url = validateSourceUrl(raw);
+      if (!url)
+        return errorResponse(
+          "來源網址不在官方白名單（docs.wpilib.org / github.com/wpilibsuite / docs.limelightvision.io / wpilib.org）。",
+          400, request);
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        const res = await fetch(url, { signal: ctrl.signal,
+          headers: { "User-Agent": "FRC7526-course-ai/1.0" } });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const text = (await res.text())
+          .replace(/<script[\s\S]*?<\/script>/gi, " ")
+          .replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ").trim().slice(0, 8000);
+        sources.push({ url, text });
+      } catch {
+        return errorResponse(`官方來源抓取失敗：${url}，請確認網址後再試（未產生建議）。`, 502, request);
+      }
+    }
+    await deps.auditLog(env, caller, "course_ai.request", "course_content", null,
+      { edition, instruction: instruction.slice(0, 200),
+        sources: sources.map((x) => x.url) });
+    const prompt = buildCourseAiPrompt({
+      edition, instruction, content: baseContent, engine: baseEngine, sources });
+    const ai = await deps.aiGenerate(env, caller,
+      { prompt, temperature: 0.2, timeoutMs: 60000, json: true });
+    if (ai.error)
+      return jsonResponse({ ok: false, error: ai.error, code: ai.code || "ai_error" },
+        ai.code === "no_key" ? 503 : 502, request);
+    let parsed;
+    try { parsed = JSON.parse(ai.text); }
+    catch { return errorResponse("AI 回傳格式錯誤，未產生建議。", 502, request); }
+    const { ops, excluded } = classifyCourseAiOps(parsed.ops, baseContent, baseEngine);
+    await deps.auditLog(env, caller, "course_ai.propose", "course_content", null,
+      { edition, ops: ops.length, logic: ops.filter((o) => o.logic).length,
+        excluded: excluded.length });
+    return jsonResponse({
+      ok: true, edition, ops, excluded,
+      notes: Array.isArray(parsed.notes) ? parsed.notes.slice(0, 20) : [],
+      sources: sources.map((x) => x.url),
+    }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/admin/course/ai/apply") {
+    const body = await readJson(request);
+    const edition = body && body.edition;
+    if (!COURSE_EDITIONS.includes(edition))
+      return errorResponse("edition 必須是 2026 或 2027", 400, request);
+    const [cDraft, cPub, eDraft, ePub] = await Promise.all([
+      rowByStatus(env, "course_content_versions", edition, "draft"),
+      rowByStatus(env, "course_content_versions", edition, "published"),
+      rowByStatus(env, "engine_config_versions", edition, "draft"),
+      rowByStatus(env, "engine_config_versions", edition, "published"),
+    ]);
+    let baseContent = cDraft ? parseJsonText(cDraft.content_json, null)
+      : cPub ? parseJsonText(cPub.content_json, null) : null;
+    let baseEngine = eDraft ? parseJsonText(eDraft.config_json, null)
+      : ePub ? parseJsonText(ePub.config_json, null) : null;
+    if (!baseContent && body.baseContent &&
+        !validateCourseContent(body.baseContent, edition))
+      baseContent = body.baseContent;
+    if (!baseEngine && body.baseEngine &&
+        !validateEngineConfig(body.baseEngine, edition).error)
+      baseEngine = body.baseEngine;
+    if (!baseContent)
+      return errorResponse("尚無課程基底，請先匯入程式碼種子或儲存一版草稿。", 400, request);
+    const applied = applyCourseAiOps(body.ops, baseContent, baseEngine, edition);
+    if (applied.error) return errorResponse(applied.error, 400, request);
+    // 邏輯類：行為測試全過（管理員瀏覽器執行參考解/錯誤解驗證）＋
+    // 管理員核准，缺一不可；AI 與一般幹部都不能直接上線邏輯變更。
+    if (applied.logicCount > 0) {
+      if (!isAdmin)
+        return errorResponse(
+          "勾選含邏輯類變更（引擎設定/starter/驗收/正解），需管理員核准後才能存草稿。",
+          403, request);
+      if (body.validationPassed !== true)
+        return errorResponse(
+          "邏輯類變更需先通過行為驗證（參考解通過/錯誤解失敗）才能存草稿。",
+          400, request);
+    }
+    let contentId = null, engineId = null;
+    if (applied.content)
+      contentId = await saveVersion(env, deps, "course_content_versions",
+        "content_json", edition, applied.content, "draft",
+        `AI 草稿（幹部勾選核准）：${applied.summary.join("；").slice(0, 120)}`, caller);
+    if (applied.engine)
+      engineId = await saveVersion(env, deps, "engine_config_versions",
+        "config_json", edition, applied.engine, "draft",
+        `AI 引擎草稿（管理員核准）：${applied.summary.join("；").slice(0, 120)}`, caller);
+    await deps.auditLog(env, caller, "course_ai.apply", "course_content",
+      contentId || engineId,
+      { edition, ops: applied.ops.length, logic: applied.logicCount,
+        summary: applied.summary, validationPassed: body.validationPassed === true });
+    return jsonResponse({
+      ok: true, contentId, engineId, summary: applied.summary,
+      logicCount: applied.logicCount,
+      draft: applied.content, engineDraft: applied.engine,
+    }, 200, request);
+  }
+
+  // ---- 版本切換前完整性檢查（幹部可看，管理員切換） ----
+  if (request.method === "GET" && path === "/api/admin/course/edition-check") {
+    const edition = COURSE_EDITIONS.includes(url.searchParams.get("edition"))
+      ? url.searchParams.get("edition") : "2027";
+    const [pub, ePub] = await Promise.all([
+      rowByStatus(env, "course_content_versions", edition, "published"),
+      rowByStatus(env, "engine_config_versions", edition, "published"),
+    ]);
+    const result = checkEditionCompleteness(
+      pub ? parseJsonText(pub.content_json, null) : null,
+      ePub ? parseJsonText(ePub.config_json, null) : null, edition);
+    return jsonResponse({ ok: true, edition, ...result }, 200, request);
+  }
+
+  // ---- 版本切換（管理員）：切換前完整性驗證全過才准切 ----
   if (request.method === "POST" && path === "/api/admin/course/edition") {
     const body = await readJson(request);
     const edition = body && body.edition;
     if (!COURSE_EDITIONS.includes(edition))
       return errorResponse("edition 必須是 2026 或 2027", 400, request);
-    const pub = await rowByStatus(env, "course_content_versions", edition, "published");
-    if (!pub && edition !== "2026")
+    const [pub, ePub] = await Promise.all([
+      rowByStatus(env, "course_content_versions", edition, "published"),
+      rowByStatus(env, "engine_config_versions", edition, "published"),
+    ]);
+    const completeness = checkEditionCompleteness(
+      pub ? parseJsonText(pub.content_json, null) : null,
+      ePub ? parseJsonText(ePub.config_json, null) : null, edition);
+    if (!completeness.ok) {
+      const failed = completeness.checks.filter((c) => !c.ok)
+        .map((c) => `${c.name}：${c.detail}`).join("；");
       return errorResponse(
-        `${edition} 版尚無已發布課程內容，先在該版本編輯並發布後才能切換（學員進度會對應保留）。`,
+        `${edition} 版完整性驗證未通過，已擋下切換。${failed}（學員進度會對應保留）`,
         400, request);
+    }
     const from = await getActiveEdition(env);
     await env.DB.prepare(
       `INSERT INTO app_settings (key, value, updated_at) VALUES ('course_active_edition', ?, ?)

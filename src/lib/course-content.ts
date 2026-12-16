@@ -9,6 +9,7 @@ import { HARNESS_STARTERS } from "../data/harness-starters.ts";
 import { ROBOT_TASKS } from "./robot-sim.ts";
 import { TRACK_LESSONS } from "./track-courses.ts";
 import type { TrackId, TrackLesson } from "./track-model.ts";
+import { build2027CourseContent } from "./course-2027.ts";
 
 export interface SubsystemVariant {
   id: string;
@@ -39,6 +40,10 @@ export interface CourseContent {
   label: string;
   wpilibVersion: string;
   gameTheme: string;
+  /** 2027 alpha 標示（2026 版無此欄位） */
+  alphaNotice?: string;
+  /** 官方來源連結（2027 版） */
+  sources?: { label: string; url: string }[];
   programming: { stages: Stage[]; lessons: Lesson[] };
   tracks: Record<TrackId, TrackLesson[]>;
   subsystems: SubsystemEntry[];
@@ -183,7 +188,7 @@ export function buildSeedCourseContent(edition: "2026" | "2027" = "2026"): Cours
     edition,
     label: edition === "2026"
       ? "2026 版（WPILib 2026・2020 Infinite Recharge）"
-      : "2027 版（待填入）",
+      : "2027 版（WPILib 2027 alpha・Systemcore）",
     wpilibVersion: edition,
     gameTheme: "2020 Infinite Recharge",
     programming: {
@@ -214,9 +219,11 @@ const PRISTINE_SEED: CourseContent = JSON.parse(
 
 export function pristineSeedCourseContent(edition: "2026" | "2027" = "2026"): CourseContent {
   const seed = JSON.parse(JSON.stringify(PRISTINE_SEED)) as CourseContent;
-  seed.edition = edition;
-  seed.wpilibVersion = edition;
-  if (edition === "2027") seed.label = "2027 版（由 2026 種子複製，待更新）";
+  if (edition === "2027") {
+    // 2027 版由 2026 種子依 WPILib 2027 alpha 資料改寫（同 lesson id，
+    // 進度對應保留）；幹部可在後台編輯發布覆蓋這份種子。
+    return build2027CourseContent(seed) as CourseContent;
+  }
   return seed;
 }
 
