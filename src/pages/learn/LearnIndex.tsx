@@ -371,7 +371,7 @@ export default function LearnIndex() {
         <h2 className="text-xl font-bold">程式主線：組裝你的機器人</h2>
         <p className="text-sm text-muted-foreground">
           階段一判題驗收，課 6–24 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，
-          隨時可在第 20／24 課積木式匯出 WPILib 專案 zip（未通過的課以骨架標示）。
+          隨時可在第 20–24 課積木式匯出 WPILib 專案 zip（未通過的課以骨架標示）。
         </p>
       </div>
 
@@ -456,7 +456,7 @@ export default function LearnIndex() {
             to="/learn/ir-4"
             className="mt-2 inline-block rounded-xl border px-4 py-2 text-sm font-medium"
           >
-            前往匯出 WPILib 專案（第 20／24 課）→
+            前往匯出 WPILib 專案（第 20–24 課）→
           </Link>
         </div>
         {continueLesson ? (
@@ -468,7 +468,7 @@ export default function LearnIndex() {
           </Link>
         ) : (
           <p className="text-sm font-medium text-green-700">
-            24 課全部完成！到第 20 或 24 課匯出你的完整 WPILib 專案。
+            24 課全部完成！到第 20–24 課任一課匯出你的完整 WPILib 專案。
             <Link to="/learn/ir-4" className="ml-2 text-blue-600 underline">
               前往匯出
             </Link>

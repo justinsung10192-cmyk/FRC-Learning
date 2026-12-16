@@ -191,6 +191,12 @@ check("資安：頁面程式不以 dangerouslySetInnerHTML 寫使用者資料",
   !assignmentsSrc.includes("dangerouslySetInnerHTML") &&
   !brainstormingSrc.includes("dangerouslySetInnerHTML"));
 
+// 匯出入口一致性（2026-12-16）：LessonPage 第 20 課起顯示 ExportSection，
+// LearnIndex 文案須寫第 20–24 課，不得只寫 20／24 誤導學員。
+has(lessonPageSrc, "lesson.number >= 20", "匯出：LessonPage 第 20 課起顯示匯出區");
+check("匯出：LearnIndex 文案與實際入口一致（20–24 課）",
+  learnIndexSrc.includes("第 20–24 課") && !learnIndexSrc.includes("20／24"));
+
 console.log("\n================ 結果 ================");
 console.log("通過 " + passed + " 項，失敗 " + failed + " 項");
 if (failed > 0) {
