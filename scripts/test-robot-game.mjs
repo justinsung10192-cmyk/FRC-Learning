@@ -8,10 +8,14 @@ const check = (n, ok) => { ok ? passed++ : failed++; console.log(`  ${ok ? "✓"
 const game = readFileSync(join(root, "src/components/robot-game.tsx"), "utf8");
 const official = readFileSync(join(root, "src/pages/public/OfficialSite.tsx"), "utf8");
 const lib = readFileSync(join(root, "src/lib/site-content.ts"), "utf8");
+const gamePage = readFileSync(join(root, "src/pages/public/GamePage.tsx"), "utf8");
+const app = readFileSync(join(root, "src/App.tsx"), "utf8");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 check("three.js 相依已列入 package.json", !!pkg.dependencies.three);
-check("官網有 game 區塊與 Hero 入口", official.includes('id="game"') && official.includes('href="#game"'));
-check("遊戲 lazy 載入不拖慢首屏", official.includes('lazy(() => import("@/components/robot-game"))') && official.includes("RobotGameGate") && official.includes("rootMargin"));
+check("官網有 game 入口區塊與 Hero 直達 /game", official.includes('id="game"') && official.includes('"/game?lang=en"') && official.includes("RobotGameEntry"));
+check("遊戲獨立介面 /game 路由（不嵌官網捲軸）", app.includes('path="/game"') && gamePage.includes('lazy(() => import("@/components/robot-game"))'));
+check("官網不載入 Three.js（遊戲本體只在 /game）", !official.includes("@/components/robot-game"));
+check("遊玩時無官網導覽列、只有返回/全螢幕工具列", !gamePage.includes("OfficialSite") && gamePage.includes("返回官網") && gamePage.includes("requestFullscreen") && gamePage.includes("建議橫螢幕遊玩"));
 check("CMS 大區塊含 game 且可刪除/加回", lib.includes('"hero", "game", "visitor"') && lib.includes('game: "機器人試開遊戲"'));
 check("CMS 細區塊 game.panel/game.note 有標記",
   official.includes('data-cms-block="game.panel"') && official.includes('data-cms-block="game.note"'));
@@ -50,6 +54,14 @@ check("狀態保存 localStorage 可恢復", game.includes("GAME_SAVE_KEY") && g
 check("WebGL 資源完整釋放", game.includes("forceContextLoss") && game.includes("disposeObject"));
 check("預覽不重建 renderer", game.includes("renderer 只建一次"));
 check("離屏/背景暫停渲染", game.includes("document.hidden") && game.includes("IntersectionObserver"));
-check("遊戲區失敗顯示重試不消失", official.includes("GameErrorBoundary") && official.includes("重新載入遊戲"));
+check("遊戲頁失敗顯示重試不消失", gamePage.includes("GameErrorBoundary") && gamePage.includes("重新載入遊戲"));
+check("模式由玩家自己選（簡單/進階並存、無預設）", game.includes('useState<GameMode | null>(saved?.mode ?? null)') && game.includes("簡單模式") && game.includes("進階模式"));
+check("進階加工：材料/工法/精度三步驟", game.includes("MachiningPanel") && game.includes("PrecisionGame") && game.includes("選材料") && game.includes("鑽孔／組裝對準"));
+check("加工品質影響比賽性能", game.includes("machiningQuality") && game.includes("buildQuality") && game.includes("加工品質真的影響性能"));
+check("加工失敗可重做", game.includes("重新加工") && game.includes("不滿意隨時重做"));
+check("進階積木寫所有操作", game.includes("OperationBlocks") && ["shoot","pass","climb","drive"].every((k)=>game.includes(`key: "${k}"`)));
+check("操作積木真的決定比賽操作", game.includes("advanced.shoot") && game.includes("advanced.pass") && game.includes("advanced?.climb") && game.includes("advanced?.drive"));
+check("影片來源可替換（CMS 連結）", lib.includes("gameVideoUrl") && gamePage.includes("fetchSiteContent") && game.includes("videoSrc"));
+check("字幕軌支援（WebVTT track）", game.includes('kind="subtitles"') && lib.includes("gameVideoSubtitle"));
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

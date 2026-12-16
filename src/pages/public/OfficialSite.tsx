@@ -6,7 +6,7 @@ import { radioGroupKeyDown } from "@/lib/quiz-keyboard";
 // 絕不把模擬賽成績寫成 FIRST 官方獎項。贊助分級金額未定稿，不公開數字。
 // 視覺：Canvas 粒子、捲動進度、方向性 Reveal、3D tilt、時間軸描繪等，
 // 動畫僅用 transform / opacity，支援 prefers-reduced-motion。
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, Award, Bot, Cable, CalendarClock, ChevronDown, Code2,
@@ -22,64 +22,44 @@ import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SIT
 import { Button } from "@/components/ui/button";
 import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
-const makeRobotGame = () => lazy(() => import("@/components/robot-game"));
-
-/** 遊戲區專用錯誤邊界：載入/執行失敗只在遊戲區顯示重試，遊戲區永遠不消失。 */
-class GameErrorBoundary extends Component<
-  { lang: Lang; onRetry: () => void; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    const { lang } = this.props;
-    return (
-      <div className="rounded-3xl border bg-card px-6 py-14 text-center" role="alert">
-        <p className="text-4xl" aria-hidden>🎮</p>
-        <p className="mt-3 font-black">{L(lang, "遊戲載入失敗，別擔心，你的組裝和程式都有保存。", "The game failed to load — your build and program are saved.")}</p>
-        <button type="button" onClick={() => { this.setState({ failed: false }); this.props.onRetry(); }}
-          className="mt-5 min-h-12 rounded-full bg-blue-600 px-6 font-black text-white hover:bg-blue-500">
-          🔁 {L(lang, "重新載入遊戲", "Reload the game")}</button>
-      </div>
-    );
-  }
-}
-
-/** 遊戲延遲載入：捲到附近（或直達 #game）才載入 Three.js，首屏不吃記憶體；
- *  載入前顯示占位＋手動載入按鈕，區塊永遠存在。 */
-function RobotGameGate({ lang }: { lang: Lang }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [Game, setGame] = useState<ReturnType<typeof makeRobotGame> | null>(null);
-  useEffect(() => {
-    if (Game) return;
-    if (window.location.hash === "#game") { setGame(makeRobotGame); return; }
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") { setGame(makeRobotGame); return; }
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) { setGame(makeRobotGame); io.disconnect(); }
-    }, { rootMargin: "600px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [Game]);
-  if (!Game) {
-    return (
-      <div ref={ref} className="rounded-3xl border bg-card px-6 py-14 text-center">
-        <p className="text-4xl" aria-hidden>🤖🎮</p>
-        <p className="mt-3 font-black">{L(lang, "機器人遊戲準備好了！", "The robot game is ready!")}</p>
-        <button type="button" onClick={() => setGame(makeRobotGame)}
-          className="mt-5 min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow hover:bg-amber-400">
-          ▶ {L(lang, "載入遊戲", "Load the game")}</button>
-      </div>
-    );
-  }
+/** 遊戲入口卡片：遊戲本體在獨立介面 /game（不嵌官網捲軸、遊玩時無官網導覽列），
+ *  官網只放入口，Three.js 完全不在官網載入。CMS 區塊開關仍控制本入口顯示。 */
+function RobotGameEntry({ lang }: { lang: Lang }) {
+  const href = lang === "en" ? "/game?lang=en" : "/game";
+  const steps = [
+    L(lang, "🔧 組裝或加工製作部件", "🔧 Build or machine your parts"),
+    L(lang, "🧩 拼積木程式（簡單／進階）", "🧩 Block code (simple / advanced)"),
+    L(lang, "🏟️ 三打三上場比賽", "🏟️ Play a 3v3 match"),
+  ];
   return (
-    <GameErrorBoundary key={attempt} lang={lang}
-      onRetry={() => { setGame(makeRobotGame); setAttempt((a) => a + 1); }}>
-      <Suspense fallback={<p className="py-16 text-center font-bold text-muted-foreground" role="status">
-        {L(lang, "🎮 遊戲載入中…", "🎮 Loading the game…")}</p>}>
-        <Game lang={lang} />
-      </Suspense>
-    </GameErrorBoundary>
+    <div className="overflow-hidden rounded-3xl border bg-slate-950 text-white shadow-2xl">
+      <div className="grid md:grid-cols-2">
+        <img src="/videos/robot-game-intro-poster.jpg" loading="lazy" decoding="async"
+          alt={L(lang, "2026 REBUILT 機器人遊戲比賽畫面", "2026 REBUILT robot game match")}
+          className="h-56 w-full object-cover md:h-full md:min-h-80" />
+        <div className="flex flex-col justify-center gap-4 p-6 sm:p-8">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-slate-950">
+              📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
+            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-black">
+              {L(lang, "免登入・小孩大人都能玩", "No login · fun for all ages")}</span>
+          </p>
+          <ol className="grid gap-2 text-base font-black sm:text-lg">
+            {steps.map((step, i) => (
+              <li key={step} className="flex items-center gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 font-black">{i + 1}</span>
+                {step}</li>
+            ))}
+          </ol>
+          <p className="text-sm leading-relaxed text-slate-300">
+            {L(lang, "點下去進入獨立遊戲介面，畫面佔滿、全螢幕遊玩；你的組裝和程式會自動保存，隨時回來接著玩。",
+              "Tap to enter the standalone game — full-screen play, and your build and program are saved automatically.")}</p>
+          <Link to={href}
+            className="inline-flex min-h-14 items-center justify-center rounded-full bg-amber-500 px-8 text-lg font-black text-slate-950 shadow-lg transition-transform hover:scale-105 hover:bg-amber-400">
+            🎮 {L(lang, "進入遊戲，開始玩！", "Enter the game!")}</Link>
+        </div>
+      </div>
+    </div>
   );
 }
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
@@ -1549,7 +1529,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
               <Button asChild size="lg" className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow-lg transition-transform hover:scale-105 hover:bg-amber-400">
-                <a href="#game">🎮 {L(lang, "玩機器人遊戲", "Play the robot game")}</a>
+                <Link to={lang === "en" ? "/game?lang=en" : "/game"}>🎮 {L(lang, "玩機器人遊戲", "Play the robot game")}</Link>
               </Button>
             </div>
             <p data-cms-block="hero.note" className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
@@ -1588,7 +1568,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               desc={L(lang, "不用登入、不用經驗：選部件組裝、拼方塊程式，再和 AI 隊友三打三。小孩大人都能玩，幾分鐘就能開打！",
                 "No login, no experience needed: pick parts, snap together block code, then play 3v3 with AI teammates. Fun for kids and adults!")} />
             <div data-cms-block="game.panel" className="mt-8">
-              <RobotGameGate lang={lang} />
+              <RobotGameEntry lang={lang} />
             </div>
             <p data-cms-block="game.note" className="mt-4 text-center text-sm text-muted-foreground">
               {L(lang, "喜歡這種感覺嗎？真正的 7526 隊員每個賽季都在做一樣的事——歡迎加入我們一起做真的機器人！",

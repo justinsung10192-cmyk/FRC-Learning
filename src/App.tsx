@@ -49,6 +49,7 @@ const SiteContentAdmin = lazyRoute(routeLoaders["/admin/site-content"]);
 const CourseContentAdmin = lazyRoute(routeLoaders["/admin/course-content"]);
 const Leaderboard = lazyRoute(routeLoaders["/leaderboard"]);
 const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
+const GamePage = lazyRoute(() => import("./pages/public/GamePage"));
 const Announcements = lazyRoute(routeLoaders["/announcements"]);
 const Notifications = lazyRoute(routeLoaders["/notifications"]);
 
@@ -78,6 +79,8 @@ const App = () => (
         <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<OfficialSite />} />
+            {/* 機器人遊戲獨立介面（公開、免登入、不帶官網導覽列） */}
+            <Route path="/game" element={<GamePage />} />
             <Route path="/account" element={<Account />} />
             <Route path="/login" element={<Navigate to="/account" replace />} />
             <Route path="/register" element={<Navigate to="/account?mode=register" replace />} />
