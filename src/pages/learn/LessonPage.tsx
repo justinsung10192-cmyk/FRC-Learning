@@ -30,6 +30,7 @@ import {
 } from "../../lib/robot-code-api";
 import { explainBehaviorFailure, exportReadiness, scoreQuiz } from "../../lib/teaching";
 import { nextRadioIndex, QUIZ_KEYBOARD_HINT, radioTabIndex } from "../../lib/quiz-keyboard";
+import { drawQuiz, wrongAnswerHint, type DrawnQuestion } from "../../lib/quiz-bank";
 import {
   AiDebugLink,
   ErrorExplanationBox,
@@ -112,15 +113,20 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState<number | null>(null);
   const [error, setError] = useState("");
+  // 題庫抽題：每次作答從本課題庫隨機抽題＋選項洗牌。
+  const [drawnQuiz, setDrawnQuiz] = useState<DrawnQuestion[]>([]);
   // 方向鍵切換選項時把焦點一起移過去（radiogroup 慣例：焦點與選取同步）
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
-  const quiz = lesson.quiz || [];
+  const quiz = drawnQuiz;
 
   useEffect(() => {
     setAnswers({});
     setSubmitted(false);
     setScore(null);
     setError("");
+    setDrawnQuiz(
+      drawQuiz((lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex }))),
+    );
     if (!profileId) return;
     let cancelled = false;
     apiGet(`/api/progress?profileId=${encodeURIComponent(profileId)}`)
@@ -139,13 +145,17 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
     };
   }, [lesson.id, profileId]);
 
-  if (quiz.length === 0) return null;
+  if ((lesson.quiz || []).length === 0 || quiz.length === 0) return null;
   const correctCount = submitted
-    ? quiz.filter((q, qi) => answers[qi] === q.answerIndex).length
+    ? quiz.filter((q, qi) => answers[qi] === q.answer).length
     : 0;
+  const quizPassed = submitted && score != null && score >= 80;
 
   const submit = async () => {
-    const s = scoreQuiz(lesson, answers);
+    const s = scoreQuiz(
+      { quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) },
+      answers,
+    );
     setScore(s);
     setSubmitted(true);
     setError("");
@@ -187,8 +197,8 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
               className="flex flex-wrap gap-2"
             >
               {q.options.map((opt, oi) => {
-                const isCorrect = submitted && oi === q.answerIndex;
-                const isWrong = submitted && oi === chosen && oi !== q.answerIndex;
+                const isCorrect = quizPassed && oi === q.answer;
+                const isWrong = submitted && oi === chosen && oi !== q.answer;
                 const isSelected = !submitted && chosen === oi;
                 return (
                   <button
@@ -225,14 +235,19 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
                 );
               })}
             </div>
-            {submitted && (
-              <p className="text-sm text-muted-foreground">
-                {chosen === q.answerIndex
-                  ? "答對了！ "
-                  : `答錯了，正確答案是「${q.options[q.answerIndex]}」。`}
-                {q.explanation}
-              </p>
-            )}
+            {submitted &&
+              (quizPassed ? (
+                <p className="text-sm text-muted-foreground">
+                  {chosen === q.answer ? "答對了！ " : "答錯了。"}
+                  解析：{q.explanation}
+                </p>
+              ) : chosen === q.answer ? (
+                <p className="text-sm text-green-700 dark:text-green-300">答對了。</p>
+              ) : (
+                <p className="text-sm text-amber-700 dark:text-amber-300">
+                  答錯了，先不公布答案。提示：{wrongAnswerHint(q)}
+                </p>
+              ))}
           </div>
         );
       })}
@@ -251,18 +266,28 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         {submitted && (
           <button type="button"
             onClick={() => {
+              // 重試重抽：避開剛答錯的題，選項順序重新洗牌。
+              const wrong = new Set(
+                quiz.filter((q, qi) => answers[qi] !== q.answer).map((q) => q.question),
+              );
+              setDrawnQuiz(
+                drawQuiz(
+                  (lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex })),
+                  { avoidQuestions: wrong },
+                ),
+              );
               setAnswers({});
               setSubmitted(false);
               setError("");
             }}
             className="min-h-11 rounded-xl border px-4 py-2 text-sm"
           >
-            重新作答
+            換一組題目重試
           </button>
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        測驗是選做練習，不影響本課驗收完成；答錯可以按「重新作答」再試，成績以最後一次送出為準。{QUIZ_KEYBOARD_HINT}
+        測驗是選做練習，不影響本課驗收完成；每次從題庫隨機抽 {quiz.length} 題，答錯只給提示、不公布答案，通過（80%）後顯示完整解析，成績以最後一次送出為準。{QUIZ_KEYBOARD_HINT}
       </p>
       {error && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{error}</p>}
     </section>

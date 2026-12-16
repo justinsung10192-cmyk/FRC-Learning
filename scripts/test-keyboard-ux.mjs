@@ -42,7 +42,7 @@ for (const needle of [
   "QUIZ_KEYBOARD_HINT",
   // 作答/判分邏輯不變
   "onClick={() => setAnswers((prev) => ({ ...prev, [qi]: oi }))}",
-  "const s = scoreQuiz(lesson, answers);",
+  "{ quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) }",
 ]) check(`LessonPage 含 ${needle.slice(0, 44)}`, lesson.includes(needle));
 check("LessonPage 送出後方向鍵不改答案（submitted 守衛）", lesson.includes("if (next == null || submitted) return;"));
 
@@ -56,7 +56,7 @@ for (const needle of [
   "nextRadioIndex(e.key, oi, question.options.length)",
   "QUIZ_KEYBOARD_HINT",
   // 判分邏輯不變
-  "const result = gradeQuiz(lesson.quiz, quizAnswers, { requireAll: requireAllQuiz });",
+  "const result = gradeQuiz(drawnQuiz, quizAnswers, { requireAll: requireAllQuiz });",
 ]) check(`TrackLessonPage 含 ${needle.slice(0, 44)}`, track.includes(needle));
 
 console.log("\n== 全域焦點環 ==");

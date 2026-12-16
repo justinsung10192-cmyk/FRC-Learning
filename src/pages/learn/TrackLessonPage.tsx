@@ -39,6 +39,13 @@ import { LoadError } from "@/components/page-header";
 import { geometryNextSteps, quizGap } from "@/lib/track-model";
 import { detailTitle, setDetailTitle } from "@/lib/route-meta";
 import { nextRadioIndex, QUIZ_KEYBOARD_HINT } from "@/lib/quiz-keyboard";
+import {
+  QUIZ_DRAW_COUNT,
+  SAFETY_QUIZ_DRAW_COUNT,
+  drawQuiz,
+  wrongAnswerHint,
+  type DrawnQuestion,
+} from "@/lib/quiz-bank";
 
 export default function TrackLessonPage() {
   const params = useParams<{ track: string; lessonId: string }>();
@@ -67,6 +74,8 @@ export default function TrackLessonPage() {
 
   const [quizAnswers, setQuizAnswers] = useState<Array<number | null>>([]);
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
+  // 題庫抽題：每次作答從本課題庫隨機抽題（安全必過課抽較多、關鍵題必出）。
+  const [drawnQuiz, setDrawnQuiz] = useState<DrawnQuestion[]>([]);
   const [simsPassed, setSimsPassed] = useState<Set<string>>(new Set());
   const [simMetrics, setSimMetrics] = useState<Record<string, SimPassMetrics>>({});
   const [geometryResult, setGeometryResult] = useState<GeometryCheckResult | null>(null);
@@ -109,10 +118,17 @@ export default function TrackLessonPage() {
     };
   }, [reload]);
 
-  // 切換課程時重置本課作答狀態。
+  // 切換課程時重置本課作答狀態，並從題庫抽一組新題。
   useEffect(() => {
     setQuizAnswers([]);
     setQuizResult(null);
+    setDrawnQuiz(
+      lesson?.quiz?.length
+        ? drawQuiz(lesson.quiz, {
+            count: lesson.mustPassAll ? SAFETY_QUIZ_DRAW_COUNT : QUIZ_DRAW_COUNT,
+          })
+        : [],
+    );
     setSimsPassed(new Set());
     setSimMetrics({});
     setGeometryResult(null);
@@ -211,12 +227,28 @@ export default function TrackLessonPage() {
   const attemptRow = progress.find((r) => r.track === track && r.lessonId === lesson.id);
 
   const submitQuiz = () => {
-    if (!lesson.quiz) return;
-    const result = gradeQuiz(lesson.quiz, quizAnswers, { requireAll: requireAllQuiz });
+    if (drawnQuiz.length === 0) return;
+    const result = gradeQuiz(drawnQuiz, quizAnswers, { requireAll: requireAllQuiz });
     setQuizResult(result);
     if (lesson.acceptance === "quiz" && !result.passed) {
       recordAttempt({ acceptance: "quiz", quizScorePct: result.scorePct });
     }
+  };
+
+  // 重試重抽：避開剛答錯的題（關鍵安全題仍必出），選項順序重新洗牌。
+  const redrawQuiz = () => {
+    if (!lesson.quiz?.length) return;
+    const wrong = new Set(
+      drawnQuiz.filter((_, qi) => quizResult && !quizResult.perQuestion[qi]).map((q) => q.question),
+    );
+    setDrawnQuiz(
+      drawQuiz(lesson.quiz, {
+        count: requireAllQuiz ? SAFETY_QUIZ_DRAW_COUNT : QUIZ_DRAW_COUNT,
+        avoidQuestions: wrong,
+      }),
+    );
+    setQuizAnswers([]);
+    setQuizResult(null);
   };
 
   const onSimPass = (simId: string) => (metrics: SimPassMetrics) => {
@@ -301,12 +333,12 @@ export default function TrackLessonPage() {
         <p className="text-sm text-muted-foreground">
           {gating
             ? requireAllQuiz
-              ? "本課測驗必須全部答對才通過（安全課規定），答錯可看解析後重答。"
-              : "測驗達 80% 通過，答錯可看解析後重答。"
-            : "自我檢測（不計入本課驗收）：答完看解析確認觀念。"}
+              ? `本課測驗必須全部答對才通過（安全課規定）。每次從題庫隨機抽 ${drawnQuiz.length} 題，答錯只給提示、不公布答案，換一組題目重試；通過後才顯示完整解析。`
+              : `測驗達 80% 通過。每次從題庫隨機抽 ${drawnQuiz.length} 題，答錯只給提示、不公布答案，換一組題目重試；通過後才顯示完整解析。`
+            : `自我檢測（不計入本課驗收）：每次從題庫隨機抽 ${drawnQuiz.length} 題，答錯先看提示想一想，通過後顯示完整解析。`}
           {QUIZ_KEYBOARD_HINT}
         </p>
-        {lesson.quiz.map((question, qi) => (
+        {drawnQuiz.map((question, qi) => (
           <fieldset key={qi} className="space-y-2 rounded-xl border p-3">
             <legend className="px-1 text-sm font-medium">
               {qi + 1}. {question.question}
@@ -322,7 +354,7 @@ export default function TrackLessonPage() {
                   key={oi}
                   className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background ${
                     quizAnswers[qi] === oi ? "border-blue-600 bg-blue-50 dark:bg-blue-950" : ""
-                  } ${quizResult && oi === question.answer ? "border-green-500 bg-green-50 dark:bg-green-950" : ""}`}
+                  } ${quizResult?.passed && oi === question.answer ? "border-green-500 bg-green-50 dark:bg-green-950" : ""}`}
                 >
                   <input
                     type="radio"
@@ -359,18 +391,36 @@ export default function TrackLessonPage() {
                 </label>
               ))}
             </div>
-            {quizResult && question.explanation && (
-              <p className="text-sm text-muted-foreground">解析：{question.explanation}</p>
-            )}
+            {quizResult &&
+              (quizResult.passed ? (
+                <p className="text-sm text-muted-foreground">解析：{question.explanation}</p>
+              ) : quizResult.perQuestion[qi] ? (
+                <p className="text-sm text-green-700 dark:text-green-300">答對了。</p>
+              ) : (
+                <p className="text-sm text-amber-700 dark:text-amber-300">
+                  答錯了，先不公布答案。提示：{wrongAnswerHint(question)}
+                </p>
+              ))}
           </fieldset>
         ))}
-        <button
-          type="button"
-          onClick={submitQuiz}
-          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-        >
-          送出測驗
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={submitQuiz}
+            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            送出測驗
+          </button>
+          {quizResult && (!quizResult.passed || alreadyPassed || !gating) && (
+            <button
+              type="button"
+              onClick={redrawQuiz}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium"
+            >
+              換一組題目重試
+            </button>
+          )}
+        </div>
         {quizResult && (
           <p
             className={`rounded-xl border p-3 text-sm font-medium ${
@@ -436,8 +486,8 @@ export default function TrackLessonPage() {
             <span className="font-bold">驗收標準：</span>
             {lesson.acceptance === "quiz"
               ? requireAllQuiz
-                ? `測驗 ${lesson.quiz?.length ?? 0} 題全部答對${simIds.length > 0 ? "＋配套模擬器全部通過" : ""}才算通過。`
-                : `測驗達 80%${simIds.length > 0 ? "＋配套模擬器全部通過" : ""}才算通過。`
+                ? `題庫隨機抽 ${SAFETY_QUIZ_DRAW_COUNT} 題（關鍵安全題必出）全部答對${simIds.length > 0 ? "＋配套模擬器全部通過" : ""}才算通過。`
+                : `題庫隨機抽 ${QUIZ_DRAW_COUNT} 題、測驗達 80%${simIds.length > 0 ? "＋配套模擬器全部通過" : ""}才算通過。`
               : lesson.acceptance === "sim"
                 ? `概念模擬器 ${simIds.length} 個全部通過（行為判定、帶容差，不比對固定答案）。`
                 : lesson.acceptance === "geometry"

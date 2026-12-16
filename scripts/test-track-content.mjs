@@ -88,7 +88,7 @@ for (const lesson of allLessons) {
 console.log("\n== quiz 完整性 ==");
 for (const lesson of allLessons) {
   const quiz = lesson.quiz ?? [];
-  check(`${lesson.id} quiz 3-6 題`, quiz.length >= 3 && quiz.length <= 6, `題數 ${quiz.length}`);
+  check(`${lesson.id} 題庫 8-12 題`, quiz.length >= 8 && quiz.length <= 12, `題數 ${quiz.length}`);
   quiz.forEach((q, i) => {
     const ok =
       typeof q.question === "string" &&
@@ -101,8 +101,10 @@ for (const lesson of allLessons) {
       q.answer >= 0 &&
       q.answer < q.options.length &&
       typeof q.explanation === "string" &&
-      q.explanation.trim().length >= 4;
-    check(`${lesson.id} quiz[${i}] 題目/選項不重複/answer 索引/explanation`, ok);
+      q.explanation.trim().length >= 4 &&
+      typeof q.hint === "string" &&
+      q.hint.trim().length >= 4;
+    check(`${lesson.id} quiz[${i}] 題目/選項不重複/answer 索引/explanation/hint`, ok);
   });
   const questions = quiz.map((q) => q.question);
   check(`${lesson.id} quiz 題目不重複`, new Set(questions).size === questions.length);
