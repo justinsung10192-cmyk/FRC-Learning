@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    /* 原生控制項（select/捲軸/日期）跟隨主題，否則暗色下白底白字看不見 */
+    color-scheme: light;
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
 
@@ -28,8 +30,9 @@
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
+    /* 邊界對白底：border 1.93:1（原 1.23 卡片幾乎無界）、input 3.10:1 符合 WCAG 1.4.11 */
+    --border: 214.3 31.8% 75%;
+    --input: 214.3 31.8% 60%;
     /* 焦點環：70% 明度對白底對比僅約 2.8:1，60% 約 4.2:1（對深色底約 4.9:1），鍵盤焦點才看得清 */
     --ring: 221 100% 60%;
 
@@ -47,13 +50,14 @@
 
     --sidebar-accent-foreground: 240 5.9% 10%;
 
-    --sidebar-border: 220 13% 91%;
+    --sidebar-border: 220 13% 75%;
 
     /* 與 --ring 同理：70% 對側欄底(98%)對比僅 2.72:1，60% 為 3.97:1 */
     --sidebar-ring: 221 100% 60%;
   }
 
   .dark {
+    color-scheme: dark;
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
 
@@ -75,11 +79,14 @@
     --accent: 217.2 32.6% 17.5%;
     --accent-foreground: 210 40% 98%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    /* destructive 同時當文字與按鈕底：58% 對深底 4.93:1（原 2.00:1 錯誤訊息看不見），
+       前景改深色同為 4.93:1 */
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 222.2 84% 4.9%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
+    /* 邊界對深底：border 2.3:1（原 1.37 卡片/分隔線消失）、input 3.05:1 符合 WCAG 1.4.11 */
+    --border: 217.2 32.6% 32%;
+    --input: 217.2 32.6% 40%;
     --ring: 221 100% 74%;
     --sidebar-background: 240 5.9% 10%;
     --sidebar-foreground: 240 4.8% 95.9%;
@@ -87,7 +94,7 @@
     --sidebar-primary-foreground: 222.2 84% 4.9%;
     --sidebar-accent: 240 3.7% 15.9%;
     --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
+    --sidebar-border: 240 5% 32%;
     --sidebar-ring: 221 100% 70%;
   }
 }
@@ -314,6 +321,108 @@
 /* 時間軸節點點亮 */
 .official-timeline-node { transition: background-color .35s ease, transform .35s ease, box-shadow .35s ease; }
 .official-timeline-node.is-lit { background: #2563eb; transform: scale(1.25); box-shadow: 0 0 0 5px rgb(37 99 235 / .18), 0 0 14px rgb(56 189 248 / .8); }
+/* 暗色模式硬編碼色覆寫（2026-12-16 使用者回報「暗色模式會有東西無法顯示」）。
+   稽核結果：全站大量硬編碼淺色 utility 且無 dark: 變體——
+   (1) 淺底（bg-amber-50/bg-slate-100/bg-white…）無文字色者，暗色下繼承近白
+       前景字疊淺底＝完全看不見（教學提示框、課程後台按鈕、AI 除錯警告等）；
+   (2) 淺底配深字（bg-green-100 text-green-800 徽章等）在暗色變成刺眼淺色塊；
+   (3) 深字（text-slate-600/text-blue-700/text-red-600…）直接落在深底，
+       對比 1.5–3.9:1，連結/狀態/輔助文字看不清；
+   (4) 淺色邊框（border-amber-300/border-blue-200）在深底過亮或與底色脫節；
+   (5) 模擬示意圖 SVG 內部以淺底設計（#334155 標籤/描邊），容器卻切
+       dark:bg-slate-900，圖內文字幾乎消失。
+   作法：只在 .dark 下把這些 utility 映射到同色系深色版本（底色 950 級/
+   500 級 18% 透明、文字 200–300 級），特異性 .dark .bg-x 高於單一 utility，
+   與既有 dark: 變體同級且結果同色系，不影響亮色呈現。
+   例外（故意淺色表面）：白板畫布 .whiteboard-surface 維持白底（筆觸以深色為主）、
+   便利貼 .note-pastel 維持粉彩底深字、模擬 SVG 給淺色圖紙底。 */
+.dark .bg-white { background-color: #0f172a; color: hsl(var(--foreground)); }
+.dark .whiteboard-surface.bg-white { background-color: #fff; color: #0f172a; }
+.dark .bg-white\/60 { background-color: rgb(15 23 42 / 0.6); }
+.dark .bg-white\/70 { background-color: rgb(30 41 59 / 0.85); color: hsl(var(--foreground)); }
+.dark .bg-white\/80 { background-color: rgb(15 23 42 / 0.85); }
+.dark .bg-slate-50 { background-color: #0f172a; color: hsl(var(--foreground)); }
+.dark .bg-slate-100 { background-color: #1e293b; color: hsl(var(--foreground)); }
+.dark .bg-slate-200 { background-color: #334155; }
+.dark .bg-gray-50, .dark .bg-zinc-50, .dark .bg-neutral-50, .dark .bg-stone-50 { background-color: #0f172a; color: hsl(var(--foreground)); }
+.dark .bg-gray-100, .dark .bg-zinc-100, .dark .bg-neutral-100, .dark .bg-stone-100 { background-color: #1e293b; color: hsl(var(--foreground)); }
+.dark .bg-gray-200, .dark .bg-zinc-200, .dark .bg-neutral-200, .dark .bg-stone-200 { background-color: #334155; }
+/* 狀態/提示淺底 → 同色系深底，容器文字一併提亮（同元素 text-*-800 被此規則蓋過） */
+.dark .bg-amber-50 { background-color: #451a03; color: #fef3c7; }
+.dark .bg-amber-100 { background-color: rgb(245 158 11 / 0.2); color: #fde68a; }
+.dark .bg-yellow-50 { background-color: #422006; color: #fef9c3; }
+.dark .bg-yellow-100 { background-color: rgb(234 179 8 / 0.2); color: #fef08a; }
+.dark .bg-orange-50 { background-color: #431407; color: #ffedd5; }
+.dark .bg-orange-100 { background-color: rgb(249 115 22 / 0.2); color: #fed7aa; }
+.dark .bg-red-50 { background-color: #450a0a; color: #fee2e2; }
+.dark .bg-red-100 { background-color: rgb(239 68 68 / 0.2); color: #fecaca; }
+.dark .bg-rose-50 { background-color: #4c0519; color: #ffe4e6; }
+.dark .bg-rose-100 { background-color: rgb(244 63 94 / 0.2); color: #fecdd3; }
+.dark .bg-pink-50 { background-color: #500724; color: #fce7f3; }
+.dark .bg-pink-100 { background-color: rgb(236 72 153 / 0.2); color: #fbcfe8; }
+.dark .bg-green-50 { background-color: #052e16; color: #dcfce7; }
+.dark .bg-green-100 { background-color: rgb(34 197 94 / 0.2); color: #bbf7d0; }
+.dark .bg-emerald-50 { background-color: #022c22; color: #d1fae5; }
+.dark .bg-emerald-100 { background-color: rgb(16 185 129 / 0.2); color: #a7f3d0; }
+.dark .bg-teal-50 { background-color: #042f2e; color: #ccfbf1; }
+.dark .bg-teal-100 { background-color: rgb(20 184 166 / 0.2); color: #99f6e4; }
+.dark .bg-cyan-50 { background-color: #083344; color: #cffafe; }
+.dark .bg-cyan-100 { background-color: rgb(6 182 212 / 0.2); color: #a5f3fc; }
+.dark .bg-sky-50 { background-color: #082f49; color: #e0f2fe; }
+.dark .bg-sky-100 { background-color: rgb(14 165 233 / 0.2); color: #bae6fd; }
+.dark .bg-blue-50 { background-color: #172554; color: #dbeafe; }
+.dark .bg-blue-100 { background-color: rgb(59 130 246 / 0.25); color: #bfdbfe; }
+.dark .bg-indigo-50 { background-color: #1e1b4b; color: #e0e7ff; }
+.dark .bg-indigo-100 { background-color: rgb(99 102 241 / 0.25); color: #c7d2fe; }
+.dark .bg-violet-50 { background-color: #2e1065; color: #ede9fe; }
+.dark .bg-violet-100 { background-color: rgb(139 92 246 / 0.25); color: #ddd6fe; }
+.dark .bg-purple-50 { background-color: #3b0764; color: #f3e8ff; }
+.dark .bg-purple-100 { background-color: rgb(168 85 247 / 0.25); color: #e9d5ff; }
+.dark .bg-lime-50 { background-color: #1a2e05; color: #ecfccb; }
+.dark .bg-lime-100 { background-color: rgb(132 204 22 / 0.2); color: #d9f99d; }
+.dark .hover\:bg-amber-200\/70:hover { background-color: rgb(245 158 11 / 0.35); }
+/* 深字落在深底 → 同色系亮字（便利貼粉彩底例外見下） */
+.dark .text-slate-500, .dark .text-gray-500 { color: #94a3b8; }
+.dark .text-slate-600, .dark .text-gray-600 { color: #a8b8cc; }
+.dark .text-slate-700, .dark .text-gray-700 { color: #cbd5e1; }
+.dark .text-slate-800, .dark .text-gray-800 { color: #e2e8f0; }
+.dark .text-slate-900, .dark .text-gray-900, .dark .text-black { color: #f1f5f9; }
+.dark .text-blue-600, .dark .text-blue-700, .dark .text-blue-800 { color: #93c5fd; }
+.dark .text-sky-600, .dark .text-sky-700 { color: #7dd3fc; }
+.dark .text-cyan-600, .dark .text-cyan-700 { color: #67e8f9; }
+.dark .text-red-600, .dark .text-red-700, .dark .text-red-800 { color: #fca5a5; }
+.dark .text-rose-600, .dark .text-rose-700, .dark .text-rose-800 { color: #fda4af; }
+.dark .text-green-600, .dark .text-green-700, .dark .text-green-800 { color: #86efac; }
+.dark .text-emerald-600, .dark .text-emerald-700, .dark .text-emerald-800 { color: #6ee7b7; }
+.dark .text-teal-600, .dark .text-teal-700 { color: #5eead4; }
+.dark .text-amber-600, .dark .text-amber-700, .dark .text-amber-800, .dark .text-amber-900 { color: #fcd34d; }
+.dark .text-yellow-600, .dark .text-yellow-700 { color: #fde047; }
+.dark .text-orange-600, .dark .text-orange-700 { color: #fdba74; }
+.dark .text-violet-600, .dark .text-violet-700, .dark .text-violet-800 { color: #c4b5fd; }
+.dark .text-indigo-600, .dark .text-indigo-700 { color: #a5b4fc; }
+.dark .text-purple-600, .dark .text-purple-700 { color: #d8b4fe; }
+.dark .text-pink-600, .dark .text-pink-700 { color: #f9a8d4; }
+.dark .text-lime-600, .dark .text-lime-700 { color: #bef264; }
+/* 便利貼：粉彩底在暗色維持原樣，文字維持深色（蓋過上面的亮字映射） */
+.dark .note-pastel .text-slate-500 { color: #475569; }
+.dark .note-pastel .text-slate-800 { color: #1e293b; }
+.dark .note-pastel .placeholder\:text-slate-400::placeholder { color: #94a3b8; }
+/* 加工找危險熱點疊在淺色場景圖上，維持深字 */
+.dark .bg-white\/25.text-slate-700 { color: #334155; }
+/* 淺色邊框 → 同色系半透明深邊框 */
+.dark .border-slate-100, .dark .border-slate-200, .dark .border-slate-300 { border-color: #334155; }
+.dark .border-amber-200, .dark .border-amber-300 { border-color: rgb(245 158 11 / 0.45); }
+.dark .border-blue-200, .dark .border-blue-300 { border-color: rgb(59 130 246 / 0.45); }
+.dark .border-green-200, .dark .border-green-300 { border-color: rgb(34 197 94 / 0.45); }
+.dark .border-red-200, .dark .border-red-300 { border-color: rgb(239 68 68 / 0.45); }
+.dark .border-emerald-200, .dark .border-emerald-300 { border-color: rgb(16 185 129 / 0.45); }
+.dark .border-rose-200, .dark .border-rose-300 { border-color: rgb(244 63 94 / 0.45); }
+.dark .border-sky-200, .dark .border-sky-300 { border-color: rgb(14 165 233 / 0.45); }
+.dark .border-violet-200, .dark .border-violet-300 { border-color: rgb(139 92 246 / 0.45); }
+.dark .ring-slate-400\/70 { --tw-ring-color: rgb(148 163 184 / 0.7); }
+/* 模擬示意圖 SVG：內部標籤/描邊以淺底設計，暗色給淺色圖紙底才看得見 */
+.dark svg[role="img"] { background-color: #f8fafc; border-radius: 0.5rem; }
+
 /* 增加對比偏好（prefers-contrast: more，2026-12-16 盤點：原本全站無覆蓋）。
    與 forced-colors 不同：這是使用者要求「同一配色但對比更強」
    （macOS/iOS 增加對比等），不強制換系統色。

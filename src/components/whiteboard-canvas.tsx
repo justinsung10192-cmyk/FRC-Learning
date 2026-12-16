@@ -520,7 +520,7 @@ export function WhiteboardCanvas({
       {/* 畫布：固定 16:10 邏輯座標，等比縮放；touch-none 防止繪圖時捲動頁面 */}
       <div
         ref={containerRef}
-        className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border bg-white shadow-sm"
+        className="whiteboard-surface relative aspect-[16/10] w-full overflow-hidden rounded-2xl border bg-white shadow-sm"
       >
         <canvas
           ref={canvasRef}

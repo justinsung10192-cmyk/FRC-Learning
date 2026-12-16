@@ -2768,7 +2768,7 @@ async function handleFetch(request, env) {
       const body = await readJson(request);
       const op = body && body.op;
       if (!["cancel","block_delete","block_restore","section_delete","section_restore","custom_delete","custom_restore"].includes(op))
-        return errorResponse("操作類型不正確", 400, request);
+        return errorResponse("操作類型不正確。", 400, request);
       await auditLog(env, caller, `site_content.${op}`, "site_content", null,
         { refId: typeof body.refId === "string" ? body.refId.slice(0, 80) : null,
           label: typeof body.label === "string" ? body.label.slice(0, 120) : null });

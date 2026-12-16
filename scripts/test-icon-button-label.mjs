@@ -64,8 +64,8 @@ check("RowTools 14 處呼叫全數傳 label",
   && (cms.match(/<RowTools /g) || []).length === 14,
   `${(cms.match(/<RowTools label=/g) || []).length}/14`);
 check("區塊排序 ↑↓ 帶區塊名稱",
-  cms.includes('aria-label={`上移區塊：${SECTION_LABELS[s.id] || s.id}`}')
-  && cms.includes('aria-label={`下移區塊：${SECTION_LABELS[s.id] || s.id}`}'));
+  cms.includes('aria-label={`上移區塊：${SECTION_LABELS[sec.id] || sec.id}`}')
+  && cms.includes('aria-label={`下移區塊：${SECTION_LABELS[sec.id] || sec.id}`}'));
 check("PhotoField 移除與文件檔案刪除帶對象名稱",
   cms.includes('aria-label={`移除${label}`}')
   && cms.includes('aria-label={`刪除檔案：${f.file_name}`}'));

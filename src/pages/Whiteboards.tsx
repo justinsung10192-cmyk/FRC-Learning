@@ -569,7 +569,7 @@ export default function Whiteboards() {
             {notes.map((note, noteIdx) => (
               <div
                 key={note.id}
-                className={`absolute flex flex-col overflow-hidden rounded-xl shadow-md ${
+                className={`note-pastel absolute flex flex-col overflow-hidden rounded-xl shadow-md ${
                   pickedNoteId === note.id ? "ring-2 ring-ring" : ""
                 }`}
                 style={{

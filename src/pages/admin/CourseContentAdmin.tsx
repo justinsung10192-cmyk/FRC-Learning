@@ -235,7 +235,7 @@ export default function CourseContentAdmin() {
             <button key={ed} type="button" role="radio" aria-checked={edition === ed}
               tabIndex={radioTabIndex(edIdx, arr.indexOf(edition))}
               onClick={() => setEdition(ed)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${edition === ed ? "bg-slate-900 text-white" : "bg-slate-100"}`}>
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${edition === ed ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "bg-slate-100"}`}>
               {ed} 版{data.activeEdition === ed ? "（學員目前看到）" : ""}
             </button>
           ))}
@@ -312,7 +312,7 @@ export default function CourseContentAdmin() {
           {(Object.keys(TRACK_LABELS) as TrackKey[]).map((t, tIdx, arr) => (
             <button key={t} type="button" role="radio" aria-checked={track === t}
               tabIndex={radioTabIndex(tIdx, arr.indexOf(track))}
-              className={`rounded-lg px-3 py-1.5 text-sm ${track === t ? "bg-slate-900 text-white" : "bg-slate-100"}`}
+              className={`rounded-lg px-3 py-1.5 text-sm ${track === t ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "bg-slate-100"}`}
               onClick={() => {
                 setTrack(t);
                 const arr = t === "programming" ? content.programming.lessons : content.tracks[t];
