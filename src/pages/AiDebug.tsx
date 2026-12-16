@@ -27,6 +27,99 @@ function loadAiConfig(): AiConfig {
   return { endpoint: "", key: "", model: "gpt-4o-mini" };
 }
 
+// 免費供應商預設：點按鈕自動填端點與模型，學員只要貼金鑰。
+const AI_PRESETS = [
+  {
+    id: "groq",
+    name: "Groq（推薦，免費免綁卡）",
+    endpoint: "https://api.groq.com/openai/v1/chat/completions",
+    model: "openai/gpt-oss-120b",
+    keyUrl: "https://console.groq.com/keys",
+    quota: "免費方案：每分鐘約 30 次、每天約 1,000 次（依模型而異），免綁信用卡。",
+    steps: [
+      "開啟 console.groq.com，用 Email 或 Google 帳號註冊/登入。",
+      "左側選單點 API Keys，再點 Create API Key，隨意命名（例如 frc-debug）。",
+      "金鑰只會顯示一次（gsk_ 開頭），立刻複製。",
+      "回本頁點「套用 Groq 設定」，貼上金鑰，按「儲存到瀏覽器」。",
+    ],
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini（免費免綁卡）",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    model: "gemini-2.5-flash",
+    keyUrl: "https://aistudio.google.com/apikey",
+    quota: "免費層級：Flash 系列模型免費使用，有每分鐘/每日次數上限，免綁信用卡。注意 Google 條款要求使用者滿 18 歲，未滿請改用 Groq/OpenRouter 或請家長、老師協助。",
+    steps: [
+      "開啟 aistudio.google.com/apikey，用 Google 帳號登入並同意條款。",
+      "點 Create API key（第一次使用會自動建立專案與金鑰）。",
+      "複製產生的金鑰。",
+      "回本頁點「套用 Gemini 設定」，貼上金鑰，按「儲存到瀏覽器」。若送出時說模型不可用，到 AI Studio 查看目前可用模型名稱，改填模型欄位。",
+    ],
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter（免費模型）",
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    model: "openrouter/free",
+    keyUrl: "https://openrouter.ai/keys",
+    quota: "免費模型：每分鐘約 20 次、每天約 50 次，免綁卡；模型用 openrouter/free 會自動選當日免費模型。",
+    steps: [
+      "開啟 openrouter.ai，註冊/登入帳號。",
+      "到 Keys 頁（openrouter.ai/keys），點 Create Key，隨意命名。",
+      "複製金鑰（sk-or- 開頭，只顯示一次）。",
+      "回本頁點「套用 OpenRouter 設定」，貼上金鑰，按「儲存到瀏覽器」。",
+    ],
+  },
+];
+
+function AiKeyTutorial({ onPreset }: { onPreset: (endpoint: string, model: string, name: string) => void }) {
+  return (
+    <section aria-label="AI API 金鑰申請教學" className="space-y-3 rounded-2xl border p-4">
+      <h2 className="font-bold">還沒有 API Key？免費申請教學（約 3 分鐘）</h2>
+      <p className="text-sm text-muted-foreground">
+        以下三家都有免費額度、免綁信用卡，額度以各供應商官方頁面為準。
+        申請好金鑰後點「套用設定」，端點與模型會自動填好，你只要貼上金鑰儲存。
+        金鑰只存在你的瀏覽器，不要分享給別人。
+      </p>
+      {AI_PRESETS.map((preset) => (
+        <details key={preset.id} className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-900">
+          <summary className="min-h-11 cursor-pointer font-medium">{preset.name}</summary>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5 leading-relaxed">
+            {preset.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <p className="mt-2 text-muted-foreground">{preset.quota}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href={preset.keyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              前往官方申請頁
+            </a>
+            <button
+              type="button"
+              onClick={() => onPreset(preset.endpoint, preset.model, preset.name)}
+              className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              套用{preset.name.split("（")[0]}設定
+            </button>
+          </div>
+        </details>
+      ))}
+      <p className="text-sm text-muted-foreground">
+        已有付費金鑰也可以用：OpenAI（platform.openai.com/api-keys，端點
+        https://api.openai.com/v1/chat/completions，模型 gpt-4o-mini）、
+        DeepSeek（platform.deepseek.com，端點 https://api.deepseek.com/chat/completions，
+        模型 deepseek-chat）。這兩家需付費或儲值，免費額度以官方為準。
+      </p>
+    </section>
+  );
+}
+
 export default function AiDebug() {
   const [searchParams] = useSearchParams();
   const [endpoint, setEndpoint] = useState("");
@@ -179,6 +272,14 @@ export default function AiDebug() {
           </div>
         )}
       </section>
+
+      <AiKeyTutorial
+        onPreset={(ep, m, name) => {
+          setEndpoint(ep);
+          setModel(m);
+          setNotice(`已套用${name}的端點與模型，貼上你的 API Key 後按「儲存到瀏覽器」。`);
+        }}
+      />
 
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">

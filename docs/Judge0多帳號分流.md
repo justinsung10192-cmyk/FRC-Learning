@@ -11,6 +11,18 @@
 > （`User-Agent: frc-learning-oj/1.0`），不偽造身分、不繞過驗證。
 > 長期大量使用仍建議自架 Judge0（見 `server/README.md`）或買正式方案。
 
+## 使用者自備金鑰（優先，2026-12-16）
+
+學員可在判題頁（`/oj` 題庫/題目、課程判題區）填自己的 RapidAPI
+Judge0 金鑰：只存瀏覽器 localStorage，送出時經 `X-Judge0-Key` header
+傳給 Worker 代打（保護隱藏測資），伺服器不儲存、不寫 log、不回顯。
+有自備金鑰時用學員自己的額度判（回應 `judgeSource: "own-key"`）；
+未填走下方站方分流池/公開端點。金鑰失效回 `judge_key_invalid`、
+額度用完回 `judge_key_quota`，介面提供「改用站方判題重送」與
+更換金鑰入口；申請教學（RapidAPI 免費 Basic 方案步驟）內建在
+判題頁填寫處。AI 除錯頁（`/ai`）另有 Groq/Gemini/OpenRouter
+免費金鑰申請教學與一鍵套用端點/模型。
+
 ## 額度怎麼算（很重要）
 
 Judge0 以「submission」計額度，**一組測資就是一次 submission**。

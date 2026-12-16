@@ -10,7 +10,7 @@
 
 import { OJ_PROBLEMS } from "./oj-problems.js";
 import { ROBOT_PROBLEMS } from "./robot-problems.js";
-import { getJudge0Pool, JudgeBusyError } from "./judge0-pool.js";
+import { getJudge0Pool, JudgeBusyError, createUserJudge0Pool, isValidUserJudgeKey } from "./judge0-pool.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -30,7 +30,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret, X-Judge0-Key",
     "Vary": "Origin",
     "Content-Type": "application/json",
     // API 回應含個資/進度，一律不快取；nosniff/frame 保護避免被當文件嵌入。
@@ -1302,8 +1302,8 @@ function ojOutputMatches(actual, expected, floatTolerance) {
 // 回傳 {statusId, stdout, stderr, compileOutput, timeMs}；
 // 排隊或全組冷卻 throw JudgeBusyError（呼叫端轉 503 友善訊息），
 // 其他判題服務錯誤 throw JudgeUnavailableError（呼叫端轉 502）。
-async function ojRunOne(env, code, stdin) {
-  return getJudge0Pool(env).run(code, stdin);
+async function ojRunOne(env, code, stdin, pool) {
+  return (pool || getJudge0Pool(env)).run(code, stdin);
 }
 
 function ojPublicProblem(p) {
@@ -4918,6 +4918,22 @@ async function handleFetch(request, env) {
     const problem = ALL_OJ_PROBLEMS.find((p) => p.id === body.problemId);
     if (!problem) return errorResponse("找不到這道題目。", 404, request);
 
+    // 使用者自備 Judge0 金鑰（2026-12-16）：經 X-Judge0-Key header 傳入，
+    // 只用於這次送出代打判題，不存伺服器/資料庫/log、不回顯。
+    // 未帶金鑰走站方分流池/公開端點（原行為）。
+    const userJudgeKey = request.headers.get("X-Judge0-Key");
+    let judgePool = null;
+    if (userJudgeKey != null && userJudgeKey !== "") {
+      if (!isValidUserJudgeKey(userJudgeKey)) {
+        return jsonResponse({
+          ok: false, error: "judge_key_format",
+          message: "你的 Judge0 金鑰格式看起來不正確，請重新複製貼上，或清除金鑰改用站方判題。",
+          fallbackAvailable: true,
+        }, 400, request);
+      }
+      judgePool = createUserJudge0Pool(userJudgeKey, env);
+    }
+
     // 保護免費判題服務：送出間隔與每日上限（以台北時間日期計）。
     const last = await env.DB.prepare(
       "SELECT created_at FROM oj_submissions WHERE profile_id = ? ORDER BY created_at DESC LIMIT 1"
@@ -4949,7 +4965,7 @@ async function handleFetch(request, env) {
       // 都不再逐組送出浪費 Judge0 額度。
       // 其餘情況經分流層排隊平行送出（全域併發與各組速率由 pool 管制）。
       const uniqueInputs = [...new Set(problem.tests.map((t) => t.input))];
-      const first = await ojRunOne(env, body.code, uniqueInputs[0]);
+      const first = await ojRunOne(env, body.code, uniqueInputs[0], judgePool);
       const byInput = new Map([[uniqueInputs[0], first]]);
       if (first.statusId === 6 || first.statusId === 13 || first.statusId === 14) {
         for (const input of uniqueInputs.slice(1)) {
@@ -4957,11 +4973,27 @@ async function handleFetch(request, env) {
         }
       } else if (uniqueInputs.length > 1) {
         const rest = await Promise.all(
-          uniqueInputs.slice(1).map((input) => ojRunOne(env, body.code, input)));
+          uniqueInputs.slice(1).map((input) => ojRunOne(env, body.code, input, judgePool)));
         uniqueInputs.slice(1).forEach((input, i) => byInput.set(input, rest[i]));
       }
       runs = problem.tests.map((t) => byInput.get(t.input));
     } catch (err) {
+      if (judgePool && err && (err.kind === "auth" || err.kind === "quota" || err.kind === "rate_limited" || err.kind === "not_found")) {
+        // 使用者金鑰失效/額度用完：釋放送出間隔，讓學員可立即選擇
+        // 改用站方判題重送或更換金鑰；錯誤訊息絕不含金鑰內容。
+        await env.DB.prepare(
+          "UPDATE auth_rate SET last_at = ? WHERE email = ? AND kind = 'oj_submit'"
+        ).bind(new Date(Date.now() - OJ_MIN_INTERVAL_MS - 1000).toISOString(), caller.id).run().catch(() => {});
+        const invalid = err.kind === "auth" || err.kind === "not_found";
+        return jsonResponse({
+          ok: false,
+          error: invalid ? "judge_key_invalid" : "judge_key_quota",
+          message: invalid
+            ? "你的 Judge0 金鑰無法使用（可能貼錯、尚未訂閱 Judge0 CE，或金鑰已被刪除）。請檢查金鑰，或改用站方判題。"
+            : "你的 Judge0 金鑰額度已用完或被限流。請稍後再試、換一把金鑰，或改用站方判題。",
+          fallbackAvailable: true,
+        }, invalid ? 400 : 429, request);
+      }
       if (err instanceof JudgeBusyError) {
         // 排隊／全組冷卻：不硬打上游，請學員稍後再送（不寫送出紀錄、
         // 不計每日次數；10 秒送出間隔仍生效，避免立即重送灌爆佇列）。
@@ -5021,6 +5053,7 @@ async function handleFetch(request, env) {
 
     return jsonResponse({
       ok: true, submissionId, verdict, passed, total: results.length, results,
+      judgeSource: judgePool ? "own-key" : "site",
       ...(compileError ? { compileError } : {}),
       ...(failure ? { failure } : {}),
       ...(runtimeError ? { runtimeError } : {}),

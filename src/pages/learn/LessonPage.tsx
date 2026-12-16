@@ -43,6 +43,8 @@ import { clearDraft, loadDraft, saveDraft } from "../../lib/code-draft";
 import { SUBMIT_SHORTCUT_HINT, isSubmitShortcut } from "../../lib/submit-shortcut";
 import { LoadError } from "../../components/page-header";
 import { ApiError, apiGet, apiPost } from "../../lib/api";
+import { isJudgeKeyError, submitJudge } from "../../lib/judge-key";
+import { JudgeKeyErrorNotice, JudgeKeySettings } from "../../components/judge-key-settings";
 import { useProfile } from "../../context/ProfileContext";
 import { detailTitle, setDetailTitle } from "../../lib/route-meta";
 
@@ -370,6 +372,7 @@ function JudgeProblemCard({
   const [judging, setJudging] = useState(false);
   const [result, setResult] = useState<JudgeResult | null>(null);
   const [submitError, setSubmitError] = useState("");
+  const [keyError, setKeyError] = useState("");
   const [failedAttempts, setFailedAttempts] = useState(0);
 
   const load = useCallback(() => {
@@ -391,13 +394,14 @@ function JudgeProblemCard({
   }, [problemId]);
   useEffect(load, [load]);
 
-  const submit = async () => {
+  const submit = async (useOwnKey = true) => {
     if (judging || !problem) return;
     setJudging(true);
     setResult(null);
     setSubmitError("");
+    setKeyError("");
     try {
-      const data = (await apiPost("/api/oj/submit", { problemId, code })) as JudgeResult;
+      const data = (await submitJudge(problemId, code, useOwnKey)) as JudgeResult;
       setResult(data);
       if (data.verdict !== "AC") setFailedAttempts((n) => n + 1);
       const isAc = data.verdict === "AC" || ac;
@@ -407,7 +411,8 @@ function JudgeProblemCard({
       }
       onAttempt(problemId, code, isAc);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "判題失敗，請稍後再試。");
+      if (isJudgeKeyError(err)) setKeyError(err.message);
+      else setSubmitError(err instanceof Error ? err.message : "判題失敗，請稍後再試。");
     } finally {
       setJudging(false);
     }
@@ -474,7 +479,7 @@ function JudgeProblemCard({
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button"
-          onClick={submit}
+          onClick={() => void submit()}
           disabled={judging || !problem}
           className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
@@ -496,6 +501,15 @@ function JudgeProblemCard({
       </div>
       <HintBox hint={hint} failedAttempts={failedAttempts} ac={ac} />
       {submitError && <p role="alert" className="mt-2 text-sm text-red-600">{submitError}</p>}
+      {keyError && (
+        <div className="mt-2">
+          <JudgeKeyErrorNotice
+            message={keyError}
+            judging={judging}
+            onFallback={() => void submit(false)}
+          />
+        </div>
+      )}
       {result && <JudgeResultPanel result={result} />}
       <SolutionUnlock problemId={problemId} failedAttempts={failedAttempts} ac={ac} />
     </div>
@@ -628,6 +642,7 @@ function JudgeSection({
         )}
         {saveError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{saveError}</p>}
       </div>
+      <JudgeKeySettings />
       {problemIds.map((id, i) => (
         <JudgeProblemCard
           key={id}

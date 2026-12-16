@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
 import { apiGet } from "@/lib/api";
+import { JudgeKeySettings } from "@/components/judge-key-settings";
 import { OJ_LESSON_LINKS } from "@/data/oj-hints";
 import { EmptyState, LoadError, PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +69,7 @@ export default function OjIndex() {
         title="線上判題"
         description={problems ? `共 ${problems.length} 題，你已通過 ${acCount} 題。寫 Java 程式讀輸入、印輸出，送出後用多組測資真的編譯執行判 AC／WA。` : "寫 Java 程式讀輸入、印輸出，送出後用多組測資真的編譯執行判 AC／WA。"}
       />
+      <JudgeKeySettings />
       <div className="flex flex-wrap gap-3">
         <Select value={category} onValueChange={setCategory}>
           <SelectTrigger className="w-52" aria-label={`${category === "all" ? "全部分類" : OJ_CATEGORIES[category] ?? category}，依題目分類篩選`}><SelectValue placeholder="全部分類" /></SelectTrigger>

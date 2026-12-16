@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet } from "@/lib/api";
+import { isJudgeKeyError, submitJudge } from "@/lib/judge-key";
+import { JudgeKeyErrorNotice, JudgeKeySettings } from "@/components/judge-key-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,6 +83,7 @@ export default function OjProblemPage() {
   const [judging, setJudging] = useState(false);
   const [result, setResult] = useState<JudgeResult | null>(null);
   const [edited, setEdited] = useState(false);
+  const [keyError, setKeyError] = useState("");
 
   // 分頁標題帶題目名（WCAG 2.4.2）；題目非同步載入後由登記事件更新。
   useEffect(() => {
@@ -119,21 +122,20 @@ export default function OjProblemPage() {
     load();
   }, [load]);
 
-  async function submit() {
+  async function submit(useOwnKey = true) {
     if (judging || !problem) return;
     setJudging(true);
     setResult(null);
+    setKeyError("");
     try {
-      const data = await apiPost<JudgeResult & { ok: boolean }>("/api/oj/submit", {
-        problemId: problem.id,
-        code,
-      });
+      const data = await submitJudge<JudgeResult & { ok: boolean }>(problem.id, code, useOwnKey);
       setResult(data);
       if (data.verdict === "AC") toast.success("AC！全部測資通過。");
       else toast.error(`${VERDICT_LABEL[data.verdict] ?? data.verdict}，通過 ${data.passed}/${data.total} 組。`);
       load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "判題失敗，請稍後再試。");
+      if (isJudgeKeyError(err)) setKeyError(err.message);
+      else toast.error(err instanceof Error ? err.message : "判題失敗，請稍後再試。");
     } finally {
       setJudging(false);
     }
@@ -237,6 +239,8 @@ export default function OjProblemPage() {
         </CardContent>
       </Card>
 
+      <JudgeKeySettings />
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle as="h2" className="text-base">你的程式（Java，class 名稱固定 Main）</CardTitle>
@@ -254,7 +258,7 @@ export default function OjProblemPage() {
             className="h-80 w-full rounded-md border bg-background p-3 font-mono text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <div className="flex items-center gap-3">
-            <Button onClick={submit} disabled={judging}>
+            <Button onClick={() => void submit()} disabled={judging}>
               {judging
                 ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> 判題中（約 5–15 秒）…</>
                 : <><Play className="mr-2 h-4 w-4" /> 送出判題</>}
@@ -280,6 +284,13 @@ export default function OjProblemPage() {
             ac={history.some((h) => h.verdict === "AC")}
           />
 
+          {keyError && (
+            <JudgeKeyErrorNotice
+              message={keyError}
+              judging={judging}
+              onFallback={() => void submit(false)}
+            />
+          )}
           {result && <JudgeResultPanel result={result} />}
           <SolutionUnlock
             problemId={problem.id}

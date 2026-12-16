@@ -19,6 +19,7 @@ export interface JudgeResultLike {
   total: number;
   results: { index: number; verdict: string; timeMs: number | null }[];
   compileError?: string;
+  judgeSource?: "own-key" | "site";
   failure?: JudgeFailure | null;
   runtimeError?: string | null;
 }

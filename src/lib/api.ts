@@ -109,8 +109,12 @@ export async function apiGet<T>(path: string): Promise<T> {
   return request<T>(path, { method: "GET" });
 }
 
-export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  return request<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+export async function apiPost<T>(
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Promise<T> {
+  return request<T>(path, { method: "POST", body: JSON.stringify(body ?? {}), headers });
 }
 
 export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
