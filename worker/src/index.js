@@ -3169,8 +3169,11 @@ async function handleFetch(request, env) {
     const { caller: gradeCaller, error: authError } = await requireModerator(request, env);
     if (authError) return authError;
     const body = await readJson(request);
-    const score = Number(body && body.score);
-    if (Number.isNaN(score) || score < 0 || score > 100) return errorResponse("分數必須在 0 到 100 之間。", 400, request);
+    // Number("")／Number(null) 都是 0：缺分數不能被當成 0 分（明填 0 合法）。
+    const rawScore = body && body.score;
+    const score = typeof rawScore === "number" || (typeof rawScore === "string" && rawScore.trim() !== "")
+      ? Number(rawScore) : NaN;
+    if (!Number.isFinite(score) || score < 0 || score > 100) return errorResponse("分數必須在 0 到 100 之間。", 400, request);
     if (body && body.comment != null && (typeof body.comment !== "string" || body.comment.length > 1000)) return errorResponse("評語過長（最多 1000 字）。", 400, request);
     const target = await env.DB.prepare("SELECT id, profile_id FROM submissions WHERE id = ?").bind(gradeMatch[1]).first();
     if (!target) return errorResponse("找不到這筆繳交。", 404, request);
@@ -5812,8 +5815,9 @@ async function handleFetch(request, env) {
       const columns = data.length > 0 ? Object.keys(data[0]) : [];
       const esc = (v) => {
         let text = v == null ? "" : String(v);
-        if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
-        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        // CSV injection 防護：= + - @ | % 開頭（前置空白亦然）加單引號。
+        if (/^\s*[=+\-@|%]/.test(text)) text = "'" + text;
+        return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
       };
       const content = "﻿" + [
         columns.map(esc).join(","),

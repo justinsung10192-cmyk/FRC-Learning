@@ -137,10 +137,10 @@ export async function fetchAttendanceReport(
 export function attendanceCsv(report: AttendanceReport): string {
   const esc = (v: string | number | null) => {
     let s = v == null ? "" : String(v);
-    // CSV injection 防護：姓名等使用者欄位以 = + - @ 開頭時加單引號，
-    // 避免 Excel/Sheets 把儲存格當公式執行。
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    // CSV injection 防護：姓名等使用者欄位以 = + - @ | % 開頭（前置
+    // 空白亦然，試算表會忽略前置空白）時加單引號，避免被當公式執行。
+    if (/^\s*[=+\-@|%]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [
     ["期間", `${report.from} ~ ${report.to}`].map(esc).join(","),

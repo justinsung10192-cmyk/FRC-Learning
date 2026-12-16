@@ -221,8 +221,9 @@ export default function TeachingAdmin() {
   const grade = async (id: string) => {
     if (busyKey) return;
     const g = grades[id] || { score: "", comment: "" };
-    const score = Number(g.score);
-    if (Number.isNaN(score) || score < 0 || score > 100) {
+    // Number("") === 0：未填分數不能被當成 0 分送出（明填 0 仍合法）。
+    const score = g.score.trim() === "" ? NaN : Number(g.score);
+    if (!Number.isFinite(score) || score < 0 || score > 100) {
       setNotice("分數必須在 0 到 100 之間。");
       return;
     }
@@ -748,9 +749,10 @@ function RobotCourseAdmin() {
   const exportCsv = () => {
     const esc = (v: string | number) => {
       let text = String(v);
-      // CSV injection 防護：以 = + - @ 開頭的姓名等欄位加單引號，避免被當公式。
-      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
-      return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+      // CSV injection 防護：以 = + - @ | % 開頭（前置空白亦然）的姓名等
+      // 欄位加單引號，避免被當公式。
+      if (/^\s*[=+\-@|%]/.test(text)) text = "'" + text;
+      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
     };
     const header = [
       "姓名", "角色", "完成課數", "總課數", "目前課程", "最後活動",
