@@ -3,10 +3,31 @@
 // 機器人收集黃色泡棉球 Fuel 射入 Hub 得分，Hub 輪流啟動，終局爬 Tower。
 // 本遊戲為試玩簡化版：比賽時間縮短、三打三、計分依公開規則概念（Fuel 1 分、爬塔分級）。
 import { useEffect, useRef, useState } from "react";
+import { setGameActive } from "@/lib/chunk-recovery";
 import * as THREE from "three";
 
 type Lang = "zh" | "en";
 const L = (lang: Lang, zh: string, en: string) => (lang === "zh" ? zh : en);
+
+/** 完整釋放 Three.js 資源（幾何/材質/貼圖），避免手機記憶體壓力重載頁面。 */
+function disposeObject(rootObj: THREE.Object3D) {
+  rootObj.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+      const map = (m as THREE.MeshStandardMaterial).map;
+      if (map) map.dispose();
+      m.dispose();
+    }
+  });
+}
+function releaseRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+  disposeObject(scene);
+  renderer.dispose();
+  renderer.forceContextLoss(); // 真正歸還 WebGL context，避免 context 數量上限
+  renderer.domElement.remove();
+}
 
 /* ---------- 簡單組裝：4 類、每類 2–3 個選擇 ---------- */
 export interface BuildChoice { chassis: string; intake: string; shooter: string; climber: string }
@@ -251,9 +272,13 @@ function makeTower(color: number) {
 /* ---------- 組裝 3D 預覽（可拖拉旋轉） ---------- */
 function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
   const ref = useRef<HTMLDivElement>(null);
+  const holderRef = useRef<{ scene: THREE.Scene; robot: THREE.Group | null } | null>(null);
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  // renderer 只建一次（選部件不再重建 WebGL context，避免手機 context 耗盡/頁面重載）
   useEffect(() => {
     const el = ref.current; if (!el) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     el.appendChild(renderer.domElement);
@@ -267,16 +292,16 @@ function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.05, 8, 48),
       new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.7 }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; scene.add(ring);
-    // 旁邊放幾顆 Fuel 增加趣味
     for (const [x, z] of [[1.5, 0.9], [1.75, 0.35], [-1.55, 0.7]] as const) {
       const b = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 14),
         new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 }));
       b.position.set(x, 0.19, z); b.castShadow = true; scene.add(b);
     }
-    const robot = makeRobot(build, 0x2563eb, "7526");
+    const robot = makeRobot(buildRef.current, 0x2563eb, "7526");
     scene.add(robot);
+    holderRef.current = { scene, robot };
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
-    let angle = 0.7, dragging = false, lastX = 0, autoSpin = true;
+    let angle = 0.7, dragging = false, lastX = 0, autoSpin = true, onScreen = true;
     const onDown = (e: PointerEvent) => { dragging = true; autoSpin = false; lastX = e.clientX; };
     const onMove = (e: PointerEvent) => { if (dragging) { angle += (e.clientX - lastX) * 0.012; lastX = e.clientX; } };
     const onUp = () => { dragging = false; };
@@ -285,13 +310,21 @@ function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
     window.addEventListener("pointerup", onUp);
     renderer.domElement.style.touchAction = "pan-y";
     renderer.domElement.style.cursor = "grab";
+    // 離開畫面就停渲染，省電省記憶體
+    const io = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; }) : null;
+    io?.observe(el);
     let raf = 0; const clock = new THREE.Clock();
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const dt = Math.min(clock.getDelta(), 0.05);
+      if (!onScreen || document.hidden) return; // 背景/離屏不渲染
       if (autoSpin) angle += dt * 0.55;
-      robot.rotation.y = angle;
-      const roller = robot.getObjectByName("roller"); if (roller) roller.rotation.x += dt * 4;
+      const cur = holderRef.current?.robot;
+      if (cur) {
+        cur.rotation.y = angle;
+        const roller = cur.getObjectByName("roller"); if (roller) roller.rotation.x += dt * 4;
+      }
       const w = el.clientWidth || 320, h = el.clientHeight || 300;
       if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio())) {
         renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -302,12 +335,23 @@ function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
     tick();
     return () => {
       cancelAnimationFrame(raf);
+      io?.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      renderer.dispose(); el.removeChild(renderer.domElement);
-      scene.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); } });
+      holderRef.current = null;
+      releaseRenderer(renderer, scene);
     };
+  }, []);
+  // 選部件只換機器人模型，不重建 renderer/context
+  const firstBuild = useRef(true);
+  useEffect(() => {
+    if (firstBuild.current) { firstBuild.current = false; return; }
+    const holder = holderRef.current; if (!holder) return;
+    if (holder.robot) { holder.scene.remove(holder.robot); disposeObject(holder.robot); }
+    const robot = makeRobot(build, 0x2563eb, "7526");
+    holder.scene.add(robot);
+    holder.robot = robot;
   }, [build]);
   return <div ref={ref} className="h-64 w-full overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-amber-100 dark:from-slate-900 dark:to-slate-800 sm:h-80"
     role="img" aria-label={L(lang, "你的機器人 3D 預覽，可拖拉旋轉", "3D preview of your robot, drag to rotate")} />;
@@ -356,9 +400,11 @@ function MatchGame({ build, program, lang, onExit }: {
 
   useEffect(() => {
     const el = canvasRef.current; if (!el) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
-    renderer.shadowMap.enabled = true;
+    const renderer = new THREE.WebGLRenderer({ antialias: qualityRef.current !== "smooth", powerPreference: "high-performance" });
+    // 依畫質初始像素比（手機流暢=1），不要先用高解析再降級造成記憶體尖峰
+    renderer.setPixelRatio(qualityRef.current === "smooth" ? 1
+      : qualityRef.current === "pretty" ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = qualityRef.current !== "smooth";
     el.appendChild(renderer.domElement);
     renderer.domElement.style.touchAction = "none";
     const scene = new THREE.Scene();
@@ -367,7 +413,7 @@ function MatchGame({ build, program, lang, onExit }: {
     scene.add(new THREE.HemisphereLight(0xffffff, 0x475569, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(8, 14, 6); sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(qualityRef.current === "pretty" ? 1024 : 512, qualityRef.current === "pretty" ? 1024 : 512);
     sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
     sun.shadow.camera.top = 8; sun.shadow.camera.bottom = -8;
     scene.add(sun);
@@ -431,10 +477,12 @@ function MatchGame({ build, program, lang, onExit }: {
     // 得分特效粒子
     interface Particle { m: THREE.Mesh; vel: THREE.Vector3; life: number }
     const particles: Particle[] = [];
+    const particleGeo = new THREE.SphereGeometry(0.05, 6, 6); // 共用幾何/材質，不逐顆建立
+    const particleMats = new Map<number, THREE.MeshBasicMaterial>();
     const burst = (pos: THREE.Vector3, color: number) => {
+      if (!particleMats.has(color)) particleMats.set(color, new THREE.MeshBasicMaterial({ color }));
       for (let i = 0; i < (qualityRef.current === "smooth" ? 6 : qualityRef.current === "pretty" ? 18 : 12); i++) {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6),
-          new THREE.MeshBasicMaterial({ color }));
+        const m = new THREE.Mesh(particleGeo, particleMats.get(color));
         m.position.copy(pos); scene.add(m);
         particles.push({ m, life: 0.8, vel: new THREE.Vector3(
           (Math.random() - 0.5) * 3, 2 + Math.random() * 2.5, (Math.random() - 0.5) * 3) });
@@ -612,9 +660,14 @@ function MatchGame({ build, program, lang, onExit }: {
         if (autoTimer > 2) done();
       }
     };
+    let matchOnScreen = true;
+    const matchIo = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(([e]) => { matchOnScreen = e.isIntersecting; }) : null;
+    matchIo?.observe(el);
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const rawDt = clock.getDelta();
+      if (!matchOnScreen || document.hidden) return; // 離屏/背景暫停比賽與渲染（回來不跳時間）
       const dt = Math.min(rawDt, 0.05);
       // 效能自動降級：平均幀率 <28 持續約 2.5 秒就降一級
       fpsFrames++; fpsTime += rawDt;
@@ -822,9 +875,9 @@ function MatchGame({ build, program, lang, onExit }: {
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     return () => {
       cancelAnimationFrame(raf);
+      matchIo?.disconnect();
       window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
-      renderer.dispose(); el.removeChild(renderer.domElement);
-      scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      releaseRenderer(renderer, scene); // 含材質/貼圖釋放與 forceContextLoss
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
@@ -987,9 +1040,32 @@ function IntroMovie({ lang, onClose }: { lang: Lang; onClose: () => void }) {
 }
 
 /* ---------- 主流程：組裝 → 方塊程式 → 比賽（全年齡、簡單好懂） ---------- */
+const GAME_SAVE_KEY = "frc7526:robot-game:v1";
+interface GameSave { build: PartialBuild; program: Program; step: 0 | 1 | 2; introSeen: boolean }
+function loadGameSave(): GameSave | null {
+  try {
+    const raw = localStorage.getItem(GAME_SAVE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<GameSave>;
+    const build = { ...EMPTY_BUILD };
+    for (const part of PARTS) {
+      const v = d.build?.[part.key];
+      if (typeof v === "string" && part.options.some((o) => o.id === v)) build[part.key] = v;
+    }
+    const auto = Array.isArray(d.program?.auto)
+      ? d.program.auto.filter((x): x is AutoBlock => AUTO_BLOCKS.some((b) => b.id === x)).slice(0, AUTO_STEPS_REQUIRED) : [];
+    const program: Program = { auto, autoAim: !!d.program?.autoAim, rapid: !!d.program?.rapid, autoClimb: !!d.program?.autoClimb };
+    let step = (d.step === 1 || d.step === 2 ? d.step : 0) as 0 | 1 | 2;
+    if (step === 2 && !(isBuildComplete(build) && auto.length === AUTO_STEPS_REQUIRED)) step = isBuildComplete(build) ? 1 : 0;
+    if (step === 1 && !isBuildComplete(build)) step = 0;
+    return { build, program, step, introSeen: !!d.introSeen };
+  } catch { return null; }
+}
+
 export default function RobotGame({ lang }: { lang: Lang }) {
-  const [step, setStep] = useState<0 | 1 | 2>(0);
-  const [showIntro, setShowIntro] = useState(true); // 開始前先播玩法簡介影片（可跳過）
+  const [saved] = useState(loadGameSave);
+  const [step, setStep] = useState<0 | 1 | 2>(saved?.step ?? 0);
+  const [showIntro, setShowIntro] = useState(!saved?.introSeen); // 開始前先播玩法簡介影片（可跳過，看過不再自動播）
   const [portrait, setPortrait] = useState(false);
   const [landscapeTipClosed, setLandscapeTipClosed] = useState(false);
   useEffect(() => {
@@ -1000,8 +1076,21 @@ export default function RobotGame({ lang }: { lang: Lang }) {
     return () => { window.removeEventListener("resize", check); window.removeEventListener("orientationchange", check); };
   }, []);
   // 所有選擇一開始都未選，由玩家自己選（沒有預設）
-  const [build, setBuild] = useState<PartialBuild>(EMPTY_BUILD);
-  const [program, setProgram] = useState<Program>(EMPTY_PROGRAM);
+  const [build, setBuild] = useState<PartialBuild>(saved?.build ?? EMPTY_BUILD);
+  const [program, setProgram] = useState<Program>(saved?.program ?? EMPTY_PROGRAM);
+  // 狀態保存：重載/回來不從頭（組裝/程式/步驟/簡介看過）
+  useEffect(() => {
+    try {
+      localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(
+        { build, program, step, introSeen: !showIntro } satisfies GameSave));
+    } catch { /* 隱私模式等存不了就略過 */ }
+  }, [build, program, step, showIntro]);
+  // 遊戲進行中（已開始選/比賽中）禁止 chunk 自動重載中斷遊戲
+  const gameStarted = step === 2 || program.auto.length > 0 || Object.values(build).some((v) => v !== null);
+  useEffect(() => {
+    setGameActive(gameStarted);
+    return () => setGameActive(false);
+  }, [gameStarted]);
   const buildDone = isBuildComplete(build);
   const missing = missingParts(build);
   const missingNames = missing.map((part) => L(lang, part.title[0], part.title[1])).join("、");

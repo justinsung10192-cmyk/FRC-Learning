@@ -104,11 +104,15 @@ export default function Meetings() {
     setForm({
       title: meeting.title,
       // datetime-local 顯示台北牆鐘時間（舊版直接切 UTC 字串，
-      // 編輯一次就位移 +8 小時）。
-      meeting_date: meeting.meeting_date
-        ? new Date(new Date(meeting.meeting_date).getTime() + 8 * 3600 * 1000)
-            .toISOString().slice(0, 16)
-        : "",
+      // 編輯一次就位移 +8 小時）。後端日期若損壞，留空讓幹部重填，
+      // 不可讓 toISOString() 拋 RangeError 使編輯對話框打不開。
+      meeting_date: (() => {
+        if (!meeting.meeting_date) return "";
+        const ms = new Date(meeting.meeting_date).getTime();
+        return Number.isNaN(ms)
+          ? ""
+          : new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 16);
+      })(),
       category: meeting.category ?? "",
       attendees: (meeting.attendees ?? []).join("、"),
       content_markdown: meeting.content_markdown ?? "",

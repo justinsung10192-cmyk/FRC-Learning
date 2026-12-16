@@ -45,11 +45,19 @@ export function shouldAutoReload(
   return now - lastReloadAt >= CHUNK_RELOAD_GUARD_MS;
 }
 
+// 遊戲進行中旗標：官網 3D 遊戲進行時絕不自動 reload（會中斷比賽），
+// chunk 失敗改交給遊戲區的錯誤邊界顯示重試按鈕。RobotGame 掛載/互動時設定。
+let gameActive = false;
+export function setGameActive(active: boolean): void { gameActive = active; }
+export function isGameActive(): boolean { return gameActive; }
+
 export interface ChunkReloadDeps {
   // 讀寫上次自動重載時間戳的儲存區（預設 sessionStorage）。
   storage: Pick<Storage, "getItem" | "setItem">;
   now: () => number;
   reload: () => void;
+  // 回傳 true 時禁止自動重載（預設：遊戲進行中）。
+  isBlocked?: () => boolean;
 }
 
 function defaultDeps(): ChunkReloadDeps {
@@ -57,6 +65,7 @@ function defaultDeps(): ChunkReloadDeps {
     storage: window.sessionStorage,
     now: () => Date.now(),
     reload: () => window.location.reload(),
+    isBlocked: () => gameActive,
   };
 }
 
@@ -67,6 +76,7 @@ function defaultDeps(): ChunkReloadDeps {
 export function reloadOnceForNewVersion(
   deps: ChunkReloadDeps = defaultDeps(),
 ): boolean {
+  if (deps.isBlocked?.()) return false; // 遊戲進行中：不自動重載
   const now = deps.now();
   let lastReloadAt: number | null;
   try {

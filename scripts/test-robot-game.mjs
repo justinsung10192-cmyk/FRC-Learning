@@ -11,7 +11,7 @@ const lib = readFileSync(join(root, "src/lib/site-content.ts"), "utf8");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 check("three.js 相依已列入 package.json", !!pkg.dependencies.three);
 check("官網有 game 區塊與 Hero 入口", official.includes('id="game"') && official.includes('href="#game"'));
-check("遊戲 lazy 載入不拖慢首屏", official.includes('lazy(() => import("@/components/robot-game"))'));
+check("遊戲 lazy 載入不拖慢首屏", official.includes('lazy(() => import("@/components/robot-game"))') && official.includes("RobotGameGate") && official.includes("rootMargin"));
 check("CMS 大區塊含 game 且可刪除/加回", lib.includes('"hero", "game", "visitor"') && lib.includes('game: "機器人試開遊戲"'));
 check("CMS 細區塊 game.panel/game.note 有標記",
   official.includes('data-cms-block="game.panel"') && official.includes('data-cms-block="game.note"'));
@@ -27,7 +27,7 @@ check("全螢幕含 iOS 替代說明", game.includes("requestFullscreen") && gam
 check("畫質選項+自動降級", game.includes("qualityRef") && game.includes("自動降級"));
 check("情緒價值：播報+成就+再戰", game.includes("神射手") && game.includes("再戰一場") && game.includes("aria-live"));
 check("官方規則+時間縮放有標示", game.includes("規則依 2026 官方 REBUILT") && game.includes("firstinspires.org"));
-check("所有選擇無預設：初始未選", game.includes("useState<PartialBuild>(EMPTY_BUILD)") && game.includes("useState<Program>(EMPTY_PROGRAM)")
+check("所有選擇無預設：初始未選（或恢復自己保存的）", game.includes("saved?.build ?? EMPTY_BUILD") && game.includes("saved?.program ?? EMPTY_PROGRAM")
   && !game.includes("DEFAULT_BUILD") && !game.includes("DEFAULT_PROGRAM"));
 check("積木未加入、小幫手預設關閉", game.includes('EMPTY_PROGRAM: Program = { auto: [], autoAim: false, rapid: false, autoClimb: false }'));
 check("未選完擋下一步並提示缺項", game.includes("還差：") && game.includes("disabled={!buildDone}") && game.includes("disabled={!programDone}"));
@@ -45,5 +45,11 @@ check("射回聯盟區：玩家按鍵F+手機傳回按鈕", game.includes('k.has
 check("射回聯盟區：高拋傳球不計分、落點聯盟區", game.includes("passBack") && game.includes('ball.kind = "pass"') && game.includes('b.kind !== "pass"'));
 check("AI中場傳球回聯盟區(ferry)", game.includes("inMidfield") && game.includes("ferry"));
 check("中場射不到提示改傳球", game.includes("中場有遮擋、射不到 Hub"));
+check("遊戲進行中禁止自動重載", game.includes("setGameActive(gameStarted)"));
+check("狀態保存 localStorage 可恢復", game.includes("GAME_SAVE_KEY") && game.includes("loadGameSave"));
+check("WebGL 資源完整釋放", game.includes("forceContextLoss") && game.includes("disposeObject"));
+check("預覽不重建 renderer", game.includes("renderer 只建一次"));
+check("離屏/背景暫停渲染", game.includes("document.hidden") && game.includes("IntersectionObserver"));
+check("遊戲區失敗顯示重試不消失", official.includes("GameErrorBoundary") && official.includes("重新載入遊戲"));
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

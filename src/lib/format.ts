@@ -6,6 +6,13 @@ export function formatDate(value: string | null | undefined, withTime = false): 
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
   if (dateOnly) {
     const [y, m, d] = value.trim().split("-");
+    // 形狀對但不是真實曆日（2026-13-01、2026-02-30）不得照樣顯示。
+    const probe = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+    if (
+      probe.getUTCFullYear() !== Number(y) ||
+      probe.getUTCMonth() !== Number(m) - 1 ||
+      probe.getUTCDate() !== Number(d)
+    ) return "—";
     return `${y}/${m}/${d}`;
   }
   const d = new Date(value);
@@ -18,6 +25,14 @@ export function formatDate(value: string | null | undefined, withTime = false): 
       }
     : { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" };
   return new Intl.DateTimeFormat("zh-TW", options).format(d);
+}
+
+// 台北「今天」的 YYYY-MM-DD（offsetDays 可往前/後推）。
+// 不可用 new Date().toISOString().slice(0,10)：那是 UTC 日期，
+// 台北凌晨 00:00–08:00 會差一天。
+export function taipeiToday(offsetDays = 0): string {
+  return new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400000)
+    .toISOString().slice(0, 10);
 }
 
 export function formatDuration(minutes: number | null | undefined): string {

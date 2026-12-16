@@ -6,7 +6,7 @@ import { radioGroupKeyDown } from "@/lib/quiz-keyboard";
 // 絕不把模擬賽成績寫成 FIRST 官方獎項。贊助分級金額未定稿，不公開數字。
 // 視覺：Canvas 粒子、捲動進度、方向性 Reveal、3D tilt、時間軸描繪等，
 // 動畫僅用 transform / opacity，支援 prefers-reduced-motion。
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, Award, Bot, Cable, CalendarClock, ChevronDown, Code2,
@@ -22,7 +22,66 @@ import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SIT
 import { Button } from "@/components/ui/button";
 import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
-const RobotGame = lazy(() => import("@/components/robot-game"));
+const makeRobotGame = () => lazy(() => import("@/components/robot-game"));
+
+/** 遊戲區專用錯誤邊界：載入/執行失敗只在遊戲區顯示重試，遊戲區永遠不消失。 */
+class GameErrorBoundary extends Component<
+  { lang: Lang; onRetry: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    const { lang } = this.props;
+    return (
+      <div className="rounded-3xl border bg-card px-6 py-14 text-center" role="alert">
+        <p className="text-4xl" aria-hidden>🎮</p>
+        <p className="mt-3 font-black">{L(lang, "遊戲載入失敗，別擔心，你的組裝和程式都有保存。", "The game failed to load — your build and program are saved.")}</p>
+        <button type="button" onClick={() => { this.setState({ failed: false }); this.props.onRetry(); }}
+          className="mt-5 min-h-12 rounded-full bg-blue-600 px-6 font-black text-white hover:bg-blue-500">
+          🔁 {L(lang, "重新載入遊戲", "Reload the game")}</button>
+      </div>
+    );
+  }
+}
+
+/** 遊戲延遲載入：捲到附近（或直達 #game）才載入 Three.js，首屏不吃記憶體；
+ *  載入前顯示占位＋手動載入按鈕，區塊永遠存在。 */
+function RobotGameGate({ lang }: { lang: Lang }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [Game, setGame] = useState<ReturnType<typeof makeRobotGame> | null>(null);
+  useEffect(() => {
+    if (Game) return;
+    if (window.location.hash === "#game") { setGame(makeRobotGame); return; }
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setGame(makeRobotGame); return; }
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setGame(makeRobotGame); io.disconnect(); }
+    }, { rootMargin: "600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [Game]);
+  if (!Game) {
+    return (
+      <div ref={ref} className="rounded-3xl border bg-card px-6 py-14 text-center">
+        <p className="text-4xl" aria-hidden>🤖🎮</p>
+        <p className="mt-3 font-black">{L(lang, "機器人遊戲準備好了！", "The robot game is ready!")}</p>
+        <button type="button" onClick={() => setGame(makeRobotGame)}
+          className="mt-5 min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow hover:bg-amber-400">
+          ▶ {L(lang, "載入遊戲", "Load the game")}</button>
+      </div>
+    );
+  }
+  return (
+    <GameErrorBoundary key={attempt} lang={lang}
+      onRetry={() => { setGame(makeRobotGame); setAttempt((a) => a + 1); }}>
+      <Suspense fallback={<p className="py-16 text-center font-bold text-muted-foreground" role="status">
+        {L(lang, "🎮 遊戲載入中…", "🎮 Loading the game…")}</p>}>
+        <Game lang={lang} />
+      </Suspense>
+    </GameErrorBoundary>
+  );
+}
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
 const FB_URL = "https://www.facebook.com/FRC7526";
 const TBA_URL = "https://www.thebluealliance.com/team/7526";
@@ -1529,10 +1588,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               desc={L(lang, "不用登入、不用經驗：選部件組裝、拼方塊程式，再和 AI 隊友三打三。小孩大人都能玩，幾分鐘就能開打！",
                 "No login, no experience needed: pick parts, snap together block code, then play 3v3 with AI teammates. Fun for kids and adults!")} />
             <div data-cms-block="game.panel" className="mt-8">
-              <Suspense fallback={<p className="py-16 text-center font-bold text-muted-foreground" role="status">
-                {L(lang, "🎮 遊戲載入中…", "🎮 Loading the game…")}</p>}>
-                <RobotGame lang={lang} />
-              </Suspense>
+              <RobotGameGate lang={lang} />
             </div>
             <p data-cms-block="game.note" className="mt-4 text-center text-sm text-muted-foreground">
               {L(lang, "喜歡這種感覺嗎？真正的 7526 隊員每個賽季都在做一樣的事——歡迎加入我們一起做真的機器人！",

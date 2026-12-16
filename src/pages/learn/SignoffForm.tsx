@@ -21,8 +21,12 @@ import {
 import { signoffReadiness } from "@/lib/track-model";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 import { fieldErrorProps, signoffErrorFieldSuffix } from "@/lib/form-errors";
+import { formatDate } from "@/lib/format";
 
 export function SignoffStatusCard({ submission }: { submission: SignoffSubmission }) {
+  // 走共用 formatDate：後端時間若損壞顯示「—」而非英文 Invalid Date。
+  const submittedLabel = formatDate(submission.createdAt, true);
+  const reviewedLabel = formatDate(submission.reviewedAt, true);
   const styles = {
     pending: "border-amber-300 bg-amber-50 dark:bg-amber-950",
     approved: "border-green-300 bg-green-50 dark:bg-green-950",
@@ -32,9 +36,9 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
     <div className={`space-y-1 rounded-xl border p-3 text-sm ${styles[submission.status]}`}>
       <p className="font-bold">
         我的簽核狀態：{SIGNOFF_STATUS_LABEL[submission.status]}
-        {submission.createdAt && (
+        {submittedLabel !== "—" && (
           <span className="ml-2 text-xs font-normal text-muted-foreground">
-            提交於 {new Date(submission.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
+            提交於 {submittedLabel}
           </span>
         )}
       </p>
@@ -55,9 +59,9 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
           {submission.comment}
         </p>
       )}
-      {submission.reviewedAt && submission.status !== "pending" && (
+      {reviewedLabel !== "—" && submission.status !== "pending" && (
         <p className="text-xs text-muted-foreground">
-          審核於 {new Date(submission.reviewedAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
+          審核於 {reviewedLabel}
         </p>
       )}
       {submission.status === "pending" && (

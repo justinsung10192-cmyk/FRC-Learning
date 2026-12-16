@@ -75,6 +75,8 @@ const throwingDeps = {
   reload: () => { throwingDeps.reloads += 1; },
   reloads: 0,
 };
+const blockedDeps = fakeDeps(2_000_000); blockedDeps.isBlocked = () => true;
+check("遊戲進行中禁止自動重載", reloadOnceForNewVersion(blockedDeps) === false && blockedDeps.reloads === 0);
 check("sessionStorage 不可用不冒險重載",
   reloadOnceForNewVersion(throwingDeps) === false && throwingDeps.reloads === 0);
 
