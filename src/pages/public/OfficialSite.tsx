@@ -2239,7 +2239,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <Mail className="h-4 w-4 shrink-0" />{cms.contact?.email || "frc7526@gmail.com"}
                 </a>
               </li>
-              <li><a href="/privacy.html" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{t.privacy}</a></li>
+              <li><Link to="/legal#terms" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "使用條款", "Terms of Use")}</Link></li>
+              <li><Link to="/legal#privacy" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{t.privacy}</Link></li>
+              <li><Link to="/legal#disclaimer" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "免責聲明", "Disclaimer")}</Link></li>
             </ul>
           </div>
         </div>

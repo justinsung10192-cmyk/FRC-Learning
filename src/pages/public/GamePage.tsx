@@ -147,6 +147,11 @@ export default function GamePage() {
           <Link to="/#join" className="font-black text-sky-300 underline">
             {L(lang, "看看怎麼加入我們 →", "see how to join us →")}</Link>
         </p>
+        <p className="mt-3 text-center text-xs text-slate-400">
+          <Link to="/legal#terms" className="inline-flex min-h-11 items-center px-2 underline-offset-4 hover:underline">{L(lang, "使用條款", "Terms")}</Link>
+          <Link to="/legal#privacy" className="inline-flex min-h-11 items-center px-2 underline-offset-4 hover:underline">{L(lang, "隱私權政策", "Privacy")}</Link>
+          <Link to="/legal#disclaimer" className="inline-flex min-h-11 items-center px-2 underline-offset-4 hover:underline">{L(lang, "免責聲明", "Disclaimer")}</Link>
+        </p>
       </main>
     </div>
   );

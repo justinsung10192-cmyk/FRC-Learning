@@ -9,6 +9,7 @@ const PLATFORM_SUFFIX = "｜FRC 7526 隊務與教學平台";
 const EXACT_TITLES: Record<string, string> = {
   "/": OFFICIAL_TITLE,
   "/game": "2026 REBUILT 機器人遊戲｜FRC Team 7526",
+  "/legal": "法律文件（使用條款／隱私權政策／免責聲明）｜FRC Team 7526",
   "/account": `登入／註冊${PLATFORM_SUFFIX}`,
   // /login、/register 會立刻轉址到 /account，先給正確標題避免閃現 404 標題。
   "/login": `登入／註冊${PLATFORM_SUFFIX}`,

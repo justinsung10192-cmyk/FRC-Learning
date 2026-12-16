@@ -7,6 +7,8 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import RouteEffects from "@/components/RouteEffects";
 import OfflineBanner from "@/components/OfflineBanner";
 import OfficialSite from "./pages/public/OfficialSite";
+import LegalNotice from "@/components/LegalNotice";
+import LegalPage from "./pages/public/LegalPage";
 import Account from "./pages/Account";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
 import { routeLoaders } from "@/lib/route-preload";
@@ -76,11 +78,13 @@ const App = () => (
       <OfflineBanner />
       <BrowserRouter>
         <RouteEffects />
+        <LegalNotice />
         <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<OfficialSite />} />
             {/* 機器人遊戲獨立介面（公開、免登入、不帶官網導覽列） */}
             <Route path="/game" element={<GamePage />} />
+            <Route path="/legal" element={<LegalPage />} />
             <Route path="/account" element={<Account />} />
             <Route path="/login" element={<Navigate to="/account" replace />} />
             <Route path="/register" element={<Navigate to="/account?mode=register" replace />} />
