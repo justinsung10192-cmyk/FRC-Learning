@@ -25,6 +25,110 @@ export const safeHref = (href: unknown, fallback = "#top"): string => {
 };
 
 export interface SiteSectionCfg { id: string; visible: boolean }
+/** 細區塊（2026-12-16）：大區塊再拆小單位，可逐區編輯/刪除/加回。
+ * 刪除只把區塊移入可用資源區，內容欄位原樣保留，加回即恢復顯示。 */
+export interface BlockCfg { id: string; visible: boolean }
+export interface ResourceItem {
+  id: string; kind: "block" | "section" | "custom";
+  /** block/section 的原始 id；custom 為自訂區塊 id */
+  refId: string; label: string; removedAt: string;
+  /** custom 刪除時整份快照，加回保留刪除前內容；block/section 內容在原欄位，不需快照 */
+  snapshot?: CustomSection;
+}
+export interface BlockDef { id: string; label: string; parent: string; editorTab: string }
+export const BLOCK_CATALOG: BlockDef[] = [
+  { id: "hero.badge", label: "Hero・小徽章", parent: "hero", editorTab: "hero" },
+  { id: "hero.title", label: "Hero・主標題", parent: "hero", editorTab: "hero" },
+  { id: "hero.slogan", label: "Hero・口號", parent: "hero", editorTab: "hero" },
+  { id: "hero.desc", label: "Hero・簡介", parent: "hero", editorTab: "hero" },
+  { id: "hero.buttons", label: "Hero・按鈕列", parent: "hero", editorTab: "hero" },
+  { id: "hero.note", label: "Hero・加入提示", parent: "hero", editorTab: "hero" },
+  { id: "hero.stats", label: "Hero・統計數字", parent: "hero", editorTab: "hero" },
+  { id: "hero.marquee", label: "Hero・跑馬燈", parent: "hero", editorTab: "hero" },
+  { id: "visitor.cards", label: "訪客分流・卡片", parent: "visitor", editorTab: "visitor" },
+  { id: "about.cards", label: "關於我們・卡片", parent: "about", editorTab: "about" },
+  { id: "about.history", label: "關於我們・歷史沿革", parent: "about", editorTab: "about" },
+  { id: "culture.quote", label: "隊伍理念・口號橫幅", parent: "culture", editorTab: "culture" },
+  { id: "culture.cards", label: "隊伍理念・卡片", parent: "culture", editorTab: "culture" },
+  { id: "teams.groups", label: "組別介紹・組別卡", parent: "teams", editorTab: "teams" },
+  { id: "teams.skill", label: "組別介紹・技能樹", parent: "teams", editorTab: "teams" },
+  { id: "seasons.timeline", label: "賽季歷程・年份時間軸", parent: "seasons", editorTab: "seasons" },
+  { id: "seasons.records", label: "賽季歷程・官方/模擬紀錄", parent: "seasons", editorTab: "seasons" },
+  { id: "seasons.robot", label: "賽季歷程・機構演進", parent: "seasons", editorTab: "seasons" },
+  { id: "outreach.cards", label: "推廣活動・卡片", parent: "outreach", editorTab: "outreach" },
+  { id: "sponsors.ways", label: "贊助我們・支持方式", parent: "sponsors", editorTab: "sponsors" },
+  { id: "sponsors.returns", label: "贊助我們・感謝/需求/用途", parent: "sponsors", editorTab: "sponsors" },
+  { id: "sponsors.wall", label: "贊助我們・感謝牆", parent: "sponsors", editorTab: "sponsors" },
+  { id: "sponsors.cta", label: "贊助我們・邀請橫幅", parent: "sponsors", editorTab: "sponsors" },
+  { id: "join.steps", label: "加入我們・加入流程", parent: "join", editorTab: "join" },
+  { id: "join.rhythm", label: "加入我們・培訓節奏", parent: "join", editorTab: "join" },
+  { id: "join.links", label: "加入我們・聯絡按鈕", parent: "join", editorTab: "join" },
+  { id: "faq.list", label: "常見問題・問答列表", parent: "faq", editorTab: "faq" },
+  { id: "faq.cta", label: "常見問題・下方聯絡", parent: "faq", editorTab: "faq" },
+  { id: "media.links", label: "媒體紀錄・連結卡片", parent: "media", editorTab: "media" },
+  { id: "platform.tags", label: "隊員平台・主線標籤", parent: "platform", editorTab: "platform" },
+  { id: "platform.actions", label: "隊員平台・登入按鈕", parent: "platform", editorTab: "platform" },
+  { id: "news.list", label: "最新消息・消息列表", parent: "news", editorTab: "news" },
+  { id: "photos.list", label: "照片牆・照片列表", parent: "photos", editorTab: "photos" },
+];
+export const blockLabel = (id: string) =>
+  BLOCK_CATALOG.find((b) => b.id === id)?.label || id;
+/** 刪除細區塊：移出 blocks、進可用資源區；內容欄位不動。 */
+export function deleteBlock(c: SiteContent, blockId: string, now = new Date().toISOString()): SiteContent {
+  if (!c.blocks.some((b) => b.id === blockId)) return c;
+  return { ...c, blocks: c.blocks.filter((b) => b.id !== blockId),
+    resourceBin: [...c.resourceBin, { id: `r-${blockId}-${now}`, kind: "block" as const,
+      refId: blockId, label: blockLabel(blockId), removedAt: now }] };
+}
+/** 刪除大區塊：移出 sections、進可用資源區；內容欄位不動。 */
+export function deleteSection(c: SiteContent, sectionId: string, now = new Date().toISOString()): SiteContent {
+  if (!c.sections.some((s) => s.id === sectionId)) return c;
+  return { ...c, sections: c.sections.filter((s) => s.id !== sectionId),
+    resourceBin: [...c.resourceBin, { id: `r-sec-${sectionId}-${now}`, kind: "section" as const,
+      refId: sectionId, label: SECTION_LABELS[sectionId] || sectionId, removedAt: now }] };
+}
+/** 刪除自訂區塊：整份快照進可用資源區，加回保留刪除前內容。 */
+export function deleteCustomSection(c: SiteContent, customId: string, now = new Date().toISOString()): SiteContent {
+  const target = c.customSections.find((x) => x.id === customId);
+  if (!target) return c;
+  return { ...c, customSections: c.customSections.filter((x) => x.id !== customId),
+    resourceBin: [...c.resourceBin, { id: `r-custom-${customId}-${now}`, kind: "custom" as const,
+      refId: customId, label: target.title?.zh || "自訂區塊", removedAt: now,
+      snapshot: JSON.parse(JSON.stringify(target)) as CustomSection }] };
+}
+/** 從可用資源區加回。position="original" 回到目錄原順序位置；"end" 加到最後再自行排序。 */
+export function restoreResource(c: SiteContent, itemId: string, position: "original" | "end" = "original"): SiteContent {
+  const item = c.resourceBin.find((x) => x.id === itemId);
+  if (!item) return c;
+  const bin = c.resourceBin.filter((x) => x.id !== itemId);
+  if (item.kind === "block") {
+    if (c.blocks.some((b) => b.id === item.refId)) return { ...c, resourceBin: bin };
+    const blocks = [...c.blocks];
+    if (position === "end") blocks.push({ id: item.refId, visible: true });
+    else {
+      const order = BLOCK_CATALOG.map((b) => b.id);
+      const at = blocks.findIndex((b) => order.indexOf(b.id) > order.indexOf(item.refId));
+      blocks.splice(at < 0 ? blocks.length : at, 0, { id: item.refId, visible: true });
+    }
+    return { ...c, blocks, resourceBin: bin };
+  }
+  if (item.kind === "section") {
+    if (c.sections.some((s) => s.id === item.refId)) return { ...c, resourceBin: bin };
+    const sections = [...c.sections];
+    if (position === "end") sections.push({ id: item.refId, visible: true });
+    else {
+      const order = DEFAULT_SECTION_ORDER;
+      const at = sections.findIndex((s) => order.indexOf(s.id) > order.indexOf(item.refId));
+      sections.splice(at < 0 ? sections.length : at, 0, { id: item.refId, visible: true });
+    }
+    return { ...c, sections, resourceBin: bin };
+  }
+  const snap = item.snapshot;
+  if (!snap || c.customSections.some((x) => x.id === snap.id)) return { ...c, resourceBin: bin };
+  return { ...c, customSections: [...c.customSections, snap], resourceBin: bin };
+}
+export const DEFAULT_SECTION_ORDER = ["hero", "visitor", "about", "culture", "teams", "seasons",
+  "outreach", "season-calendar", "sponsors", "members", "join", "faq", "media", "platform", "news", "photos"];
 export interface NewsItem { id: string; title: Bi; body: Bi; photoData: string | null; pinned: boolean; date: string }
 export interface SeasonItem { year: string; title: Bi; events: string[]; desc: Bi }
 export interface SponsorItem { name: string; logoData: string | null }
@@ -72,6 +176,8 @@ export interface SiteContent {
   style: SiteStyle;
   animation: SiteAnimation;
   sections: SiteSectionCfg[];
+  blocks: BlockCfg[];
+  resourceBin: ResourceItem[];
   hero: {
     badge: Bi; title1: string; title2: string; slogan: string; desc: Bi;
     imageData: string | null;
@@ -327,9 +433,9 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   theme: { accent: "blue-violet" },
   style: { accent: "blue-violet", heroDark: false, titleScale: 1, fontScale: 1, radius: 24, spacing: 1, cardStyle: "border", bgIntensity: 0.6 },
   animation: { effect: "fade", speed: 1, intensity: 0.6, trigger: "scroll" },
-  sections: ["hero", "visitor", "about", "culture", "teams", "seasons", "outreach",
-    "season-calendar", "sponsors", "members", "join", "faq", "media", "platform", "news", "photos"]
-    .map((id) => ({ id, visible: true })),
+  sections: DEFAULT_SECTION_ORDER.map((id) => ({ id, visible: true })),
+  blocks: BLOCK_CATALOG.map((b) => ({ id: b.id, visible: true })),
+  resourceBin: [],
   hero: {
     badge: bi("高雄中學 × 高雄女中 聯隊", "Kaohsiung Senior High × Kaohsiung Girls' Senior High"),
     title1: "Welcome to Team", title2: "FRC Team 7526",
@@ -718,6 +824,16 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     animation: { ...base.animation, ...obj<SiteAnimation>(c.animation) },
     theme: { ...base.theme, ...obj<SiteContent["theme"]>(c.theme) },
     sections: arr(c.sections, base.sections),
+    blocks: (() => {
+      const bin = arr<ResourceItem>(c.resourceBin, []);
+      const inBin = new Set(bin.filter((x) => x?.kind === "block").map((x) => x.refId));
+      const cur = arr<BlockCfg>(c.blocks, []).filter((b) => b && BLOCK_CATALOG.some((d) => d.id === b.id));
+      // 舊版內容沒有 blocks：補齊全部細區塊（已在資源區的不補，避免刪除被復活）
+      for (const d of BLOCK_CATALOG)
+        if (!cur.some((b) => b.id === d.id) && !inBin.has(d.id)) cur.push({ id: d.id, visible: true });
+      return cur;
+    })(),
+    resourceBin: arr(c.resourceBin, []),
     stats: arr(c.stats, base.stats),
     history: arr(c.history, base.history),
     groups: arr(c.groups, base.groups),

@@ -95,6 +95,8 @@ export default function CourseContentAdmin() {
   const [edition, setEdition] = useState<Edition>("2026");
   const [data, setData] = useState<AdminData | null>(null);
   const [content, setContent] = useState<CourseContent | null>(null);
+  const [savedContent, setSavedContent] = useState<CourseContent | null>(null);
+  const [savedEngineText, setSavedEngineText] = useState("");
   const [engineText, setEngineText] = useState("");
   const [track, setTrack] = useState<TrackKey>("programming");
   const [lessonId, setLessonId] = useState("");
@@ -123,9 +125,12 @@ export default function CourseContentAdmin() {
       setData(d);
       const initial = d.draft || d.published || pristineSeedCourseContent(ed);
       setContent(clone(initial));
+      setSavedContent(clone(initial));
       setLessonId(initial.programming.lessons[0]?.id || "");
-      setEngineText(JSON.stringify(
-        d.engineDraft || d.enginePublished || buildSeedEngineConfig(ed), null, 2));
+      const engineInit = JSON.stringify(
+        d.engineDraft || d.enginePublished || buildSeedEngineConfig(ed), null, 2);
+      setEngineText(engineInit);
+      setSavedEngineText(engineInit);
       setValidation([]);
       setAiOps([]); setAiExcluded([]); setAiNotes([]);
       try {
@@ -197,6 +202,20 @@ export default function CourseContentAdmin() {
     return report;
   }
 
+  const courseDirty = !!savedContent && !!content &&
+    (JSON.stringify(savedContent) !== JSON.stringify(content) || savedEngineText !== engineText);
+  // 取消編輯：捨棄未儲存變更，回到上次儲存的草稿/已發布狀態；課程不提供刪除
+  // （lesson id 對應學員進度，刪除會破壞紀錄），要下架請走版本回復。
+  const cancelCourseEdit = () => {
+    if (!savedContent) return;
+    if (!window.confirm("取消編輯？未儲存的課程/引擎修改會被捨棄，回到上次儲存的狀態。已發布內容與學員進度不受影響。")) return;
+    setContent(clone(savedContent));
+    setEngineText(savedEngineText);
+    setValidation([]);
+    void apiPost("/api/admin/site-content/editor-op",
+      { op: "cancel", refId: `course-${edition}`, label: "課程內容編輯取消" }).catch(() => {});
+    toast.success("已取消編輯，回到上次儲存的狀態");
+  };
   if (loadError) return <LoadError message={loadError} onRetry={() => void load(edition)} />;
   if (!data || !content) return <p role="status" className="text-sm text-slate-500">載入課程內容中…</p>;
 
@@ -400,6 +419,9 @@ export default function CourseContentAdmin() {
           </div>
         )}
         <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy || !courseDirty}
+            className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm disabled:opacity-50"
+            onClick={cancelCourseEdit}>取消編輯（捨棄未儲存修改）</button>
           <button type="button" disabled={busy} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm"
             onClick={() => void run(async () => {
               await apiPost("/api/admin/course/draft", { edition, content });

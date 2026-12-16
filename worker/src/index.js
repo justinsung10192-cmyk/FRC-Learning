@@ -1999,7 +1999,7 @@ export default {
 // 碰不到帳號/權限/加入金鑰/個資/成績/部署/任何金鑰（金鑰僅管理員設定、永不回傳）。
 const SITE_CONTENT_KEYS = ["version","countdown","theme","style","animation","sections","hero","stats","texts","nav","lists",
   "history","groups","seasons","outreach","sponsors","faqs","news","photos","mediaLinks",
-  "contact","seo","logoData","customSections"];
+  "contact","seo","logoData","customSections","blocks","resourceBin"];
 const SITE_SECTION_IDS = ["hero","visitor","about","culture","teams","seasons","outreach",
   "season-calendar","sponsors","members","join","faq","media","platform","news","photos"];
 const SITE_ACCENTS = ["blue-violet","deep-blue","sky","emerald","rose","amber","violet-esports","orange-campus","mono","red-black","ocean","sakura"];
@@ -2080,6 +2080,14 @@ function validateSiteContent(c){
     if(!Array.isArray(c.sections)||c.sections.length>SITE_SECTION_IDS.length) return "區塊設定不正確";
     for(const s of c.sections) if(!isPlainObject(s)||!SITE_SECTION_IDS.includes(s.id)||typeof s.visible!=="boolean") return "區塊設定不正確";
   }
+  if(c.blocks!==undefined){
+    if(!Array.isArray(c.blocks)||c.blocks.length>80) return "細區塊設定不正確";
+    for(const b of c.blocks) if(!isPlainObject(b)||typeof b.id!=="string"||!/^[a-z-]+\.[a-z-]+$/.test(b.id)||typeof b.visible!=="boolean") return "細區塊設定不正確";
+  }
+  if(c.resourceBin!==undefined){
+    if(!Array.isArray(c.resourceBin)||c.resourceBin.length>80) return "可用資源區設定不正確";
+    for(const r of c.resourceBin) if(!isPlainObject(r)||typeof r.id!=="string"||!["block","section","custom"].includes(r.kind)||typeof r.refId!=="string") return "可用資源區設定不正確";
+  }
   // 連結白名單（https / #錨點 / mailto）
   const urls=[];
   const collect=(v)=>{ if(Array.isArray(v))v.forEach(collect);
@@ -2093,7 +2101,7 @@ function validateSiteContent(c){
 }
 
 // 版本列摘要：與前一版比對頂層區塊，幹部看得出哪版改了什麼；不回傳 content_json。
-const SITE_TOP_LABELS={hero:"主視覺",stats:"統計",countdown:"倒數",texts:"區塊文字",nav:"導覽",lists:"卡片清單",news:"最新消息",photos:"照片牆",sponsors:"贊助牆",seasons:"賽季歷程",history:"歷史沿革",groups:"組別介紹",outreach:"推廣活動",faqs:"常見問題",mediaLinks:"媒體連結",contact:"聯絡方式",seo:"分享設定",logoData:"Logo",style:"造型",animation:"動畫",theme:"主題色",sections:"區塊開關排序",customSections:"自訂區塊"};
+const SITE_TOP_LABELS={hero:"主視覺",stats:"統計",countdown:"倒數",texts:"區塊文字",nav:"導覽",lists:"卡片清單",news:"最新消息",photos:"照片牆",sponsors:"贊助牆",seasons:"賽季歷程",history:"歷史沿革",groups:"組別介紹",outreach:"推廣活動",faqs:"常見問題",mediaLinks:"媒體連結",contact:"聯絡方式",seo:"分享設定",logoData:"Logo",style:"造型",animation:"動畫",theme:"主題色",sections:"區塊開關排序",customSections:"自訂區塊",blocks:"細區塊",resourceBin:"可用資源區"};
 function summarizeSiteVersions(rows){
   return (rows||[]).map((r,i)=>{
     const cur=parseJsonText(r.content_json,null);
@@ -2755,6 +2763,16 @@ async function handleFetch(request, env) {
         versions: summarizeSiteVersions(versions.results), aiConfigured: !!ownAi,
         activeMemberCount: await countActiveMembers(env),
         isAdmin: caller.role === "admin" }, 200, request);
+    }
+    if (request.method === "POST" && path === "/api/admin/site-content/editor-op") {
+      const body = await readJson(request);
+      const op = body && body.op;
+      if (!["cancel","block_delete","block_restore","section_delete","section_restore","custom_delete","custom_restore"].includes(op))
+        return errorResponse("操作類型不正確", 400, request);
+      await auditLog(env, caller, `site_content.${op}`, "site_content", null,
+        { refId: typeof body.refId === "string" ? body.refId.slice(0, 80) : null,
+          label: typeof body.label === "string" ? body.label.slice(0, 120) : null });
+      return jsonResponse({ ok: true }, 200, request);
     }
     if (request.method === "POST" && path === "/api/admin/site-content/draft") {
       const body = await readJson(request);

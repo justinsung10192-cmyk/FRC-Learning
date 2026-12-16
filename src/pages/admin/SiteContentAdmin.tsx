@@ -6,7 +6,8 @@ import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import { scrollBehavior } from "@/lib/motion";
 import {
-  DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi, mergeSiteContent,
+  BLOCK_CATALOG, DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi,
+  blockLabel, deleteBlock, deleteCustomSection, deleteSection, mergeSiteContent, restoreResource,
   type Bi, type ListItem, type SiteContent,
 } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
@@ -206,7 +207,7 @@ const EDITOR_NODES: EditorNode[] = [
   { id: "photos", label: "照片牆", anchor: "photos", group: "官網區塊" },
   { id: "footer", label: "頁首、頁尾與聯絡", group: "官網區塊" },
   { id: "style", label: "造型模板與動畫", group: "工具" },
-  { id: "sections", label: "區塊開關與自訂", group: "工具" },
+  { id: "sections", label: "區塊管理與可用資源", group: "工具" },
   { id: "ai", label: "AI 助理與我的金鑰", group: "工具" },
   { id: "doc", label: "文件辨識", group: "工具" },
   { id: "versions", label: "版本與備份", group: "工具" },
@@ -243,7 +244,7 @@ const TOP_LABELS: Record<string, string> = {
   sponsors: "贊助牆", seasons: "賽季歷程", history: "歷史沿革", groups: "組別介紹",
   outreach: "推廣活動", faqs: "常見問題", mediaLinks: "媒體連結", contact: "聯絡方式",
   seo: "分享設定", logoData: "Logo", style: "造型", animation: "動畫", theme: "主題色",
-  sections: "區塊開關排序", customSections: "自訂區塊",
+  sections: "區塊開關排序", customSections: "自訂區塊", blocks: "細區塊", resourceBin: "可用資源區",
 };
 const LEAF_LABELS: Record<string, string> = {
   zh: "中文", en: "英文", title: "標題", desc: "說明", label: "標籤", badge: "徽章",
@@ -472,6 +473,40 @@ export default function SiteContentAdmin() {
     toast.success("已發布到官網"); await load();
   });
   const set = (patch: Partial<SiteContent>) => setContent((c) => ({ ...c, ...patch }));
+  const auditOp = (op: string, refId?: string, label?: string) => {
+    void apiPost("/api/admin/site-content/editor-op", { op, refId, label }).catch(() => {});
+  };
+  // 取消編輯：捨棄未儲存變更，回到上次儲存的草稿（或已發布）狀態；已發布內容不受影響。
+  const cancelEdit = () => {
+    if (!savedSnap) return;
+    if (!window.confirm("取消編輯？未儲存的修改會被捨棄，回到上次儲存的狀態。已發布的官網內容不受影響。")) return;
+    setContent(clone(savedSnap));
+    setPendingTr(null); setShowChanges(false);
+    try { localStorage.removeItem("frc.cmsAutosave"); } catch { /* ignore */ }
+    auditOp("cancel");
+    toast.success("已取消編輯，回到上次儲存的狀態");
+  };
+  const removeBlock = (blockId: string) => {
+    if (!window.confirm(`刪除「${blockLabel(blockId)}」？刪除後官網不顯示這一小區，內容會保留在「可用資源區」，之後可加回。`)) return;
+    setContent((c) => deleteBlock(c, blockId));
+    auditOp("block_delete", blockId, blockLabel(blockId));
+    toast.success(`已刪除「${blockLabel(blockId)}」，可在可用資源區加回（儲存草稿後生效）`);
+  };
+  const removeSection = (sectionId: string) => {
+    const label = SECTION_LABELS[sectionId] || sectionId;
+    if (!window.confirm(`刪除整個「${label}」區塊？刪除後官網不顯示，內容保留在「可用資源區」，之後可加回。`)) return;
+    setContent((c) => deleteSection(c, sectionId));
+    auditOp("section_delete", sectionId, label);
+    toast.success(`已刪除「${label}」，可在可用資源區加回（儲存草稿後生效）`);
+  };
+  const restoreItem = (itemId: string, position: "original" | "end") => {
+    const item = content.resourceBin.find((x) => x.id === itemId);
+    if (!item) return;
+    setContent((c) => restoreResource(c, itemId, position));
+    auditOp(item.kind === "block" ? "block_restore" : item.kind === "section" ? "section_restore" : "custom_restore",
+      item.refId, item.label);
+    toast.success(`已加回「${item.label}」（內容為刪除前版本，儲存草稿後生效）`);
+  };
 
   // 英文自動翻譯：只產生譯文對照，幹部勾選確認後才套用到目前編輯內容（草稿），不直接發布。
   const translateItems = useCallback(async (items: { id: string; zh: string }[]) => {
@@ -1096,21 +1131,78 @@ export default function SiteContentAdmin() {
       )}
 
       {tab === "sections" && (<div className="grid gap-6">
-        <Card><CardHeader><CardTitle className="text-lg">區塊開關與排序</CardTitle>
-          <CardDescription>關閉的區塊訪客看不到；用上下移調整順序。</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle className="text-lg">大區塊：開關、排序、刪除</CardTitle>
+          <CardDescription>關閉的區塊訪客看不到；刪除後整區移到下方「可用資源區」，內容保留、之後可加回。用上下移調整順序。</CardDescription></CardHeader>
           <CardContent className="grid gap-2">
-            {content.sections.map((s, i) => (
-              <div key={s.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2">
-                <span className="min-w-28 flex-1 font-bold">{SECTION_LABELS[s.id] || s.id}</span>
-                <Switch checked={s.visible} aria-label={`${SECTION_LABELS[s.id]}顯示`}
+            {content.sections.map((sec, i) => (
+              <div key={sec.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2">
+                <span className="min-w-28 flex-1 font-bold">{SECTION_LABELS[sec.id] || sec.id}</span>
+                <Switch checked={sec.visible} aria-label={`${SECTION_LABELS[sec.id]}顯示`}
                   onCheckedChange={(v) => { const sections = clone(content.sections);
                     sections[i].visible = v; set({ sections }); }} />
                 <Button type="button" size="sm" variant="outline" className="min-h-11"
-                  aria-label={`上移區塊：${SECTION_LABELS[s.id] || s.id}`}
+                  aria-label={`上移區塊：${SECTION_LABELS[sec.id] || sec.id}`}
                   onClick={() => set({ sections: move(content.sections, i, -1) })}><span aria-hidden>↑</span></Button>
                 <Button type="button" size="sm" variant="outline" className="min-h-11"
-                  aria-label={`下移區塊：${SECTION_LABELS[s.id] || s.id}`}
+                  aria-label={`下移區塊：${SECTION_LABELS[sec.id] || sec.id}`}
                   onClick={() => set({ sections: move(content.sections, i, 1) })}><span aria-hidden>↓</span></Button>
+                <Button type="button" size="sm" variant="destructive" className="min-h-11"
+                  aria-label={`刪除區塊：${SECTION_LABELS[sec.id] || sec.id}`}
+                  onClick={() => removeSection(sec.id)}>刪除</Button>
+              </div>))}
+            {content.sections.length === 0 && <p className="text-sm text-muted-foreground">目前沒有大區塊，可從可用資源區加回。</p>}
+          </CardContent></Card>
+
+        <Card><CardHeader><CardTitle className="text-lg">細區塊：逐小區編輯、開關、刪除</CardTitle>
+          <CardDescription>大區塊已拆成更細的小單位（例如 Hero 的標題、按鈕、統計各自獨立）。按「編輯」跳到該區欄位；刪除後只隱藏這一小區，內容保留在可用資源區。</CardDescription></CardHeader>
+          <CardContent className="grid gap-4">
+            {[...new Set(BLOCK_CATALOG.map((b) => b.parent))].map((parent) => {
+              const defs = BLOCK_CATALOG.filter((b) => b.parent === parent &&
+                content.blocks.some((x) => x.id === b.id));
+              if (!defs.length) return null;
+              return (
+                <div key={parent} className="grid gap-2">
+                  <h4 className="font-black">{SECTION_LABELS[parent] || parent}</h4>
+                  {defs.map((def) => {
+                    const cfg = content.blocks.find((x) => x.id === def.id)!;
+                    return (
+                      <div key={def.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2">
+                        <span className="min-w-40 flex-1 font-medium">{def.label}</span>
+                        <Switch checked={cfg.visible} aria-label={`${def.label}顯示`}
+                          onCheckedChange={(v) => set({ blocks: content.blocks.map((x) =>
+                            x.id === def.id ? { ...x, visible: v } : x) })} />
+                        <Button type="button" size="sm" variant="outline" className="min-h-11"
+                          aria-label={`編輯：${def.label}`}
+                          onClick={() => goNode(def.editorTab)}>編輯</Button>
+                        <Button type="button" size="sm" variant="destructive" className="min-h-11"
+                          aria-label={`刪除：${def.label}`}
+                          onClick={() => removeBlock(def.id)}>刪除</Button>
+                      </div>);
+                  })}
+                </div>);
+            })}
+          </CardContent></Card>
+
+        <Card><CardHeader><CardTitle className="text-lg">可用資源區（已刪除／未啟用）</CardTitle>
+          <CardDescription>刪除的區塊都在這裡，內容保留刪除前版本。「加回原位置」回到原本順序；「加到最後」加在清單最後，再用上下移排序。加回後記得儲存草稿、預覽、發布。</CardDescription></CardHeader>
+          <CardContent className="grid gap-2">
+            {content.resourceBin.length === 0 &&
+              <p className="text-sm text-muted-foreground">目前沒有已刪除的區塊。刪除大區塊、細區塊或自訂區塊後，會出現在這裡。</p>}
+            {content.resourceBin.map((item) => (
+              <div key={item.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border border-dashed px-3 py-2">
+                <span className="min-w-40 flex-1">
+                  <b>{item.label}</b>
+                  <span className="block text-xs text-muted-foreground">
+                    {item.kind === "block" ? "細區塊" : item.kind === "section" ? "大區塊" : "自訂區塊"}
+                    ｜刪除於 {new Date(item.removedAt).toLocaleString("zh-TW")}｜內容保留刪除前版本
+                  </span>
+                </span>
+                <Button type="button" size="sm" variant="outline" className="min-h-11"
+                  aria-label={`加回原位置：${item.label}`}
+                  onClick={() => restoreItem(item.id, "original")}>加回原位置</Button>
+                <Button type="button" size="sm" variant="outline" className="min-h-11"
+                  aria-label={`加到最後：${item.label}`}
+                  onClick={() => restoreItem(item.id, "end")}>加到最後</Button>
               </div>))}
           </CardContent></Card>
 
@@ -1176,7 +1268,12 @@ export default function SiteContentAdmin() {
               </>)}
               <RowTools label={c.title.zh || `自訂區塊 ${i + 1}`} onUp={() => set({ customSections: move(content.customSections, i, -1) })}
                 onDown={() => set({ customSections: move(content.customSections, i, 1) })}
-                onDelete={() => set({ customSections: content.customSections.filter((_, j) => j !== i) })} />
+                onDelete={() => {
+                  if (!window.confirm(`刪除自訂區塊「${c.title.zh || `自訂區塊 ${i + 1}`}」？內容會保留在「可用資源區」，之後可加回。`)) return;
+                  setContent((cur) => deleteCustomSection(cur, c.id));
+                  auditOp("custom_delete", c.id, c.title.zh || "自訂區塊");
+                  toast.success("已刪除自訂區塊，可在可用資源區加回（儲存草稿後生效）");
+                }} />
             </div>))}
         </ListShell>
       </div>)}
@@ -1647,6 +1744,7 @@ export default function SiteContentAdmin() {
           <CardContent className="grid gap-3 text-sm leading-relaxed">
             <p><b>更新官網：</b>登入 → 左側「官網內容管理」→ 左邊選官網區塊（手機用上方下拉）→ 只改一區，右邊即時預覽 →「儲存草稿」→ 確認變更清單 →「發布到官網」。發布前訪客看不到草稿；改到一半重新整理有自動暫存可救回。</p>
             <p><b>常用操作：</b>上方工具列有「改招募狀態」「新增消息」「換照片」「套造型模板」「設倒數」捷徑；找不到欄位用上方搜尋（例如搜「頁尾」）。英文欄位預設收合、點「＋ 英文」展開，留空自動顯示中文。</p>
+            <p><b>取消、刪除與加回：</b>編輯到一半不想改了，按下方「取消編輯」捨棄未儲存修改（會先確認，已發布內容不受影響）。「區塊管理與可用資源」可逐小區（細區塊）開關、編輯、刪除，大區塊與自訂區塊也可刪除；刪除後官網不顯示，內容保留在「可用資源區」，可「加回原位置」或「加到最後」再排序。刪除/加回一樣先存草稿、預覽、發布才生效。</p>
             <p><b>改錯了怎麼辦：</b>發布前先看「變更清單」，可逐項還原；已發布改錯到「版本與備份」找上一版（有修改者與變更摘要），幹部即可按「回復此版」一鍵還原。</p>
             <p><b>AI 助理：</b>在「AI 助理」用中文下指令，例如「首頁改深藍科技風、標題大一點、卡片加發光、動畫慢一點」「新增南科模擬賽消息中英版」。AI 只產生草稿，你看完變更摘要、確認後才發布。AI 只能改內容/造型/動畫，碰不到帳號與金鑰。AI 金鑰各幹部自備：到「AI 助理與我的金鑰」區塊「我的 AI 設定」選供應商（Gemini/OpenAI/Claude/DeepSeek/OpenRouter/自訂端點）填自己的金鑰，可先按測試連線；沒設定自己的金鑰時 AI 功能停用，人工管理不受影響。管理員不提供共用金鑰，你的金鑰別人看不到也用不了。</p>
             <p><b>文件辨識：</b>「文件辨識」上傳贊助企劃、賽季資料等 PDF/Word/簡報/Excel/圖片，AI 擷取後逐項勾選才成草稿。文件會送 AI 服務辨識，勿傳個資與內部機密；數字日期請對照來源頁碼核對。</p>
@@ -1700,6 +1798,10 @@ export default function SiteContentAdmin() {
       <div data-cms-bottom-bar className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2">
           <span className="hidden text-sm font-bold sm:block">{statusText}</span>
+          <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
+            disabled={busy || !dirty} onClick={cancelEdit}>
+            取消編輯（捨棄未儲存修改）
+          </Button>
           <Button type="button" variant="outline" className="min-h-12 flex-1 rounded-full"
             disabled={busy || !dirty} onClick={saveDraft}>
             {dirty ? "儲存草稿（有未儲存修改）" : "草稿已儲存"}

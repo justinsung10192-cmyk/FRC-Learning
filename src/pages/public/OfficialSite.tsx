@@ -18,7 +18,7 @@ import {
 import { useProfile } from "@/context/ProfileContext";
 import { fetchPublicMembers, PUBLIC_GROUPS, type PublicMember } from "@/lib/public-profile-api";
 import { countdownParts } from "@/lib/season";
-import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
+import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, DEFAULT_SECTION_ORDER, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
 import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
@@ -45,8 +45,8 @@ const extHint = (href: string, lang: Lang) =>
 
 /* ---------- 視覺元件（精簡、transform/opacity only） ---------- */
 
-function Reveal({ children, className = "", delay = 0, dir = "up" }:
-  { children: ReactNode; className?: string; delay?: number; dir?: "up" | "left" | "right" | "zoom" }) {
+function Reveal({ children, className = "", delay = 0, dir = "up", block }:
+  { children: ReactNode; className?: string; delay?: number; dir?: "up" | "left" | "right" | "zoom"; block?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -64,7 +64,7 @@ function Reveal({ children, className = "", delay = 0, dir = "up" }:
     return () => io.disconnect();
   }, []);
   return (
-    <div ref={ref} className={`official-reveal official-reveal-${dir} ${className}`}
+    <div ref={ref} data-cms-block={block} className={`official-reveal official-reveal-${dir} ${className}`}
       style={{ transitionDelay: `${delay}ms` }}>{children}</div>
   );
 }
@@ -838,7 +838,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
       <section id="news" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
         <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
           <SectionHeading eyebrow={pick(cms.texts?.eyebrowNews, lang) || "News"} title={pick(cms.texts.newsTitle, lang) || "最新消息"} desc="" />
-          <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div data-cms-block="news.list" className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {news.map((n) => (
               <article key={n.id || pick(n.title, lang)} className="official-card overflow-hidden rounded-3xl border bg-card">
                 {n.photoData && <img src={n.photoData} alt={pick(n.title, lang) ? "" : L(lang, "新聞照片", "News photo")} loading="lazy" decoding="async" className="h-44 w-full object-cover" />}
@@ -861,7 +861,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
       <section id="photos" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
         <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
           <SectionHeading eyebrow={pick(cms.texts?.eyebrowPhotos, lang) || "Gallery"} title={pick(cms.texts.photosTitle, lang) || "照片牆"} desc="" />
-          <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div data-cms-block="photos.list" className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {photos.map((ph, i) => (
               <figure key={i} className="official-card overflow-hidden rounded-3xl border bg-card">
                 <img src={ph.photoData} alt={pick(ph.caption, lang) ? "" : L(lang, "7526 活動照片", "Team 7526 activity photo")}
@@ -1023,15 +1023,25 @@ export default function OfficialSite({ previewContent, previewLang }: {
       requestAnimationFrame(() => el.scrollIntoView({ behavior: "instant" as ScrollBehavior }));
     }
   }, [cms, embedded]);
-  // 區塊開關/排序（CMS 設定驅動，版面骨架不動）
+  // 區塊開關/排序＋細區塊刪除（CMS 設定驅動，版面骨架不動）。
+  // 大區塊不在 sections 清單（已刪除進可用資源區）或 visible=false 都隱藏；
+  // 細區塊不在 blocks 清單（已刪除）或 visible=false 隱藏對應元素。
   useEffect(() => {
-    (cms.sections || []).forEach((sec, i) => {
-      const el = embedded
-        ? rootRef.current?.querySelector<HTMLElement>(`#${CSS.escape(sec.id)}`)
-        : document.getElementById(sec.id);
-      if (el) { el.style.order = String(i); el.style.display = sec.visible ? "" : "none"; }
+    const root: ParentNode = embedded && rootRef.current ? rootRef.current : document;
+    const secMap = new Map((cms.sections || []).map((x, i) => [x.id, { ...x, i }]));
+    for (const id of DEFAULT_SECTION_ORDER) {
+      const el = root.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+      if (!el) continue;
+      const sec = secMap.get(id);
+      el.style.order = sec ? String(sec.i) : "999";
+      el.style.display = sec?.visible ? "" : "none";
+    }
+    const blockMap = new Map((cms.blocks || []).map((x) => [x.id, x.visible]));
+    root.querySelectorAll<HTMLElement>("[data-cms-block]").forEach((el) => {
+      const id = el.getAttribute("data-cms-block") || "";
+      el.style.display = blockMap.get(id) ? "" : "none";
     });
-  }, [cms]);
+  }, [cms, embedded]);
   const t = content(lang);
   // CMS 內容覆寫（後端已發布內容；失敗時 DEFAULT 內容即現行官網文字）
   if (cms.hero) {
@@ -1445,24 +1455,24 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <span aria-hidden className="official-hud-r absolute right-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudRight", "KAOHSIUNG, TW", "KAOHSIUNG, TW")}</span>
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-20 pt-16 sm:px-6 sm:pb-28 sm:pt-24">
             {t.heroBadge?.trim() && (
-              <p className="official-hero-in inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium backdrop-blur">
+              <p data-cms-block="hero.badge" className="official-hero-in inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium backdrop-blur">
                 <Sparkles aria-hidden className="h-4 w-4 shrink-0 text-sky-300" />
                 <span className="break-words">{t.heroBadge}</span>
               </p>
             )}
-            <h1 className="mt-6 max-w-3xl text-4xl font-black leading-tight tracking-tight sm:text-6xl">
+            <h1 data-cms-block="hero.title" className="mt-6 max-w-3xl text-4xl font-black leading-tight tracking-tight sm:text-6xl">
               <span className="official-hero-in block break-words" style={{ animationDelay: "80ms" }}>{cms.hero?.title1?.trim() || "Welcome to Team"}</span>
               <span className="official-gradient-text official-hero-in mt-2 block break-words" style={{ animationDelay: "180ms" }}>{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
             </h1>
             {t.heroSlogan?.trim() && (
-              <p className="official-hero-in mt-4 break-words font-mono text-sm font-semibold tracking-wide text-sky-200 sm:text-base" style={{ animationDelay: "260ms" }}>
+              <p data-cms-block="hero.slogan" className="official-hero-in mt-4 break-words font-mono text-sm font-semibold tracking-wide text-sky-200 sm:text-base" style={{ animationDelay: "260ms" }}>
                 {t.heroSlogan}
               </p>
             )}
             {t.heroDesc?.trim() && (
-              <p className="official-hero-in mt-4 max-w-2xl whitespace-pre-line break-words text-lg leading-relaxed text-slate-200" style={{ animationDelay: "340ms" }}>{t.heroDesc}</p>
+              <p data-cms-block="hero.desc" className="official-hero-in mt-4 max-w-2xl whitespace-pre-line break-words text-lg leading-relaxed text-slate-200" style={{ animationDelay: "340ms" }}>{t.heroDesc}</p>
             )}
-            <div className="official-hero-in mt-9 flex flex-wrap gap-3" style={{ animationDelay: "420ms" }}>
+            <div data-cms-block="hero.buttons" className="official-hero-in mt-9 flex flex-wrap gap-3" style={{ animationDelay: "420ms" }}>
               <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
                 <a href={heroHrefs[0]} {...extProps(heroHrefs[0])}>{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" aria-hidden />{extHint(heroHrefs[0], lang)}</a>
               </Button>
@@ -1479,12 +1489,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
             </div>
-            <p className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
+            <p data-cms-block="hero.note" className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
               {L(lang,
                 "高中生都歡迎詢問加入，跨校也可以先問問看；目前暫時沒有說明會，直接私訊我們最快。",
                 "Any high-school student can ask about joining, including from other schools. No info session for now — messaging us is fastest.")}
             </p>
-            <dl className="mt-14 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <dl data-cms-block="hero.stats" className="mt-14 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {t.stats.filter((stat) => stat.label?.trim()).map((stat, i) => (
                 <div key={`${stat.label}-${i}`} className="official-card official-hero-in flex flex-col rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur"
                   style={{ animationDelay: `${500 + i * 90}ms` }}>
@@ -1494,7 +1504,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               ))}
             </dl>
           </div>
-          <div aria-hidden className="relative overflow-hidden border-t border-white/10 bg-white/[0.03] py-2.5">
+          <div data-cms-block="hero.marquee" aria-hidden className="relative overflow-hidden border-t border-white/10 bg-white/[0.03] py-2.5">
             <div className="official-marquee flex w-max gap-8 whitespace-nowrap font-mono text-xs font-bold tracking-[0.25em] text-sky-200/80">
               {[0, 1].map((n) => (
                 <span key={n} className="flex gap-8">
@@ -1511,7 +1521,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
         <section id="visitor" aria-label={t.visitorTitle} className="relative overflow-hidden py-14 sm:py-16">
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowVisitor", "Start Here", "Start Here")} title={t.visitorTitle} desc={t.visitorDesc} />
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div data-cms-block="visitor.cards" className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {t.visitorCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 100} dir="up">
                   <a href={safeHref(card.href, "#join")} {...extProps(safeHref(card.href, "#join"))}
@@ -1534,7 +1544,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkAbout", "ABOUT", "ABOUT")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowAbout", "About Us", "About Us")} title={t.aboutTitle} desc={t.aboutDesc} />
-            <div className="mt-12 grid gap-6 lg:grid-cols-3">
+            <div data-cms-block="about.cards" className="mt-12 grid gap-6 lg:grid-cols-3">
               {t.aboutCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 120} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <Tilt className="h-full">
@@ -1549,7 +1559,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </Reveal>
               ))}
             </div>
-            <Reveal className="mx-auto mt-14 max-w-3xl" dir="up">
+            <Reveal className="mx-auto mt-14 max-w-3xl" dir="up" block="about.history">
               <h3 className="text-center text-xl font-black tracking-tight">{t.historyTitle}</h3>
               <HistoryTimeline items={t.history} />
             </Reveal>
@@ -1568,12 +1578,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.cultureTitle}</h2>
               <p className="mt-3 leading-relaxed text-slate-300">{t.cultureDesc}</p>
             </Reveal>
-            <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl">
+            <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl" block="culture.quote">
               <p className="official-gradient-border rounded-3xl px-6 py-5 text-center font-mono text-base font-bold tracking-wide text-sky-100 [--gb-bg:rgb(15_23_42)] sm:text-lg">
                 “WTT, Welcome to the team.<br className="sm:hidden" /> A team makes the world of STEM!”
               </p>
             </Reveal>
-            <div className="mt-10 grid gap-6 sm:grid-cols-2">
+            <div data-cms-block="culture.cards" className="mt-10 grid gap-6 sm:grid-cols-2">
               {t.cultureCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 110} dir={i % 2 ? "right" : "left"}>
                   <Tilt className="h-full">
@@ -1594,7 +1604,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkTeams", "TEAMS", "TEAMS")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowTeams", "Our Teams", "Our Teams")} title={t.teamsTitle} desc={t.teamsDesc} />
-            <Reveal className="mt-12">
+            <Reveal className="mt-12" block="teams.groups">
               <div className="flex flex-wrap justify-center gap-2" role="tablist" aria-label={t.teamsTitle}
                 onKeyDown={(e) => {
                   if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
@@ -1657,12 +1667,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </article>
             </Reveal>
 
-            <Reveal className="mx-auto mt-16 max-w-2xl text-center">
+            <Reveal className="mx-auto mt-16 max-w-2xl text-center" block="teams.skill">
               <p className={eyebrowCls}><Route className="mr-1.5 inline h-4 w-4" />{T("eyebrowSkill", "Skill Tree", "Skill Tree")}</p>
               <h3 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{t.skillTitle}</h3>
               <p className="mt-3 leading-relaxed text-muted-foreground">{t.skillDesc}</p>
             </Reveal>
-            <div className="relative mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-3">
+            <div data-cms-block="teams.skill" className="relative mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-3">
               <div aria-hidden className="absolute left-[16%] right-[16%] top-10 hidden h-1 rounded bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600 opacity-40 md:block" />
               {t.skillStages.map((s, i) => (
                 <Reveal key={`${s.stage}-${i}`} delay={i * 160} dir="zoom">
@@ -1693,7 +1703,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkSeasons", "SEASONS", "SEASONS")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowSeasons", "Seasons", "Seasons")} title={t.seasonsTitle} desc={t.seasonsDesc} />
-            <Reveal className="mx-auto mt-12 max-w-4xl">
+            <Reveal className="mx-auto mt-12 max-w-4xl" block="seasons.timeline">
               <div className="relative -mt-1 overflow-x-auto pb-2 pt-1 [-webkit-overflow-scrolling:touch]">
                 <div className="relative min-w-[30rem] px-1 sm:min-w-0">
                   <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
@@ -1728,7 +1738,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </article>
             </Reveal>
 
-            <div className="mx-auto mt-10 grid max-w-5xl gap-6 lg:grid-cols-2">
+            <div data-cms-block="seasons.records" className="mx-auto mt-10 grid max-w-5xl gap-6 lg:grid-cols-2">
               <Reveal dir="left">
                 <div className="official-gradient-border h-full rounded-3xl bg-card p-7">
                   <h3 className="flex items-center gap-2 text-lg font-black">
@@ -1769,7 +1779,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </Reveal>
             </div>
 
-            <Reveal className="mx-auto mt-10 max-w-5xl" dir="up">
+            <Reveal className="mx-auto mt-10 max-w-5xl" dir="up" block="seasons.robot">
               <div className="rounded-3xl border bg-muted/40 p-7 sm:p-8">
                 <h3 className="flex items-center gap-2 text-lg font-black">
                   <Bot className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.robotTitle}
@@ -1793,7 +1803,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkOutreach", "OUTREACH", "OUTREACH")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowOutreach", "Outreach", "Outreach")} title={t.outreachTitle} desc={t.outreachDesc} />
-            <div className="mt-10 grid gap-6 md:grid-cols-2">
+            <div data-cms-block="outreach.cards" className="mt-10 grid gap-6 md:grid-cols-2">
               {t.outreachCards.map((item, i) => (
                 <Reveal key={`${item.title}-${i}`} delay={i * 110} dir={i ? "right" : "left"}>
                   <Tilt className="h-full">
@@ -1816,7 +1826,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkSponsor", "SPONSOR", "SPONSOR")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowSponsors", "Sponsor Us", "Sponsor Us")} title={t.sponsorTitle} desc={t.sponsorDesc} />
-            <div className="mt-12 grid gap-6 md:grid-cols-3">
+            <div data-cms-block="sponsors.ways" className="mt-12 grid gap-6 md:grid-cols-3">
               {t.sponsorWays.map((way, i) => (
                 <Reveal key={`${way.title}-${i}`} delay={i * 110} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <article className={`official-card h-full rounded-3xl p-7 ${i === 0 ? "official-gradient-border bg-card" : "border bg-card"}`}>
@@ -1837,7 +1847,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               ))}
             </div>
 
-            <div className="mt-10 grid gap-6 lg:grid-cols-3">
+            <div data-cms-block="sponsors.returns" className="mt-10 grid gap-6 lg:grid-cols-3">
               <Reveal dir="left">
                 <div className="official-gradient-border h-full rounded-3xl bg-card p-7">
                   <h3 className="flex items-center gap-2 font-black">
@@ -1879,7 +1889,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </Reveal>
             </div>
 
-            <Reveal className="mt-10 rounded-3xl border border-dashed bg-card/60 p-8 text-center" dir="up">
+            <Reveal className="mt-10 rounded-3xl border border-dashed bg-card/60 p-8 text-center" dir="up" block="sponsors.wall">
               <h3 className="text-xl font-black tracking-tight">{t.sponsorWallTitle}</h3>
               <p className="mx-auto mt-2 max-w-2xl leading-relaxed text-muted-foreground">{t.sponsorWallNote}</p>
               <ul className="mt-6 flex flex-wrap justify-center gap-3">
@@ -1895,7 +1905,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </ul>
             </Reveal>
 
-            <Reveal className="relative mt-10 overflow-hidden rounded-3xl bg-slate-950 p-8 text-center text-white sm:p-10" dir="zoom">
+            <Reveal className="relative mt-10 overflow-hidden rounded-3xl bg-slate-950 p-8 text-center text-white sm:p-10" dir="zoom" block="sponsors.cta">
               <div aria-hidden className="official-orb absolute -left-16 -top-16 h-56 w-56 rounded-full bg-violet-500/30 blur-3xl" />
               <div aria-hidden className="official-orb-slow absolute -bottom-16 -right-16 h-56 w-56 rounded-full bg-sky-500/30 blur-3xl" />
               <div className="relative">
@@ -1926,7 +1936,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkJoin", "JOIN US", "JOIN US")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowJoin", "Join Us", "Join Us")} title={t.joinTitle} desc={t.joinDesc} />
-            <div className="mx-auto mt-12 grid max-w-4xl gap-6 sm:grid-cols-3">
+            <div data-cms-block="join.steps" className="mx-auto mt-12 grid max-w-4xl gap-6 sm:grid-cols-3">
               {t.joinSteps.map((item, i) => (
                 <Reveal key={`${item.step}-${i}`} delay={i * 130} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <Tilt className="h-full">
@@ -1943,7 +1953,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <Reveal className="mx-auto mt-12 max-w-4xl text-center">
               <h3 className="text-xl font-black tracking-tight">{t.joinRhythmTitle}</h3>
             </Reveal>
-            <div className="mx-auto mt-6 grid max-w-4xl gap-6 sm:grid-cols-3">
+            <div data-cms-block="join.rhythm" className="mx-auto mt-6 grid max-w-4xl gap-6 sm:grid-cols-3">
               {t.joinRhythm.map((item, i) => (
                 <Reveal key={`${item.title}-${i}`} delay={i * 110} dir="up">
                   <div className="official-card h-full rounded-3xl border bg-card p-6">
@@ -1954,7 +1964,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </Reveal>
               ))}
             </div>
-            <div className="mt-10 flex flex-wrap justify-center gap-3">
+            <div data-cms-block="join.links" className="mt-10 flex flex-wrap justify-center gap-3">
               <Button asChild size="lg" className={gradBtn}>
                 <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
@@ -1984,7 +1994,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   : L(lang, "全部展開", "Expand all")}
               </button>
             </div>
-            <div className="mt-3 space-y-3">
+            <div data-cms-block="faq.list" className="mt-3 space-y-3">
               {t.faqs.map((faq, i) => {
                 const open = faqOpen.has(i);
                 return (
@@ -2015,7 +2025,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 );
               })}
             </div>
-            <p className="mt-8 text-center leading-relaxed text-muted-foreground">
+            <p data-cms-block="faq.cta" className="mt-8 text-center leading-relaxed text-muted-foreground">
               {L(lang, "還有其他問題？直接私訊我們最快。", "Still have questions? Messaging us is fastest.")}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-3">
@@ -2034,7 +2044,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <Watermark text={T("watermarkMedia", "MEDIA", "MEDIA")} className="-top-4 left-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowMedia", "Media", "Media")} title={t.mediaTitle} desc={t.mediaDesc} />
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div data-cms-block="media.links" className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {t.mediaCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 100} dir="up">
                   <a href={safeHref(card.href)} {...extProps(safeHref(card.href))}
@@ -2062,13 +2072,13 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   </p>
                   <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.platformTitle}</h2>
                   <p className="mt-3 max-w-2xl leading-relaxed text-white/90">{t.platformDesc}</p>
-                  <ul className="mt-5 flex flex-wrap gap-2 text-sm font-medium">
+                  <ul data-cms-block="platform.tags" className="mt-5 flex flex-wrap gap-2 text-sm font-medium">
                     {t.platformTags.map((label, i) => (
                       <li key={`${label}-${i}`} className="rounded-full bg-white/15 px-3 py-1 backdrop-blur">{label}</li>
                     ))}
                   </ul>
                 </div>
-                <div className="flex flex-col gap-3">
+                <div data-cms-block="platform.actions" className="flex flex-col gap-3">
                   {approved ? (
                     <Button asChild size="lg" variant="secondary" className="rounded-full px-8 transition-transform hover:scale-105">
                       <Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 h-4 w-4" /></Link>
