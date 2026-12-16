@@ -34,7 +34,6 @@ check("handler 命中才送出並 preventDefault", calls === 1 && prevented === 
 console.log("\n== 送出區接線（含可見提示）==");
 const wiring = [
   ["src/pages/learn/LessonPage.tsx", ["onSubmit={() => void submit()}", "onSubmit={() => void run()}", "SUBMIT_SHORTCUT_HINT"]],
-  ["src/pages/oj/OjProblem.tsx", ["isSubmitShortcut(e)", "SUBMIT_SHORTCUT_HINT"]],
   ["src/pages/AiDebug.tsx", ["submitShortcutHandler(() => void ask())", "SUBMIT_SHORTCUT_HINT"]],
   ["src/pages/Assignments.tsx", ["submitShortcutHandler(() => void doSubmit())", "SUBMIT_SHORTCUT_HINT"]],
   ["src/pages/learn/LearnAssignments.tsx", ["submitShortcutHandler(() => void submit(a.id))", "SUBMIT_SHORTCUT_HINT"]],
@@ -89,8 +88,6 @@ const retryWiring = [
   ["src/pages/learn/TrackLessonPage.tsx", "LoadError"],
   ["src/pages/learn/LearnAssignments.tsx", "LoadError"],
   ["src/pages/learn/LessonPage.tsx", "LoadError"],
-  ["src/pages/oj/OjIndex.tsx", "LoadError"],
-  ["src/pages/oj/OjProblem.tsx", "LoadError"],
   ["src/pages/admin/PublicProfilesAdmin.tsx", "LoadError"],
   ["src/pages/admin/TeachingAdmin.tsx", "onRetry={loadOverview}"],
   ["src/pages/admin/TracksAdmin.tsx", "重新載入"],
@@ -98,7 +95,6 @@ const retryWiring = [
 for (const [file, needle] of retryWiring) {
   check(`${file} 載入失敗可重試`, read(file).includes(needle));
 }
-check("OJ 篩選空狀態可清除篩選", read("src/pages/oj/OjIndex.tsx").includes("清除篩選"));
 check("課程作業空狀態用 EmptyState 且錯誤時不假裝空", read("src/pages/learn/LearnAssignments.tsx").includes("loading || error ? null"));
 check("公開資料管理空狀態用 EmptyState", (read("src/pages/admin/PublicProfilesAdmin.tsx").match(/<EmptyState/g) || []).length >= 2);
 check("重試前清除舊錯誤（LearnAssignments）", read("src/pages/learn/LearnAssignments.tsx").includes('setLoading(true);\n    setError("");'));

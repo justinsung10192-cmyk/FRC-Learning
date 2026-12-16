@@ -20,7 +20,7 @@ check("加工主線", titleForPath("/learn/machining").startsWith("加工主線"
 check("課程作業不被誤判為程式課程", titleForPath("/learn/assignments").startsWith("課程作業"));
 check("程式課程", titleForPath("/learn/lesson-6").startsWith("程式主線課程"));
 check("主線課程帶主線名", titleForPath("/learn/fusion/f3").startsWith("繪圖主線（Fusion）課程"));
-check("OJ 題目", titleForPath("/oj/oj-01").startsWith("線上判題題目"));
+check("舊 OJ 連結標題退回平台", titleForPath("/oj/oj-01").includes("FRC 7526"));
 check("官網內容管理", titleForPath("/admin/site-content").startsWith("官網內容管理"));
 check("尾斜線正規化", titleForPath("/dashboard/") === titleForPath("/dashboard"));
 check("未知路徑為 404 標題", titleForPath("/nope").startsWith("找不到這個頁面"));
@@ -50,7 +50,6 @@ check("離線橫幅監聽 online/offline", offline.includes('"online"') && offli
 check("離線橫幅 role=alert", offline.includes('role="alert"'));
 for (const file of [
   "src/pages/learn/LessonPage.tsx",
-  "src/pages/oj/OjProblem.tsx",
   "src/pages/AiDebug.tsx",
   "src/pages/learn/LearnAssignments.tsx",
 ]) {

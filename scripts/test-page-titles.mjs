@@ -1,5 +1,5 @@
 // WCAG 2.4.2 頁面標題複查（2026-12-16 夜間批次）：
-// 每條路由都要有描述性標題、靜態頁標題互不重複、動態頁（課程/OJ 題目）
+// 每條路由都要有描述性標題、靜態頁標題互不重複、動態頁（課程）
 // 標題帶課程/題目名、主線標籤與 TRACK_META 不漂移。
 // 用法：node scripts/test-page-titles.mjs
 import { readFileSync } from "node:fs";
@@ -40,9 +40,11 @@ for (const p of staticPaths) {
   byTitle.set(t, [...(byTitle.get(t) ?? []), p]);
 }
 const dupes = [...byTitle.entries()].filter(
-  ([, ps]) => ps.length > 1 && !ps.every((p) => ["/account", "/login", "/register"].includes(p)),
+  ([, ps]) => ps.length > 1
+    && !ps.every((p) => ["/account", "/login", "/register"].includes(p))
+    && !ps.every((p) => ["/learn", "/oj"].includes(p)),
 );
-check("靜態頁標題互不重複（登入三路徑除外）", dupes.length === 0,
+check("靜態頁標題互不重複（登入三路徑、/oj 轉址除外）", dupes.length === 0,
   dupes.map(([t, ps]) => `${t}:${ps.join("/")}`).join(" "));
 
 // 主線課程標題帶主線名，且與 TRACK_META.label 一致防漂移。
@@ -58,7 +60,7 @@ for (const track of ["fusion", "machining", "electrical", "competition", "outrea
 check("detailTitle 帶詳細名與站名",
   detailTitle("底盤驅動", "程式主線") === "底盤驅動｜程式主線｜FRC 7526 隊務與教學平台");
 check("detailTitle 空名退回區段名",
-  detailTitle("  ", "線上判題") === "線上判題｜FRC 7526 隊務與教學平台");
+  detailTitle("  ", "程式主線") === "程式主線｜FRC 7526 隊務與教學平台");
 
 // 登記表：設定/清除/路徑隔離（node 無 window，事件派發應安全略過）。
 setDetailTitle("/learn/lesson-6", "A");
@@ -71,7 +73,6 @@ check("清除後退回泛稱", getDetailTitle("/learn/lesson-6") === null);
 for (const [file, section] of [
   ["src/pages/learn/LessonPage.tsx", '"程式主線"'],
   ["src/pages/learn/TrackLessonPage.tsx", "TRACK_META[track].label"],
-  ["src/pages/oj/OjProblem.tsx", '"線上判題"'],
 ]) {
   const src = read(file);
   check(`${file} 登記詳細標題`, src.includes("setDetailTitle(") && src.includes(section));

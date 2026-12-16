@@ -71,8 +71,6 @@ const loadingSites = [
   ["src/pages/admin/SiteContentAdmin.tsx", 'fallback={<p role="status" aria-busy="true" className="p-6 text-sm">預覽載入中…', 2],
   ["src/pages/Account.tsx", 'aria-busy="true" className="text-sm text-muted-foreground">確認登入狀態中…', 1],
   ["src/pages/Account.tsx", 'aria-busy="true" className="text-sm text-muted-foreground">載入中…', 1],
-  ["src/pages/oj/OjIndex.tsx", 'role="status" aria-busy="true"', 1],
-  ["src/pages/oj/OjProblem.tsx", 'role="status" aria-busy="true"', 1],
   ["src/pages/Assignments.tsx", 'role="status" aria-busy="true" className="flex items-center justify-center gap-2 p-6', 2],
   ["src/App.tsx", 'role="status" aria-live="polite" aria-busy="true"', 1],
   ["src/components/ProtectedRoute.tsx", 'role="status" aria-busy="true"', 1],

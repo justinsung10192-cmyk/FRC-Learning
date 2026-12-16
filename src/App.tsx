@@ -9,7 +9,6 @@ import OfflineBanner from "@/components/OfflineBanner";
 import OfficialSite from "./pages/public/OfficialSite";
 import Account from "./pages/Account";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
-import { routeLoaders } from "@/lib/route-preload";
 
 // Bundle 切分（2026-12-14）：公開官網「/」與「/account」留在首包，
 // 登入區頁面（含隊務版面 AppLayout）全部 React.lazy，登入後才下載，
@@ -22,36 +21,32 @@ const lazyRoute = <T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
 ) => lazy(withChunkRecovery(factory));
 
-// 可預載路由的 import 工廠統一登記在 lib/route-preload.ts，
-// 側欄 hover/focus/touch 與 idle 預載和這裡的 lazy 共用同一批工廠。
 const AppLayout = lazyRoute(() =>
   import("@/components/layout/AppLayout").then((m) => ({ default: m.AppLayout })),
 );
-const Index = lazyRoute(routeLoaders["/dashboard"]);
-const Attendance = lazyRoute(routeLoaders["/attendance"]);
-const Courses = lazyRoute(routeLoaders["/courses"]);
-const Meetings = lazyRoute(routeLoaders["/meetings"]);
-const Whiteboards = lazyRoute(routeLoaders["/whiteboards"]);
-const Brainstorming = lazyRoute(routeLoaders["/brainstorming"]);
-const Assignments = lazyRoute(routeLoaders["/assignments"]);
-const AdminAccounts = lazyRoute(routeLoaders["/admin"]);
+const Index = lazyRoute(() => import("./pages/Index"));
+const Attendance = lazyRoute(() => import("./pages/Attendance"));
+const Courses = lazyRoute(() => import("./pages/Courses"));
+const Meetings = lazyRoute(() => import("./pages/Meetings"));
+const Whiteboards = lazyRoute(() => import("./pages/Whiteboards"));
+const Brainstorming = lazyRoute(() => import("./pages/Brainstorming"));
+const Assignments = lazyRoute(() => import("./pages/Assignments"));
+const AdminAccounts = lazyRoute(() => import("./pages/AdminAccounts"));
 const NotFound = lazyRoute(() => import("./pages/NotFound"));
-const LearnIndex = lazyRoute(routeLoaders["/learn"]);
+const LearnIndex = lazyRoute(() => import("./pages/learn/LearnIndex"));
 const LessonPage = lazyRoute(() => import("./pages/learn/LessonPage"));
-const LearnAssignments = lazyRoute(routeLoaders["/learn/assignments"]);
-const TrackIndex = lazyRoute(routeLoaders["/learn/fusion"]);
+const LearnAssignments = lazyRoute(() => import("./pages/learn/LearnAssignments"));
+const TrackIndex = lazyRoute(() => import("./pages/learn/TrackIndex"));
 const TrackLessonPage = lazyRoute(() => import("./pages/learn/TrackLessonPage"));
-const TracksAdminPage = lazyRoute(routeLoaders["/admin/tracks"]);
+const TracksAdminPage = lazyRoute(() => import("./pages/admin/TracksAdmin"));
 const AiDebug = lazyRoute(() => import("./pages/AiDebug"));
-const OjIndex = lazyRoute(() => import("./pages/oj/OjIndex"));
-const OjProblemPage = lazyRoute(() => import("./pages/oj/OjProblem"));
-const TeachingAdmin = lazyRoute(routeLoaders["/admin/teaching"]);
-const PublicProfilesAdmin = lazyRoute(routeLoaders["/admin/public-profiles"]);
-const SiteContentAdmin = lazyRoute(routeLoaders["/admin/site-content"]);
-const Leaderboard = lazyRoute(routeLoaders["/leaderboard"]);
-const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
-const Announcements = lazyRoute(routeLoaders["/announcements"]);
-const Notifications = lazyRoute(routeLoaders["/notifications"]);
+const TeachingAdmin = lazyRoute(() => import("./pages/admin/TeachingAdmin"));
+const PublicProfilesAdmin = lazyRoute(() => import("./pages/admin/PublicProfilesAdmin"));
+const SiteContentAdmin = lazyRoute(() => import("./pages/admin/SiteContentAdmin"));
+const Leaderboard = lazyRoute(() => import("./pages/Leaderboard"));
+const AttendanceReport = lazyRoute(() => import("./pages/AttendanceReport"));
+const Announcements = lazyRoute(() => import("./pages/Announcements"));
+const Notifications = lazyRoute(() => import("./pages/Notifications"));
 
 function PageLoading() {
   return (
@@ -66,7 +61,7 @@ function PageLoading() {
 // - "/" 公開官方首頁（未登入可看，單頁錨點：#about #teams #seasons
 //   #sponsors #join #platform），不帶隊務側欄。
 // - "/account" 公開登入／註冊／申請狀態。
-// - 其餘教學（/learn /ai /oj）、隊務（/dashboard /attendance …）一律
+// - 其餘教學（/learn /ai）、隊務（/dashboard /attendance …）一律
 //   ProtectedRoute：未登入或未核准導向 /account；管理後台（/admin*）
 //   另加 adminOnly，學員／幹部導回 /dashboard。後端 API 同步驗證 token。
 const App = () => (
@@ -97,8 +92,10 @@ const App = () => (
                 <Route path="/learn/:lessonId" element={<LessonPage />} />
                 <Route path="/learn/assignments" element={<LearnAssignments />} />
                 <Route path="/ai" element={<AiDebug />} />
-                <Route path="/oj" element={<OjIndex />} />
-                <Route path="/oj/:problemId" element={<OjProblemPage />} />
+                {/* 線上判題已移除（2026-12-16）：舊連結導回技能主線入口，
+                    課程內判題（階段一）不受影響。 */}
+                <Route path="/oj" element={<Navigate to="/learn" replace />} />
+                <Route path="/oj/:problemId" element={<Navigate to="/learn" replace />} />
                 <Route path="/attendance" element={<Attendance />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/attendance-report" element={<AttendanceReport />} />

@@ -1,5 +1,5 @@
 // 學員排行榜與成就徽章（2026-12-14）：綜合排行涵蓋技能主線完成課數
-// （各技能主線同權重）/判題 AC/出席天數，可切換單項排行；
+// （各技能主線同權重）/歷史判題 AC/出席天數，可切換單項排行；
 // 下方我的徽章（已獲得/未獲得）與技能主線完成證書入口。
 // 後端只回姓名與統計，不含 email/學號。
 import { useEffect, useMemo, useState } from "react";
@@ -23,7 +23,7 @@ const SORT_TABS: Array<{ id: SortKey; label: string }> = [
   { id: "electricalPassed", label: "配電氣動" },
   { id: "competitionPassed", label: "比賽實務" },
   { id: "outreachPassed", label: "公關行政" },
-  { id: "ojAc", label: "判題 AC" },
+  { id: "ojAc", label: "歷史判題 AC" },
   { id: "attendanceDays", label: "出席天數" },
 ];
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -82,7 +82,7 @@ export default function Leaderboard() {
     <div className="space-y-6">
       <PageHeader
         title="🏆 學員排行榜與成就徽章"
-        description={`${data?.scoring || "綜合分 = 技能主線完成課數（程式+繪圖+加工+配電氣動+比賽實務+公關行政）×10 + 判題 AC 題數×5 + 出席天數×2"}；出席天數以台北日期計算${data ? `（全隊共 ${data.totalActivityDays} 個簽到活動日）` : ""}。排行榜僅顯示姓名與統計。`}
+        description={`${data?.scoring || "綜合分 = 技能主線完成課數（程式+繪圖+加工+配電氣動+比賽實務+公關行政）×10 + 歷史判題 AC 題數×5（線上判題已移除，歷史分數保留） + 出席天數×2"}；出席天數以台北日期計算${data ? `（全隊共 ${data.totalActivityDays} 個簽到活動日）` : ""}。排行榜僅顯示姓名與統計。`}
       />
       {error && <LoadError message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
       {!data && !error && (
@@ -122,7 +122,7 @@ export default function Leaderboard() {
                   <th scope="col" className="border px-2 py-2 text-left">配電氣動</th>
                   <th scope="col" className="border px-2 py-2 text-left">比賽實務</th>
                   <th scope="col" className="border px-2 py-2 text-left">公關行政</th>
-                  <th scope="col" className="border px-2 py-2 text-left">判題 AC</th>
+                  <th scope="col" className="border px-2 py-2 text-left">歷史判題 AC</th>
                   <th scope="col" className="border px-2 py-2 text-left">出席天數</th>
                   <th scope="col" className="border px-2 py-2 text-left">徽章</th>
                 </tr>

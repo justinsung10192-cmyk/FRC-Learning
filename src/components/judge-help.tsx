@@ -22,7 +22,6 @@ export interface JudgeResultLike {
   earlyStopped?: boolean;
   failedIndex?: number | null;
   compileError?: string;
-  judgeSource?: "own-key" | "site";
   failure?: JudgeFailure | null;
   runtimeError?: string | null;
 }

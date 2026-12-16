@@ -15,13 +15,13 @@ const navBlock = sidebar.slice(
   sidebar.indexOf("];", sidebar.indexOf("const NAV_ITEMS")),
 );
 
-// 六主線 + 課程作業/AI 除錯/線上判題都在技能主線入口 children 之內
+// 六主線 + 課程作業/AI 除錯都在技能主線入口 children 之內
 const tracksStart = navBlock.indexOf('key: "tracks"');
 const tracksEnd = navBlock.indexOf('key: "team"');
 const tracksBlock = navBlock.slice(tracksStart, tracksEnd);
 for (const title of [
   "程式主線", "繪圖主線（Fusion）", "加工主線", "配電與氣動主線",
-  "比賽實務主線", "公關行政主線", "課程作業", "AI 除錯", "線上判題",
+  "比賽實務主線", "公關行政主線", "課程作業", "AI 除錯",
 ]) {
   check(`「${title}」收進技能主線入口之下`, tracksBlock.includes(`title: "${title}"`));
 }

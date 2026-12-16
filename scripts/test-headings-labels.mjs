@@ -36,9 +36,6 @@ for (const label of ["編輯指導老師：${m.name}", "刪除指導老師：${m
   "儲存屆次：${m.name}", "下架公開個人資料：${m.name}"]) {
   check(`公開資料管理標籤 ${label.split("：")[0]}`, pp.includes(label));
 }
-const oj = read("src/pages/oj/OjIndex.tsx");
-check("OJ 分類/難度篩選 select 有標籤",
-  oj.includes('，依題目分類篩選`}') && oj.includes('，依題目難度篩選`}'));
 const bs = read("src/pages/Brainstorming.tsx");
 check("留言刪除標籤帶日期/作者、無重複模糊標籤",
   !bs.includes('aria-label="刪除這則留言"') &&

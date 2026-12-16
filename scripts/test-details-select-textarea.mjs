@@ -67,7 +67,6 @@ check("CMS 英文欄/變更清單切換皆 aria-expanded",
 console.log("\n== textarea spellCheck / lang ==");
 for (const [file, needle, label] of [
   ["src/pages/AiDebug.tsx", "貼上你的 Java 程式碼", "AI 除錯程式碼欄"],
-  ["src/pages/oj/OjProblem.tsx", 'aria-label="你的 Java 程式碼"', "OJ 程式碼欄"],
   ["src/pages/learn/LearnAssignments.tsx", "貼上你的程式碼或寫下做法", "作業繳交程式碼欄"],
   ["src/pages/learn/LessonPage.tsx", "aria-label={label}", "課程 CodeEditor"],
   ["src/pages/Meetings.tsx", 'id="meeting-content"', "會議 Markdown 欄"],
@@ -118,10 +117,6 @@ check("Radix SelectTrigger 皆有 aria-label 或 id（Label htmlFor 關聯）",
   `${triggers.length} 個 SelectTrigger`);
 for (const label of ["GitHub 分支", "白板類型"]) {
   check(`SelectTrigger aria-label「${label}」`, all.some(([, s]) => s.includes(`aria-label="${label}"`)));
-}
-// OJ 篩選名稱以目前選取值開頭（WCAG 2.5.3，見 test-label-in-name）。
-for (const label of ["依題目分類篩選", "依題目難度篩選"]) {
-  check(`SelectTrigger aria-label 含「${label}」`, all.some(([, s]) => s.includes(`，${label}\`}`)));
 }
 check("代為簽到 SelectTrigger id 與 Label htmlFor 關聯",
   read("src/pages/Attendance.tsx").includes('<Label htmlFor="proxy-member">')

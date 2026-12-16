@@ -3,7 +3,6 @@
 // 盤點結論：CardTitle 原固定 h3。全站 5 頁使用——Account、
 // PublicProfilesAdmin、AdminAccounts 區段卡直接位於 h1 下（跳 h2）；
 // AdminAccounts 三個統計數字被當 h3 標題（標題導覽出現純數字）；
-// OjProblem 兩張卡與輸入/輸出說明 h2 同層卻是 h3（誤巢狀於範例下）；
 // SiteContentAdmin 變更清單卡在 h2 之前（跳級）、文字欄位群組 h3
 // 與其卡片標題 h3 同層（應 h4），其餘卡在 h2 之下 h3 正確。
 // 修法：CardTitle 新增 as（h2/h3/h4/p，預設 h3 不變），逐頁依脈絡指定，
@@ -46,7 +45,6 @@ console.log("\n== 逐頁脈絡 ==");
 for (const [page, count] of [
   ["pages/Account.tsx", 7],
   ["pages/admin/PublicProfilesAdmin.tsx", 2],
-  ["pages/oj/OjProblem.tsx", 2],
 ]) {
   const u = usagesOf(srcOf.get(page));
   check(`${page} CardTitle 全為 h2（${count} 處）`,
@@ -75,7 +73,7 @@ check("SiteContentAdmin 文字群組標題為 h4（巢狀於卡片 h3 下）",
 
 console.log("\n== 全站動態掃描（新增用法須先分類） ==");
 const classified = new Set([
-  "pages/Account.tsx", "pages/AdminAccounts.tsx", "pages/oj/OjProblem.tsx",
+  "pages/Account.tsx", "pages/AdminAccounts.tsx",
   "pages/admin/PublicProfilesAdmin.tsx", "pages/admin/SiteContentAdmin.tsx",
 ]);
 const unclassified = [];
@@ -114,7 +112,6 @@ function headingSeq(page, { skipFirstCardTitle = false } = {}) {
 for (const [page, opts] of [
   ["pages/Account.tsx", {}],
   ["pages/AdminAccounts.tsx", {}],
-  ["pages/oj/OjProblem.tsx", {}],
   ["pages/admin/PublicProfilesAdmin.tsx", {}],
   ["pages/admin/SiteContentAdmin.tsx", { skipFirstCardTitle: true }],
 ]) {

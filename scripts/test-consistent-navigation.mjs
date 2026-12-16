@@ -41,8 +41,6 @@ for (const f of ["src/pages/learn/LessonPage.tsx", "src/pages/learn/TrackLessonP
     && t.includes('<span className="sr-only">上一課：</span>')
     && t.includes('<span className="sr-only">下一課：</span>'));
 }
-check("OJ 上下題導覽標籤仍在（對照組）",
-  read("src/pages/oj/OjProblem.tsx").includes('aria-label="題目上下題導覽"'));
 const official = read("src/pages/public/OfficialSite.tsx");
 check("官網桌機/手機 nav 與頁尾同源 t.nav（順序名稱一致）",
   (official.match(/\{t\.nav\.map\(/g) || []).length === 3

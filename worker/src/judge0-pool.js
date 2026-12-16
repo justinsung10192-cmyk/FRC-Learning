@@ -639,22 +639,3 @@ export function _resetJudge0PoolForTests() {
   cachedFingerprint = "";
 }
 
-// ---- 使用者自備金鑰（2026-12-16）----
-// 學員自己的 RapidAPI Judge0 金鑰只經 header 傳入 Worker 代打（保護隱藏
-// 測資），不存伺服器、不進資料庫、不寫 log；每次送出建立一次性單組 pool，
-// 用完即棄。格式檢查只擋明顯錯誤（空白/控制字元/過短過長），不回顯金鑰。
-export function isValidUserJudgeKey(key) {
-  return typeof key === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{15,255}$/.test(key);
-}
-export function createUserJudge0Pool(apiKey, env = {}) {
-  // 只沿用速率相關 env，站方金鑰（JUDGE0_KEYS / JUDGE0_KEY_*）絕不混入
-  // 使用者 pool，避免學員送出時誤用站方額度或把兩者狀態搞混。
-  const cleanEnv = {};
-  for (const k of Object.keys(env)) {
-    if (k.startsWith("JUDGE0_") && k !== "JUDGE0_KEYS" && !/^JUDGE0_(KEY|BASE_URL|HOST|LABEL)_\d+$/.test(k)) {
-      cleanEnv[k] = env[k];
-    }
-  }
-  cleanEnv.JUDGE0_KEYS = JSON.stringify([{ label: "own-key", apiKey }]);
-  return createJudge0Pool(parseJudge0Config(cleanEnv));
-}

@@ -14,7 +14,6 @@ import {
   StickyNote,
   Users,
   Megaphone,
-  TerminalSquare,
   Trophy,
   Zap,
   Flag,
@@ -46,7 +45,6 @@ const QUICK_LINKS = [
   { to: "/learn/competition", title: "比賽實務主線", desc: "規則與賽場實務", icon: Flag, className: "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300" },
   { to: "/learn/outreach", title: "公關行政主線", desc: "公關與行政實務", icon: HeartHandshake, className: "bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300" },
   { to: "/learn/assignments", title: "課程作業", desc: "主線課程作業", icon: ListTodo, className: "bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300" },
-  { to: "/oj", title: "線上判題", desc: "程式判題練習", icon: TerminalSquare, className: "bg-slate-200 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300" },
   { to: "/leaderboard", title: "排行榜與徽章", desc: "學習排行榜", icon: Trophy, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
 ];
 

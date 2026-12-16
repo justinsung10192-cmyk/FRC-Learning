@@ -102,10 +102,9 @@ check("全站 nav 皆有 aria-label", navs.every(([, t]) => t.includes("aria-lab
 check("官網三 nav 標籤互異（桌面/手機/頁尾）",
   official.includes('"官網導覽"') && official.includes('"官網導覽（手機）"') &&
   official.includes('"頁尾導覽"'));
-check("課程/題目上下導覽 nav 有標籤",
+check("課程上下導覽 nav 有標籤",
   lesson.includes('<nav aria-label="課程上下課導覽"') &&
-  byPath["src/pages/learn/TrackLessonPage.tsx"].includes('<nav aria-label="課程上下課導覽"') &&
-  byPath["src/pages/oj/OjProblem.tsx"].includes('<nav aria-label="題目上下題導覽"'));
+  byPath["src/pages/learn/TrackLessonPage.tsx"].includes('<nav aria-label="課程上下課導覽"'));
 check("CMS 區塊 nav 與預覽 aside 有標籤",
   byPath["src/pages/admin/SiteContentAdmin.tsx"].includes('<nav aria-label="官網區塊"') &&
   byPath["src/pages/admin/SiteContentAdmin.tsx"].includes('<aside aria-label="官網即時預覽"'));

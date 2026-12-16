@@ -41,7 +41,7 @@ const quickTos = new Set([...index.matchAll(/\{ to: "([^"]+)"/g)].map((m) => m[1
 const appExempt = new Set(["/dashboard", "/notifications", "/account", "/"]);
 const missing = sidebarTos.filter((to) => !quickTos.has(to) && !appExempt.has(to));
 check(`側欄主要頁皆有首頁快速連結（缺：${missing.join(",") || "無"}）`, missing.length === 0);
-check("快速連結含公告/OJ/排行榜", ["/announcements", "/oj", "/leaderboard"].every((t) => quickTos.has(t)));
+check("快速連結含公告/排行榜", ["/announcements", "/leaderboard"].every((t) => quickTos.has(t)));
 check("快速連結含六主線與課程作業",
   ["/learn#programming-track", "/learn/fusion", "/learn/machining", "/learn/electrical",
    "/learn/competition", "/learn/outreach", "/learn/assignments"].every((t) => quickTos.has(t)));

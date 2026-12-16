@@ -48,8 +48,6 @@ const wiring = [
     'aria-label={`${m.isActiveMember ? "在隊中" : "不在隊"}：${m.name} 在隊狀態，點按切換`}'],
   ["src/pages/public/OfficialSite.tsx",
     'aria-label={L(lang, "EN：Switch to English", "中文：切換為中文")}'],
-  ["src/pages/oj/OjIndex.tsx", "，依題目分類篩選`}"],
-  ["src/pages/oj/OjIndex.tsx", "，依題目難度篩選`}"],
   ["src/pages/AdminAccounts.tsx", "，調整角色：${u.name"],
   ["src/pages/Brainstorming.tsx",
     "aria-label={`${IDEA_STATUS_LABELS[idea.status]}，變更提案狀態：${idea.title}`}"],
@@ -58,12 +56,6 @@ for (const [f, needle] of wiring)
   check(`${f.split("/").pop()} 名稱含可見文字`, byPath[f].includes(needle), needle.slice(0, 40));
 
 // 無相鄰可見標籤的 SelectTrigger：名稱須以目前選取值（唯一可見文字）開頭。
-check("OJ 分類名稱以選取值開頭",
-  byPath["src/pages/oj/OjIndex.tsx"].includes(
-    'aria-label={`${category === "all" ? "全部分類" : OJ_CATEGORIES[category] ?? category}，依題目分類篩選`}'));
-check("OJ 難度名稱以選取值開頭",
-  byPath["src/pages/oj/OjIndex.tsx"].includes(
-    'aria-label={`${difficulty === "all" ? "全部難度" : difficulty}，依題目難度篩選`}'));
 check("AdminAccounts 角色名稱以選取值開頭",
   byPath["src/pages/AdminAccounts.tsx"].includes(
     'aria-label={`${u.role === "admin" ? "管理員" : u.role === "officer" ? "幹部" : "社員"}，調整角色：'));

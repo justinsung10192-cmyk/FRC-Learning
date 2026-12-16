@@ -23,7 +23,8 @@ const EXACT_TITLES: Record<string, string> = {
   "/learn/outreach": `公關行政主線${PLATFORM_SUFFIX}`,
   "/learn/assignments": `課程作業${PLATFORM_SUFFIX}`,
   "/ai": `AI 除錯${PLATFORM_SUFFIX}`,
-  "/oj": `線上判題${PLATFORM_SUFFIX}`,
+  // /oj 已移除並轉址 /learn，先給正確標題避免閃現 404 標題。
+  "/oj": `技能主線入口${PLATFORM_SUFFIX}`,
   "/attendance": `簽到${PLATFORM_SUFFIX}`,
   "/leaderboard": `排行榜與徽章${PLATFORM_SUFFIX}`,
   "/attendance-report": `出席率報表${PLATFORM_SUFFIX}`,
@@ -58,8 +59,8 @@ export function titleForPath(pathname: string): string {
     };
     return `${trackLabel[trackMatch[1]]}課程${PLATFORM_SUFFIX}`;
   }
+  if (/^\/oj\/[^/]+$/.test(path)) return `技能主線入口${PLATFORM_SUFFIX}`;
   if (/^\/learn\/[^/]+$/.test(path)) return `程式主線課程${PLATFORM_SUFFIX}`;
-  if (/^\/oj\/[^/]+$/.test(path)) return `線上判題題目${PLATFORM_SUFFIX}`;
   return `找不到這個頁面${PLATFORM_SUFFIX}`;
 }
 
@@ -93,7 +94,7 @@ export function scrollDecision(args: {
 /**
  * 動態頁（課程/OJ 題目）標題：每堂課、每題都要有自己的分頁標題，
  * 否則多分頁/歷史紀錄全叫同一個泛稱（WCAG 2.4.2）。
- * 格式：{課程或題目標題}｜{所屬主線/線上判題}｜FRC 7526 隊務與教學平台。
+ * 格式：{課程或題目標題}｜{所屬主線}｜FRC 7526 隊務與教學平台。
  */
 export function detailTitle(detail: string, section: string): string {
   const d = detail.trim();
