@@ -146,7 +146,7 @@ export default function AiDebug() {
       <section className="space-y-3 rounded-2xl border p-4">
         <label className="block text-sm font-medium">
           API 端點（OpenAI 相容）
-          <input type="url" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="例如：https://api.openai.com/v1/chat/completions" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <input type="url" name="ai-endpoint" autoComplete="off" inputMode="url" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="例如：https://api.openai.com/v1/chat/completions" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
         </label>
         <label className="block text-sm font-medium">
           API Key（只存瀏覽器）
@@ -161,7 +161,7 @@ export default function AiDebug() {
         </label>
         <label className="block text-sm font-medium">
           模型名稱
-          <input type="text" value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如：gpt-4o-mini" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
+          <input type="text" name="ai-model" autoComplete="off" value={model} onChange={(e) => setModel(e.target.value)} placeholder="例如：gpt-4o-mini" className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal" />
         </label>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={save} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">

@@ -299,7 +299,7 @@ export default function Account() {
                   <div className="space-y-2">
                     <Label htmlFor="account-avatar-url">頭像網址</Label>
                     <Input
-                      id="account-avatar-url" autoComplete="off" inputMode="url"
+                      id="account-avatar-url" name="avatar-url" autoComplete="photo" inputMode="url"
                       {...fieldErrorProps(memberError, "account-member-error", "account-avatar-url", memberInvalid)}
                       type="url"
                       placeholder="https://…"

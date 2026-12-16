@@ -437,7 +437,10 @@ export default function Courses() {
                 <Label htmlFor="course-duration">影片長度（分鐘）</Label>
                 <Input
                   id="course-duration"
+                  name="duration-minutes"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   min={0}
                   placeholder="例如：45"
                   value={form.duration_minutes}
