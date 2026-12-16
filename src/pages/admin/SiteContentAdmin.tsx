@@ -6,6 +6,7 @@ import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { useProfile } from "@/context/ProfileContext";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import { scrollBehavior } from "@/lib/motion";
+import { formatDate, taipeiToday } from "@/lib/format";
 import { AI_KEY_FORMAT_HINT, detectAiProvider, normalizeAiKey, type AiProviderId } from "@/lib/ai-key";
 import {
   BLOCK_CATALOG, DEFAULT_SITE_CONTENT, LIST_FIELDS, SECTION_LABELS, STYLE_TEMPLATES, TEXT_FIELDS, bi,
@@ -192,6 +193,7 @@ const pathLabel = (path: (string | number)[]) => {
 interface EditorNode { id: string; label: string; anchor?: string; group?: string }
 const EDITOR_NODES: EditorNode[] = [
   { id: "hero", label: "主視覺與統計", anchor: "hero", group: "官網區塊" },
+  { id: "game", label: "機器人試開遊戲", anchor: "game", group: "官網區塊" },
   { id: "visitor", label: "訪客分流", anchor: "visitor", group: "官網區塊" },
   { id: "about", label: "關於我們", anchor: "about", group: "官網區塊" },
   { id: "culture", label: "隊伍理念", anchor: "culture", group: "官網區塊" },
@@ -734,7 +736,7 @@ export default function SiteContentAdmin() {
             onClick={() => goNode("join", "joinDesc")}>改招募狀態</Button>
           <Button type="button" variant="outline" className="rounded-full" onClick={() => {
             set({ news: [{ id: `n${Date.now()}`, title: bi(""), body: bi(""), photoData: null,
-              pinned: false, date: new Date().toISOString().slice(0, 10) }, ...content.news] });
+              pinned: false, date: taipeiToday() }, ...content.news] });
             goNode("news");
           }}><Plus className="mr-1 h-4 w-4" aria-hidden />新增消息</Button>
           <Button type="button" variant="outline" className="rounded-full"
@@ -1138,6 +1140,11 @@ export default function SiteContentAdmin() {
           </CardContent></Card>
       )}
 
+      {tab === "game" && (
+        <Card><CardHeader><CardTitle className="text-lg">🎮 機器人試開遊戲（2026 REBUILT）</CardTitle>
+          <CardDescription>官網公開、免登入的全年齡遊戲：組裝機器人、拼方塊程式、三打三比賽。遊戲內容寫在程式裡不需編輯文字；要開關、刪除或加回整個遊戲區，請到「區塊管理與可用資源」操作「機器人試開遊戲」大區塊或 game 細區塊，刪除後可在可用資源區加回。</CardDescription></CardHeader>
+          <CardContent><Button type="button" className="min-h-11" onClick={() => goNode("sections")}>前往區塊管理開關遊戲</Button></CardContent></Card>
+      )}
       {tab === "sections" && (<div className="grid gap-6">
         <Card><CardHeader><CardTitle className="text-lg">大區塊：開關、排序、刪除</CardTitle>
           <CardDescription>關閉的區塊訪客看不到；刪除後整區移到下方「可用資源區」，內容保留、之後可加回。用上下移調整順序。</CardDescription></CardHeader>
@@ -1202,7 +1209,7 @@ export default function SiteContentAdmin() {
                   <b>{item.label}</b>
                   <span className="block text-xs text-muted-foreground">
                     {item.kind === "block" ? "細區塊" : item.kind === "section" ? "大區塊" : "自訂區塊"}
-                    ｜刪除於 {new Date(item.removedAt).toLocaleString("zh-TW")}｜內容保留刪除前版本
+                    ｜刪除於 {formatDate(item.removedAt, true)}｜內容保留刪除前版本
                   </span>
                 </span>
                 <Button type="button" size="sm" variant="outline" className="min-h-11"
@@ -1342,7 +1349,7 @@ export default function SiteContentAdmin() {
         {tab === "news" && (
         <ListShell title="最新消息" addLabel="新增消息" onAdd={() => set({
           news: [{ id: `n${Date.now()}`, title: bi(""), body: bi(""), photoData: null,
-            pinned: false, date: new Date().toISOString().slice(0, 10) }, ...content.news] })}>
+            pinned: false, date: taipeiToday() }, ...content.news] })}>
           {content.news.length === 0 && <p className="text-sm text-muted-foreground">尚無消息，新增後發布即出現在官網「最新消息」。</p>}
           {content.news.map((n, i) => (
             <div key={n.id} className="grid gap-3 rounded-xl border p-3">
@@ -1729,7 +1736,7 @@ export default function SiteContentAdmin() {
               <div key={v.id} className="flex min-h-11 flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm">
                 <span className="flex-1">
                   <b>{v.status === "published" ? "已發布" : v.status === "draft" ? "草稿" : "歷史版本"}</b>
-                  {" "}{v.note}｜{new Date(v.created_at).toLocaleString("zh-TW")}
+                  {" "}{v.note}｜{formatDate(v.created_at, true)}
                   {v.created_by_name && <span className="block text-muted-foreground">修改者：{v.created_by_name}</span>}
                   {v.summary && <span className="block text-muted-foreground">{v.summary}</span>}
                 </span>

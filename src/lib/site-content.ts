@@ -45,6 +45,8 @@ export const BLOCK_CATALOG: BlockDef[] = [
   { id: "hero.note", label: "Hero・加入提示", parent: "hero", editorTab: "hero" },
   { id: "hero.stats", label: "Hero・統計數字", parent: "hero", editorTab: "hero" },
   { id: "hero.marquee", label: "Hero・跑馬燈", parent: "hero", editorTab: "hero" },
+  { id: "game.panel", label: "機器人遊戲・組裝/程式/比賽", parent: "game", editorTab: "sections" },
+  { id: "game.note", label: "機器人遊戲・說明文字", parent: "game", editorTab: "sections" },
   { id: "visitor.cards", label: "訪客分流・卡片", parent: "visitor", editorTab: "visitor" },
   { id: "about.cards", label: "關於我們・卡片", parent: "about", editorTab: "about" },
   { id: "about.history", label: "關於我們・歷史沿革", parent: "about", editorTab: "about" },
@@ -127,7 +129,7 @@ export function restoreResource(c: SiteContent, itemId: string, position: "origi
   if (!snap || c.customSections.some((x) => x.id === snap.id)) return { ...c, resourceBin: bin };
   return { ...c, customSections: [...c.customSections, snap], resourceBin: bin };
 }
-export const DEFAULT_SECTION_ORDER = ["hero", "visitor", "about", "culture", "teams", "seasons",
+export const DEFAULT_SECTION_ORDER = ["hero", "game", "visitor", "about", "culture", "teams", "seasons",
   "outreach", "season-calendar", "sponsors", "members", "join", "faq", "media", "platform", "news", "photos"];
 export interface NewsItem { id: string; title: Bi; body: Bi; photoData: string | null; pinned: boolean; date: string }
 export interface SeasonItem { year: string; title: Bi; events: string[]; desc: Bi }
@@ -264,7 +266,7 @@ export const STYLE_TEMPLATES: StyleTemplate[] = [
 ];
 
 export const SECTION_LABELS: Record<string, string> = {
-  hero: "主視覺 Hero", visitor: "訪客分流卡", about: "關於我們", culture: "隊伍理念",
+  hero: "主視覺 Hero", game: "機器人試開遊戲", visitor: "訪客分流卡", about: "關於我們", culture: "隊伍理念",
   teams: "組別介紹", seasons: "賽季歷程", outreach: "推廣活動", "season-calendar": "2027 展望/倒數",
   sponsors: "贊助我們", members: "隊員與指導老師", join: "加入我們", faq: "常見問題",
   media: "媒體紀錄", platform: "隊員平台入口", news: "最新消息", photos: "照片牆",
@@ -823,7 +825,19 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     style: { ...base.style, ...obj<SiteStyle>(c.style) },
     animation: { ...base.animation, ...obj<SiteAnimation>(c.animation) },
     theme: { ...base.theme, ...obj<SiteContent["theme"]>(c.theme) },
-    sections: arr(c.sections, base.sections),
+    sections: (() => {
+      const bin = arr<ResourceItem>(c.resourceBin, []);
+      const inBin = new Set(bin.filter((x) => x?.kind === "section").map((x) => x.refId));
+      const cur = arr<SiteSectionCfg>(c.sections, base.sections)
+        .filter((x) => x && DEFAULT_SECTION_ORDER.includes(x.id));
+      // 新版新增的大區塊（如機器人遊戲）：舊已發布內容沒有時補上（已刪除進資源區的不補）
+      for (const id of DEFAULT_SECTION_ORDER)
+        if (!cur.some((x) => x.id === id) && !inBin.has(id)) {
+          const at = cur.findIndex((x) => DEFAULT_SECTION_ORDER.indexOf(x.id) > DEFAULT_SECTION_ORDER.indexOf(id));
+          cur.splice(at < 0 ? cur.length : at, 0, { id, visible: true });
+        }
+      return cur;
+    })(),
     blocks: (() => {
       const bin = arr<ResourceItem>(c.resourceBin, []);
       const inBin = new Set(bin.filter((x) => x?.kind === "block").map((x) => x.refId));

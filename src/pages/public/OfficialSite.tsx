@@ -6,7 +6,7 @@ import { radioGroupKeyDown } from "@/lib/quiz-keyboard";
 // 絕不把模擬賽成績寫成 FIRST 官方獎項。贊助分級金額未定稿，不公開數字。
 // 視覺：Canvas 粒子、捲動進度、方向性 Reveal、3D tilt、時間軸描繪等，
 // 動畫僅用 transform / opacity，支援 prefers-reduced-motion。
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, Award, Bot, Cable, CalendarClock, ChevronDown, Code2,
@@ -22,6 +22,7 @@ import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SIT
 import { Button } from "@/components/ui/button";
 import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
+const RobotGame = lazy(() => import("@/components/robot-game"));
 const IG_URL = "https://www.instagram.com/kskgfrc_7526/";
 const FB_URL = "https://www.facebook.com/FRC7526";
 const TBA_URL = "https://www.thebluealliance.com/team/7526";
@@ -1488,6 +1489,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 className="min-h-12 rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
                 <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
+              <Button asChild size="lg" className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow-lg transition-transform hover:scale-105 hover:bg-amber-400">
+                <a href="#game">🎮 {L(lang, "玩機器人遊戲", "Play the robot game")}</a>
+              </Button>
             </div>
             <p data-cms-block="hero.note" className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
               {L(lang,
@@ -1514,6 +1518,28 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </span>
               ))}
             </div>
+          </div>
+        </section>
+
+        {/* 2026 REBUILT 機器人試開遊戲（公開、免登入、全年齡） */}
+        <section id="game" aria-label={L(lang, "機器人試開遊戲", "Robot game")} className="relative scroll-mt-20 overflow-hidden bg-gradient-to-b from-amber-50 to-sky-50 py-16 dark:from-slate-950 dark:to-slate-900 sm:py-20">
+          <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
+            <SectionHeading eyebrow="2026 REBUILT 🎮"
+              title={L(lang, "組裝你的機器人，上場比賽！", "Build your robot and play!")}
+              desc={L(lang, "不用登入、不用經驗：選部件組裝、拼方塊程式，再和 AI 隊友三打三。小孩大人都能玩，幾分鐘就能開打！",
+                "No login, no experience needed: pick parts, snap together block code, then play 3v3 with AI teammates. Fun for kids and adults!")} />
+            <div data-cms-block="game.panel" className="mt-8">
+              <Suspense fallback={<p className="py-16 text-center font-bold text-muted-foreground" role="status">
+                {L(lang, "🎮 遊戲載入中…", "🎮 Loading the game…")}</p>}>
+                <RobotGame lang={lang} />
+              </Suspense>
+            </div>
+            <p data-cms-block="game.note" className="mt-4 text-center text-sm text-muted-foreground">
+              {L(lang, "喜歡這種感覺嗎？真正的 7526 隊員每個賽季都在做一樣的事——歡迎加入我們一起做真的機器人！",
+                "Love this feeling? Real 7526 members do this every season — come build a real robot with us!")}
+              {" "}<a href="#join" className="font-black text-blue-800 underline dark:text-sky-300">
+                {L(lang, "看看怎麼加入 →", "See how to join →")}</a>
+            </p>
           </div>
         </section>
 

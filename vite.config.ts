@@ -32,6 +32,8 @@ export default defineConfig(() => ({
           if (/[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
           if (id.includes("@radix-ui")) return "vendor-ui";
           if (id.includes("lucide-react")) return "vendor-icons";
+          // Three.js 只給官網遊戲用，獨立 chunk 隨遊戲 lazy 載入，不拖慢全站
+          if (/[\\/]three[\\/]/.test(id)) return "vendor-three";
           return "vendor-misc";
         },
       },
