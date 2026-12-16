@@ -186,7 +186,7 @@ export default function PublicProfilesAdmin() {
                 )}
               </div>
               {m.isPublic && (
-                <Button variant="outline" size="sm" aria-label={`下架公開頁：${m.name}`} onClick={async () => {
+                <Button variant="outline" size="sm" aria-label={`下架公開個人資料：${m.name}`} onClick={async () => {
                   if (!window.confirm(`下架「${m.name}」的公開個人資料頁？`)) return;
                   await takedownMemberPage(m.profileId);
                   toast.success("已下架");

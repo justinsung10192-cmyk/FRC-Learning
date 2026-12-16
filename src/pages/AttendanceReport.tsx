@@ -107,7 +107,7 @@ export default function AttendanceReport() {
         </label>
         <div className="flex gap-2" role="tablist" aria-label="趨勢粒度">
           {([["week", "每週趨勢"], ["month", "每月趨勢"]] as const).map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={granularity === id}
+            <button type="button" key={id} role="tab" aria-selected={granularity === id}
               onClick={() => setGranularity(id)}
               className={`min-h-11 rounded-xl px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${granularity === id ? "bg-blue-600 font-medium text-white" : "border"}`}>
               {label}
@@ -122,11 +122,11 @@ export default function AttendanceReport() {
             </button>
           ))}
         </div>
-        <button onClick={() => void load()} disabled={loading || !!rangeError}
+        <button type="button" onClick={() => void load()} disabled={loading || !!rangeError}
           className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
           {loading ? "查詢中…" : "查詢"}
         </button>
-        <button onClick={exportCsv} disabled={!report}
+        <button type="button" onClick={exportCsv} disabled={!report}
           className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           匯出 CSV
         </button>

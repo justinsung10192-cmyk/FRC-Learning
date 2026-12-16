@@ -538,7 +538,7 @@ export default function Meetings() {
                       onClick={() =>
                         setActionItems((prev) => prev.filter((a) => a.id !== item.id))
                       }
-                      aria-label="移除待辦"
+                      aria-label={`移除待辦：${item.text.trim() || `第 ${itemIndex + 1} 項`}`}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

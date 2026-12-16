@@ -109,9 +109,9 @@ check("便條刪除/內容帶序號與內容摘要",
   && boards.includes('aria-label={`便條 ${noteIdx + 1} 內容`}'));
 check("留言刪除帶序號/時間/內容摘要（提案與討論串兩處）",
   (read("src/pages/Brainstorming.tsx").match(/aria-label=\{`刪除留言 \$\{cIdx \+ 1\}/g) || []).length === 2);
-check("繳交刪除帶繳交者與作業名",
+check("繳交刪除帶繳交者與作業名（名稱須含可見文字「刪除繳交（管理員）」，與 label-in-name 一致）",
   read("src/pages/admin/TeachingAdmin.tsx")
-    .includes('aria-label={`刪除繳交：${p ? p.name : s.profile_id}'));
+    .includes('aria-label={`刪除繳交（管理員）：${p ? p.name : s.profile_id}'));
 const profiles = read("src/pages/admin/PublicProfilesAdmin.tsx");
 check("指導老師編輯/刪除、屆次儲存、公開頁下架帶姓名",
   profiles.includes('aria-label={`編輯指導老師：${m.name}`}')

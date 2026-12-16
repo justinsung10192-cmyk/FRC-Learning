@@ -238,10 +238,10 @@ export function CertificateCard({ headingLevel = 2 }: { headingLevel?: 2 | 3 } =
             aria-label={`${data.name} 的 FRC 7526 課程完成證書`}
           />
           <div className="flex flex-wrap gap-2">
-            <button onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            <button type="button" onClick={download} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
               下載 PNG
             </button>
-            <button onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+            <button type="button" onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
               分享證書
             </button>
           </div>

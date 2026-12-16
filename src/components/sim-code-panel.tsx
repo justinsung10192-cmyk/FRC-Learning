@@ -147,20 +147,20 @@ export default function SimCodePanel({ simType, simRef }: Props) {
         aria-label="模擬控制程式編輯器"
       />
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <button type="button"
           onClick={run}
           disabled={running}
           className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {running ? "執行中…" : "執行程式"}
         </button>
-        <button onClick={stop} disabled={!running} className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50">
+        <button type="button" onClick={stop} disabled={!running} className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50">
           停止
         </button>
-        <button onClick={reset} className="rounded-xl border px-4 py-2 text-sm">
+        <button type="button" onClick={reset} className="rounded-xl border px-4 py-2 text-sm">
           重置模擬
         </button>
-        <button
+        <button type="button"
           onClick={() => setCode(task.starter)}
           className="rounded-xl border px-4 py-2 text-sm"
         >

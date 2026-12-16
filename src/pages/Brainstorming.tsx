@@ -661,7 +661,7 @@ export default function Brainstorming() {
                 尚無留言，來搶頭香吧！
               </p>
             ) : (
-              comments.map((c) => (
+              comments.map((c, cIdx) => (
                 <div key={c.id} className="rounded-xl bg-muted p-3">
                   <p className="text-sm leading-relaxed">{c.content}</p>
                   <div className="mt-1 flex items-center justify-between gap-2">
@@ -669,7 +669,7 @@ export default function Brainstorming() {
                     {(isAdmin || c.profile_id === profile?.id) && viewing && (
                       <Button variant="ghost" size="sm"
                         className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
-                        aria-label={`刪除留言（${formatDate(c.created_at, true)}）`}
+                        aria-label={`刪除留言 ${cIdx + 1}（${formatDate(c.created_at, true)}）：${c.content.slice(0, 30)}`}
                         onClick={() => setDeleting({
                           label: "這則留言",
                           path: `/api/ideas/${encodeURIComponent(viewing.id)}/comments/${encodeURIComponent(c.id)}`,
@@ -727,7 +727,7 @@ export default function Brainstorming() {
                 尚無留言，來搶頭香吧！
               </p>
             ) : (
-              threadComments.map((c) => (
+              threadComments.map((c, cIdx) => (
                 <div key={c.id} className="rounded-xl bg-muted p-3">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-semibold">{c.author_name ?? "成員"}</p>
@@ -740,7 +740,7 @@ export default function Brainstorming() {
                     <div className="mt-1 flex justify-end">
                       <Button variant="ghost" size="sm"
                         className="min-h-11 rounded-lg text-muted-foreground hover:text-destructive"
-                        aria-label={`刪除留言（${c.author_name ?? "成員"}，${formatDate(c.created_at, true)}）`}
+                        aria-label={`刪除留言 ${cIdx + 1}（${c.author_name ?? "成員"}，${formatDate(c.created_at, true)}）：${c.content.slice(0, 30)}`}
                         onClick={() => setDeleting({
                           label: "這則留言",
                           path: `/api/discussions/${encodeURIComponent(viewingThread.id)}/comments/${encodeURIComponent(c.id)}`,
