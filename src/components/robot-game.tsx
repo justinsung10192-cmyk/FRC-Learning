@@ -10,6 +10,8 @@ const L = (lang: Lang, zh: string, en: string) => (lang === "zh" ? zh : en);
 
 /* ---------- 簡單組裝：4 類、每類 2–3 個選擇 ---------- */
 export interface BuildChoice { chassis: string; intake: string; shooter: string; climber: string }
+/** 玩家尚未選完的組裝：每一類一開始都是 null（未選），由玩家自己選。 */
+export type PartialBuild = { [K in keyof BuildChoice]: string | null };
 const PARTS: { key: keyof BuildChoice; title: [string, string]; options: { id: string; name: [string, string]; desc: [string, string] }[] }[] = [
   { key: "chassis", title: ["底盤", "Chassis"], options: [
     { id: "swerve", name: ["靈活底盤", "Agile"], desc: ["轉向快、好操控", "Quick turns, easy drive"] },
@@ -30,7 +32,10 @@ const PARTS: { key: keyof BuildChoice; title: [string, string]; options: { id: s
     { id: "none", name: ["不爬塔", "No climb"], desc: ["全心射球、跑更快", "All-in on shooting, faster"] },
   ]},
 ];
-export const DEFAULT_BUILD: BuildChoice = { chassis: "swerve", intake: "wide", shooter: "turret", climber: "low" };
+export const EMPTY_BUILD: PartialBuild = { chassis: null, intake: null, shooter: null, climber: null };
+export const isBuildComplete = (b: PartialBuild): b is BuildChoice =>
+  PARTS.every((part) => b[part.key] !== null);
+export const missingParts = (b: PartialBuild) => PARTS.filter((part) => b[part.key] === null);
 export function buildStats(b: BuildChoice) {
   const speed = (b.chassis === "light" ? 6.4 : b.chassis === "swerve" ? 5.6 : 5.0)
     + (b.intake === "narrow" ? 0.3 : 0) + (b.climber === "none" ? 0.4 : b.climber === "high" ? -0.3 : 0);
@@ -48,15 +53,18 @@ export function buildStats(b: BuildChoice) {
 }
 
 /* ---------- 簡單方塊程式 ---------- */
-export type AutoBlock = "pickup" | "shoot" | "aim" | "climb";
+export type AutoBlock = "depotPickup" | "midPickup" | "shootReturn" | "returnShoot" | "returnClimb";
+export const AUTO_STEPS_REQUIRED = 4;
 const AUTO_BLOCKS: { id: AutoBlock; name: [string, string]; desc: [string, string]; color: string }[] = [
-  { id: "pickup", name: ["🚗 前進撿球", "🚗 Drive & pick up"], desc: ["自動開去撿 Fuel", "Auto-drive to Fuel"], color: "bg-emerald-600" },
-  { id: "aim", name: ["🎯 瞄準 Hub", "🎯 Aim at Hub"], desc: ["轉向對準得分口", "Turn to face the Hub"], color: "bg-sky-600" },
-  { id: "shoot", name: ["🏀 射球得分", "🏀 Shoot Fuel"], desc: ["把球射進 Hub", "Shoot into the Hub"], color: "bg-amber-600" },
-  { id: "climb", name: ["🧗 爬上低塔", "🧗 Climb tower"], desc: ["自動階段爬塔拿分", "Climb in autonomous"], color: "bg-violet-600" },
+  { id: "depotPickup", name: ["🟡 去 Depot 撿球", "🟡 Pick up at the Depot"], desc: ["聯盟區的球倉 Depot，官方放 24 顆 Fuel", "The Depot in your alliance zone holds 24 Fuel"], color: "bg-emerald-600" },
+  { id: "midPickup", name: ["🚗 中場撿球", "🚗 Midfield pickup"], desc: ["衝到中場撿 Fuel", "Dash to midfield for Fuel"], color: "bg-teal-600" },
+  { id: "shootReturn", name: ["🏀 射球回聯盟區", "🏀 Shoot, return to alliance zone"], desc: ["先射球，再開回聯盟區", "Shoot first, then drive back"], color: "bg-amber-600" },
+  { id: "returnShoot", name: ["🎯 回場射球", "🎯 Return and shoot"], desc: ["先回聯盟區，再射球得分", "Return to your zone, then shoot"], color: "bg-sky-600" },
+  { id: "returnClimb", name: ["🧗 回場吊掛", "🧗 Return and climb"], desc: ["回聯盟區爬塔拿分", "Return and climb the tower"], color: "bg-violet-600" },
 ];
 export interface Program { auto: AutoBlock[]; autoAim: boolean; rapid: boolean; autoClimb: boolean }
-export const DEFAULT_PROGRAM: Program = { auto: ["pickup", "aim", "shoot"], autoAim: true, rapid: false, autoClimb: true };
+/** 方塊程式一開始沒有積木、小幫手全部關閉，玩家自己加。 */
+export const EMPTY_PROGRAM: Program = { auto: [], autoAim: false, rapid: false, autoClimb: false };
 
 /* ---------- 3D 機器人建模（原創低多邊形） ---------- */
 function box(w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0) {
@@ -64,29 +72,44 @@ function box(w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0
     new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.25 }));
   m.position.set(x, y, z); m.castShadow = true; return m;
 }
-function makeRobot(build: BuildChoice, teamColor: number, label?: string) {
+function ghost(w: number, h: number, d: number, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.55 }));
+  m.position.set(x, y, z); return m;
+}
+function makeRobot(build: PartialBuild, teamColor: number, label?: string) {
   const g = new THREE.Group();
   const dark = 0x1e293b;
   // 底盤 + 保險桿
   g.add(box(0.95, 0.22, 0.95, dark, 0, 0.22, 0));
   g.add(box(1.05, 0.2, 1.05, teamColor, 0, 0.16, 0));
-  // 輪子
-  for (const [x, z] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 14),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 }));
-    wheel.rotation.z = Math.PI / 2; wheel.position.set(x, 0.16, z); g.add(wheel);
+  // 輪子（底盤未選時顯示半透明框框，提醒玩家還沒選）
+  if (build.chassis === null) {
+    for (const [x, z] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]])
+      g.add(ghost(0.14, 0.34, 0.34, x, 0.17, z));
+  } else {
+    const r = build.chassis === "tank" ? 0.19 : build.chassis === "light" ? 0.13 : 0.16;
+    for (const [x, z] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.1, 14),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 }));
+      wheel.rotation.z = Math.PI / 2; wheel.position.set(x, r, z); g.add(wheel);
+      if (build.chassis === "swerve") g.add(box(0.2, 0.12, 0.2, teamColor, x, 0.38, z));
+    }
   }
   // 車身骨架（考古遺跡風：石色柱 + 隊色面板）
   g.add(box(0.8, 0.55, 0.8, 0xd6c9a8, 0, 0.62, -0.05));
   g.add(box(0.84, 0.34, 0.1, teamColor, 0, 0.62, 0.38));
-  // intake（前方滾輪）
+  // intake（前方滾輪；未選顯示框框）
+  if (build.intake === null) g.add(ghost(0.95, 0.3, 0.3, 0, 0.24, 0.6));
   const wide = build.intake === "wide";
   const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, wide ? 0.95 : 0.55, 14),
     new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 }));
-  roller.rotation.z = Math.PI / 2; roller.position.set(0, 0.2, 0.62); roller.name = "roller"; g.add(roller);
-  g.add(box(wide ? 1.0 : 0.6, 0.08, 0.3, dark, 0, 0.38, 0.55));
-  // shooter
-  if (build.shooter === "turret") {
+  roller.rotation.z = Math.PI / 2; roller.position.set(0, 0.2, 0.62); roller.name = "roller";
+  roller.visible = build.intake !== null; g.add(roller);
+  if (build.intake !== null) g.add(box(wide ? 1.0 : 0.6, 0.08, 0.3, dark, 0, 0.38, 0.55));
+  // shooter（未選顯示框框）
+  if (build.shooter === null) g.add(ghost(0.55, 0.45, 0.55, 0, 1.05, 0));
+  else if (build.shooter === "turret") {
     const turret = new THREE.Group(); turret.name = "turret"; turret.position.set(0, 0.98, -0.05);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.22, 18),
       new THREE.MeshStandardMaterial({ color: teamColor, roughness: 0.4, metalness: 0.4 }));
@@ -97,8 +120,9 @@ function makeRobot(build: BuildChoice, teamColor: number, label?: string) {
     const hood = box(0.45, 0.3, 0.5, teamColor, 0, 1.0, 0.1); hood.rotation.x = -0.45; g.add(hood);
     g.add(box(0.2, 0.18, 0.4, dark, 0, 1.08, 0.32));
   }
-  // climber
-  if (build.climber !== "none") {
+  // climber（未選顯示框框；選「不爬塔」則不顯示）
+  if (build.climber === null) g.add(ghost(0.75, 1.1, 0.16, 0, 0.95, -0.42));
+  else if (build.climber !== "none") {
     const h = build.climber === "high" ? 1.5 : 0.95;
     g.add(box(0.09, h, 0.09, 0x94a3b8, -0.3, 0.4 + h / 2, -0.42));
     g.add(box(0.09, h, 0.09, 0x94a3b8, 0.3, 0.4 + h / 2, -0.42));
@@ -165,6 +189,16 @@ function makeField(scene: THREE.Scene) {
       scene.add(box(0.5, 0.14, 1.7, 0x64748b, bx, 1.0, tz));
     }
   }
+  // Depot 球倉（官方：聯盟區靠聯盟牆，賽前放 24 顆 Fuel 的小區域）
+  for (const [dx, dz, dc] of [[-7.2, 2.9, 0x2563eb], [7.2, -2.9, 0xdc2626]] as const) {
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7),
+      new THREE.MeshBasicMaterial({ color: dc, transparent: true, opacity: 0.35 }));
+    pad.rotation.x = -Math.PI / 2; pad.position.set(dx, 0.012, dz); scene.add(pad);
+    scene.add(box(1.7, 0.09, 0.09, dc, dx, 0.045, dz - 0.85));
+    scene.add(box(1.7, 0.09, 0.09, dc, dx, 0.045, dz + 0.85));
+    scene.add(box(0.09, 0.09, 1.7, dc, dx - 0.85, 0.045, dz));
+    scene.add(box(0.09, 0.09, 1.7, dc, dx + 0.85, 0.045, dz));
+  }
   // 看台氛圍：階梯看台 + 觀眾點（InstancedMesh，一次繪製）
   const standMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
   for (let row = 0; row < 3; row++) {
@@ -215,7 +249,7 @@ function makeTower(color: number) {
 }
 
 /* ---------- 組裝 3D 預覽（可拖拉旋轉） ---------- */
-function BuildPreview({ build, lang }: { build: BuildChoice; lang: Lang }) {
+function BuildPreview({ build, lang }: { build: PartialBuild; lang: Lang }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -294,6 +328,7 @@ function MatchGame({ build, program, lang, onExit }: {
   const [hud, setHud] = useState<Hud>({ blue: 0, red: 0, time: MATCH.auto, phase: "auto", cargo: 0,
     cap: buildStats(build).capacity, active: "both", msg: [], done: false, playerScored: 0, climbed: false });
   const [fsNote, setFsNote] = useState("");
+  const [knob, setKnob] = useState({ x: 0, y: 0 }); // 搖桿頭跟隨手指（px）
   const [round, setRound] = useState(0);
   // 畫質：預設依裝置（手機=流暢、電腦=平衡），幀率太低自動降級
   type Quality = "smooth" | "balanced" | "pretty";
@@ -364,7 +399,7 @@ function MatchGame({ build, program, lang, onExit }: {
         climbState: 0, climbAwarded: false, name: names[i], scored: 0, stuck: 0 };
     });
     // Fuel 球
-    interface Ball { m: THREE.Mesh; state: "idle" | "fly" | "gone"; vel: THREE.Vector3; team: number; respawn: number }
+    interface Ball { m: THREE.Mesh; state: "idle" | "fly" | "gone" | "drop"; vel: THREE.Vector3; team: number; respawn: number; dropTo?: THREE.Vector3 }
     const balls: Ball[] = [];
     const ballGeo = new THREE.SphereGeometry(0.19, 14, 10);
     const ballMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
@@ -372,7 +407,10 @@ function MatchGame({ build, program, lang, onExit }: {
       m.position.set((Math.random() - 0.5) * 5.5, 0.19, (Math.random() - 0.5) * (D - 1.6));
     };
     for (let i = 0; i < 40; i++) {
-      const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; scatter(m); scene.add(m);
+      const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; scatter(m);
+      if (i < 6) m.position.set(-7.2 + (Math.random() - 0.5) * 1.2, 0.19, 2.9 + (Math.random() - 0.5) * 1.2); // 藍 Depot
+      else if (i < 12) m.position.set(7.2 + (Math.random() - 0.5) * 1.2, 0.19, -2.9 + (Math.random() - 0.5) * 1.2); // 紅 Depot
+      scene.add(m);
       balls.push({ m, state: "idle", vel: new THREE.Vector3(), team: -1, respawn: 0 });
     }
     // 得分特效粒子
@@ -477,24 +515,43 @@ function MatchGame({ build, program, lang, onExit }: {
       const block = program.auto[autoStep];
       if (!block) return;
       const done = () => { autoStep++; autoTimer = 0; };
-      if (block === "pickup") {
-        const b = nearestBall(bot);
-        if (b) driveToward(bot, b.m.position.x, b.m.position.z, dt);
-        if (autoTimer > 2.6 || bot.cargo >= bot.stats.capacity) done();
-      } else if (block === "aim") {
-        const hub = hubs[0];
+      const hub = hubs[0];
+      const allianceSpot = { x: hub.x + 3.4, z: 0 }; // 聯盟區射球位（Hub 前方）
+      const pickupNear = (cx: number, cz: number, radius: number) => {
+        let best: Ball | null = null, bd = 1e9;
+        for (const b of balls) if (b.state === "idle" &&
+          Math.hypot(b.m.position.x - cx, b.m.position.z - cz) < radius) {
+          const d = bot.g.position.distanceTo(b.m.position);
+          if (d < bd) { bd = d; best = b; }
+        }
+        if (best) driveToward(bot, best.m.position.x, best.m.position.z, dt);
+        else driveToward(bot, cx, cz, dt);
+      };
+      const aimAndShoot = () => {
         bot.heading = Math.atan2(hub.x - bot.g.position.x, hub.z - bot.g.position.z);
-        if (autoTimer > 0.7) done();
-      } else if (block === "shoot") {
         shoot(bot);
-        if ((bot.cargo <= 0 && autoTimer > 0.8) || autoTimer > 2.4) done();
-      } else if (block === "climb") {
+      };
+      // 每步約 2 秒，4 步剛好用完 8 秒自動階段
+      if (block === "depotPickup") {
+        pickupNear(-7.2, 2.9, 2.6); // Depot：聯盟區靠牆的球倉
+        if (autoTimer > 2 || bot.cargo >= bot.stats.capacity) done();
+      } else if (block === "midPickup") {
+        pickupNear(0, 0, 3.4);
+        if (autoTimer > 2 || bot.cargo >= bot.stats.capacity) done();
+      } else if (block === "shootReturn") {
+        if (autoTimer < 1.1) aimAndShoot();
+        else driveToward(bot, allianceSpot.x, allianceSpot.z, dt);
+        if (autoTimer > 2) done();
+      } else if (block === "returnShoot") {
+        const d = driveToward(bot, allianceSpot.x, allianceSpot.z, dt);
+        if (d < 1.2 || autoTimer > 1.2) aimAndShoot();
+        if (autoTimer > 2) done();
+      } else if (block === "returnClimb") {
         if (driveToward(bot, towers[0].x, towers[0].z + 0.9, dt) < 0.7 && bot.build.climber !== "none")
           bot.climbState = 1;
-        if (autoTimer > 3) done();
+        if (autoTimer > 2) done();
       }
     };
-
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const rawDt = clock.getDelta();
@@ -628,6 +685,26 @@ function MatchGame({ build, program, lang, onExit }: {
             if (b.respawn <= 0) { scatter(b.m); b.state = "idle"; b.m.visible = true; }
             continue;
           }
+          if (b.state === "drop") {
+            // 掉落動畫：從 Hub 口落下，往聯盟區彈跳滾動，落地後變回可撿的球
+            const target = b.dropTo!;
+            b.vel.y -= 9.8 * dt;
+            const toTarget = target.clone().sub(b.m.position); toTarget.y = 0;
+            const distT = toTarget.length();
+            if (distT > 0.05) {
+              const step = Math.min(distT, dt * 3.2);
+              b.m.position.addScaledVector(toTarget.normalize(), step);
+            }
+            b.m.position.y += b.vel.y * dt;
+            if (b.m.position.y <= 0.19) {
+              b.m.position.y = 0.19;
+              if (Math.abs(b.vel.y) > 2.2 && distT > 0.4) b.vel.y = Math.abs(b.vel.y) * 0.42; // 彈跳
+              else if (distT <= 0.4) { b.state = "idle"; b.vel.set(0, 0, 0); }
+              else b.vel.y = 1.6; // 小跳著往聯盟區滾
+            }
+            b.m.rotation.x += dt * 5;
+            continue;
+          }
           if (b.state !== "fly") continue;
           b.vel.y -= 9.8 * dt;
           b.m.position.addScaledVector(b.vel, dt);
@@ -644,7 +721,13 @@ function MatchGame({ build, program, lang, onExit }: {
               else if (shooter && shooter.team === 0 && Math.random() < 0.5)
                 say(`👏 隊友 ${shooter.name} 得分！配合得好！`, `👏 Teammate ${shooter.name} scored!`);
             } else if (shooter?.player) say("💡 Hub 還沒亮，這球不算分——等它亮起來！", "💡 Hub wasn't active — wait for it to light up!");
-            b.state = "gone"; b.m.visible = false; b.respawn = 4 + Math.random() * 4;
+            // 球進洞後掉回聯盟區（不消失）：先落進 Hub，再滾/彈回聯盟區地面可再撿
+            b.state = "drop"; b.m.visible = true;
+            b.m.position.set(hub.x, 1.95, hub.z);
+            b.dropTo = new THREE.Vector3(
+              (b.team === 0 ? -1 : 1) * (6.1 + Math.random() * 1.2), 0.19,
+              (Math.random() - 0.5) * 5.5);
+            b.vel.set(0, -1.2, 0);
           } else if (b.m.position.y <= 0.19) {
             b.m.position.y = 0.19; b.state = "idle";
           }
@@ -685,22 +768,29 @@ function MatchGame({ build, program, lang, onExit }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
 
-  const joyHandlers = {
-    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
-      e.currentTarget.setPointerCapture(e.pointerId);
+  const joyHandlers = (() => {
+    const update = (e: React.PointerEvent<HTMLDivElement>) => {
       const r = e.currentTarget.getBoundingClientRect();
-      joyRef.current.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      joyRef.current.y = ((e.clientY - r.top) / r.height - 0.5) * 2;
-    },
-    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!e.buttons) return;
-      const r = e.currentTarget.getBoundingClientRect();
-      joyRef.current.x = THREE.MathUtils.clamp(((e.clientX - r.left) / r.width - 0.5) * 2, -1, 1);
-      joyRef.current.y = THREE.MathUtils.clamp(((e.clientY - r.top) / r.height - 0.5) * 2, -1, 1);
-    },
-    onPointerUp: () => { joyRef.current.x = 0; joyRef.current.y = 0; },
-    onPointerCancel: () => { joyRef.current.x = 0; joyRef.current.y = 0; },
-  };
+      // 以搖桿中心為原點，力道依距離、方向依角度，搖桿頭跟著手指走（限制在底座內）
+      let dx = e.clientX - (r.left + r.width / 2);
+      let dy = e.clientY - (r.top + r.height / 2);
+      const max = r.width / 2 - 24;
+      const len = Math.hypot(dx, dy);
+      if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
+      setKnob({ x: dx, y: dy });
+      joyRef.current.x = dx / max;
+      joyRef.current.y = dy / max;
+    };
+    const release = () => { setKnob({ x: 0, y: 0 }); joyRef.current.x = 0; joyRef.current.y = 0; };
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+        e.currentTarget.setPointerCapture(e.pointerId); update(e);
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => { if (e.buttons) update(e); },
+      onPointerUp: release,
+      onPointerCancel: release,
+    };
+  })();
   const award = hud.playerScored >= 8 ? L(lang, "🏆 神射手！", "🏆 Sharpshooter!")
     : hud.climbed ? L(lang, "🧗 爬塔英雄！", "🧗 Climb Hero!")
     : hud.playerScored >= 3 ? L(lang, "⭐ 最佳新秀！", "⭐ Rookie Star!")
@@ -770,7 +860,9 @@ function MatchGame({ build, program, lang, onExit }: {
         <div className="absolute bottom-3 left-3 h-28 w-28 touch-none rounded-full border-2 border-white/40 bg-slate-950/45"
           {...joyHandlers} role="application"
           aria-label={L(lang, "虛擬搖桿：拖動駕駛機器人", "Virtual joystick: drag to drive")}>
-          <div className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-xl" aria-hidden>🕹️</div>
+          <div className="absolute left-1/2 top-1/2 flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-xl shadow-lg"
+            style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
+              transition: knob.x === 0 && knob.y === 0 ? "transform 120ms" : "none" }} aria-hidden>🕹️</div>
         </div>
         <div className="absolute bottom-3 right-3 flex flex-col gap-2">
           <button type="button" className="h-16 w-16 touch-none rounded-full bg-amber-500 text-2xl font-black text-slate-950 shadow-lg active:scale-95"
@@ -793,43 +885,140 @@ function MatchGame({ build, program, lang, onExit }: {
   );
 }
 
+
+/* ---------- 玩法簡介動畫（開始前播放，可跳過/重播） ---------- */
+function IntroMovie({ lang, onClose }: { lang: Lang; onClose: () => void }) {
+  const scenes = [
+    { icon: "🔧🤖", title: L(lang, "第 1 步：組裝你的機器人", "Step 1: Build your robot"),
+      body: L(lang, "底盤、撿球、射球、爬塔——全部由你自己選，沒有預設答案！選完還能 3D 旋轉看。",
+        "Chassis, intake, shooter, climber — every choice is yours, nothing pre-selected! Spin it in 3D.") },
+    { icon: "🧩💻", title: L(lang, "第 2 步：拼方塊程式", "Step 2: Snap block code"),
+      body: L(lang, "選滿 4 個自動步驟：去 Depot 撿球、中場撿球、射球回聯盟區、回場射球、回場吊掛。比賽一開始，機器人照你的程式自己動！",
+        "Pick 4 autonomous steps. When the match starts, your robot follows your program by itself!") },
+    { icon: "🏟️🟡", title: L(lang, "第 3 步：三打三比賽", "Step 3: 3v3 match"),
+      body: L(lang, "你和 2 台 AI 隊友對抗 3 台 AI 對手。撿黃色 Fuel 球，Hub 亮起來時射進去得 1 分；球進洞後會掉回聯盟區，可以再撿！",
+        "You + 2 AI teammates vs 3 AI rivals. Shoot yellow Fuel into the lit Hub for 1 point — scored Fuel drops back into your alliance zone to grab again!") },
+    { icon: "🕹️🧗", title: L(lang, "操作方式", "Controls"),
+      body: L(lang, "電腦：WASD 開車、空白鍵射球、C 爬塔。手機：左邊搖桿跟著手指動、右邊按鈕射球。最後爬上高塔拿大分，祝你玩得開心！",
+        "PC: WASD to drive, Space to shoot, C to climb. Phone: the joystick follows your finger, buttons shoot. Climb the tower at the end — have fun!") },
+  ];
+  const [scene, setScene] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  useEffect(() => {
+    if (!playing) return;
+    const id = setTimeout(() => {
+      if (scene < scenes.length - 1) setScene(scene + 1);
+    }, 3600);
+    return () => clearTimeout(id);
+  }, [scene, playing, scenes.length]);
+  const cur = scenes[scene];
+  return (
+    <div className="mb-5 flex justify-center" role="dialog"
+      aria-label={L(lang, "玩法說明影片簡介", "How-to-play intro")}>
+      <style>{`
+        @keyframes introPop { 0%{transform:scale(.6) translateY(24px);opacity:0} 60%{transform:scale(1.12)} 100%{transform:scale(1);opacity:1} }
+        @keyframes introFloat { 0%,100%{transform:translateY(0) rotate(-3deg)} 50%{transform:translateY(-14px) rotate(3deg)} }
+        @keyframes introBall { 0%{transform:translate(0,0)} 55%{transform:translate(90px,-70px)} 100%{transform:translate(150px,10px)} }
+        @keyframes introBar { from{width:0} to{width:100%} }
+      `}</style>
+      <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-gradient-to-b from-sky-600 to-blue-900 text-white shadow-2xl">
+        <div className="relative flex h-52 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_120%,rgba(250,204,21,.45),transparent_60%)]">
+          <span key={scene} className="text-8xl" style={{ animation: "introPop .6s ease both, introFloat 2.4s ease-in-out .6s infinite" }} aria-hidden>
+            {cur.icon}</span>
+          <span className="absolute bottom-6 left-8 text-3xl" style={{ animation: "introBall 2.2s ease-in-out infinite" }} aria-hidden>🟡</span>
+          <span className="absolute right-6 top-4 rounded-full bg-black/40 px-3 py-1 text-xs font-black">
+            🎬 {scene + 1}/{scenes.length}</span>
+        </div>
+        <div className="h-1.5 bg-white/20">
+          {playing && scene < scenes.length - 1 &&
+            <div key={scene} className="h-full bg-amber-400" style={{ animation: "introBar 3.6s linear both" }} />}
+        </div>
+        <div className="p-5">
+          <h3 className="text-xl font-black">{cur.title}</h3>
+          <p className="mt-2 min-h-16 leading-relaxed text-sky-100">{cur.body}</p>
+          <div className="mt-3 flex items-center justify-center gap-2" aria-hidden>
+            {scenes.map((_, i) => (
+              <span key={i} className={`h-2.5 rounded-full transition-all ${i === scene ? "w-8 bg-amber-400" : "w-2.5 bg-white/40"}`} />))}
+          </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button type="button" onClick={() => setPlaying(!playing)}
+              className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
+              {playing ? "⏸️" : "▶️"} {playing ? L(lang, "暫停", "Pause") : L(lang, "播放", "Play")}</button>
+            {scene < scenes.length - 1 ? (
+              <button type="button" onClick={() => setScene(scene + 1)}
+                className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
+                {L(lang, "下一幕 →", "Next →")}</button>
+            ) : (
+              <button type="button" onClick={() => { setScene(0); setPlaying(true); }}
+                className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
+                🔁 {L(lang, "重播", "Replay")}</button>
+            )}
+            <button type="button" onClick={onClose}
+              className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow hover:bg-amber-400">
+              {scene < scenes.length - 1 ? L(lang, "跳過，開始玩 ▶", "Skip & play ▶") : L(lang, "開始玩 ▶", "Start playing ▶")}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- 主流程：組裝 → 方塊程式 → 比賽（全年齡、簡單好懂） ---------- */
 export default function RobotGame({ lang }: { lang: Lang }) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
-  const [build, setBuild] = useState<BuildChoice>(DEFAULT_BUILD);
-  const [program, setProgram] = useState<Program>(DEFAULT_PROGRAM);
-  const stats = buildStats(build);
+  const [showIntro, setShowIntro] = useState(true); // 開始前先播玩法簡介（可跳過）
+  // 所有選擇一開始都未選，由玩家自己選（沒有預設）
+  const [build, setBuild] = useState<PartialBuild>(EMPTY_BUILD);
+  const [program, setProgram] = useState<Program>(EMPTY_PROGRAM);
+  const buildDone = isBuildComplete(build);
+  const missing = missingParts(build);
+  const missingNames = missing.map((part) => L(lang, part.title[0], part.title[1])).join("、");
+  const programDone = program.auto.length === AUTO_STEPS_REQUIRED;
+  const stats = buildDone ? buildStats(build) : null;
+  const pickRandom = <T,>(arr: readonly T[]) => arr[Math.floor(Math.random() * arr.length)];
+  const randomBuild = () => setBuild(Object.fromEntries(
+    PARTS.map((part) => [part.key, pickRandom(part.options).id])) as PartialBuild);
+  const randomProgram = () => {
+    const ids = AUTO_BLOCKS.map((b) => b.id).sort(() => Math.random() - 0.5).slice(0, AUTO_STEPS_REQUIRED);
+    setProgram({ auto: ids, autoAim: Math.random() < 0.5, rapid: Math.random() < 0.5, autoClimb: Math.random() < 0.5 });
+  };
   const steps = [
     L(lang, "🔧 組裝機器人", "🔧 Build"),
     L(lang, "🧩 拼方塊程式", "🧩 Block code"),
     L(lang, "🏟️ 三打三比賽", "🏟️ 3v3 Match"),
   ];
-  const statBars: [string, number][] = [
-    [L(lang, "速度", "Speed"), stats.speed / 7],
-    [L(lang, "撿球量", "Capacity"), stats.capacity / 8],
-    [L(lang, "射球準度", "Accuracy"), stats.accuracy],
-    [L(lang, "爬塔分數", "Climb"), stats.climbPts / 30],
+  const statBars: [string, number | null][] = [
+    [L(lang, "速度", "Speed"), stats ? stats.speed / 7 : null],
+    [L(lang, "撿球量", "Capacity"), stats ? stats.capacity / 8 : null],
+    [L(lang, "射球準度", "Accuracy"), stats ? stats.accuracy : null],
+    [L(lang, "爬塔分數", "Climb"), stats ? stats.climbPts / 30 : null],
   ];
   return (
     <div>
+      {showIntro && <IntroMovie lang={lang} onClose={() => setShowIntro(false)} />}
       <ol className="flex flex-wrap gap-2" aria-label={L(lang, "遊戲步驟", "Game steps")}>
-        {steps.map((s, i) => (
+        {steps.map((s, i) => {
+          const locked = (i === 1 && !buildDone) || (i === 2 && !(buildDone && programDone));
+          return (
           <li key={s}>
-            <button type="button" onClick={() => setStep(i as 0 | 1 | 2)} aria-current={step === i ? "step" : undefined}
-              className={`min-h-12 rounded-full px-4 font-black transition ${step === i
+            <button type="button" disabled={locked} onClick={() => setStep(i as 0 | 1 | 2)}
+              aria-current={step === i ? "step" : undefined}
+              title={locked ? L(lang, "先選完前面的步驟", "Finish the earlier steps first") : undefined}
+              className={`min-h-12 rounded-full px-4 font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${step === i
                 ? "bg-blue-600 text-white shadow-lg" : "border bg-card hover:bg-muted"}`}>
-              {i + 1}. {s}</button>
+              {locked ? "🔒 " : ""}{i + 1}. {s}</button>
           </li>
-        ))}
+          );
+        })}
         <li className="ml-auto">
-          <button type="button" onClick={() => setStep(2)}
-            className="min-h-12 rounded-full bg-amber-500 px-4 font-black text-slate-950 shadow hover:bg-amber-400">
-            ⚡ {L(lang, "用預設直接開打", "Quick start")}</button>
+          <button type="button" onClick={() => setShowIntro(true)}
+            className="min-h-12 rounded-full border px-4 font-black hover:bg-muted">
+            🎬 {L(lang, "玩法簡介", "How to play")}</button>
         </li>
       </ol>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-        {L(lang, "2026 賽季主題「REBUILT」：當考古學家重建過去——開機器人撿黃色 Fuel 球、射進亮起來的 Hub 得分，最後爬上高塔！組裝和程式各花幾分鐘就好，慢慢玩也沒關係。",
-          "2026 season “REBUILT”: be an archaeologist rebuilding the past — drive your robot, pick up yellow Fuel, shoot into the lit Hub, and climb the tower! Building and coding take just a few minutes.")}
+        {L(lang, "2026 賽季主題「REBUILT」：當考古學家重建過去——開機器人撿黃色 Fuel 球、射進亮起來的 Hub 得分，最後爬上高塔！組裝和程式都由你自己選、沒有預設答案，各花幾分鐘就好，慢慢玩也沒關係。",
+          "2026 season “REBUILT”: be an archaeologist rebuilding the past — drive your robot, pick up yellow Fuel, shoot into the lit Hub, and climb the tower! Every choice is yours — nothing is pre-selected. Building and coding take just a few minutes.")}
       </p>
 
       {step === 0 && (
@@ -843,31 +1032,44 @@ export default function RobotGame({ lang }: { lang: Lang }) {
                 <div key={name} className="flex items-center gap-3 text-sm font-bold">
                   <span className="w-20 shrink-0">{name}</span>
                   <span className="h-3 flex-1 overflow-hidden rounded-full bg-muted">
-                    <span className="block h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all"
-                      style={{ width: `${Math.round(Math.min(1, v) * 100)}%` }} /></span>
+                    {v !== null && <span className="block h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all"
+                      style={{ width: `${Math.round(Math.min(1, v) * 100)}%` }} />}</span>
+                  {v === null && <span className="text-muted-foreground">？</span>}
                 </div>
               ))}
+              {!buildDone && <p className="text-sm font-bold text-amber-700 dark:text-amber-300">
+                {L(lang, `選完所有部件才看得到性能，還差：${missingNames}`, `Pick every part to see performance — still missing: ${missingNames}`)}</p>}
             </div>
           </div>
           <div className="grid content-start gap-4">
             {PARTS.map((part) => (
-              <fieldset key={part.key} className="rounded-3xl border bg-card p-4">
-                <legend className="px-2 text-lg font-black">{L(lang, part.title[0], part.title[1])}</legend>
+              <fieldset key={part.key} className={`rounded-3xl border-2 bg-card p-4 ${build[part.key] === null
+                ? "border-dashed border-amber-500" : "border-emerald-600"}`}>
+                <legend className="px-2 text-lg font-black">{L(lang, part.title[0], part.title[1])}{" "}
+                  <span className={`rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${build[part.key] === null
+                    ? "bg-amber-500 text-slate-950" : "bg-emerald-600 text-white"}`}>
+                    {build[part.key] === null ? L(lang, "未選", "Not picked") : L(lang, "✅ 已選", "✅ Picked")}</span>
+                </legend>
                 <div className="flex flex-wrap gap-2">
                   {part.options.map((opt) => (
                     <button key={opt.id} type="button" aria-pressed={build[part.key] === opt.id}
-                      onClick={() => setBuild({ ...build, [part.key]: opt.id })}
+                      onClick={() => setBuild({ ...build, [part.key]: build[part.key] === opt.id ? null : opt.id })}
                       className={`min-h-14 flex-1 rounded-2xl border-2 px-3 py-2 text-left transition ${build[part.key] === opt.id
-                        ? "border-blue-600 bg-blue-600/10 shadow" : "hover:bg-muted"}`}>
-                      <span className="block font-black">{build[part.key] === opt.id ? "✅ " : ""}{L(lang, opt.name[0], opt.name[1])}</span>
+                        ? "border-blue-600 bg-blue-600/10 shadow" : "border-dashed hover:bg-muted"}`}>
+                      <span className="block font-black">{build[part.key] === opt.id ? "✅ " : "⬜ "}{L(lang, opt.name[0], opt.name[1])}</span>
                       <span className="block text-sm text-muted-foreground">{L(lang, opt.desc[0], opt.desc[1])}</span>
                     </button>
                   ))}
                 </div>
               </fieldset>
             ))}
-            <button type="button" onClick={() => setStep(1)}
-              className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500">
+            {!buildDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
+              {L(lang, `還差：${missingNames}，選完才能下一步喔！`, `Still missing: ${missingNames} — pick them to continue!`)}</p>}
+            <button type="button" onClick={randomBuild}
+              className="min-h-12 rounded-full border-2 border-dashed px-6 font-black hover:bg-muted">
+              🎲 {L(lang, "隨機幫我選部件", "Pick parts for me at random")}</button>
+            <button type="button" disabled={!buildDone} onClick={() => setStep(1)}
+              className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
               {L(lang, "組好了！下一步：拼程式 🧩", "Built! Next: block code 🧩")}</button>
           </div>
         </div>
@@ -878,8 +1080,8 @@ export default function RobotGame({ lang }: { lang: Lang }) {
           <div className="rounded-3xl border bg-card p-5">
             <h3 className="text-lg font-black">🤖 {L(lang, "自動階段程式（比賽一開始，機器人自己動）", "Autonomous program (robot drives itself first)")}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {L(lang, "點下面的積木加進程式，最多 3 塊。順序就是機器人做的順序！",
-                "Tap blocks to add them (max 3). The robot follows your order!")}</p>
+              {L(lang, `點下面的積木加進程式，要選滿 ${AUTO_STEPS_REQUIRED} 個步驟（可以重複選同一項）。順序就是機器人做的順序！目前 ${program.auto.length}/${AUTO_STEPS_REQUIRED}`,
+                `Tap blocks to build your program — pick ${AUTO_STEPS_REQUIRED} steps (repeats allowed). The robot follows your order! Now ${program.auto.length}/${AUTO_STEPS_REQUIRED}`)}</p>
             <div className="mt-4 grid min-h-36 content-start gap-2 rounded-2xl border-2 border-dashed bg-muted/40 p-3"
               aria-label={L(lang, "你的自動程式", "Your autonomous program")}>
               <p className="font-mono text-sm font-bold text-muted-foreground">▶ {L(lang, "比賽開始時…", "When the match starts…")}</p>
@@ -904,7 +1106,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {AUTO_BLOCKS.map((def) => (
-                <button key={def.id} type="button" disabled={program.auto.length >= 3}
+                <button key={def.id} type="button" disabled={program.auto.length >= AUTO_STEPS_REQUIRED}
                   onClick={() => setProgram({ ...program, auto: [...program.auto, def.id] })}
                   className={`min-h-12 rounded-2xl px-4 font-black text-white shadow transition hover:scale-105 disabled:opacity-40 ${def.color}`}>
                   ＋ {L(lang, def.name[0], def.name[1])}</button>
@@ -934,11 +1136,17 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             <div className="rounded-3xl border bg-card p-5 text-sm leading-relaxed">
               <p className="font-black">💡 {L(lang, "小提示", "Tip")}</p>
               <p className="mt-1 text-muted-foreground">
-                {L(lang, "推薦順序：撿球 → 瞄準 → 射球。程式寫得好，自動階段就能先得分，隊友也會為你歡呼！",
-                  "Try: pick up → aim → shoot. A good program scores before you even touch the controls!")}</p>
+                {L(lang, "例如：中場撿球 → 回場射球 → 去 Depot 撿球 → 回場吊掛。程式寫得好，自動階段就能先得分，隊友也會為你歡呼！",
+                  "Try: midfield pickup → return & shoot → Depot pickup → return & climb. A good program scores before you even touch the controls!")}</p>
             </div>
-            <button type="button" onClick={() => setStep(2)}
-              className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500">
+            {!programDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
+              {L(lang, `還差 ${AUTO_STEPS_REQUIRED - program.auto.length} 個自動步驟（要選滿 ${AUTO_STEPS_REQUIRED} 個），小幫手可開可不開，選滿才能上場喔！`,
+                `Still need ${AUTO_STEPS_REQUIRED - program.auto.length} more autonomous step(s) — pick ${AUTO_STEPS_REQUIRED} to play (helpers are optional)!`)}</p>}
+            <button type="button" onClick={randomProgram}
+              className="min-h-12 rounded-full border-2 border-dashed px-6 font-black hover:bg-muted">
+              🎲 {L(lang, "隨機幫我拼程式", "Build my program at random")}</button>
+            <button type="button" disabled={!programDone} onClick={() => setStep(2)}
+              className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
               {L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")}</button>
             <button type="button" onClick={() => setStep(0)}
               className="min-h-12 rounded-full border font-black">
@@ -947,7 +1155,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
         </div>
       )}
 
-      {step === 2 && (
+      {step === 2 && buildDone && (
         <div className="mt-5">
           <MatchGame build={build} program={program} lang={lang} onExit={() => setStep(0)} />
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">

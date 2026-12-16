@@ -27,5 +27,17 @@ check("全螢幕含 iOS 替代說明", game.includes("requestFullscreen") && gam
 check("畫質選項+自動降級", game.includes("qualityRef") && game.includes("自動降級"));
 check("情緒價值：播報+成就+再戰", game.includes("神射手") && game.includes("再戰一場") && game.includes("aria-live"));
 check("官方規則+時間縮放有標示", game.includes("規則依 2026 官方 REBUILT") && game.includes("firstinspires.org"));
+check("所有選擇無預設：初始未選", game.includes("useState<PartialBuild>(EMPTY_BUILD)") && game.includes("useState<Program>(EMPTY_PROGRAM)")
+  && !game.includes("DEFAULT_BUILD") && !game.includes("DEFAULT_PROGRAM"));
+check("積木未加入、小幫手預設關閉", game.includes('EMPTY_PROGRAM: Program = { auto: [], autoAim: false, rapid: false, autoClimb: false }'));
+check("未選完擋下一步並提示缺項", game.includes("還差：") && game.includes("disabled={!buildDone}") && game.includes("disabled={!programDone}"));
+check("未選/已選明顯標示", game.includes("未選") && game.includes("✅ 已選"));
+check("無預設開打，改玩家主動隨機選", !game.includes("用預設直接開打") && game.includes("隨機幫我選部件") && game.includes("隨機幫我拼程式"));
+check("自動化五選項", ["去 Depot 撿球","中場撿球","射球回聯盟區","回場射球","回場吊掛"].every((n)=>game.includes(n)));
+check("自動化選滿4個", game.includes("AUTO_STEPS_REQUIRED = 4") && game.includes("program.auto.length === AUTO_STEPS_REQUIRED") && game.includes("還差 ${AUTO_STEPS_REQUIRED - program.auto.length} 個自動步驟"));
+check("自動步驟真的執行", ["depotPickup","midPickup","shootReturn","returnShoot","returnClimb"].every((n)=>game.includes(`block === "${n}"`)));
+check("搖桿頭跟隨手指", game.includes("setKnob") && game.includes("knob.x") && game.includes("搖桿頭跟著手指走"));
+check("球進洞掉回聯盟區", game.includes('"drop"') && game.includes("掉回聯盟區") && game.includes("dropTo"));
+check("開始前玩法簡介可跳過重播", game.includes("IntroMovie") && game.includes("跳過，開始玩") && game.includes("玩法簡介") && game.includes("useState(true)"));
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
