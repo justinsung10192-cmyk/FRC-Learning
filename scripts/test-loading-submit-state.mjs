@@ -54,6 +54,10 @@ const guards = [
   ["src/pages/AdminAccounts.tsx", "if (!resetTarget || resetBusy) return;"],
   ["src/pages/Announcements.tsx", "if (saving) return;"],
   ["src/components/layout/AppHeader.tsx", "if (!trimmed || !profile || codeBusy) return;"],
+  ["src/pages/learn/LearnAssignments.tsx", "if (submittingId) return;"],
+  ["src/pages/learn/LearnAssignments.tsx", "if (creating) return;"],
+  ["src/pages/learn/LearnAssignments.tsx", "disabled={submittingId !== null} aria-busy={submittingId === a.id}"],
+  ["src/pages/learn/LearnAssignments.tsx", "disabled={creating} aria-busy={creating}"],
 ];
 for (const [f, needle] of guards) check(`${f} 守衛 ${needle}`, read(f).includes(needle));
 

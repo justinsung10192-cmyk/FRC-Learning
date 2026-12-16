@@ -43,6 +43,9 @@ export default function LearnAssignments() {
   const [lessonId, setLessonId] = useState(LESSONS[0]?.id || "");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
+  // 防重複送出：繳交/建立進行中鎖定，避免連點或慢網路造成重複繳交列。
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -63,6 +66,7 @@ export default function LearnAssignments() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (assignmentId: string) => {
+    if (submittingId) return;
     if (!profile) {
       setNotice("請先建立帳號再繳交作業。");
       return;
@@ -72,6 +76,7 @@ export default function LearnAssignments() {
       setNotice("請先填寫繳交內容。");
       return;
     }
+    setSubmittingId(assignmentId);
     try {
       await apiPost("/api/submissions", {
         id: uid(),
@@ -85,10 +90,13 @@ export default function LearnAssignments() {
       await load();
     } catch (err) {
       setNotice("繳交失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setSubmittingId(null);
     }
   };
 
   const createAssignment = async () => {
+    if (creating) return;
     if (!title.trim()) {
       setNotice("請填寫作業標題。");
       return;
@@ -97,6 +105,7 @@ export default function LearnAssignments() {
       setNotice("請先建立帳號。");
       return;
     }
+    setCreating(true);
     try {
       await apiPost("/api/assignments", {
         id: uid(),
@@ -114,6 +123,8 @@ export default function LearnAssignments() {
       await load();
     } catch (err) {
       setNotice("建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -161,8 +172,8 @@ export default function LearnAssignments() {
             截止日期
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 rounded-lg border px-3 py-2 text-sm font-normal" />
           </label>
-          <button type="button" onClick={createAssignment} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            建立作業
+          <button type="button" onClick={createAssignment} disabled={creating} aria-busy={creating} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+            {creating ? "建立中…" : "建立作業"}
           </button>
         </section>
       )}
@@ -199,8 +210,8 @@ export default function LearnAssignments() {
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => submit(a.id)} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-                    繳交作業
+                  <button type="button" onClick={() => submit(a.id)} disabled={submittingId !== null} aria-busy={submittingId === a.id} className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+                    {submittingId === a.id ? "繳交中…" : "繳交作業"}
                   </button>
                   <span className="text-xs text-muted-foreground">在繳交內容框內 {SUBMIT_SHORTCUT_HINT}。</span>
                 </div>
