@@ -58,6 +58,17 @@ const guards = [
   ["src/pages/learn/LearnAssignments.tsx", "if (creating) return;"],
   ["src/pages/learn/LearnAssignments.tsx", "disabled={submittingId !== null} aria-busy={submittingId === a.id}"],
   ["src/pages/learn/LearnAssignments.tsx", "disabled={creating} aria-busy={creating}"],
+  // 幹部後台（2026-12-16 缺口 A/B）：公開資料管理三操作守衛＋錯誤提示、簽核個別/批次互斥
+  ["src/pages/admin/PublicProfilesAdmin.tsx", "if (busyKey) return;"],
+  ["src/pages/admin/PublicProfilesAdmin.tsx", "disabled={busyKey !== null} aria-busy={busyKey === `mentor:${m.id}`}"],
+  ["src/pages/admin/PublicProfilesAdmin.tsx", "disabled={busyKey !== null} aria-busy={busyKey === `year:${m.profileId}`}"],
+  ["src/pages/admin/PublicProfilesAdmin.tsx", "disabled={busyKey !== null} aria-busy={busyKey === `takedown:${m.profileId}`}"],
+  ["src/pages/admin/PublicProfilesAdmin.tsx", 'toast.error(err instanceof Error ? err.message : "刪除失敗，請稍後再試")'],
+  ["src/pages/admin/PublicProfilesAdmin.tsx", 'toast.error(err instanceof Error ? err.message : "下架失敗，請稍後再試")'],
+  ["src/pages/admin/TracksAdmin.tsx", "if (busyId || batchBusy) return;"],
+  ["src/pages/admin/TracksAdmin.tsx", "if (batchBusy || busyId || selected.size === 0) return;"],
+  ["src/pages/admin/TracksAdmin.tsx", "disabled={busyId !== null || batchBusy} aria-busy={busyId === submission.id}"],
+  ["src/pages/admin/TracksAdmin.tsx", "disabled={batchBusy || busyId !== null} aria-busy={batchBusy}"],
 ];
 for (const [f, needle] of guards) check(`${f} 守衛 ${needle}`, read(f).includes(needle));
 

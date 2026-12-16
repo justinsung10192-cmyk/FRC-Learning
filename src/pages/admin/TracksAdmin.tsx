@@ -69,6 +69,8 @@ export function SignoffReviewAdmin() {
   }, [load, status]);
 
   const review = async (submission: SignoffSubmission, decision: "approved" | "rejected") => {
+    // 個別與批次互斥：任一審核進行中不重入（後端另有 409 冪等防重）。
+    if (busyId || batchBusy) return;
     const comment = (comments[submission.id] ?? "").trim();
     if (decision === "rejected" && !comment) {
       setError("退回時請先填評語，學員才知道要改什麼。");
@@ -99,7 +101,7 @@ export function SignoffReviewAdmin() {
   // 批次核准：逐件呼叫既有審核 API（權限與不可審自己仍由後端把關），
   // 部分失敗時保留失敗件並回報，不假裝全部成功。退回需逐件評語，不批次。
   const batchApprove = async () => {
-    if (batchBusy || selected.size === 0) return;
+    if (batchBusy || busyId || selected.size === 0) return;
     setBatchBusy(true);
     setError("");
     setNotice("");
@@ -182,11 +184,11 @@ export function SignoffReviewAdmin() {
             {selected.size > 0 && batchConfirm && (
               <>
                 <span className="text-sm font-medium">確定核准這 {selected.size} 件？進度會直接寫入通過。</span>
-                <button type="button" disabled={batchBusy} onClick={() => void batchApprove()}
+                <button type="button" disabled={batchBusy || busyId !== null} aria-busy={batchBusy} onClick={() => void batchApprove()}
                   className="min-h-11 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
                   {batchBusy ? "核准中…" : "確定核准"}
                 </button>
-                <button type="button" disabled={batchBusy} onClick={() => setBatchConfirm(false)}
+                <button type="button" disabled={batchBusy || busyId !== null} onClick={() => setBatchConfirm(false)}
                   className="min-h-11 rounded-xl border px-4 py-2 text-sm">取消</button>
               </>
             )}
@@ -302,7 +304,7 @@ export function SignoffReviewAdmin() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={busyId === submission.id}
+                    disabled={busyId !== null || batchBusy} aria-busy={busyId === submission.id}
                     onClick={() => void review(submission, "approved")}
                     className="min-h-11 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                   >
@@ -310,7 +312,7 @@ export function SignoffReviewAdmin() {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === submission.id}
+                    disabled={busyId !== null || batchBusy} aria-busy={busyId === submission.id}
                     onClick={() => void review(submission, "rejected")}
                     className="min-h-11 rounded-xl bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                   >

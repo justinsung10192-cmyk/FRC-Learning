@@ -23,6 +23,8 @@ export default function PublicProfilesAdmin() {
   const [memberPages, setMemberPages] = useState<MemberPageAdmin[]>([]);
   const [activeCount, setActiveCount] = useState<number | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  // 刪除指導老師/儲存屆次/下架進行中守衛：連點不重送、失敗有錯誤提示。
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [yearDrafts, setYearDrafts] = useState<Record<string, string>>({});
   const [yearErrors, setYearErrors] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<MentorProfile | null>(null);
@@ -70,10 +72,22 @@ export default function PublicProfilesAdmin() {
                 <p className="text-sm text-muted-foreground">{m.officerTitle}・{m.isPublic ? "已公開" : "未公開"}</p>
               </div>
               <Button variant="outline" size="sm" aria-label={`編輯指導老師：${m.name}`} onClick={() => setEditing(m)}>編輯</Button>
-              <Button variant="ghost" size="sm" aria-label={`刪除指導老師：${m.name}`} onClick={async () => {
-                if (!window.confirm(`刪除指導老師「${m.name}」？`)) return;
-                await deleteMentor(m.id); toast.success("已刪除"); void load();
-              }}><Trash2 className="mr-1 h-4 w-4" />刪除</Button>
+              <Button variant="ghost" size="sm" aria-label={`刪除指導老師：${m.name}`}
+                disabled={busyKey !== null} aria-busy={busyKey === `mentor:${m.id}`}
+                onClick={async () => {
+                  if (busyKey) return;
+                  if (!window.confirm(`刪除指導老師「${m.name}」？`)) return;
+                  setBusyKey(`mentor:${m.id}`);
+                  try {
+                    await deleteMentor(m.id);
+                    toast.success("已刪除");
+                    void load();
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "刪除失敗，請稍後再試");
+                  } finally {
+                    setBusyKey(null);
+                  }
+                }}><Trash2 className="mr-1 h-4 w-4" />{busyKey === `mentor:${m.id}` ? "刪除中…" : "刪除"}</Button>
             </div>
           ))}
           {mentors.length === 0 && <EmptyState title="尚未建立指導老師資料" hint="按下方「新增指導老師」建立，開啟公開後會出現在官網指導老師區。" />}
@@ -161,24 +175,30 @@ export default function PublicProfilesAdmin() {
                     setYearDrafts((d) => ({ ...d, [m.profileId]: e.target.value }));
                     setYearErrors((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
                   }} />
-                <Button variant="outline" size="sm" aria-label={`儲存屆次：${m.name}`} onClick={async () => {
-                  const raw = (yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")).trim();
-                  const invalid = enrollmentYearError(raw);
-                  if (invalid) {
-                    setYearErrors((d) => ({ ...d, [m.profileId]: invalid }));
-                    return;
-                  }
-                  const year = raw === "" ? null : Number(raw);
-                  try {
-                    await setMemberEnrollmentYear(m.profileId, year);
-                    toast.success(year ? `已將「${m.name}」設為 ${year} 屆` : `已清除「${m.name}」的屆次`);
-                    setYearDrafts((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
-                    setYearErrors((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
-                    void load();
-                  } catch (err) {
-                    setYearErrors((d) => ({ ...d, [m.profileId]: err instanceof Error ? err.message : "儲存失敗，請稍後再試" }));
-                  }
-                }}>儲存屆次</Button>
+                <Button variant="outline" size="sm" aria-label={`儲存屆次：${m.name}`}
+                  disabled={busyKey !== null} aria-busy={busyKey === `year:${m.profileId}`}
+                  onClick={async () => {
+                    if (busyKey) return;
+                    const raw = (yearDrafts[m.profileId] ?? (m.enrollmentYear ? String(m.enrollmentYear) : "")).trim();
+                    const invalid = enrollmentYearError(raw);
+                    if (invalid) {
+                      setYearErrors((d) => ({ ...d, [m.profileId]: invalid }));
+                      return;
+                    }
+                    const year = raw === "" ? null : Number(raw);
+                    setBusyKey(`year:${m.profileId}`);
+                    try {
+                      await setMemberEnrollmentYear(m.profileId, year);
+                      toast.success(year ? `已將「${m.name}」設為 ${year} 屆` : `已清除「${m.name}」的屆次`);
+                      setYearDrafts((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
+                      setYearErrors((d) => { const next = { ...d }; delete next[m.profileId]; return next; });
+                      void load();
+                    } catch (err) {
+                      setYearErrors((d) => ({ ...d, [m.profileId]: err instanceof Error ? err.message : "儲存失敗，請稍後再試" }));
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}>{busyKey === `year:${m.profileId}` ? "儲存中…" : "儲存屆次"}</Button>
                 </div>
                 {yearErrors[m.profileId] && (
                   <p id={`enrollment-year-error-${m.profileId}`} role="alert"
@@ -186,12 +206,22 @@ export default function PublicProfilesAdmin() {
                 )}
               </div>
               {m.isPublic && (
-                <Button variant="outline" size="sm" aria-label={`下架公開個人資料：${m.name}`} onClick={async () => {
-                  if (!window.confirm(`下架「${m.name}」的公開個人資料頁？`)) return;
-                  await takedownMemberPage(m.profileId);
-                  toast.success("已下架");
-                  void load();
-                }}><ShieldOff className="mr-1 h-4 w-4" />下架</Button>
+                <Button variant="outline" size="sm" aria-label={`下架公開個人資料：${m.name}`}
+                  disabled={busyKey !== null} aria-busy={busyKey === `takedown:${m.profileId}`}
+                  onClick={async () => {
+                    if (busyKey) return;
+                    if (!window.confirm(`下架「${m.name}」的公開個人資料頁？`)) return;
+                    setBusyKey(`takedown:${m.profileId}`);
+                    try {
+                      await takedownMemberPage(m.profileId);
+                      toast.success("已下架");
+                      void load();
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "下架失敗，請稍後再試");
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}><ShieldOff className="mr-1 h-4 w-4" />{busyKey === `takedown:${m.profileId}` ? "下架中…" : "下架"}</Button>
               )}
             </div>
           ))}
