@@ -9,6 +9,7 @@ import OfflineBanner from "@/components/OfflineBanner";
 import OfficialSite from "./pages/public/OfficialSite";
 import Account from "./pages/Account";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
+import { routeLoaders } from "@/lib/route-preload";
 
 // Bundle 切分（2026-12-14）：公開官網「/」與「/account」留在首包，
 // 登入區頁面（含隊務版面 AppLayout）全部 React.lazy，登入後才下載，
@@ -21,32 +22,34 @@ const lazyRoute = <T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
 ) => lazy(withChunkRecovery(factory));
 
+// 可預載路由的 import 工廠統一登記在 lib/route-preload.ts，
+// 側欄 hover/focus/touch 與 idle 預載和這裡的 lazy 共用同一批工廠。
 const AppLayout = lazyRoute(() =>
   import("@/components/layout/AppLayout").then((m) => ({ default: m.AppLayout })),
 );
-const Index = lazyRoute(() => import("./pages/Index"));
-const Attendance = lazyRoute(() => import("./pages/Attendance"));
-const Courses = lazyRoute(() => import("./pages/Courses"));
-const Meetings = lazyRoute(() => import("./pages/Meetings"));
-const Whiteboards = lazyRoute(() => import("./pages/Whiteboards"));
-const Brainstorming = lazyRoute(() => import("./pages/Brainstorming"));
-const Assignments = lazyRoute(() => import("./pages/Assignments"));
-const AdminAccounts = lazyRoute(() => import("./pages/AdminAccounts"));
+const Index = lazyRoute(routeLoaders["/dashboard"]);
+const Attendance = lazyRoute(routeLoaders["/attendance"]);
+const Courses = lazyRoute(routeLoaders["/courses"]);
+const Meetings = lazyRoute(routeLoaders["/meetings"]);
+const Whiteboards = lazyRoute(routeLoaders["/whiteboards"]);
+const Brainstorming = lazyRoute(routeLoaders["/brainstorming"]);
+const Assignments = lazyRoute(routeLoaders["/assignments"]);
+const AdminAccounts = lazyRoute(routeLoaders["/admin"]);
 const NotFound = lazyRoute(() => import("./pages/NotFound"));
-const LearnIndex = lazyRoute(() => import("./pages/learn/LearnIndex"));
+const LearnIndex = lazyRoute(routeLoaders["/learn"]);
 const LessonPage = lazyRoute(() => import("./pages/learn/LessonPage"));
-const LearnAssignments = lazyRoute(() => import("./pages/learn/LearnAssignments"));
-const TrackIndex = lazyRoute(() => import("./pages/learn/TrackIndex"));
+const LearnAssignments = lazyRoute(routeLoaders["/learn/assignments"]);
+const TrackIndex = lazyRoute(routeLoaders["/learn/fusion"]);
 const TrackLessonPage = lazyRoute(() => import("./pages/learn/TrackLessonPage"));
-const TracksAdminPage = lazyRoute(() => import("./pages/admin/TracksAdmin"));
+const TracksAdminPage = lazyRoute(routeLoaders["/admin/tracks"]);
 const AiDebug = lazyRoute(() => import("./pages/AiDebug"));
-const TeachingAdmin = lazyRoute(() => import("./pages/admin/TeachingAdmin"));
-const PublicProfilesAdmin = lazyRoute(() => import("./pages/admin/PublicProfilesAdmin"));
-const SiteContentAdmin = lazyRoute(() => import("./pages/admin/SiteContentAdmin"));
-const Leaderboard = lazyRoute(() => import("./pages/Leaderboard"));
-const AttendanceReport = lazyRoute(() => import("./pages/AttendanceReport"));
-const Announcements = lazyRoute(() => import("./pages/Announcements"));
-const Notifications = lazyRoute(() => import("./pages/Notifications"));
+const TeachingAdmin = lazyRoute(routeLoaders["/admin/teaching"]);
+const PublicProfilesAdmin = lazyRoute(routeLoaders["/admin/public-profiles"]);
+const SiteContentAdmin = lazyRoute(routeLoaders["/admin/site-content"]);
+const Leaderboard = lazyRoute(routeLoaders["/leaderboard"]);
+const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
+const Announcements = lazyRoute(routeLoaders["/announcements"]);
+const Notifications = lazyRoute(routeLoaders["/notifications"]);
 
 function PageLoading() {
   return (

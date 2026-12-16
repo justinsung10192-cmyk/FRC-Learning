@@ -3,6 +3,7 @@
 // Key 絕不送後端、不進資料庫。
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { NewWindowHint } from "@/components/external-link";
 import { PageHeader } from "@/components/page-header";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
 
@@ -19,7 +20,13 @@ function loadAiConfig(): AiConfig {
     const raw = localStorage.getItem(LS_AI);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AiConfig>;
-      return { endpoint: parsed.endpoint || "", key: parsed.key || "", model: parsed.model || "gpt-4o-mini" };
+      // 本機資料可能被手改或舊版格式污染：非字串欄位一律視為未設定，
+      // 避免後續 .trim() 對非字串拋錯。
+      return {
+        endpoint: typeof parsed.endpoint === "string" ? parsed.endpoint : "",
+        key: typeof parsed.key === "string" ? parsed.key : "",
+        model: typeof parsed.model === "string" && parsed.model ? parsed.model : "gpt-4o-mini",
+      };
     }
   } catch {
     // 讀不到就用預設。
@@ -98,12 +105,12 @@ function AiKeyTutorial({ onPreset }: { onPreset: (endpoint: string, model: strin
               rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              前往官方申請頁
+              前往官方申請頁<NewWindowHint />
             </a>
             <button
               type="button"
               onClick={() => onPreset(preset.endpoint, preset.model, preset.name)}
-              className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               套用{preset.name.split("（")[0]}設定
             </button>
@@ -163,14 +170,25 @@ export default function AiDebug() {
       setNotice("API 端點格式不正確，請填完整的 https:// 網址（例如 https://api.openai.com/v1/chat/completions）。");
       return;
     }
-    localStorage.setItem(LS_AI, JSON.stringify({ endpoint: ep, key: k, model: m }));
+    try {
+      localStorage.setItem(LS_AI, JSON.stringify({ endpoint: ep, key: k, model: m }));
+    } catch {
+      // 無痕模式/儲存空間不足時 setItem 會拋錯：明講失敗、保留輸入供重試，
+      // 不要假裝已儲存（重新整理後 Key 會消失）。
+      setNotice("儲存失敗：瀏覽器拒絕本機儲存（可能是無痕模式或空間不足）。請改用一般視窗再試，輸入內容還保留著。");
+      return;
+    }
     setKeyInput("");
     setHasKey(true);
     setNotice("已儲存到瀏覽器（Key 只存在你的瀏覽器）。");
   };
 
   const clear = () => {
-    localStorage.removeItem(LS_AI);
+    try {
+      localStorage.removeItem(LS_AI);
+    } catch {
+      // 本機儲存不可用時也照常更新畫面狀態。
+    }
     setKeyInput("");
     setHasKey(false);
     setNotice("已清除已存 Key。");

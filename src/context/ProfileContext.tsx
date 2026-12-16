@@ -19,6 +19,17 @@ import type { Profile } from "@/lib/types";
 
 const LS_KEY = "frc.profile";
 
+// profile 快取僅供顯示：本機儲存不可用（無痕模式/空間不足）時靜默略過，
+// 不得讓登入/登出流程因快取寫入失敗而中斷（token 本身由 api.ts 守衛）。
+function storeProfileCache(profile: Profile | null) {
+  try {
+    if (profile) localStorage.setItem(LS_KEY, JSON.stringify(profile));
+    else localStorage.removeItem(LS_KEY);
+  } catch {
+    // 忽略：身分以 token 與後端驗證為準。
+  }
+}
+
 function loadStored(): Profile | null {
   try {
     if (!getToken()) return null;
@@ -62,7 +73,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const applyAuth = useCallback((res: AuthResult) => {
     setToken(res.token);
-    localStorage.setItem(LS_KEY, JSON.stringify(res.profile));
+    storeProfileCache(res.profile);
     setProfile(res.profile);
     setDisabledReason(null);
     return res.profile;
@@ -70,7 +81,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const clearAuth = useCallback(() => {
     setToken(null);
-    localStorage.removeItem(LS_KEY);
+    storeProfileCache(null);
     setProfile(null);
   }, []);
 
@@ -83,7 +94,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     try {
       const res = await apiGet<{ profile: Profile }>("/api/auth/me");
       setProfile(res.profile);
-      localStorage.setItem(LS_KEY, JSON.stringify(res.profile));
+      storeProfileCache(res.profile);
       setDisabledReason(null);
     } catch (err) {
       const status = (err as { status?: number }).status;
@@ -101,7 +112,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, [clearAuth]);
 
   useEffect(() => {
-    if (!getToken()) localStorage.removeItem(LS_KEY);
+    if (!getToken()) storeProfileCache(null);
     void refresh();
   }, [refresh]);
 
