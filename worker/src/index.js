@@ -10,6 +10,7 @@
 
 import { OJ_PROBLEMS } from "./oj-problems.js";
 import { ROBOT_PROBLEMS } from "./robot-problems.js";
+import { getJudge0Pool, JudgeBusyError } from "./judge0-pool.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -1262,12 +1263,13 @@ async function handleDiscordAnnouncementPush(env) {
   if (BigInt(latestId) > BigInt(lastSeen)) await saveLastSeen();
 }
 
-// ---- 線上判題（OJ）：ZeroJudge 式，Judge0 CE 免費判題服務 ----
+// ---- 線上判題（OJ）：ZeroJudge 式，Judge0 CE 判題服務 ----
 // 題目與隱藏測資在 ./oj-problems.js（部署 Worker 時必須連同該模組一起上傳）。
-// 判題服務：https://ce.judge0.com，Java (JDK 17) language_id=91，base64 傳輸。
+// 判題走 ./judge0-pool.js 分流層：未設定 JUDGE0_KEYS / JUDGE0_KEY_1..N 時
+// 維持單一公開端點 https://ce.judge0.com 無金鑰；設定多組金鑰後輪流分派、
+// 保守限速、失敗冷卻換組、全域排隊（設定方式見 docs/Judge0多帳號分流.md）。
+// Java (JDK 17) language_id=91，base64 傳輸。
 // Piston 公開執行端點 2026-12 實測回 401 需授權，故不用。
-const JUDGE0_BASE = "https://ce.judge0.com";
-const JUDGE0_JAVA_ID = 91;
 const OJ_CODE_MAX_CHARS = 20000;
 const OJ_MIN_INTERVAL_MS = 10000;
 const OJ_DAILY_LIMIT = 100;
@@ -1276,21 +1278,6 @@ const OJ_DAILY_LIMIT = 100;
 // /api/oj/problems 列表仍只回 OJ 30 題，rb- 題不進列表。
 // （舊 lesson-* 56 題已移除；歷史 oj_submissions 紀錄保留不動。）
 const ALL_OJ_PROBLEMS = [...OJ_PROBLEMS, ...ROBOT_PROBLEMS];
-
-function ojB64Encode(str) {
-  const bytes = new TextEncoder().encode(str);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(bin);
-}
-function ojB64Decode(b64) {
-  if (!b64) return "";
-  const bin = atob(b64);
-  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
-}
 
 // 輸出比對：逐行去除尾端空白、忽略文末空行；floatTolerance 有值時改逐 token 數值容差比對。
 function ojOutputMatches(actual, expected, floatTolerance) {
@@ -1311,40 +1298,12 @@ function ojOutputMatches(actual, expected, floatTolerance) {
   return a.length === e.length && a.every((line, i) => line === e[i]);
 }
 
-// 送一組測資到 Judge0（wait=true 同步等結果）。回傳 {statusId, stdout, stderr, compileOutput, timeMs}
-// 網路錯誤/逾時 throw，由呼叫端轉 502。
-async function ojRunOne(code, stdin) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
-  try {
-    const res = await fetch(`${JUDGE0_BASE}/submissions?base64_encoded=true&wait=true`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "Mozilla/5.0 (compatible; frc-learning-oj/1.0)",
-      },
-      body: JSON.stringify({
-        language_id: JUDGE0_JAVA_ID,
-        source_code: ojB64Encode(code),
-        stdin: ojB64Encode(stdin),
-        cpu_time_limit: 2,
-        wall_time_limit: 5,
-        memory_limit: 262144,
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`judge http ${res.status}`);
-    const data = await res.json();
-    return {
-      statusId: data.status?.id ?? 13,
-      stdout: ojB64Decode(data.stdout),
-      stderr: ojB64Decode(data.stderr),
-      compileOutput: ojB64Decode(data.compile_output),
-      timeMs: data.time != null ? Math.round(Number(data.time) * 1000) : null,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
+// 送一組測資到 Judge0（經分流層排隊／限速／換組重試）。
+// 回傳 {statusId, stdout, stderr, compileOutput, timeMs}；
+// 排隊或全組冷卻 throw JudgeBusyError（呼叫端轉 503 友善訊息），
+// 其他判題服務錯誤 throw JudgeUnavailableError（呼叫端轉 502）。
+async function ojRunOne(env, code, stdin) {
+  return getJudge0Pool(env).run(code, stdin);
 }
 
 function ojPublicProblem(p) {
@@ -4935,7 +4894,15 @@ async function handleFetch(request, env) {
     const rows = await env.DB.prepare(
       "SELECT profile_id, profile_name, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'lesson-%' THEN problem_id END) AS lesson_ac_problems, COUNT(DISTINCT CASE WHEN verdict='AC' AND problem_id LIKE 'rb-%' THEN problem_id END) AS robot_ac_problems, COUNT(*) AS submissions FROM oj_submissions GROUP BY profile_id, profile_name ORDER BY ac_problems DESC"
     ).all();
-    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalRobotProblems: ROBOT_PROBLEMS.length }, 200, request);
+    return jsonResponse({ ok: true, summary: rows.results, totalProblems: OJ_PROBLEMS.length, totalRobotProblems: ROBOT_PROBLEMS.length, judge: getJudge0Pool(env).health() }, 200, request);
+  }
+
+  // 判題分流健康狀態（幹部/管理員）：各組成功/失敗/冷卻/佇列，
+  // 絕不回金鑰或完整端點網址；計數為本 isolate 近似值（scope 欄位標示）。
+  if (request.method === "GET" && path === "/api/oj/judge-health") {
+    const { error } = await requireModerator(request, env);
+    if (error) return error;
+    return jsonResponse({ ok: true, judge: getJudge0Pool(env).health() }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/oj/submit") {
@@ -4977,8 +4944,33 @@ async function handleFetch(request, env) {
 
     let runs;
     try {
-      runs = await Promise.all(problem.tests.map((t) => ojRunOne(body.code, t.input)));
-    } catch {
+      // 省額度：相同 stdin 只判一次；先判第一組，若編譯錯誤（CE）
+      // 其餘測資必然 CE、若 Judge0 內部錯誤（13/14）整批回 502，
+      // 都不再逐組送出浪費 Judge0 額度。
+      // 其餘情況經分流層排隊平行送出（全域併發與各組速率由 pool 管制）。
+      const uniqueInputs = [...new Set(problem.tests.map((t) => t.input))];
+      const first = await ojRunOne(env, body.code, uniqueInputs[0]);
+      const byInput = new Map([[uniqueInputs[0], first]]);
+      if (first.statusId === 6 || first.statusId === 13 || first.statusId === 14) {
+        for (const input of uniqueInputs.slice(1)) {
+          byInput.set(input, { ...first, stdout: "", stderr: "", timeMs: null });
+        }
+      } else if (uniqueInputs.length > 1) {
+        const rest = await Promise.all(
+          uniqueInputs.slice(1).map((input) => ojRunOne(env, body.code, input)));
+        uniqueInputs.slice(1).forEach((input, i) => byInput.set(input, rest[i]));
+      }
+      runs = problem.tests.map((t) => byInput.get(t.input));
+    } catch (err) {
+      if (err instanceof JudgeBusyError) {
+        // 排隊／全組冷卻：不硬打上游，請學員稍後再送（不寫送出紀錄、
+        // 不計每日次數；10 秒送出間隔仍生效，避免立即重送灌爆佇列）。
+        return jsonResponse({
+          ok: false, error: "judge_busy",
+          message: `判題目前排隊較多，請等約 ${err.retryAfterSeconds} 秒再送出。`,
+          retryAfterSeconds: err.retryAfterSeconds,
+        }, 503, request);
+      }
       return errorResponse("判題服務暫時無法使用，請稍後再試。", 502, request);
     }
     if (runs.some((r) => r.statusId === 13 || r.statusId === 14)) {

@@ -24,6 +24,10 @@ const db = new DatabaseSync(":memory:");
 db.exec(migration);
 applyAuthMigration(db, root);
 const env = {
+  // 測試用快速限速（正式預設為保守值，見 worker/src/judge0-pool.js）
+  JUDGE0_MIN_INTERVAL_MS: "0", JUDGE0_JITTER_MS: "0",
+  JUDGE0_GLOBAL_MIN_INTERVAL_MS: "0", JUDGE0_GLOBAL_JITTER_MS: "0",
+  JUDGE0_PER_MINUTE: "10000", JUDGE0_MAX_CONCURRENT_PER_ENDPOINT: "16",
   DB: {
     prepare(sql) {
       const stmt = db.prepare(sql);

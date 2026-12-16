@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "../worker/src/index.js";
+import { _resetJudge0PoolForTests } from "../worker/src/judge0-pool.js";
 import { applyAuthMigration, seedSession } from "./auth-test-helper.mjs";
 import { OJ_PROBLEMS } from "../worker/src/oj-problems.js";
 import { ROBOT_PROBLEMS } from "../worker/src/robot-problems.js";
@@ -24,6 +25,10 @@ const db = new DatabaseSync(":memory:");
 db.exec(migration);
 applyAuthMigration(db, root);
 const env = {
+  // 測試用快速限速（正式預設為保守值，見 worker/src/judge0-pool.js）
+  JUDGE0_MIN_INTERVAL_MS: "0", JUDGE0_JITTER_MS: "0",
+  JUDGE0_GLOBAL_MIN_INTERVAL_MS: "0", JUDGE0_GLOBAL_JITTER_MS: "0",
+  JUDGE0_PER_MINUTE: "10000", JUDGE0_MAX_CONCURRENT_PER_ENDPOINT: "16",
   DB: {
     prepare(sql) {
       const stmt = db.prepare(sql);
@@ -81,7 +86,7 @@ async function call(method, path, body, headers = {}) {
 const asUser = { "Authorization": "Bearer test-token-u1" };
 const code = "public class Main { public static void main(String[] a) {} }";
 // 清掉送出紀錄，避免 10 秒間隔干擾各案例
-const clearSubs = () => { db.exec("DELETE FROM oj_submissions"); db.exec("DELETE FROM auth_rate WHERE kind = 'oj_submit'"); };
+const clearSubs = () => { db.exec("DELETE FROM oj_submissions"); db.exec("DELETE FROM auth_rate WHERE kind = 'oj_submit'"); _resetJudge0PoolForTests(); };
 
 console.log("\n== 題庫列表與詳情不洩漏測資 ==");
 {

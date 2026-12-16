@@ -34,6 +34,7 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
   { group: "技能主線與判題", feature: "線上判題 OJ 作答與自己紀錄", guest: "—", student: "✓", officer: "✓", admin: "✓" },
   { group: "技能主線與判題", feature: "OJ 參考解", guest: "—", student: "解鎖後", officer: "解鎖後", admin: "解鎖後", note: "失敗滿 5 次或已 AC 才解鎖，本人判定" },
   { group: "技能主線與判題", feature: "全班進度／程式碼明細／OJ 統計（唯讀）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "不含 email／學號" },
+  { group: "技能主線與判題", feature: "判題服務健康狀態（唯讀）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "各組成功／失敗／冷卻，不含金鑰" },
   { group: "技能主線與判題", feature: "提交幹部簽核（自己的）", guest: "—", student: "✓", officer: "✓", admin: "✓" },
   { group: "技能主線與判題", feature: "簽核審核（核准／退回）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "不可審核自己的提交" },
   { group: "技能主線與判題", feature: "排行榜與徽章（全員姓名與統計）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "不含 email／學號" },

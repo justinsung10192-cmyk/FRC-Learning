@@ -87,5 +87,10 @@ Worker 新端點（隊務）清單見 `MERGE_PLAN.md` §3。
 - Drive 上傳需 Google OAuth secrets（Worker 端未設定時回 503），
   課程列表與 metadata 功能不受影響。
 - 線上判題（OJ，/oj）：題庫與隱藏測資在 `worker/src/oj-problems.js`，
-  部署 Worker 時必須連同該模組一起上傳（main_module=index.js），
-  只上傳 index.js 會因 import 失敗整站 API 掛掉。判題用 Judge0 CE 免費服務。
+  部署 Worker 時必須連同該模組與 `worker/src/judge0-pool.js` 一起上傳
+  （main_module=index.js），只上傳 index.js 會因 import 失敗整站 API 掛掉。
+  判題走 Judge0 分流層：未設定金鑰時用公開端點 ce.judge0.com；
+  設定 Worker secret `JUDGE0_KEYS`（JSON 陣列）或 `JUDGE0_KEY_1..N`
+  後多帳號輪流分派、保守限速、失敗冷卻換組、全域排隊。
+  設定方式見 `docs/Judge0多帳號分流.md`；幹部可看
+  `GET /api/oj/judge-health` 健康狀態（不含金鑰）。

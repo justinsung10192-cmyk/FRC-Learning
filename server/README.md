@@ -142,9 +142,10 @@ curl http://127.0.0.1:2358/about
   這也是建議 Judge0 與 sim-server 分開主機、或至少清楚知道風險的原因。
 - Judge0 映像只有 x86_64，ARM 主機（如 Oracle Always Free）跑不了。
 - 2358 port 預設只綁本機；對外一樣要走 HTTPS 反向代理。
-- 網站端切換：把 Worker 的 Judge0 endpoint 設定改指向自架網址並帶 `X-Auth-Token`
-  （值 = judge0.conf 的 `AUTHN_TOKEN`）；切回雲端就改回原 endpoint。實際設定名稱以
-  worker 程式碼為準，改之前先在 worker 裡搜尋 Judge0 相關設定。
+- 網站端切換：在 Worker secret `JUDGE0_KEYS` 加入一組物件
+  `{ "label": "self-host", "baseUrl": "https://<自架網址>", "authToken": "<AUTHN_TOKEN>" }`
+  即可與雲端組一起分流（`weight` 可給大一點當主力）；移除該組就切回雲端。
+  詳見 `docs/Judge0多帳號分流.md`。
 
 ## 環境變數一覽（sim-server）
 
