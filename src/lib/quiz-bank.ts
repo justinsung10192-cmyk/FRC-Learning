@@ -1,6 +1,7 @@
 // 題庫隨機抽題（2026-12-16 使用者指示）：
 // 每課 quiz 欄位是「題庫」（8–12 題），每次作答隨機抽固定題數＋選項洗牌，
-// 答錯只給提示方向、不顯示正確答案，重試重抽並盡量避開剛答錯的題。
+// 答錯只給提示方向、不顯示正確答案；送出後要重新作答必須隨機換一組新題目
+// （避開上一整組題目，題庫不足才回填；安全課關鍵題仍必出）。
 // 安全必過課抽較多題，且標記 key 的關鍵安全題必出。
 
 export interface BankQuestion {
@@ -73,6 +74,23 @@ export function drawQuiz(
   const need = Math.max(0, count - keyQuestions.length);
   const picked = [...keyQuestions, ...[...fresh, ...stale].slice(0, need)];
   return shuffled(picked, rng).map((q) => shuffleOptions(q, rng));
+}
+
+/**
+ * 送出後重新作答：隨機換一組新題目。
+ * 避開上一整組題目（不只答錯的），題庫不足以全換時才回填上一組的題；
+ * 安全課 key 關鍵題仍必出。其餘題目順序與選項順序都重新洗牌。
+ */
+export function redrawQuiz(
+  pool: readonly BankQuestion[],
+  previous: readonly BankQuestion[],
+  options: { count?: number; rng?: Rng } = {},
+): DrawnQuestion[] {
+  return drawQuiz(pool, {
+    count: options.count,
+    rng: options.rng,
+    avoidQuestions: new Set(previous.map((q) => q.question)),
+  });
 }
 
 /** 答錯提示：優先用題目 hint，否則給通用方向（不揭露正解）。 */

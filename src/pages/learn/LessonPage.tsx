@@ -33,7 +33,7 @@ import {
 } from "../../lib/robot-code-api";
 import { explainBehaviorFailure, exportReadiness, scoreQuiz } from "../../lib/teaching";
 import { nextRadioIndex, QUIZ_KEYBOARD_HINT, radioTabIndex } from "../../lib/quiz-keyboard";
-import { drawQuiz, wrongAnswerHint, type DrawnQuestion } from "../../lib/quiz-bank";
+import { drawQuiz, redrawQuiz, wrongAnswerHint, type DrawnQuestion } from "../../lib/quiz-bank";
 import {
   AiDebugLink,
   ErrorExplanationBox,
@@ -120,6 +120,8 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   const [submittedScore, setSubmittedScore] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  // 成績儲存失敗時才允許同組再按送出（只重送儲存，答案已鎖定、不能改答）。
+  const [saveFailed, setSaveFailed] = useState(false);
   // 題庫抽題：每次作答從本課題庫隨機抽題＋選項洗牌。
   const [drawnQuiz, setDrawnQuiz] = useState<DrawnQuestion[]>([]);
   // 方向鍵切換選項時把焦點一起移過去（radiogroup 慣例：焦點與選取同步）
@@ -133,6 +135,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
     setSubmittedScore(null);
     setNotice("");
     setError("");
+    setSaveFailed(false);
     setDrawnQuiz(
       drawQuiz((lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex }))),
     );
@@ -163,13 +166,16 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   const unansweredCount = quiz.filter((_, qi) => answers[qi] == null).length;
 
   const submit = async () => {
-    if (unansweredCount > 0) return;
+    // 送出後不能同組重答：要重新作答必須按「換一組題目重試」隨機換題。
+    // 唯一例外是成績儲存失敗時重送儲存（答案已鎖定）。
+    if (unansweredCount > 0 || (submitted && !saveFailed)) return;
     const s = scoreQuiz(
       { quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) },
       answers,
     );
     setSubmittedScore(s);
     setSubmitted(true);
+    setSaveFailed(false);
     setError("");
     setNotice("");
     if (!profileId) {
@@ -187,6 +193,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
       // 不傳 completed，避免覆蓋驗收完成狀態（worker 未傳欄位保留原值）。
       await apiPost("/api/progress", { lessonId: lesson.id, profileId, quizScore: s });
     } catch (err) {
+      setSaveFailed(true);
       setError("成績已算出，但沒能儲存到你的帳號：" + (err instanceof Error ? err.message.replace(/。$/, "") : "未知錯誤") + "。請檢查網路後再按一次送出。");
     }
   };
@@ -274,7 +281,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
       <div className="flex flex-wrap items-center gap-2">
         <button type="button"
           onClick={submit}
-          disabled={unansweredCount > 0}
+          disabled={unansweredCount > 0 || (submitted && !saveFailed)}
           className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
           送出測驗成績
@@ -295,14 +302,11 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         {submitted && (
           <button type="button"
             onClick={() => {
-              // 重試重抽：避開剛答錯的題，選項順序重新洗牌。
-              const wrong = new Set(
-                quiz.filter((q, qi) => answers[qi] !== q.answer).map((q) => q.question),
-              );
+              // 重新作答隨機換一組新題目：避開上一整組，選項順序重新洗牌。
               setDrawnQuiz(
-                drawQuiz(
+                redrawQuiz(
                   (lesson.quiz || []).map((q) => ({ ...q, answer: q.answerIndex })),
-                  { avoidQuestions: wrong },
+                  quiz,
                 ),
               );
               setAnswers({});
@@ -310,6 +314,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
               setSubmittedScore(null);
               setNotice("");
               setError("");
+              setSaveFailed(false);
             }}
             className="min-h-11 rounded-xl border px-4 py-2 text-sm"
           >
@@ -318,7 +323,7 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        測驗是選做練習，不影響本課驗收完成；每次從題庫隨機抽 {quiz.length} 題，答錯只給提示、不公布答案，通過（80%）後顯示完整解析，成績保留最高分，重試不會把已通過成績洗掉。{QUIZ_KEYBOARD_HINT}
+        測驗是選做練習，不影響本課驗收完成；每次從題庫隨機抽 {quiz.length} 題，送出後要重新作答會隨機換一組新題目，答錯只給提示、不公布答案，通過（80%）後顯示完整解析，成績保留最高分，重試不會把已通過成績洗掉。{QUIZ_KEYBOARD_HINT}
       </p>
       {error && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{error}</p>}
     </section>

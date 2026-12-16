@@ -44,6 +44,7 @@ import {
   QUIZ_DRAW_COUNT,
   SAFETY_QUIZ_DRAW_COUNT,
   drawQuiz,
+  redrawQuiz as redrawQuizSet,
   wrongAnswerHint,
   type DrawnQuestion,
 } from "@/lib/quiz-bank";
@@ -232,7 +233,8 @@ export default function TrackLessonPage() {
   const unansweredQuizCount = drawnQuiz.filter((_, qi) => quizAnswers[qi] == null).length;
 
   const submitQuiz = () => {
-    if (drawnQuiz.length === 0 || unansweredQuizCount > 0) return;
+    // 送出後不能同組重答：要重新作答必須按「換一組題目重試」隨機換題。
+    if (drawnQuiz.length === 0 || unansweredQuizCount > 0 || quizResult) return;
     const result = gradeQuiz(drawnQuiz, quizAnswers, { requireAll: requireAllQuiz });
     setQuizResult(result);
     if (lesson.acceptance === "quiz" && !result.passed) {
@@ -240,16 +242,12 @@ export default function TrackLessonPage() {
     }
   };
 
-  // 重試重抽：避開剛答錯的題（關鍵安全題仍必出），選項順序重新洗牌。
+  // 重新作答隨機換一組新題目：避開上一整組（關鍵安全題仍必出），選項重新洗牌。
   const redrawQuiz = () => {
     if (!lesson.quiz?.length) return;
-    const wrong = new Set(
-      drawnQuiz.filter((_, qi) => quizResult && !quizResult.perQuestion[qi]).map((q) => q.question),
-    );
     setDrawnQuiz(
-      drawQuiz(lesson.quiz, {
+      redrawQuizSet(lesson.quiz, drawnQuiz, {
         count: requireAllQuiz ? SAFETY_QUIZ_DRAW_COUNT : QUIZ_DRAW_COUNT,
-        avoidQuestions: wrong,
       }),
     );
     setQuizAnswers([]);
@@ -338,9 +336,9 @@ export default function TrackLessonPage() {
         <p className="text-sm text-muted-foreground">
           {gating
             ? requireAllQuiz
-              ? `本課測驗必須全部答對才通過（安全課規定）。每次從題庫隨機抽 ${drawnQuiz.length} 題，答錯只給提示、不公布答案，換一組題目重試；通過後才顯示完整解析。`
-              : `測驗達 80% 通過。每次從題庫隨機抽 ${drawnQuiz.length} 題，答錯只給提示、不公布答案，換一組題目重試；通過後才顯示完整解析。`
-            : `自我檢測（不計入本課驗收）：每次從題庫隨機抽 ${drawnQuiz.length} 題，答錯先看提示想一想，通過後顯示完整解析。`}
+              ? `本課測驗必須全部答對才通過（安全課規定）。每次從題庫隨機抽 ${drawnQuiz.length} 題，送出後要重新作答會隨機換一組新題目，答錯只給提示、不公布答案；通過後才顯示完整解析。`
+              : `測驗達 80% 通過。每次從題庫隨機抽 ${drawnQuiz.length} 題，送出後要重新作答會隨機換一組新題目，答錯只給提示、不公布答案；通過後才顯示完整解析。`
+            : `自我檢測（不計入本課驗收）：每次從題庫隨機抽 ${drawnQuiz.length} 題，送出後要重新作答會隨機換一組新題目，答錯先看提示想一想，通過後顯示完整解析。`}
           {QUIZ_KEYBOARD_HINT}
         </p>
         {drawnQuiz.map((question, qi) => (
@@ -365,6 +363,7 @@ export default function TrackLessonPage() {
                     type="radio"
                     name={`quiz-${lesson.id}-${qi}`}
                     checked={quizAnswers[qi] === oi}
+                    disabled={Boolean(quizResult)}
                     onChange={() =>
                       setQuizAnswers((prev) => {
                         const next = [...prev];
@@ -412,7 +411,7 @@ export default function TrackLessonPage() {
           <button
             type="button"
             onClick={submitQuiz}
-            disabled={unansweredQuizCount > 0}
+            disabled={unansweredQuizCount > 0 || Boolean(quizResult)}
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             送出測驗

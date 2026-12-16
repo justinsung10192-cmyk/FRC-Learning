@@ -6,6 +6,7 @@ import {
   QUIZ_DRAW_COUNT,
   SAFETY_QUIZ_DRAW_COUNT,
   drawQuiz,
+  redrawQuiz,
   shuffleOptions,
   wrongAnswerHint,
 } from "../src/lib/quiz-bank.ts";
@@ -156,8 +157,45 @@ for (const [name, src] of [["TrackLessonPage", trackPage], ["LessonPage", lesson
 check("TrackLessonPage 解析僅通過後顯示", trackPage.includes("quizResult.passed ? ("));
 check("LessonPage 解析僅通過後顯示", lessonPage.includes("quizPassed ? ("));
 // 未作答完不給送出（避免空白送出覆蓋先前通過成績）
-check("LessonPage 未作答防呆", lessonPage.includes("unansweredCount") && lessonPage.includes("disabled={unansweredCount > 0}") && lessonPage.includes("題未作答，全部作答後才能送出"));
-check("TrackLessonPage 未作答防呆", trackPage.includes("unansweredQuizCount") && trackPage.includes("disabled={unansweredQuizCount > 0}") && trackPage.includes("題未作答，全部作答後才能送出"));
+check("LessonPage 未作答防呆", lessonPage.includes("unansweredCount") && lessonPage.includes("disabled={unansweredCount > 0 || (submitted && !saveFailed)}") && lessonPage.includes("題未作答，全部作答後才能送出"));
+check("TrackLessonPage 未作答防呆", trackPage.includes("unansweredQuizCount") && trackPage.includes("disabled={unansweredQuizCount > 0 || Boolean(quizResult)}") && trackPage.includes("題未作答，全部作答後才能送出"));
+// 送出後重新作答必須隨機換一組新題目（使用者 2026-12-16）：
+// 重試避開上一整組（不只答錯題）；送出後答案鎖定、不能同組改答重送。
+{
+  let redrawOk = true;
+  for (let seed = 1; seed <= 50; seed++) {
+    const first = drawQuiz(pool, { rng: seeded(seed) });
+    const second = redrawQuiz(pool, first, { rng: seeded(seed + 1000) });
+    const firstNames = new Set(first.map((q) => q.question));
+    if (second.length !== 5 || second.some((q) => firstNames.has(q.question))) redrawOk = false;
+  }
+  check("重試換一組全新題目（題庫足夠時零重疊）", redrawOk);
+  // 程式主線題庫 8 題抽 5：至少換掉 3 題（避不開才回填 2 題）
+  const pool8 = pool.slice(0, 8);
+  let partialOk = true;
+  for (let seed = 1; seed <= 50; seed++) {
+    const first = drawQuiz(pool8, { rng: seeded(seed) });
+    const second = redrawQuiz(pool8, first, { rng: seeded(seed + 2000) });
+    const firstNames = new Set(first.map((q) => q.question));
+    const overlap = second.filter((q) => firstNames.has(q.question)).length;
+    if (second.length !== 5 || overlap > 2) partialOk = false;
+  }
+  check("題庫 8 題重試至少換 3 題", partialOk);
+  // 安全課：關鍵題必出、其餘避開上一組
+  let safetyRedrawOk = true;
+  for (let seed = 1; seed <= 50; seed++) {
+    const first = drawQuiz(keyPool, { count: SAFETY_QUIZ_DRAW_COUNT, rng: seeded(seed) });
+    const second = redrawQuiz(keyPool, first, { count: SAFETY_QUIZ_DRAW_COUNT, rng: seeded(seed + 3000) });
+    const firstNonKey = new Set(first.filter((q) => !q.key).map((q) => q.question));
+    if (second.length !== 6 || second.filter((q) => q.key).length !== 4) safetyRedrawOk = false;
+    if (second.some((q) => !q.key && firstNonKey.has(q.question))) safetyRedrawOk = false;
+  }
+  check("安全課重試關鍵題必出、其餘換新題", safetyRedrawOk);
+}
+check("LessonPage 重試用 redrawQuiz 換整組", lessonPage.includes("redrawQuiz(") && !lessonPage.includes("avoidQuestions: wrong"));
+check("TrackLessonPage 重試用 redrawQuizSet 換整組", trackPage.includes("redrawQuizSet(lesson.quiz, drawnQuiz") && !trackPage.includes("avoidQuestions: wrong"));
+check("LessonPage 送出後鎖定不能同組重答", lessonPage.includes("disabled={submitted}") && lessonPage.includes("(submitted && !saveFailed)"));
+check("TrackLessonPage 送出後鎖定不能同組重答", trackPage.includes("disabled={Boolean(quizResult)}") && trackPage.includes("|| quizResult) return"));
 // 保留最高分：重試低分不覆寫先前通過成績（前端不送出＋Worker MAX 雙層）
 check("LessonPage 保留最高分", lessonPage.includes("保留先前最高分") && lessonPage.includes("s <= score") && lessonPage.includes("成績保留最高分"));
 const workerSrc = readFileSync("worker/src/index.js", "utf8");
