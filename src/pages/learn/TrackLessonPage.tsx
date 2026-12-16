@@ -228,8 +228,11 @@ export default function TrackLessonPage() {
   const nextLesson = lessonIndex < lessons.length - 1 ? lessons[lessonIndex + 1] : null;
   const attemptRow = progress.find((r) => r.track === track && r.lessonId === lesson.id);
 
+  // 未作答完不給送出：避免誤按空白送出記到低分嘗試、學員以為測驗壞掉。
+  const unansweredQuizCount = drawnQuiz.filter((_, qi) => quizAnswers[qi] == null).length;
+
   const submitQuiz = () => {
-    if (drawnQuiz.length === 0) return;
+    if (drawnQuiz.length === 0 || unansweredQuizCount > 0) return;
     const result = gradeQuiz(drawnQuiz, quizAnswers, { requireAll: requireAllQuiz });
     setQuizResult(result);
     if (lesson.acceptance === "quiz" && !result.passed) {
@@ -409,10 +412,16 @@ export default function TrackLessonPage() {
           <button
             type="button"
             onClick={submitQuiz}
-            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+            disabled={unansweredQuizCount > 0}
+            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             送出測驗
           </button>
+          {!quizResult && unansweredQuizCount > 0 && (
+            <span role="status" className="self-center text-sm text-muted-foreground">
+              還有 {unansweredQuizCount} 題未作答，全部作答後才能送出。
+            </span>
+          )}
           {quizResult && (!quizResult.passed || alreadyPassed || !gating) && (
             <button
               type="button"

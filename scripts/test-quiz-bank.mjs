@@ -155,6 +155,9 @@ for (const [name, src] of [["TrackLessonPage", trackPage], ["LessonPage", lesson
 }
 check("TrackLessonPage 解析僅通過後顯示", trackPage.includes("quizResult.passed ? ("));
 check("LessonPage 解析僅通過後顯示", lessonPage.includes("quizPassed ? ("));
+// 未作答完不給送出（避免空白送出覆蓋先前通過成績）
+check("LessonPage 未作答防呆", lessonPage.includes("unansweredCount") && lessonPage.includes("disabled={unansweredCount > 0}") && lessonPage.includes("題未作答，全部作答後才能送出"));
+check("TrackLessonPage 未作答防呆", trackPage.includes("unansweredQuizCount") && trackPage.includes("disabled={unansweredQuizCount > 0}") && trackPage.includes("題未作答，全部作答後才能送出"));
 
 console.log(`\ntest-quiz-bank: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

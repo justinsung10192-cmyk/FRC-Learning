@@ -154,8 +154,11 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
     ? quiz.filter((q, qi) => answers[qi] === q.answer).length
     : 0;
   const quizPassed = submitted && score != null && score >= 80;
+  // 未作答完不給送出：避免誤按空白送出把先前通過成績覆蓋成低分。
+  const unansweredCount = quiz.filter((_, qi) => answers[qi] == null).length;
 
   const submit = async () => {
+    if (unansweredCount > 0) return;
     const s = scoreQuiz(
       { quiz: quiz.map((q) => ({ ...q, answerIndex: q.answer, explanation: q.explanation ?? "" })) },
       answers,
@@ -258,10 +261,16 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
       <div className="flex flex-wrap items-center gap-2">
         <button type="button"
           onClick={submit}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          disabled={unansweredCount > 0}
+          className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
           送出測驗成績
         </button>
+        {!submitted && unansweredCount > 0 && (
+          <span role="status" className="text-sm text-muted-foreground">
+            還有 {unansweredCount} 題未作答，全部作答後才能送出。
+          </span>
+        )}
         {submitted && score != null && (
           <span role="status" className="text-sm text-muted-foreground">
             答對 {correctCount} / {quiz.length} 題，得分 {score} 分
