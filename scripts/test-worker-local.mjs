@@ -133,6 +133,13 @@ console.log("\n== 進度與檢查紀錄：帳號存在檢查 ==");
   check("進度寫入後無孤兒列", count("lesson_progress") === 0);
   const ok = await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 80 }, { "Authorization": "Bearer test-token-u2" });
   check("正常送測驗回 200", ok.status === 200);
+  // completed 一旦完成不倒退、quiz_score 保留最高分（stale 前端/重試低分不覆寫）
+  await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", completed: true }, authHeaders("u2"));
+  await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", completed: false, quizScore: 40 }, authHeaders("u2"));
+  const progRow = db.prepare("SELECT completed, quiz_score FROM lesson_progress WHERE profile_id = 'u2' AND lesson_id = 'java-1'").get();
+  check("completed=false 與低分不倒退（completed=1、quiz_score=80）",
+    progRow.completed === 1 && progRow.quiz_score === 80,
+    `completed=${progRow.completed} quiz=${progRow.quiz_score}`);
   check("測驗分數 150 回 400", (await call("POST", "/api/progress", { lessonId: "java-1", profileId: "u2", quizScore: 150 }, { "Authorization": "Bearer test-token-u2" })).status === 400);
   check("POST /api/attempts 已移除回 404", (await call("POST", "/api/attempts", { id: "t1", lessonId: "java-1", profileId: "u2", passed: 2, total: 3 })).status === 404);
   check("attempts 移除後無寫入", count("code_attempts") === 0);

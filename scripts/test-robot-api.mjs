@@ -145,8 +145,8 @@ console.log("\n== robot-code 讀寫與驗證 ==");
     second.data.record.attempts === 2 && second.data.record.passed === true &&
     second.data.record.passedCode === "// passing" && second.data.record.code === "// passing");
   const third = await call("PUT", "/api/robot-code",
-    { lessonId: "java-1", code: "// retry worse", passed: false }, asU1);
-  check("之後失敗 attempts=3、passed 不倒退、passedCode 保留、code 為最新、metrics 保留",
+    { lessonId: "java-1", code: "// retry worse", passed: false, metrics: { score: 10 } }, asU1);
+  check("之後失敗 attempts=3、passed 不倒退、passedCode 保留、code 為最新、通過 metrics 不被低分覆寫",
     third.data.record.attempts === 3 && third.data.record.passed === true &&
     third.data.record.passedCode === "// passing" && third.data.record.code === "// retry worse" &&
     third.data.record.metrics.score === 100);
@@ -156,10 +156,11 @@ console.log("\n== robot-code 讀寫與驗證 ==");
     fourth.data.record.attempts === 4 && fourth.data.record.passed === true &&
     fourth.data.record.passedCode === "// passing v2" && fourth.data.record.code === "// passing v2");
   const fifth = await call("PUT", "/api/robot-code",
-    { lessonId: "java-1", code: "// retry worse v2", passed: false }, asU1);
-  check("重做答錯 attempts=5、passedCode 保留 v2 不被覆蓋",
+    { lessonId: "java-1", code: "// retry worse v2", passed: false, metrics: null }, asU1);
+  check("重做答錯 attempts=5、passedCode 保留 v2、metrics null 不清空通過紀錄",
     fifth.data.record.attempts === 5 && fifth.data.record.passed === true &&
-    fifth.data.record.passedCode === "// passing v2" && fifth.data.record.code === "// retry worse v2");
+    fifth.data.record.passedCode === "// passing v2" && fifth.data.record.code === "// retry worse v2" &&
+    fifth.data.record.metrics.score === 100);
 
   const mine = await call("GET", "/api/robot-code", undefined, asU1);
   check("GET 自己紀錄含 code/passedCode、完成 1 課、目前課程 java-2",

@@ -3193,12 +3193,13 @@ async function handleFetch(request, env) {
     const now = new Date().toISOString();
     // 先確保資料列存在（completed 預設 0，絕不寫入 NULL，否則 NOT NULL 檢查會失敗），
     // 再依傳入的欄位更新；沒傳的欄位保留原本的值，不會把已完成的狀態蓋回 0。
-    // quiz_score 保留最高分：重試低分不覆寫先前通過成績（與 robot_code passed 不倒退同原則）。
+    // quiz_score 保留最高分、completed 一旦完成不倒退：重試低分或 stale 前端
+    // 送 completed=false 都不覆寫先前通過紀錄（與 robot_code passed 不倒退同原則）。
     await env.DB.prepare(
       "INSERT OR IGNORE INTO lesson_progress (profile_id, lesson_id, completed, quiz_score, updated_at) VALUES (?, ?, 0, NULL, ?)"
     ).bind(body.profileId, body.lessonId, now).run();
     await env.DB.prepare(
-      "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN ? ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
+      "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(completed, 0), ?) ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
     ).bind(completed, completed, quizScore, quizScore, now, body.profileId, body.lessonId).run();
     return jsonResponse({ ok: true }, 200, request);
   }
@@ -4401,7 +4402,8 @@ async function handleFetch(request, env) {
          passed_code = CASE WHEN excluded.passed = 1 THEN excluded.code ELSE robot_code.passed_code END,
          passed = MAX(robot_code.passed, excluded.passed),
          attempts = robot_code.attempts + 1,
-         metrics = CASE WHEN ? = 1 THEN excluded.metrics ELSE robot_code.metrics END,
+         metrics = CASE WHEN ? = 1 AND NOT (robot_code.passed = 1 AND excluded.passed = 0)
+                        THEN excluded.metrics ELSE robot_code.metrics END,
          updated_at = excluded.updated_at`
     ).bind(
       caller.id, body.lessonId, body.code, passed ? body.code : null, passed,
@@ -4575,7 +4577,8 @@ async function handleFetch(request, env) {
   }
 
   // 記錄一次嘗試：attempts+1；passed 一旦 true 不倒退（同 robot-code 慣例）。
-  // metrics 未提供時保留舊值，明確傳 null 則清空。
+  // metrics 未提供時保留舊值，明確傳 null 則清空；但已 passed 後的失敗重試
+  // 不覆寫通過時的驗收 metrics（stale 前端/競態也不倒退）。
   if (request.method === "PUT" && path === "/api/tracks/progress") {
     const { caller, error } = await requireCaller(request, env);
     if (error) return error;
@@ -4603,7 +4606,8 @@ async function handleFetch(request, env) {
          status = CASE WHEN track_progress.status = 'passed' OR excluded.status = 'passed'
                        THEN 'passed' ELSE 'attempted' END,
          attempts = track_progress.attempts + 1,
-         metrics = CASE WHEN ? = 1 THEN excluded.metrics ELSE track_progress.metrics END,
+         metrics = CASE WHEN ? = 1 AND NOT (track_progress.status = 'passed' AND excluded.status = 'attempted')
+                        THEN excluded.metrics ELSE track_progress.metrics END,
          updated_at = excluded.updated_at`
     ).bind(
       caller.id, body.track, body.lessonId, status,

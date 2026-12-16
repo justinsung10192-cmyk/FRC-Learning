@@ -160,8 +160,8 @@ console.log("\n== 進度驗證與讀寫 ==");
   check("通過後 passed、attempts=2",
     pass.data.record.status === "passed" && pass.data.record.attempts === 2);
   const retry = await call("PUT", "/api/tracks/progress",
-    { track: "fusion", lessonId: "fusion-1", passed: false }, "u1");
-  check("之後失敗 passed 不倒退、attempts=3、metrics 保留",
+    { track: "fusion", lessonId: "fusion-1", passed: false, metrics: { score: 10 } }, "u1");
+  check("之後失敗 passed 不倒退、attempts=3、通過 metrics 不被低分覆寫",
     retry.data.record.status === "passed" && retry.data.record.attempts === 3 &&
     retry.data.record.metrics.score === 100);
 
