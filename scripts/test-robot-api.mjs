@@ -24,10 +24,6 @@ const db = new DatabaseSync(":memory:");
 db.exec(migration);
 applyAuthMigration(db, root);
 const env = {
-  // 測試用快速限速（正式預設為保守值，見 worker/src/judge0-pool.js）
-  JUDGE0_MIN_INTERVAL_MS: "0", JUDGE0_JITTER_MS: "0",
-  JUDGE0_GLOBAL_MIN_INTERVAL_MS: "0", JUDGE0_GLOBAL_JITTER_MS: "0",
-  JUDGE0_PER_MINUTE: "10000", JUDGE0_MAX_CONCURRENT_PER_ENDPOINT: "16",
   DB: {
     prepare(sql) {
       const stmt = db.prepare(sql);
@@ -154,10 +150,20 @@ console.log("\n== robot-code 讀寫與驗證 ==");
     third.data.record.attempts === 3 && third.data.record.passed === true &&
     third.data.record.passedCode === "// passing" && third.data.record.code === "// retry worse" &&
     third.data.record.metrics.score === 100);
+  const fourth = await call("PUT", "/api/robot-code",
+    { lessonId: "java-1", code: "// passing v2", passed: true }, asU1);
+  check("重做答對 attempts=4、passedCode 覆蓋為新正確版",
+    fourth.data.record.attempts === 4 && fourth.data.record.passed === true &&
+    fourth.data.record.passedCode === "// passing v2" && fourth.data.record.code === "// passing v2");
+  const fifth = await call("PUT", "/api/robot-code",
+    { lessonId: "java-1", code: "// retry worse v2", passed: false }, asU1);
+  check("重做答錯 attempts=5、passedCode 保留 v2 不被覆蓋",
+    fifth.data.record.attempts === 5 && fifth.data.record.passed === true &&
+    fifth.data.record.passedCode === "// passing v2" && fifth.data.record.code === "// retry worse v2");
 
   const mine = await call("GET", "/api/robot-code", undefined, asU1);
   check("GET 自己紀錄含 code/passedCode、完成 1 課、目前課程 java-2",
-    mine.data.records.find((r) => r.lessonId === "java-1")?.passedCode === "// passing" &&
+    mine.data.records.find((r) => r.lessonId === "java-1")?.passedCode === "// passing v2" &&
     mine.data.completedLessons === 1 && mine.data.currentLessonId === "java-2");
   const other = await call("GET", "/api/robot-code", undefined, asU2);
   check("學員二讀不到學員一紀錄（只回自己）", other.data.records.length === 0);
@@ -195,9 +201,9 @@ console.log("\n== admin 總覽與單一學員明細權限 ==");
     detail.data.lessons.map((l) => l.lessonId).join(",") === LESSON_IDS.join(","));
   const java1 = detail.data.lessons[0];
   check("java-1 明細 status/attempts/metrics/code/passedCode",
-    java1.status === "passed" && java1.passed === true && java1.attempts === 3 &&
-    java1.metrics.score === 100 && java1.code === "// retry worse" &&
-    java1.passedCode === "// passing" && typeof java1.updatedAt === "string");
+    java1.status === "passed" && java1.passed === true && java1.attempts === 5 &&
+    java1.metrics.score === 100 && java1.code === "// retry worse v2" &&
+    java1.passedCode === "// passing v2" && typeof java1.updatedAt === "string");
   const java2 = detail.data.lessons[1];
   check("未開始課 status=not-started、attempts=0、code=null",
     java2.status === "not-started" && java2.attempts === 0 &&

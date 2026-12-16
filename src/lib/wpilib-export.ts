@@ -19,6 +19,13 @@
 //   並在檔頭加註來源課次。
 // - RobotContainer / Robot / Main 若學員有寫，用學員版（同名取最後一課）；
 //   沒有則產生骨架（建立子系統、預設指令、按鈕綁定範例註解）。
+// - RobotProgram（第 11、16–20 課的整合程式，含完整比賽邏輯）本身已建立
+//   全部馬達/感測器並在 periodic() 控制整台機器人。若同時實例化
+//   Drive/Intake/Shooter 子系統，會重複建立相同 CAN ID 馬達與 DIO 通道
+//   （實機報錯）且多個 periodic() 互相搶輸出。因此有 RobotProgram 時
+//   RobotContainer 只實例化它；子系統檔仍保留在專案中供參考/搬移邏輯，
+//   不實例化就不會建立硬體。想改用子系統架構時，移除 RobotProgram
+//   實例、改建立三個子系統即可（README 有說明）。
 // - Drive/Intake/Shooter 三個核心子系統若學員沒寫，產生可編譯的 TODO 骨架，
 //   確保無學員程式時專案骨架仍完整。
 // - 沒有 class 宣告的片段（舊 calculate 風格）包進一個以課次命名的
@@ -204,6 +211,46 @@ function robotJava(): string {
   ].join("\n");
 }
 
+function constantsJava(): string {
+  return [
+    "package frc.robot;",
+    "",
+    "/**",
+    " * 硬體常數集中管理（課程假設值，上實機前逐項核對）。",
+    " * 學員子系統程式目前直接寫 CAN ID / DIO 數字；整理實機程式時，",
+    " * 建議把各子系統的數字改成引用這裡的常數，改接線只改一處。",
+    " */",
+    "public final class Constants {",
+    "  private Constants() {}",
+    "",
+    "  // CAN ID（SparkMax）",
+    "  public static final int LEFT_DRIVE_CAN_ID = 1;",
+    "  public static final int RIGHT_DRIVE_CAN_ID = 2;",
+    "  public static final int INTAKE_CAN_ID = 3;",
+    "  public static final int INDEXER_CAN_ID = 4;",
+    "  public static final int FLYWHEEL_CAN_ID = 5;",
+    "",
+    "  // DIO 通道（roboRIO；各課假設可能重疊，實機須分配不重複通道）",
+    "  public static final int ENCODER_CHANNEL_A = 0;",
+    "  public static final int ENCODER_CHANNEL_B = 1;",
+    "  public static final int BALL_SENSOR_CHANNEL = 1;",
+    "  public static final int INDEXER_SENSOR_CHANNEL = 0;",
+    "",
+    "  // 底盤換算（6 吋輪、齒輪比 8.45、2048 tick/馬達轉）",
+    "  public static final double WHEEL_DIAMETER_METERS = 0.1524;",
+    "  public static final double DRIVE_GEAR_RATIO = 8.45;",
+    "  public static final double ENCODER_TICKS_PER_MOTOR_REV = 2048;",
+    "  public static final double METERS_PER_TICK =",
+    "      Math.PI * WHEEL_DIAMETER_METERS / (ENCODER_TICKS_PER_MOTOR_REV * DRIVE_GEAR_RATIO);",
+    "",
+    "  // 射手（NEO 直驅約 473 RPM/V 為課程模擬假設，實機重新量測）",
+    "  public static final double FLYWHEEL_RPM_PER_VOLT = 473;",
+    "  public static final double TARGET_RPM = 3500;",
+    "}",
+    "",
+  ].join("\n");
+}
+
 function subsystemVarName(className: string, used: Set<string>): string {
   let base = className.replace(/Subsystem$/, "");
   base = base.charAt(0).toLowerCase() + base.slice(1);
@@ -218,7 +265,10 @@ function subsystemVarName(className: string, used: Set<string>): string {
   return name;
 }
 
-function robotContainerJava(subsystemClasses: string[]): string {
+function robotContainerJava(
+  subsystemClasses: string[],
+  integratedProgram = false,
+): string {
   const used = new Set<string>(["controller"]);
   const fields = subsystemClasses.map((cls) => ({
     cls,
@@ -240,6 +290,17 @@ function robotContainerJava(subsystemClasses: string[]): string {
     "/**",
     " * 操作介面集中管理：建立子系統、設定預設指令、綁定按鈕。",
     " * 按鈕綁定範例在 configureBindings() 註解中，確認子系統方法存在後再取消註解。",
+    ...(integratedProgram
+      ? [
+          " *",
+          " * 整合程式模式：RobotProgram 已包含整台機器人的馬達/感測器與",
+          " * 完整比賽邏輯，因此這裡只建立 RobotProgram，不再建立",
+          " * Drive/Intake/Shooter 子系統，避免重複建立相同 CAN ID 馬達與",
+          " * DIO 通道、多個 periodic() 互相搶輸出。子系統檔仍保留在",
+          " * subsystems/ 資料夾供參考；想改用子系統架構時，移除",
+          " * RobotProgram 實例並改建立三個子系統（見 README-實機調整.md）。",
+        ]
+      : []),
     " */",
     "public class RobotContainer {",
   );
@@ -700,6 +761,7 @@ function readmeRealRobot(
   included: StudentUnit[],
   history: StudentUnit[],
   skeletonClasses: string[],
+  missingLessonIds: string[] = [],
 ): string {
   const lines: string[] = [
     "# 實機調整說明（上機器人前必讀）",
@@ -739,6 +801,26 @@ function readmeRealRobot(
       "以下子系統尚無學員程式，使用 TODO 骨架：" +
         skeletonClasses.map((c) => "`" + c + "`").join("、") +
         "。",
+      "",
+    );
+  }
+  if (missingLessonIds.length > 0) {
+    lines.push(
+      "尚未通過驗收的課次（完成後重新匯出即可補上學員程式）：" +
+        missingLessonIds.map((id) => "`" + id + "`").join("、") +
+        "。",
+      "",
+    );
+  } else if (included.length > 0) {
+    lines.push("第 6–20 課全部通過驗收，匯出為完整累積程式。", "");
+  }
+  if (included.some((u) => u.className === "RobotProgram")) {
+    lines.push(
+      "**整合程式模式**：`RobotProgram`（完整比賽邏輯）已建立全部馬達與",
+      "感測器，`RobotContainer` 只建立它，不建立 Drive/Intake/Shooter",
+      "子系統，避免重複建立相同 CAN ID 與 DIO 通道。子系統檔保留供參考。",
+      "想改用子系統架構時：在 `RobotContainer` 移除 `RobotProgram` 實例，",
+      "改建立三個子系統並綁定按鈕/預設指令，不要兩邊同時建立。",
       "",
     );
   }
@@ -865,6 +947,10 @@ export function buildWpilibProjectFiles(
       ? withPackage(mainUnit.code, "frc.robot", ["來源課次：" + mainUnit.lessonId])
       : mainJava(),
   });
+  files.push({
+    path: "src/main/java/frc/robot/Constants.java",
+    content: constantsJava(),
+  });
   const robotUnit = includedByClass.get("Robot");
   files.push({
     path: "src/main/java/frc/robot/Robot.java",
@@ -905,13 +991,19 @@ export function buildWpilibProjectFiles(
   }
 
   const containerUnit = includedByClass.get("RobotContainer");
+  // 整合程式模式：有 RobotProgram 時只實例化它（與非核心的自訂類別），
+  // 核心三子系統只留檔案不實例化，避免重複建立相同硬體。
+  const integratedProgram = includedByClass.has("RobotProgram");
+  const instantiatedClasses = integratedProgram
+    ? subsystemClasses.filter((cls) => !CORE_SUBSYSTEMS.includes(cls))
+    : subsystemClasses;
   files.push({
     path: "src/main/java/frc/robot/RobotContainer.java",
     content: containerUnit
       ? withPackage(containerUnit.code, "frc.robot", [
           "來源課次：" + containerUnit.lessonId,
         ])
-      : robotContainerJava(subsystemClasses),
+      : robotContainerJava(instantiatedClasses, integratedProgram),
   });
 
   for (const unit of history) {
@@ -931,7 +1023,15 @@ export function buildWpilibProjectFiles(
 
   files.push({
     path: "README-實機調整.md",
-    content: readmeRealRobot(name, included, history, skeletonClasses),
+    content: readmeRealRobot(
+      name,
+      included,
+      history,
+      skeletonClasses,
+      WPILIB_LESSON_ORDER.filter(
+        (id) => typeof safeCodes[id] !== "string" || safeCodes[id].trim() === "",
+      ),
+    ),
   });
 
   return files;

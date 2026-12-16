@@ -36,6 +36,7 @@ const REQUIRED_PATHS = [
   "src/main/java/frc/robot/Main.java",
   "src/main/java/frc/robot/Robot.java",
   "src/main/java/frc/robot/RobotContainer.java",
+  "src/main/java/frc/robot/Constants.java",
   "src/main/java/frc/robot/subsystems/DriveSubsystem.java",
   "src/main/java/frc/robot/subsystems/IntakeSubsystem.java",
   "src/main/java/frc/robot/subsystems/ShooterSubsystem.java",
@@ -202,6 +203,44 @@ function parseZip(bytes) {
     crc32(new TextEncoder().encode("123456789")) === 0xcbf43926);
   const empty = parseZip(buildZipBytes([]));
   check("空清單 zip 可解析（0 檔）", empty.length === 0);
+}
+
+console.log("\n== RobotProgram 整合模式：不重複實例化子系統 ==");
+{
+  const sub = (cls, marker) =>
+    "package frc.robot.subsystems;\nimport edu.wpi.first.wpilibj2.command.SubsystemBase;\n" +
+    "public class " + cls + " extends SubsystemBase { // " + marker + "\n}\n";
+  const files = buildWpilibProjectFiles({
+    "sensors-2": sub("DriveSubsystem", "DRIVE_MARKER"),
+    "command-2": sub("IntakeSubsystem", "INTAKE_MARKER"),
+    "command-3": sub("ShooterSubsystem", "SHOOTER_MARKER"),
+    "ir-4": sub("RobotProgram", "FULL_MATCH_MARKER"),
+  }, "測試學員");
+  const map = byPath(files);
+  const container = map.get("src/main/java/frc/robot/RobotContainer.java");
+  check("RobotContainer 只實例化 RobotProgram",
+    container.includes("new RobotProgram()") &&
+    !container.includes("new DriveSubsystem()") &&
+    !container.includes("new IntakeSubsystem()") &&
+    !container.includes("new ShooterSubsystem()"));
+  check("子系統檔仍保留學員原文",
+    map.get("src/main/java/frc/robot/subsystems/DriveSubsystem.java").includes("DRIVE_MARKER") &&
+    map.get("src/main/java/frc/robot/subsystems/RobotProgram.java").includes("FULL_MATCH_MARKER"));
+  check("README 說明整合程式模式",
+    map.get("README-實機調整.md").includes("整合程式模式"));
+  check("Constants 含 CAN ID 與換算常數",
+    map.get("src/main/java/frc/robot/Constants.java").includes("FLYWHEEL_CAN_ID = 5") &&
+    map.get("src/main/java/frc/robot/Constants.java").includes("METERS_PER_TICK"));
+  check("README 列尚未通過課次",
+    map.get("README-實機調整.md").includes("尚未通過驗收的課次") &&
+    map.get("README-實機調整.md").includes("`wpilib-2`"));
+  const noProgram = byPath(buildWpilibProjectFiles({
+    "sensors-2": sub("DriveSubsystem", "DRIVE_MARKER"),
+  }, "測試學員"));
+  const c2 = noProgram.get("src/main/java/frc/robot/RobotContainer.java");
+  check("無 RobotProgram 時照常實例化三子系統",
+    c2.includes("new DriveSubsystem()") && c2.includes("new IntakeSubsystem()") &&
+    c2.includes("new ShooterSubsystem()"));
 }
 
 console.log("\n結果：" + passed + " 通過、" + failed + " 失敗");
