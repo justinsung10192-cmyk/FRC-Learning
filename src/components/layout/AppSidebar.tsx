@@ -52,6 +52,7 @@ import {
 import { APP_NAME } from "@/lib/constants";
 import { useProfile } from "@/context/ProfileContext";
 import { fetchUnreadCount } from "@/lib/team-ops-api";
+import { preloadRoute, scheduleIdlePreload } from "@/lib/route-preload";
 
 type NavLeaf = {
   title: string;
@@ -165,6 +166,17 @@ export function AppSidebar() {
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
+  // 導覽意圖預載：游標移上/鍵盤聚焦/手指觸碰連結時先載該頁 chunk，
+  // 點擊時直接命中快取少等一次下載（省流量/2g/離線守門在
+  // lib/route-preload.ts；/account、/ 在首包、/ai、/oj 未登記，
+  // preloadRoute 會自動略過）。
+  const preloadProps = (to: string) => ({
+    onMouseEnter: () => preloadRoute(to),
+    onFocus: () => preloadRoute(to),
+    onTouchStart: () => preloadRoute(to),
+  });
+  // 登入後閒置時預載最常去的主要路由（逐個載、不搶頻寬）。
+  useEffect(() => scheduleIdlePreload(), []);
   const isActive = (to: string, exact?: boolean) => {
     if (exact) return pathname === to;
     // /learn 底下還有 assignments 與各技能主線子頁，只亮對應項目；
@@ -204,7 +216,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link to="/dashboard" className="gap-3" onClick={closeOnMobile}>
+              <Link to="/dashboard" className="gap-3" onClick={closeOnMobile} {...preloadProps("/dashboard")}>
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <Bot className="h-5 w-5" />
                 </div>
@@ -232,6 +244,7 @@ export function AppSidebar() {
                       <Link
                         to={item.to}
                         onClick={closeOnMobile}
+                        {...preloadProps(item.to)}
                         aria-current={active ? "page" : undefined}
                         aria-label={
                           item.badge === "unread" && unread > 0
@@ -275,6 +288,7 @@ export function AppSidebar() {
                         <Link
                           to={group.to}
                           onClick={closeOnMobile}
+                          {...preloadProps(group.to)}
                           className="pr-9"
                           aria-current={isActive(group.to) ? "page" : undefined}
                         >
@@ -327,6 +341,7 @@ export function AppSidebar() {
                               <Link
                                 to={child.to}
                                 onClick={closeOnMobile}
+                                {...preloadProps(child.to)}
                                 aria-current={active ? "page" : undefined}
                               >
                                 <child.icon aria-hidden />
@@ -353,7 +368,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/tracks")}
                   tooltip="主線簽核與總覽"
                 >
-                  <Link to="/admin/tracks" onClick={closeOnMobile} aria-current={isActive("/admin/tracks") ? "page" : undefined}>
+                  <Link to="/admin/tracks" onClick={closeOnMobile} {...preloadProps("/admin/tracks")} aria-current={isActive("/admin/tracks") ? "page" : undefined}>
                     <ClipboardCheck />
                     <span>主線簽核與總覽</span>
                   </Link>
@@ -365,7 +380,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/teaching")}
                   tooltip="教學管理"
                 >
-                  <Link to="/admin/teaching" onClick={closeOnMobile} aria-current={isActive("/admin/teaching") ? "page" : undefined}>
+                  <Link to="/admin/teaching" onClick={closeOnMobile} {...preloadProps("/admin/teaching")} aria-current={isActive("/admin/teaching") ? "page" : undefined}>
                     <BookOpenCheck />
                     <span>教學管理</span>
                   </Link>
@@ -377,7 +392,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/public-profiles")}
                   tooltip="公開資料管理"
                 >
-                  <Link to="/admin/public-profiles" onClick={closeOnMobile} aria-current={isActive("/admin/public-profiles") ? "page" : undefined}>
+                  <Link to="/admin/public-profiles" onClick={closeOnMobile} {...preloadProps("/admin/public-profiles")} aria-current={isActive("/admin/public-profiles") ? "page" : undefined}>
                     <ContactRound />
                     <span>公開資料管理</span>
                   </Link>
@@ -389,7 +404,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin/site-content")}
                   tooltip="官網內容管理"
                 >
-                  <Link to="/admin/site-content" onClick={closeOnMobile} aria-current={isActive("/admin/site-content") ? "page" : undefined}>
+                  <Link to="/admin/site-content" onClick={closeOnMobile} {...preloadProps("/admin/site-content")} aria-current={isActive("/admin/site-content") ? "page" : undefined}>
                     <LayoutTemplate />
                     <span>官網內容管理</span>
                   </Link>
@@ -401,7 +416,7 @@ export function AppSidebar() {
                   isActive={isActive("/attendance-report")}
                   tooltip="出席率報表"
                 >
-                  <Link to="/attendance-report" onClick={closeOnMobile} aria-current={isActive("/attendance-report") ? "page" : undefined}>
+                  <Link to="/attendance-report" onClick={closeOnMobile} {...preloadProps("/attendance-report")} aria-current={isActive("/attendance-report") ? "page" : undefined}>
                     <BarChart3 />
                     <span>出席率報表</span>
                   </Link>
@@ -420,7 +435,7 @@ export function AppSidebar() {
                   isActive={isActive("/admin")}
                   tooltip="帳號管理"
                 >
-                  <Link to="/admin" onClick={closeOnMobile} aria-current={isActive("/admin") ? "page" : undefined}>
+                  <Link to="/admin" onClick={closeOnMobile} {...preloadProps("/admin")} aria-current={isActive("/admin") ? "page" : undefined}>
                     <ShieldCheck />
                     <span>帳號管理</span>
                   </Link>
