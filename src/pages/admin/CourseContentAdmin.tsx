@@ -15,6 +15,8 @@ import type { TrackId } from "@/lib/track-model";
 import { PageHeader, LoadError } from "@/components/page-header";
 import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import { CodeEditor } from "@/components/code-editor";
+import { formatDate } from "@/lib/format";
+import { parseJsonInput } from "@/lib/json-input";
 
 type Edition = "2026" | "2027";
 type TrackKey = "programming" | TrackId;
@@ -179,7 +181,8 @@ export default function CourseContentAdmin() {
   }
 
   function parseEngine(): EngineConfig {
-    return JSON.parse(engineText) as EngineConfig;
+    return parseJsonInput<EngineConfig>(engineText, "引擎設定 JSON",
+      "請檢查逗號、引號與大括號是否配對（最後一項後不要多加逗號），修正後再驗證或儲存。");
   }
 
   /** 發布前行為驗證：參考解應通過、錯誤解應失敗（用候選設定跑備援引擎）。 */
@@ -662,7 +665,7 @@ function VersionList({ title, versions, busy, onRestore }: {
             <span>{v.note || "（無備註）"}</span>
             <span className="text-slate-500">{v.summary}</span>
             <span className="text-slate-500">
-              {v.created_by_name || "系統"}・{new Date(v.created_at).toLocaleString("zh-TW")}
+              {v.created_by_name || "系統"}・{formatDate(v.created_at, true)}
             </span>
             {v.status !== "published" && (
               <button type="button" disabled={busy}

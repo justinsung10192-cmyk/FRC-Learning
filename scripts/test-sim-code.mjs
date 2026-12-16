@@ -79,6 +79,18 @@ for (const [name, src] of [
 }
 
 console.log("\n== Worker 隔離與無限迴圈中斷 ==");
+{
+  // 網路/逃逸入口中和（比照 harness-fallback）：先綁定 postMessage 再清全域，
+  // 學員程式即使繞過白名單也拿不到 fetch/importScripts 等入口。
+  const src = SIM_CODE_WORKER_SOURCE;
+  check("Worker 先綁定 postMessage 再中和網路全域",
+    src.indexOf("self.postMessage.bind(self)") >= 0 &&
+    src.indexOf("self.postMessage.bind(self)") < src.indexOf("Object.defineProperty(self, k"));
+  for (const k of ["fetch", "importScripts", "XMLHttpRequest", "WebSocket", "Worker", "EventSource"]) {
+    check("Worker 中和全域 " + k, src.includes('"' + k + '"'));
+  }
+  check("Worker 回訊息走已綁定的 __post", (src.match(/__post\(\{/g) || []).length === 3);
+}
 async function workerRoundTrip(js, inputs, timeoutMs) {
   // 用 node worker_threads 跑與瀏覽器相同的 Worker 原始碼（self/postMessage shim）。
   const shim = `

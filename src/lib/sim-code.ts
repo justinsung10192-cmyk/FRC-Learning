@@ -162,6 +162,11 @@ export function transpileStudentJava(source: string): TranspiledStudentCode {
 // 無限迴圈時主執行緒逾時 terminate，頁面不會凍結。
 export const SIM_CODE_WORKER_SOURCE = `
 "use strict";
+const __post = self.postMessage.bind(self);
+// 中和 Worker 全域的網路/逃逸入口（學員程式另有白名單檢查；比照 harness-fallback）。
+["fetch", "importScripts", "XMLHttpRequest", "WebSocket", "Worker", "EventSource"].forEach(function (k) {
+  try { Object.defineProperty(self, k, { value: undefined, writable: true, configurable: true }); } catch (e) {}
+});
 let student = null;
 self.onmessage = function (e) {
   const msg = e.data || {};
@@ -169,7 +174,7 @@ self.onmessage = function (e) {
     if (msg.type === "init") {
       const factory = new Function(msg.js);
       student = factory();
-      self.postMessage({ type: "ready" });
+      __post({ type: "ready" });
     } else if (msg.type === "tick") {
       if (!student) throw new Error("程式尚未初始化，請重新執行。");
       const value = student.calculate.apply(null, msg.inputs);
@@ -178,7 +183,7 @@ self.onmessage = function (e) {
       for (const k in rawFields) {
         if (typeof rawFields[k] === "number" && isFinite(rawFields[k])) fields[k] = rawFields[k];
       }
-      self.postMessage({
+      __post({
         type: "output",
         id: msg.id,
         value: typeof value === "number" && isFinite(value) ? value : 0,
@@ -186,7 +191,7 @@ self.onmessage = function (e) {
       });
     }
   } catch (err) {
-    self.postMessage({
+    __post({
       type: "error",
       id: msg.id,
       message: err && err.message ? String(err.message) : String(err)

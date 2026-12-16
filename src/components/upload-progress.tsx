@@ -63,14 +63,20 @@ export function UploadProgressView({
   const busy = progress.phase !== "done";
 
   return (
-    <div className="space-y-2 rounded-xl border bg-muted/40 p-3" aria-live="polite" aria-busy={busy}>
+    <div className="space-y-2 rounded-xl border bg-muted/40 p-3" aria-busy={busy}>
+      {/* 只播報階段變化（準備→上傳中→處理中→完成）；百分比/速度/ETA 每秒變動，
+          放進 aria-live 會讓螢幕閱讀器反覆播報整段。百分比可由進度條查詢。 */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {fileName ? `${fileName} · ` : ""}
+        {PHASE_LABEL[progress.phase]}
+      </span>
       <div className="flex items-center gap-2 text-sm">
         {busy && <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-primary" />}
-        <span className="min-w-0 flex-1 break-all font-medium">
+        <span aria-hidden="true" className="min-w-0 flex-1 break-all font-medium">
           {fileName ? `${fileName} · ` : ""}
           {PHASE_LABEL[progress.phase]}
         </span>
-        <span className="shrink-0 tabular-nums font-semibold">{percent}%</span>
+        <span aria-hidden="true" className="shrink-0 tabular-nums font-semibold">{percent}%</span>
         {onCancel && busy && (
           <Button
             type="button"
@@ -85,7 +91,7 @@ export function UploadProgressView({
         )}
       </div>
       <Progress value={progress.percent} className="h-2.5" aria-label="上傳進度" />
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
+      <div aria-hidden="true" className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
         <span>
           {formatBytes(progress.loaded)} / {formatBytes(progress.total)}
         </span>

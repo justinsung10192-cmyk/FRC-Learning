@@ -851,6 +851,7 @@ export default function Assignments() {
                   disabled={submitBusy}
                   onChange={(e) => {
                     setSubmitForm({ ...submitForm, image: e.target.files?.[0] ?? null });
+                    e.target.value = "";
                     setUploadError(null);
                     setUploadProgress(null);
                   }}

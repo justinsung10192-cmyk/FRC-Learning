@@ -159,7 +159,7 @@ export default function PublicProfileEditor({
           <Label htmlFor={`${uid}-public-photo`}>公開照片（JPG/PNG/WebP，會自動縮圖）</Label>
           <input id={`${uid}-public-photo`} type="file" accept="image/jpeg,image/png,image/webp"
             {...fieldErrorProps(error, `${uid}-error`, `${uid}-public-photo`, errorFieldId)}
-            onChange={(e) => handlePhoto(e.target.files?.[0])} className="text-sm" />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; handlePhoto(f); }} className="text-sm" />
           {form.photoData && (
             <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => set({ photoData: null })}>
               移除照片

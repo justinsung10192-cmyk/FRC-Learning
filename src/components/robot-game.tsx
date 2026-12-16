@@ -74,7 +74,7 @@ export function buildStats(b: BuildChoice) {
 }
 
 /* ---------- 簡單方塊程式 ---------- */
-export type AutoBlock = "depotPickup" | "midPickup" | "shootReturn" | "returnShoot" | "returnClimb";
+export type AutoBlock = "depotPickup" | "midPickup" | "shootReturn" | "returnShoot" | "returnClimb" | "wait" | "passBack";
 export const AUTO_STEPS_REQUIRED = 4;
 const AUTO_BLOCKS: { id: AutoBlock; name: [string, string]; desc: [string, string]; color: string }[] = [
   { id: "depotPickup", name: ["🟡 去 Depot 撿球", "🟡 Pick up at the Depot"], desc: ["聯盟區的球倉 Depot，官方放 24 顆 Fuel", "The Depot in your alliance zone holds 24 Fuel"], color: "bg-emerald-600" },
@@ -87,75 +87,134 @@ export interface Program { auto: AutoBlock[]; autoAim: boolean; rapid: boolean; 
 /** 方塊程式一開始沒有積木、小幫手全部關閉，玩家自己加。 */
 export const EMPTY_PROGRAM: Program = { auto: [], autoAim: false, rapid: false, autoClimb: false };
 
-/* ---------- 進階玩法：機具加工 + 積木寫所有操作（與簡單模式並存，玩家自己選） ---------- */
+/* ---------- 進階玩法：模擬操作機具加工 + Scratch 積木程式（與簡單模式同層級） ----------
+   進階不提供部件選擇：固定做大吸球、自動砲塔、高吊掛（加車架底盤）。
+   每個部件依序：切板材 → 組裝 → 鎖螺絲，做完四個部件再逐件組裝成一台車。 */
 export type GameMode = "simple" | "advanced";
 export type PartKey = keyof BuildChoice;
-/** 每個部件的加工紀錄：選材料 → 選工法 → 精度小遊戲，全部玩家自己選、無預設。 */
-export interface Machining { material: string | null; method: string | null; precision: number | null }
-export type MachiningMap = Record<PartKey, Machining>;
-const emptyMachining = (): Machining => ({ material: null, method: null, precision: null });
-export const EMPTY_MACHINING: MachiningMap = {
-  chassis: emptyMachining(), intake: emptyMachining(), shooter: emptyMachining(), climber: emptyMachining(),
+export const ADVANCED_BUILD: BuildChoice = {
+  chassis: "swerve", intake: "wide", shooter: "turret", climber: "high",
 };
-const MATERIALS: { id: string; name: [string, string]; desc: [string, string]; score: number }[] = [
-  { id: "alu", name: ["🪶 鋁合金", "🪶 Aluminum"], desc: ["輕又堅固，FRC 常用", "Light and strong, FRC favorite"], score: 34 },
-  { id: "steel", name: ["🏋️ 鋼材", "🏋️ Steel"], desc: ["超堅固但很重", "Super strong but heavy"], score: 26 },
-  { id: "plastic", name: ["🧸 塑膠板", "🧸 Plastic"], desc: ["最輕，但容易彎", "Lightest, but flexes"], score: 20 },
+export type WorkshopStage = "cut" | "assemble" | "screw";
+export const WORKSHOP_STAGES: { id: WorkshopStage; name: [string, string] }[] = [
+  { id: "cut", name: ["🪚 切板材", "🪚 Cut the plate"] },
+  { id: "assemble", name: ["🧩 組裝零件", "🧩 Assemble pieces"] },
+  { id: "screw", name: ["🔩 鎖螺絲", "🔩 Drive screws"] },
 ];
-const METHODS: { id: string; name: [string, string]; desc: [string, string]; score: number }[] = [
-  { id: "cnc", name: ["🎯 CNC 精密加工", "🎯 CNC machining"], desc: ["最精準，慢慢來", "Most precise, takes care"], score: 33 },
-  { id: "laser", name: ["🔦 雷射切割", "🔦 Laser cutting"], desc: ["快又整齊", "Fast and neat"], score: 30 },
-  { id: "saw", name: ["🪚 手鋸切割", "🪚 Hand saw"], desc: ["靠手感，容易歪", "By feel, may wobble"], score: 20 },
+export const WORKSHOP_PARTS: {
+  key: PartKey; name: [string, string]; emoji: string; pieces: [string, string][];
+}[] = [
+  { key: "chassis", name: ["車架底盤", "Chassis frame"], emoji: "🛞",
+    pieces: [["左側板", "Left rail"], ["輪組模組", "Wheel module"], ["右側板", "Right rail"]] },
+  { key: "intake", name: ["大吸球", "Big intake"], emoji: "🌀",
+    pieces: [["左支架", "Left arm"], ["大滾輪", "Big roller"], ["右支架", "Right arm"]] },
+  { key: "shooter", name: ["自動砲塔", "Auto turret"], emoji: "🎯",
+    pieces: [["旋轉底座", "Rotating base"], ["飛輪", "Flywheel"], ["瞄準鏡頭", "Aim camera"]] },
+  { key: "climber", name: ["高吊掛", "High climber"], emoji: "🧗",
+    pieces: [["左吊桿", "Left mast"], ["捲線絞盤", "Winch"], ["右吊桿", "Right mast"]] },
 ];
-/** 加工品質 0–100：材料 + 工法 + 精度小遊戲；未加工完回 null。品質真的影響比賽性能。 */
-export function machiningQuality(m: Machining): number | null {
-  if (!m.material || !m.method || m.precision === null) return null;
-  const mat = MATERIALS.find((x) => x.id === m.material)?.score ?? 0;
-  const met = METHODS.find((x) => x.id === m.method)?.score ?? 0;
-  return Math.min(100, mat + met + Math.round(m.precision * 0.33));
+/** 每個部件三段加工的分數（0–100）；null = 還沒做。品質真的影響比賽性能。 */
+export interface PartWork { cut: number | null; assemble: number | null; screw: number | null }
+export type WorkshopMap = Record<PartKey, PartWork>;
+const emptyPartWork = (): PartWork => ({ cut: null, assemble: null, screw: null });
+export const EMPTY_WORKSHOP: WorkshopMap = {
+  chassis: emptyPartWork(), intake: emptyPartWork(), shooter: emptyPartWork(), climber: emptyPartWork(),
+};
+export function partQuality(w: PartWork): number | null {
+  if (w.cut === null || w.assemble === null || w.screw === null) return null;
+  return Math.round((w.cut + w.assemble + w.screw) / 3);
 }
-export const isMachiningComplete = (map: MachiningMap) =>
-  PARTS.every((part) => machiningQuality(map[part.key]) !== null);
-export const averageQuality = (map: MachiningMap): number | null => {
-  const qs = PARTS.map((part) => machiningQuality(map[part.key]));
+export const isWorkshopComplete = (map: WorkshopMap) =>
+  WORKSHOP_PARTS.every((part) => partQuality(map[part.key]) !== null);
+export const averageQuality = (map: WorkshopMap): number | null => {
+  const qs = WORKSHOP_PARTS.map((part) => partQuality(map[part.key]));
   return qs.every((q) => q !== null) ? Math.round(qs.reduce((a, b) => a + (b ?? 0), 0) / qs.length) : null;
 };
 export const qualityLabel = (q: number, lang: Lang) =>
   q >= 90 ? L(lang, "🌟 大師級", "🌟 Masterwork") : q >= 75 ? L(lang, "👍 很不錯", "👍 Great")
     : q >= 55 ? L(lang, "🙂 還可以", "🙂 OK") : L(lang, "🔧 可以重做更好", "🔧 Could redo better");
 
-/** 進階積木程式：所有遙控操作都由積木定義，全部玩家自己選、無預設。 */
+/* ---------- Scratch 積木程式：分類積木拖拉拼接，自動＋遙控全部由積木執行 ---------- */
 export interface AdvancedProgram {
   shoot: string | null; pass: string | null; climb: string | null; drive: string | null;
 }
 export const EMPTY_ADVANCED: AdvancedProgram = { shoot: null, pass: null, climb: null, drive: null };
-export const isAdvancedComplete = (a: AdvancedProgram) =>
-  !!(a.shoot && a.pass && a.climb && a.drive);
-const OPERATION_BLOCKS: {
-  key: keyof AdvancedProgram; title: [string, string];
-  options: { id: string; name: [string, string]; desc: [string, string] }[];
-}[] = [
-  { key: "shoot", title: ["🏀 射球積木：什麼時候射球？", "🏀 Shoot block: when to shoot?"], options: [
-    { id: "hold", name: ["按住射球鍵就連射", "Hold to fire"], desc: ["空白鍵／🏀 按住不放", "Hold Space / 🏀 button"] },
-    { id: "toggle", name: ["按一下開關連射", "Tap to toggle firing"], desc: ["按一下開始連射，再按一下停", "Tap once to start, tap again to stop"] },
-    { id: "auto", name: ["感測到 Hub 亮起就自動射", "Auto-fire when Hub is lit"], desc: ["程式自己判斷，你專心開車", "Code decides, you just drive"] },
-  ]},
-  { key: "pass", title: ["📤 傳球積木：什麼時候射回聯盟區？", "📤 Pass block: when to pass back?"], options: [
-    { id: "hold", name: ["按住傳球鍵就傳", "Hold to pass"], desc: ["F 鍵／📤 按住不放", "Hold F / 📤 button"] },
-    { id: "toggle", name: ["按一下開關連傳", "Tap to toggle passing"], desc: ["按一下開始連傳，再按一下停", "Tap once to start, tap again to stop"] },
-    { id: "auto", name: ["球裝滿又在中場就自動傳回", "Auto-pass when full in midfield"], desc: ["程式感測車上球量自己傳", "Code senses a full load and passes"] },
-  ]},
-  { key: "climb", title: ["🧗 爬塔積木：最後怎麼爬塔？", "🧗 Climb block: how to climb at the end?"], options: [
-    { id: "manual", name: ["我自己開到塔邊按爬塔鍵", "I drive there and press climb"], desc: ["C 鍵／🧗 按鈕，全程自己來", "C key / 🧗 button, all manual"] },
-    { id: "auto", name: ["最後 12 秒程式自動開去爬塔", "Auto-drive to tower in last 12s"], desc: ["程式接管，你看它表演", "Code takes over, watch it go"] },
-    { id: "remind", name: ["程式提醒我，我自己爬", "Code reminds me, I climb"], desc: ["最後 10 秒跳出提醒", "Reminder pops up at 10s left"] },
-  ]},
-  { key: "drive", title: ["🕹️ 駕駛積木：車子怎麼開？", "🕹️ Drive block: how does it drive?"], options: [
-    { id: "normal", name: ["一般駕駛", "Normal drive"], desc: ["速度和轉向都剛好", "Balanced speed and turning"] },
-    { id: "precise", name: ["精準慢速", "Precise slow"], desc: ["開慢一點、轉向更穩，好瞄準", "Slower, steadier turns, easier aim"] },
-    { id: "turbo", name: ["渦輪加速", "Turbo"], desc: ["跑超快，但轉向比較滑", "Very fast, slippery turns"] },
-  ]},
+export type ScratchCategory = "event" | "action" | "control" | "sensing";
+export interface ScratchBlock { uid: string; kind: string }
+export interface ScratchProgram { auto: ScratchBlock[]; teleop: ScratchBlock[] }
+export const EMPTY_SCRATCH: ScratchProgram = { auto: [], teleop: [] };
+export const SCRATCH_CATEGORIES: { id: ScratchCategory; name: [string, string]; color: string }[] = [
+  { id: "event", name: ["事件", "Events"], color: "bg-amber-500 text-slate-950" },
+  { id: "action", name: ["動作", "Motion"], color: "bg-blue-600 text-white" },
+  { id: "control", name: ["控制", "Control"], color: "bg-orange-500 text-white" },
+  { id: "sensing", name: ["感測", "Sensing"], color: "bg-cyan-600 text-white" },
 ];
+export const SCRATCH_DEFS: Record<string, {
+  cat: ScratchCategory; target: "auto" | "teleop"; label: [string, string];
+  group?: keyof AdvancedProgram; value?: string;
+}> = {
+  // 自動積木（動作）：真的依序執行
+  depotPickup: { cat: "action", target: "auto", label: ["去 Depot 撿球", "Pick up at the Depot"] },
+  midPickup: { cat: "action", target: "auto", label: ["衝去中場撿球", "Dash to midfield pickup"] },
+  shootReturn: { cat: "action", target: "auto", label: ["射球，再回聯盟區", "Shoot, then return"] },
+  returnShoot: { cat: "action", target: "auto", label: ["回聯盟區射球得分", "Return and shoot"] },
+  passBack: { cat: "action", target: "auto", label: ["把球射回聯盟區", "Pass Fuel back"] },
+  returnClimb: { cat: "action", target: "auto", label: ["回場吊掛爬塔", "Return and climb"] },
+  wait: { cat: "control", target: "auto", label: ["等 1 秒", "Wait 1 second"] },
+  repeatPrev: { cat: "control", target: "auto", label: ["重複上一步", "Repeat previous step"] },
+  // 遙控積木：事件/感測/控制決定操作方式，動作決定駕駛模式
+  shootHold: { cat: "event", target: "teleop", group: "shoot", value: "hold",
+    label: ["當按住射球鍵 → 連射", "While shoot key held → fire"] },
+  passHold: { cat: "event", target: "teleop", group: "pass", value: "hold",
+    label: ["當按住傳球鍵 → 射回聯盟區", "While pass key held → pass back"] },
+  climbManual: { cat: "event", target: "teleop", group: "climb", value: "manual",
+    label: ["當按下爬塔鍵 → 爬塔", "When climb key pressed → climb"] },
+  shootAuto: { cat: "sensing", target: "teleop", group: "shoot", value: "auto",
+    label: ["如果 Hub 亮起 → 自動射球", "If Hub is lit → auto-fire"] },
+  passAuto: { cat: "sensing", target: "teleop", group: "pass", value: "auto",
+    label: ["如果球裝滿又在中場 → 自動傳回", "If full in midfield → auto-pass"] },
+  climbAuto: { cat: "sensing", target: "teleop", group: "climb", value: "auto",
+    label: ["如果剩 12 秒 → 自動開去爬塔", "If 12s left → auto-climb"] },
+  climbRemind: { cat: "sensing", target: "teleop", group: "climb", value: "remind",
+    label: ["如果剩 10 秒 → 提醒我爬塔", "If 10s left → remind me"] },
+  shootToggle: { cat: "control", target: "teleop", group: "shoot", value: "toggle",
+    label: ["按一下射球鍵 → 切換連射開關", "Tap shoot key → toggle firing"] },
+  passToggle: { cat: "control", target: "teleop", group: "pass", value: "toggle",
+    label: ["按一下傳球鍵 → 切換連傳開關", "Tap pass key → toggle passing"] },
+  driveNormal: { cat: "action", target: "teleop", group: "drive", value: "normal",
+    label: ["一般駕駛", "Normal drive"] },
+  drivePrecise: { cat: "action", target: "teleop", group: "drive", value: "precise",
+    label: ["精準慢速駕駛", "Precise slow drive"] },
+  driveTurbo: { cat: "action", target: "teleop", group: "drive", value: "turbo",
+    label: ["渦輪加速駕駛", "Turbo drive"] },
+};
+/** 自動積木展開成實際執行序列（重複上一步真的複製上一個動作，等 1 秒真的停）。 */
+export function scratchAutoSequence(scratch: ScratchProgram): AutoBlock[] {
+  const seq: AutoBlock[] = [];
+  for (const b of scratch.auto) {
+    if (b.kind === "repeatPrev") {
+      const prev = [...seq].reverse().find((k) => k !== "wait");
+      if (prev) seq.push(prev);
+    } else if (SCRATCH_DEFS[b.kind]?.target === "auto") seq.push(b.kind as AutoBlock);
+  }
+  return seq;
+}
+export const scratchAutoActionCount = (scratch: ScratchProgram) =>
+  scratchAutoSequence(scratch).filter((k) => k !== "wait").length;
+/** 遙控積木拼出操作邏輯：同類積木後拼的蓋掉先拼的。 */
+export function deriveAdvanced(scratch: ScratchProgram): AdvancedProgram {
+  const out: AdvancedProgram = { ...EMPTY_ADVANCED };
+  for (const b of scratch.teleop) {
+    const def = SCRATCH_DEFS[b.kind];
+    if (def?.group && def.value) out[def.group] = def.value;
+  }
+  return out;
+}
+export const isScratchComplete = (scratch: ScratchProgram) => {
+  const adv = deriveAdvanced(scratch);
+  return scratchAutoActionCount(scratch) === AUTO_STEPS_REQUIRED &&
+    !!(adv.shoot && adv.pass && adv.climb && adv.drive);
+};
 
 /* ---------- 3D 機器人建模（原創低多邊形） ---------- */
 function box(w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0) {
@@ -725,7 +784,12 @@ function MatchGame({ build, program, lang, onExit, advanced = null, buildQuality
         shoot(bot);
       };
       // 每步約 2 秒，4 步剛好用完 8 秒自動階段
-      if (block === "depotPickup") {
+      if (block === "wait") {
+        if (autoTimer > 1) done(); // Scratch「等 1 秒」真的停 1 秒
+      } else if (block === "passBack") {
+        passBack(bot);
+        if (autoTimer > 2 || bot.cargo <= 0) done();
+      } else if (block === "depotPickup") {
         pickupNear(-7.2, 2.9, 2.6); // Depot：聯盟區靠牆的球倉
         if (autoTimer > 2 || bot.cargo >= bot.stats.capacity) done();
       } else if (block === "midPickup") {
@@ -1150,167 +1214,531 @@ function IntroMovie({ lang, onClose, videoSrc = "/videos/robot-game-intro.mp4",
 }
 
 
-/* ---------- 進階：精度小遊戲（指針跑動，停在綠區最準，失敗可重做） ---------- */
-function PrecisionGame({ lang, value, onDone }: {
-  lang: Lang; value: number | null; onDone: (score: number) => void;
+/* ---------- 進階加工 1：切板材（拖著鋸子沿虛線推進切割） ---------- */
+function CutGame({ lang, partName, value, onDone }: {
+  lang: Lang; partName: string; value: number | null; onDone: (score: number) => void;
 }) {
-  const [pos, setPos] = useState(0);
-  const [running, setRunning] = useState(false);
-  const rafRef = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
-  const start = () => {
-    setRunning(true);
-    const t0 = performance.now();
-    const tick = (now: number) => {
-      const phase = ((now - t0) / 900) % 2;
-      setPos(phase < 1 ? phase : 2 - phase);
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState(0.08);
+  const [y, setY] = useState(50);
+  const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
+  const [cutting, setCutting] = useState(false);
+  const [score, setScore] = useState<number | null>(null);
+  const devRef = useRef({ sum: 0, n: 0, maxX: 0.08, finished: false });
+  const targetY = (px: number) => 50 + 16 * Math.sin(px * Math.PI * 1.6);
+  const reset = () => {
+    devRef.current = { sum: 0, n: 0, maxX: 0.08, finished: false };
+    setX(0.08); setY(50); setPoints([]); setScore(null); setCutting(false);
   };
-  const stop = () => {
-    cancelAnimationFrame(rafRef.current);
-    setRunning(false);
-    onDone(Math.max(0, Math.round(100 - Math.abs(pos - 0.5) * 200)));
+  const advance = (nx: number, ny: number) => {
+    const d = devRef.current;
+    if (d.finished) return;
+    const cy = Math.min(92, Math.max(8, ny));
+    setY(cy);
+    if (nx > d.maxX) {
+      d.sum += Math.abs(cy - targetY(nx)); d.n++;
+      if (nx - d.maxX > 0.012) setPoints((p) => [...p, { x: nx, y: cy }]);
+      d.maxX = nx; setX(nx);
+      if (nx >= 0.97) {
+        d.finished = true; setCutting(false);
+        const avg = d.n ? d.sum / d.n : 30;
+        const s = Math.max(35, Math.min(100, Math.round(100 - avg * 2.2)));
+        setScore(s); onDone(s);
+      }
+    }
   };
+  const fromPointer = (e: React.PointerEvent) => {
+    const r = boxRef.current?.getBoundingClientRect(); if (!r) return;
+    advance((e.clientX - r.left) / r.width, ((e.clientY - r.top) / r.height) * 100);
+  };
+  const targetPath = Array.from({ length: 41 }, (_, i) => {
+    const px = i / 40; return `${px * 100},${targetY(px)}`;
+  }).join(" ");
   return (
     <div>
-      <div className="relative h-8 overflow-hidden rounded-full bg-gradient-to-r from-red-300 via-amber-200 to-red-300"
-        role="img" aria-label={L(lang, "精度指針，停在中間綠區最準", "Precision needle — stop it in the green center")}>
-        <div className="absolute inset-y-0 left-[42%] right-[42%] bg-emerald-500/70" aria-hidden />
-        <div className="absolute inset-y-0 w-1.5 bg-slate-950" style={{ left: `calc(${pos * 100}% - 3px)` }} aria-hidden />
+      <p className="text-sm font-bold text-muted-foreground">
+        🥽 {L(lang, `戴上護目鏡！按住鋸子把手，沿著虛線慢慢往右推，把${partName}的板材切下來。切得越貼線，品質越高。`,
+          `Goggles on! Hold the saw handle and push right along the dashed line to cut the ${partName} plate. Closer to the line = better quality.`)}</p>
+      <div ref={boxRef} className="relative mt-2 h-52 touch-none select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-br from-slate-200 via-slate-100 to-slate-300 dark:from-slate-700 dark:via-slate-600 dark:to-slate-800"
+        role="application" aria-label={L(lang, "切板材：拖著鋸子沿虛線切割", "Cut the plate: drag the saw along the dashed line")}
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setCutting(true); fromPointer(e); }}
+        onPointerMove={(e) => { if (e.buttons) fromPointer(e); }}
+        onPointerUp={() => setCutting(false)} onPointerCancel={() => setCutting(false)}>
+        <span className="absolute left-3 top-2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white">
+          {partName} {L(lang, "板材", "plate")}</span>
+        <span className="absolute right-3 top-2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-amber-300">
+          {Math.round(Math.min(1, x) * 100)}%</span>
+        <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+          <polyline points={targetPath} fill="none" stroke="#2563eb" strokeWidth="0.7" strokeDasharray="2.4 1.8" />
+          {points.length > 1 && (
+            <polyline points={points.map((p) => `${p.x * 100},${p.y}`).join(" ")}
+              fill="none" stroke="#f59e0b" strokeWidth="1.1" />)}
+        </svg>
+        {cutting && <span className="absolute text-lg" aria-hidden
+          style={{ left: `calc(${x * 100}% + 14px)`, top: `calc(${y}% - 26px)` }}>✨💥</span>}
+        <button type="button" aria-label={L(lang, "鋸子把手：拖動切割，或用方向鍵", "Saw handle: drag to cut, or use arrow keys")}
+          className="absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-4 border-amber-500 bg-white text-3xl shadow-xl active:cursor-grabbing"
+          style={{ left: `${x * 100}%`, top: `${y}%` }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight") { e.preventDefault(); advance(x + 0.03, y); }
+            if (e.key === "ArrowUp") { e.preventDefault(); advance(x, y - 4); }
+            if (e.key === "ArrowDown") { e.preventDefault(); advance(x, y + 4); }
+          }}>🪚</button>
+        <span className="absolute bottom-2 left-3 text-xs font-black text-slate-600 dark:text-slate-200">
+          {L(lang, "◀ 從左邊開始，推到右邊 ▶", "◀ Start left, push to the right ▶")}</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {!running
-          ? <button type="button" onClick={start}
-              className="min-h-12 rounded-full bg-blue-600 px-5 font-black text-white hover:bg-blue-500">
-              {value === null ? L(lang, "▶ 開始加工對準", "▶ Start aligning")
-                : L(lang, "🔁 不滿意？重新加工", "🔁 Redo machining")}</button>
-          : <button type="button" onClick={stop}
-              className="min-h-12 rounded-full bg-amber-500 px-5 font-black text-slate-950 hover:bg-amber-400">
-              ✋ {L(lang, "停！就這個精度", "Stop! Lock it in")}</button>}
-        {value !== null && !running && (
-          <span className="font-black">{L(lang, `精度 ${value} 分`, `Precision ${value}`)}
-            {value >= 85 ? " 🎯" : value >= 60 ? " 👍" : L(lang, "（可以重做更好）", " (redo for better)")}</span>)}
+        {(score !== null || value !== null) && (
+          <span className="font-black" role="status">
+            {L(lang, `切割品質 ${score ?? value} 分`, `Cut quality ${score ?? value}`)}
+            {(score ?? value ?? 0) >= 85 ? " 🎯" : (score ?? value ?? 0) >= 60 ? " 👍" : L(lang, "（可以重切更好）", " (recut for better)")}</span>)}
+        <button type="button" onClick={reset}
+          className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
+          🔁 {L(lang, "重新切一塊", "Cut a fresh plate")}</button>
       </div>
     </div>
   );
 }
 
-/* ---------- 進階：機具加工（每個部件選材料→工法→精度，品質影響性能） ---------- */
-function MachiningPanel({ lang, build, setBuild, machining, setMachining }: {
-  lang: Lang; build: PartialBuild; setBuild: (b: PartialBuild) => void;
-  machining: MachiningMap; setMachining: (m: MachiningMap) => void;
+/* ---------- 進階加工 2：組裝零件（把零件拖進虛線框拼合） ---------- */
+const ASSEMBLE_SLOTS = [{ x: 20, y: 30 }, { x: 50, y: 56 }, { x: 80, y: 30 }];
+const ASSEMBLE_START = [{ x: 20, y: 86 }, { x: 50, y: 86 }, { x: 80, y: 86 }];
+const PIECE_COLORS = ["bg-sky-500", "bg-amber-500", "bg-emerald-500"];
+function AssembleGame({ lang, part, value, onDone }: {
+  lang: Lang; part: (typeof WORKSHOP_PARTS)[number]; value: number | null;
+  onDone: (score: number) => void;
 }) {
-  const [active, setActive] = useState<PartKey>("chassis");
-  const part = PARTS.find((x) => x.key === active)!;
-  const m = machining[active];
-  const quality = machiningQuality(m);
-  const set = (patch: Partial<Machining>) =>
-    setMachining({ ...machining, [active]: { ...m, ...patch } });
-  const optionBtn = (selected: boolean) =>
-    `min-h-14 flex-1 rounded-2xl border-2 px-3 py-2 text-left transition ${selected
-      ? "border-blue-600 bg-blue-600/10 shadow" : "border-dashed hover:bg-muted"}`;
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState(ASSEMBLE_START);
+  const [placed, setPlaced] = useState([false, false, false]);
+  const [mistakes, setMistakes] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [score, setScore] = useState<number | null>(null);
+  const dragRef = useRef<number | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const doneRef = useRef(false);
+  const reset = () => {
+    setPos(ASSEMBLE_START); setPlaced([false, false, false]);
+    setMistakes(0); setSelected(null); setScore(null); doneRef.current = false;
+  };
+  const place = (i: number, nextPlaced: boolean[], nextMistakes: number) => {
+    setPos((p) => p.map((v, j) => (j === i ? ASSEMBLE_SLOTS[i] : v)));
+    setPlaced(nextPlaced); setSelected(null);
+    if (nextPlaced.every(Boolean) && !doneRef.current) {
+      doneRef.current = true;
+      const s = Math.max(40, 100 - nextMistakes * 12);
+      setScore(s); onDone(s);
+    }
+  };
+  const tryDrop = (i: number) => {
+    const p = pos[i], slot = ASSEMBLE_SLOTS[i];
+    if (Math.hypot(p.x - slot.x, (p.y - slot.y) * 0.7) < 15) {
+      place(i, placed.map((v, j) => v || j === i), mistakes);
+    } else {
+      setMistakes((m) => m + 1);
+      setPos((pp) => pp.map((v, j) => (j === i ? ASSEMBLE_START[i] : v)));
+    }
+  };
+  const fromPointer = (e: React.PointerEvent) => {
+    const i = dragRef.current; if (i === null) return;
+    const r = boxRef.current?.getBoundingClientRect(); if (!r) return;
+    const nx = Math.min(92, Math.max(8, ((e.clientX - r.left) / r.width) * 100));
+    const ny = Math.min(92, Math.max(10, ((e.clientY - r.top) / r.height) * 100));
+    setPos((p) => p.map((v, j) => (j === i ? { x: nx, y: ny } : v)));
+  };
+  return (
+    <div>
+      <p className="text-sm font-bold text-muted-foreground">
+        🧩 {L(lang, `把三個零件拖進對應的虛線框，拼出${L(lang, part.name[0], part.name[1])}。也可以先點零件、再點虛線框。放錯位置會彈回來喔！`,
+          `Drag the three pieces into their dashed outlines to build the ${part.name[1]}. Or tap a piece, then tap its outline. Wrong spots bounce back!`)}</p>
+      <div ref={boxRef} className="relative mt-2 h-72 select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-b from-amber-100 to-amber-200 dark:from-slate-800 dark:to-slate-900"
+        role="application" aria-label={L(lang, "組裝零件工作台", "Assembly workbench")}
+        onPointerMove={(e) => { if (e.buttons) fromPointer(e); }}
+        onPointerUp={() => {
+          if (dragRef.current !== null) {
+            const i = dragRef.current, start = dragStartRef.current;
+            // 只是點選零件（幾乎沒拖動）不算放錯，留給點虛線框組裝
+            if (!start || Math.hypot(pos[i].x - start.x, pos[i].y - start.y) > 4) tryDrop(i);
+            dragRef.current = null; dragStartRef.current = null;
+          }
+        }}
+        onPointerCancel={() => { dragRef.current = null; }}>
+        <span className="absolute left-3 top-2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white">
+          {part.emoji} {L(lang, part.name[0], part.name[1])}</span>
+        {ASSEMBLE_SLOTS.map((slot, i) => (
+          <button key={i} type="button" disabled={placed[i]}
+            aria-label={L(lang, `${part.pieces[i][0]}的組裝位置`, `Slot for ${part.pieces[i][1]}`)}
+            className={`absolute flex h-16 w-28 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl border-[3px] border-dashed px-2 text-center text-sm font-black ${placed[i]
+              ? "border-emerald-600 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+              : "border-slate-500 bg-white/40 text-slate-600 dark:text-slate-300"}`}
+            style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
+            onClick={() => {
+              if (selected === null || placed[i]) return;
+              if (selected === i) place(i, placed.map((v, j) => v || j === i), mistakes);
+              else setMistakes((m) => m + 1);
+            }}>
+            {placed[i] ? `✅ ${L(lang, part.pieces[i][0], part.pieces[i][1])}` : L(lang, part.pieces[i][0], part.pieces[i][1])}
+          </button>
+        ))}
+        {part.pieces.map((piece, i) => !placed[i] && (
+          <button key={i} type="button"
+            aria-label={L(lang, `零件：${piece[0]}，拖到虛線框`, `Piece: ${piece[1]}, drag to its outline`)}
+            aria-pressed={selected === i}
+            className={`absolute flex h-14 w-24 -translate-x-1/2 -translate-y-1/2 touch-none cursor-grab items-center justify-center rounded-2xl px-2 text-center text-sm font-black text-white shadow-lg active:cursor-grabbing ${PIECE_COLORS[i]} ${selected === i ? "ring-4 ring-slate-950/60" : ""}`}
+            style={{ left: `${pos[i].x}%`, top: `${pos[i].y}%`, zIndex: dragRef.current === i ? 5 : 2 }}
+            onPointerDown={(e) => { dragRef.current = i; dragStartRef.current = pos[i]; setSelected(i); e.currentTarget.setPointerCapture(e.pointerId); }}
+            onClick={() => setSelected(i)}>
+            🔩 {L(lang, piece[0], piece[1])}
+          </button>
+        ))}
+        <span className="absolute bottom-1 left-3 text-xs font-black text-slate-600 dark:text-slate-300">
+          {L(lang, "零件區（從這裡拖上去）", "Parts tray — drag up from here")}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {(score !== null || value !== null) && (
+          <span className="font-black" role="status">
+            {L(lang, `組裝品質 ${score ?? value} 分`, `Assembly quality ${score ?? value}`)}
+            {(score ?? value ?? 0) >= 85 ? " 🎯" : (score ?? value ?? 0) >= 60 ? " 👍" : L(lang, "（可以重組更好）", " (rebuild for better)")}</span>)}
+        {mistakes > 0 && score === null && (
+          <span className="text-sm font-bold text-muted-foreground">
+            {L(lang, `放錯 ${mistakes} 次，慢慢來沒關係`, `${mistakes} miss(es) — take your time`)}</span>)}
+        <button type="button" onClick={reset}
+          className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
+          🔁 {L(lang, "拆掉重組", "Take apart & rebuild")}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 進階加工 3：鎖螺絲（按住螺絲起子，停在綠區最緊） ---------- */
+const SCREW_POS = [{ x: 22, y: 30 }, { x: 78, y: 30 }, { x: 22, y: 72 }, { x: 78, y: 72 }];
+function ScrewGame({ lang, partName, value, onDone }: {
+  lang: Lang; partName: string; value: number | null; onDone: (score: number) => void;
+}) {
+  const [scores, setScores] = useState<(number | null)[]>([null, null, null, null]);
+  const [gauge, setGauge] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const [score, setScore] = useState<number | null>(null);
+  const rafRef = useRef(0);
+  const gaugeRef = useRef(0);
+  const doneRef = useRef(false);
+  const active = scores.findIndex((s) => s === null);
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+  const reset = () => {
+    cancelAnimationFrame(rafRef.current);
+    setScores([null, null, null, null]); setGauge(0); gaugeRef.current = 0;
+    setHolding(false); setRotation(0); setScore(null); doneRef.current = false;
+  };
+  const release = () => {
+    if (!holding) return;
+    cancelAnimationFrame(rafRef.current);
+    setHolding(false);
+    const g = gaugeRef.current;
+    const s = g >= 70 && g <= 88 ? 100
+      : g < 70 ? Math.round(40 + g * 0.7)
+      : Math.max(25, Math.round(100 - (g - 88) * 5));
+    const next = scores.map((v, i) => (i === active ? s : v));
+    setScores(next); setGauge(0); gaugeRef.current = 0;
+    if (next.every((v) => v !== null) && !doneRef.current) {
+      doneRef.current = true;
+      const avg = Math.round(next.reduce((a, b) => a + (b ?? 0), 0) / next.length);
+      setScore(avg); onDone(avg);
+    }
+  };
+  const hold = () => {
+    if (holding || active < 0) return;
+    setHolding(true);
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const g = Math.min(100, ((now - t0) / 1600) * 100);
+      gaugeRef.current = g; setGauge(g); setRotation(g * 7.2);
+      if (g >= 100) { release(); return; }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+  return (
+    <div>
+      <p className="text-sm font-bold text-muted-foreground">
+        🔩 {L(lang, `把${partName}的四顆螺絲鎖緊：按住下面的螺絲起子不放，看著力道表，在綠色區放開最剛好。太鬆會掉、太緊會滑牙！`,
+          `Tighten the four ${partName} screws: hold the screwdriver, watch the gauge, release in the green zone. Too loose falls out, too tight strips!`)}</p>
+      <div className="relative mt-2 h-64 select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-700 dark:to-slate-800"
+        role="img" aria-label={L(lang, `${partName}鎖螺絲工作台`, `${partName} screw workbench`)}>
+        <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-slate-950/70 px-4 py-2 font-black text-white">
+          {partName}</span>
+        {SCREW_POS.map((p, i) => (
+          <span key={i} className={`absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-4 text-3xl font-black shadow ${scores[i] !== null
+            ? scores[i]! >= 85 ? "border-emerald-600 bg-emerald-100 text-emerald-800"
+              : "border-amber-500 bg-amber-100 text-amber-800"
+            : i === active ? "border-blue-600 bg-white text-slate-700 ring-4 ring-blue-400/50"
+              : "border-slate-400 bg-slate-100 text-slate-400"}`}
+            style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden>
+            <span style={{ transform: `rotate(${i === active ? rotation : scores[i] !== null ? 320 : 0}deg)` }}>✚</span>
+            {scores[i] !== null && <span className="absolute -bottom-2 rounded-full bg-slate-950 px-2 text-xs font-black text-white">{scores[i]}</span>}
+          </span>
+        ))}
+        {active >= 0 && (
+          <span className="absolute text-4xl" aria-hidden
+            style={{ left: `calc(${SCREW_POS[active].x}% + 18px)`,
+              top: `calc(${SCREW_POS[active].y}% - ${holding ? 44 : 58}px)`, transition: "top 120ms" }}>🪛</span>)}
+      </div>
+      <div className="relative mt-3 h-8 overflow-hidden rounded-full bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
+        role="img" aria-label={L(lang, "鎖緊力道表，綠色區最剛好", "Torque gauge — green zone is just right")}>
+        <div className="absolute inset-y-0 left-[70%] w-[18%] bg-emerald-500/80" aria-hidden />
+        <span className="absolute inset-y-0 left-[70%] flex w-[18%] items-center justify-center text-xs font-black text-white">
+          {L(lang, "剛好", "Just right")}</span>
+        <div className="absolute inset-y-0 w-1.5 bg-slate-950" style={{ left: `calc(${gauge}% - 3px)` }} aria-hidden />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" disabled={active < 0}
+          className="min-h-14 touch-none select-none rounded-full bg-blue-600 px-6 font-black text-white shadow hover:bg-blue-500 disabled:opacity-45"
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); hold(); }}
+          onPointerUp={release} onPointerCancel={release}
+          onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); hold(); } }}
+          onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") release(); }}>
+          🪛 {active < 0 ? L(lang, "四顆都鎖好了！", "All four screws done!")
+            : holding ? L(lang, "鎖緊中…到綠區放開！", "Tightening… release in the green!")
+            : L(lang, `按住鎖第 ${active + 1} 顆螺絲`, `Hold to drive screw ${active + 1}`)}</button>
+        {(score !== null || value !== null) && (
+          <span className="font-black" role="status">
+            {L(lang, `鎖螺絲品質 ${score ?? value} 分`, `Screw quality ${score ?? value}`)}
+            {(score ?? value ?? 0) >= 85 ? " 🎯" : (score ?? value ?? 0) >= 60 ? " 👍" : L(lang, "（可以重鎖更好）", " (redo for better)")}</span>)}
+        <button type="button" onClick={reset}
+          className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
+          🔁 {L(lang, "全部重鎖", "Redo all screws")}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 進階加工總覽：四部件依序加工 → 逐件組裝成一台車 ---------- */
+function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted }: {
+  lang: Lang; workshop: WorkshopMap; setWorkshop: (w: WorkshopMap) => void;
+  mounted: PartKey[]; setMounted: (m: PartKey[]) => void;
+}) {
+  const firstIncompletePart = WORKSHOP_PARTS.find((p) => partQuality(workshop[p.key]) === null)?.key;
+  const [sel, setSel] = useState<{ part: PartKey; stage: WorkshopStage } | null>(null);
+  const activeKey = sel?.part ?? firstIncompletePart ?? "chassis";
+  const part = WORKSHOP_PARTS.find((p) => p.key === activeKey)!;
+  const work = workshop[activeKey];
+  const firstStage = WORKSHOP_STAGES.find((s) => work[s.id] === null)?.id;
+  const stage = sel && sel.part === activeKey ? sel.stage : firstStage ?? "screw";
+  const quality = partQuality(work);
+  const allDone = isWorkshopComplete(workshop);
+  const onStageDone = (score: number) => {
+    const nextWork = { ...work, [stage]: score };
+    const nextMap = { ...workshop, [activeKey]: nextWork };
+    setWorkshop(nextMap);
+    const nextStage = WORKSHOP_STAGES.find((s) => nextWork[s.id] === null)?.id;
+    if (nextStage) setSel({ part: activeKey, stage: nextStage });
+    else {
+      const nextPart = WORKSHOP_PARTS.find((p) => partQuality(nextMap[p.key]) === null)?.key;
+      if (nextPart) setSel({ part: nextPart, stage: "cut" });
+    }
+  };
   return (
     <div className="grid content-start gap-4">
+      <div className="rounded-3xl border bg-card p-4">
+        <h3 className="font-black">🏭 {L(lang, "加工坊：不選部件，全部自己做！", "Workshop: no picking — make everything yourself!")}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {L(lang, "固定做大吸球、自動砲塔、高吊掛和車架底盤。每個部件都要切板材 → 組裝 → 鎖螺絲，做完四個再組裝成一台車。加工品質真的影響比賽性能，失敗隨時重做！",
+            "You build the big intake, auto turret, high climber, and chassis frame. Every part goes cut → assemble → screws, then all four mount into one robot. Quality really affects match performance — redo anytime!")}</p>
+      </div>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")}>
-        {PARTS.map((x) => {
-          const q = machiningQuality(machining[x.key]);
+        {WORKSHOP_PARTS.map((x) => {
+          const q = partQuality(workshop[x.key]);
+          const doneStages = WORKSHOP_STAGES.filter((s) => workshop[x.key][s.id] !== null).length;
           return (
-            <button key={x.key} type="button" role="tab" aria-selected={active === x.key}
-              onClick={() => setActive(x.key)}
-              className={`min-h-12 rounded-full px-4 font-black ${active === x.key
+            <button key={x.key} type="button" role="tab" aria-selected={activeKey === x.key}
+              onClick={() => setSel({ part: x.key, stage: WORKSHOP_STAGES.find((s) => workshop[x.key][s.id] === null)?.id ?? "screw" })}
+              className={`min-h-12 rounded-full px-4 font-black ${activeKey === x.key
                 ? "bg-blue-600 text-white shadow" : "border bg-card hover:bg-muted"}`}>
-              {q !== null ? "✅ " : "⬜ "}{L(lang, x.title[0], x.title[1])}
-              {q !== null ? ` ${q}` : ""}</button>
+              {q !== null ? "✅ " : doneStages > 0 ? `🔧 ${doneStages}/3 ` : "⬜ "}
+              {x.emoji} {L(lang, x.name[0], x.name[1])}{q !== null ? ` ${q}` : ""}</button>
           );
         })}
       </div>
       <fieldset className="rounded-3xl border-2 bg-card p-4">
         <legend className="px-2 text-lg font-black">
-          🔧 {L(lang, `加工${part.title[0]}`, `Machine the ${part.title[1]}`)}
+          {part.emoji} {L(lang, `加工${part.name[0]}`, `Machine the ${part.name[1]}`)}
           {quality !== null && <span className="ml-2 rounded-full bg-emerald-600 px-2.5 py-0.5 align-middle text-xs font-black text-white">
             {L(lang, `品質 ${quality}`, `Quality ${quality}`)} {qualityLabel(quality, lang)}</span>}
         </legend>
-        <p className="font-black">1️⃣ {L(lang, "先選要做哪一種", "Pick which kind to make")}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {part.options.map((opt) => (
-            <button key={opt.id} type="button" aria-pressed={build[active] === opt.id}
-              onClick={() => setBuild({ ...build, [active]: build[active] === opt.id ? null : opt.id })}
-              className={optionBtn(build[active] === opt.id)}>
-              <span className="block font-black">{build[active] === opt.id ? "✅ " : "⬜ "}{L(lang, opt.name[0], opt.name[1])}</span>
-              <span className="block text-sm text-muted-foreground">{L(lang, opt.desc[0], opt.desc[1])}</span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-4 font-black">2️⃣ {L(lang, "選材料", "Pick a material")}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {MATERIALS.map((mat) => (
-            <button key={mat.id} type="button" aria-pressed={m.material === mat.id}
-              onClick={() => set({ material: m.material === mat.id ? null : mat.id })}
-              className={optionBtn(m.material === mat.id)}>
-              <span className="block font-black">{m.material === mat.id ? "✅ " : "⬜ "}{L(lang, mat.name[0], mat.name[1])}</span>
-              <span className="block text-sm text-muted-foreground">{L(lang, mat.desc[0], mat.desc[1])}</span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-4 font-black">3️⃣ {L(lang, "選加工方式（切割／成形）", "Pick how to cut / shape it")}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {METHODS.map((met) => (
-            <button key={met.id} type="button" aria-pressed={m.method === met.id}
-              onClick={() => set({ method: m.method === met.id ? null : met.id })}
-              className={optionBtn(m.method === met.id)}>
-              <span className="block font-black">{m.method === met.id ? "✅ " : "⬜ "}{L(lang, met.name[0], met.name[1])}</span>
-              <span className="block text-sm text-muted-foreground">{L(lang, met.desc[0], met.desc[1])}</span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-4 font-black">4️⃣ {L(lang, "鑽孔／組裝對準：指針停在綠區最準！", "Drill / assemble alignment: stop the needle in the green!")}</p>
-        <div className="mt-2">
-          <PrecisionGame lang={lang} value={m.precision} onDone={(score) => set({ precision: score })} />
-        </div>
-        <p className="mt-3 text-sm text-muted-foreground">
-          {L(lang, "加工品質會真的影響比賽：品質越高，車越快、射球越準、撿球範圍越大。不滿意隨時重做！",
-            "Machining quality really matters: higher quality = faster, more accurate, bigger pickup range. Redo anytime!")}</p>
+        <ol className="mb-4 flex flex-wrap gap-2" aria-label={L(lang, "加工步驟", "Machining steps")}>
+          {WORKSHOP_STAGES.map((s, i) => {
+            const locked = i > 0 && work[WORKSHOP_STAGES[i - 1].id] === null;
+            return (
+              <li key={s.id}>
+                <button type="button" disabled={locked}
+                  onClick={() => setSel({ part: activeKey, stage: s.id })}
+                  aria-current={stage === s.id ? "step" : undefined}
+                  className={`min-h-11 rounded-full px-3.5 font-black disabled:cursor-not-allowed disabled:opacity-45 ${stage === s.id
+                    ? "bg-violet-600 text-white shadow" : "border hover:bg-muted"}`}>
+                  {locked ? "🔒 " : work[s.id] !== null ? `✅ ${work[s.id]} ` : ""}{i + 1}. {L(lang, s.name[0], s.name[1])}</button>
+              </li>
+            );
+          })}
+        </ol>
+        {stage === "cut" && (
+          <CutGame key={`${activeKey}-cut`} lang={lang} partName={L(lang, part.name[0], part.name[1])}
+            value={work.cut} onDone={onStageDone} />)}
+        {stage === "assemble" && (
+          <AssembleGame key={`${activeKey}-assemble`} lang={lang} part={part}
+            value={work.assemble} onDone={onStageDone} />)}
+        {stage === "screw" && (
+          <ScrewGame key={`${activeKey}-screw`} lang={lang} partName={L(lang, part.name[0], part.name[1])}
+            value={work.screw} onDone={onStageDone} />)}
       </fieldset>
+      <div className={`rounded-3xl border-2 p-4 ${allDone ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
+        <h3 className="font-black">🚗 {L(lang, "最後組裝：把四個部件裝成一台車", "Final assembly: mount all four parts into one robot")}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {allDone
+            ? L(lang, "四個部件都加工好了！點下面的部件，一件一件裝上車，左邊 3D 預覽會長出你的機器人。",
+                "All four parts are machined! Tap each part to mount it — watch your robot appear in the 3D preview.")
+            : L(lang, "先把四個部件全部加工完（切板材、組裝、鎖螺絲），才能組裝成一台車喔！",
+                "Finish machining all four parts (cut, assemble, screws) before final assembly!")}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {WORKSHOP_PARTS.map((x) => {
+            const isMounted = mounted.includes(x.key);
+            return (
+              <button key={x.key} type="button" disabled={!allDone} aria-pressed={isMounted}
+                onClick={() => setMounted(isMounted ? mounted.filter((k) => k !== x.key) : [...mounted, x.key])}
+                className={`min-h-12 rounded-full px-4 font-black disabled:cursor-not-allowed disabled:opacity-45 ${isMounted
+                  ? "bg-emerald-600 text-white shadow" : "border-2 border-dashed bg-card hover:bg-muted"}`}>
+                {isMounted ? "✅ " : "⬜ "}{x.emoji} {L(lang, `裝上${x.name[0]}`, `Mount ${x.name[1]}`)}</button>
+            );
+          })}
+        </div>
+        {mounted.length === WORKSHOP_PARTS.length && (
+          <p className="mt-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
+            🎉 {L(lang, "組裝完成！這台車全部是你親手加工出來的！", "Assembly complete — you machined this whole robot yourself!")}</p>)}
+      </div>
     </div>
   );
 }
 
-/* ---------- 進階：積木寫所有操作 ---------- */
-function OperationBlocks({ lang, advanced, setAdvanced }: {
-  lang: Lang; advanced: AdvancedProgram; setAdvanced: (a: AdvancedProgram) => void;
+/* ---------- 進階程式：Scratch 積木編輯器（分類積木拖拉拼接） ---------- */
+function ScratchEditor({ lang, scratch, setScratch }: {
+  lang: Lang; scratch: ScratchProgram; setScratch: (s: ScratchProgram) => void;
 }) {
-  return (
-    <div className="grid content-start gap-4">
-      <div className="rounded-3xl border bg-card p-5">
-        <h3 className="text-lg font-black">🧩 {L(lang, "操作積木：所有操作都由你寫", "Operation blocks: you program every control")}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {L(lang, "每一塊都要選，拼好的積木真的決定比賽怎麼操作——射球、傳球、爬塔、駕駛全部算數！",
-            "Pick every block — your blocks really decide how shooting, passing, climbing, and driving work!")}</p>
+  const dragRef = useRef<{ source: "palette" | "auto" | "teleop"; kind?: string; index?: number } | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const adv = deriveAdvanced(scratch);
+  const autoCount = scratchAutoActionCount(scratch);
+  const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const addBlock = (target: "auto" | "teleop", kind: string, at?: number) => {
+    const list = [...scratch[target]];
+    list.splice(at ?? list.length, 0, { uid: uid(), kind });
+    setScratch({ ...scratch, [target]: list.slice(0, 10) });
+  };
+  const moveBlock = (target: "auto" | "teleop", from: number, to: number) => {
+    const list = [...scratch[target]];
+    const [b] = list.splice(from, 1);
+    list.splice(to, 0, b);
+    setScratch({ ...scratch, [target]: list });
+  };
+  const dropOn = (target: "auto" | "teleop", at?: number) => {
+    const d = dragRef.current; dragRef.current = null; setHover(null);
+    if (!d) return;
+    if (d.source === "palette" && d.kind && SCRATCH_DEFS[d.kind]?.target === target) addBlock(target, d.kind, at);
+    else if (d.source === target && d.index !== undefined) moveBlock(target, d.index, at ?? scratch[target].length - 1);
+  };
+  const blockClass = (kind: string) =>
+    SCRATCH_CATEGORIES.find((c) => c.id === SCRATCH_DEFS[kind]?.cat)?.color ?? "bg-slate-500 text-white";
+  const stack = (target: "auto" | "teleop", hat: string, emptyHint: string) => (
+    <div className={`min-h-56 rounded-3xl border-2 p-3 transition ${hover === target
+      ? "border-blue-500 bg-blue-500/10" : "border-dashed bg-muted/40"}`}
+      aria-label={hat}
+      onDragOver={(e) => { e.preventDefault(); setHover(target); }}
+      onDragLeave={() => setHover(null)}
+      onDrop={(e) => { e.preventDefault(); dropOn(target); }}>
+      <div className="relative inline-block rounded-t-[1.6rem] rounded-b-xl bg-amber-500 px-5 py-2.5 font-black text-slate-950 shadow">
+        {hat}
+        <span className="absolute -bottom-1.5 left-6 h-3 w-8 rounded-b-lg bg-amber-500" aria-hidden />
       </div>
-      {OPERATION_BLOCKS.map((block) => (
-        <fieldset key={block.key} className={`rounded-3xl border-2 bg-card p-4 ${advanced[block.key] === null
-          ? "border-dashed border-amber-500" : "border-emerald-600"}`}>
-          <legend className="px-2 font-black">{L(lang, block.title[0], block.title[1])}{" "}
-            <span className={`rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${advanced[block.key] === null
-              ? "bg-amber-500 text-slate-950" : "bg-emerald-600 text-white"}`}>
-              {advanced[block.key] === null ? L(lang, "未選", "Not picked") : L(lang, "✅ 已選", "✅ Picked")}</span>
-          </legend>
-          <div className="grid gap-2">
-            {block.options.map((opt) => (
-              <button key={opt.id} type="button" aria-pressed={advanced[block.key] === opt.id}
-                onClick={() => setAdvanced({ ...advanced, [block.key]: advanced[block.key] === opt.id ? null : opt.id })}
-                className={`flex min-h-14 items-center gap-3 rounded-2xl border-2 px-4 text-left transition ${advanced[block.key] === opt.id
-                  ? "border-blue-600 bg-blue-600/10 shadow" : "border-dashed hover:bg-muted"}`}>
-                <span className="text-xl" aria-hidden>{advanced[block.key] === opt.id ? "✅" : "⬜"}</span>
-                <span><span className="block font-black">{L(lang, opt.name[0], opt.name[1])}</span>
-                  <span className="block text-sm text-muted-foreground">{L(lang, opt.desc[0], opt.desc[1])}</span></span>
-              </button>
-            ))}
+      <div className="mt-3 grid gap-1.5">
+        {scratch[target].length === 0 && (
+          <p className="py-6 text-center font-bold text-muted-foreground">{emptyHint}</p>)}
+        {scratch[target].map((b, i) => (
+          <div key={b.uid} draggable
+            onDragStart={() => { dragRef.current = { source: target, index: i }; }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropOn(target, i); }}
+            className={`relative flex cursor-grab items-center gap-1 rounded-xl px-4 py-2.5 font-black shadow active:cursor-grabbing ${blockClass(b.kind)}`}
+            style={{ marginLeft: `${Math.min(i, 4) * 10}px` }}>
+            <span className="absolute -top-1 left-6 h-2 w-7 rounded-t-md bg-inherit opacity-90" aria-hidden
+              style={{ backgroundColor: "inherit" }} />
+            <span className="flex-1">{i + 1}. {L(lang, SCRATCH_DEFS[b.kind]?.label[0] ?? b.kind, SCRATCH_DEFS[b.kind]?.label[1] ?? b.kind)}</span>
+            <button type="button" aria-label={L(lang, "上移積木", "Move block up")} disabled={i === 0}
+              className="min-h-9 min-w-9 rounded-full bg-black/20 font-black disabled:opacity-35"
+              onClick={() => moveBlock(target, i, i - 1)}>↑</button>
+            <button type="button" aria-label={L(lang, "下移積木", "Move block down")}
+              disabled={i === scratch[target].length - 1}
+              className="min-h-9 min-w-9 rounded-full bg-black/20 font-black disabled:opacity-35"
+              onClick={() => moveBlock(target, i, i + 1)}>↓</button>
+            <button type="button" aria-label={L(lang, "移除積木", "Remove block")}
+              className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+              onClick={() => setScratch({ ...scratch, [target]: scratch[target].filter((_, j) => j !== i) })}>✕</button>
           </div>
-        </fieldset>
-      ))}
+        ))}
+      </div>
+    </div>
+  );
+  const checklist: [string, boolean][] = [
+    [L(lang, `自動動作 ${autoCount}/${AUTO_STEPS_REQUIRED}`, `Auto actions ${autoCount}/${AUTO_STEPS_REQUIRED}`),
+      autoCount === AUTO_STEPS_REQUIRED],
+    [L(lang, "射球邏輯", "Shooting logic"), !!adv.shoot],
+    [L(lang, "傳球邏輯", "Passing logic"), !!adv.pass],
+    [L(lang, "爬塔邏輯", "Climb logic"), !!adv.climb],
+    [L(lang, "駕駛模式", "Drive mode"), !!adv.drive],
+  ];
+  return (
+    <div className="grid gap-4">
+      <div className="rounded-3xl border bg-card p-4">
+        <h3 className="text-lg font-black">🧩 {L(lang, "Scratch 積木程式：所有操作都由你拼", "Scratch blocks: program every operation")}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {L(lang, "把左邊分類積木拖到右邊程式區拼起來（手機點一下積木也會加進去）。自動階段要拼滿 4 個動作；遙控的射球、傳球、爬塔、駕駛也全部要拼，拼好的積木真的會在比賽執行！",
+            "Drag category blocks into the program stacks (on phones, tap a block to add it). Auto needs 4 actions; teleop shooting, passing, climbing, and driving must all be built — your blocks really run in the match!")}</p>
+        <div className="mt-3 flex flex-wrap gap-2" role="status">
+          {checklist.map(([name, ok]) => (
+            <span key={name} className={`rounded-full px-3 py-1 text-sm font-black ${ok
+              ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
+              {ok ? "✅ " : "⬜ "}{name}</span>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid content-start gap-3" aria-label={L(lang, "積木分類區", "Block palette")}>
+          {SCRATCH_CATEGORIES.map((cat) => (
+            <div key={cat.id} className="rounded-3xl border bg-card p-3">
+              <p className="mb-2 font-black">
+                <span className={`rounded-full px-3 py-1 ${cat.color}`}>{L(lang, cat.name[0], cat.name[1])}</span></p>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(SCRATCH_DEFS).filter(([, def]) => def.cat === cat.id).map(([kind, def]) => (
+                  <button key={kind} type="button" draggable
+                    onDragStart={() => { dragRef.current = { source: "palette", kind }; }}
+                    onClick={() => addBlock(def.target, kind)}
+                    title={L(lang, def.target === "auto" ? "加到自動程式" : "加到遙控程式",
+                      def.target === "auto" ? "Add to autonomous" : "Add to teleop")}
+                    className={`min-h-11 cursor-grab rounded-xl px-3.5 py-2 text-left font-black shadow transition hover:scale-[1.03] active:cursor-grabbing ${cat.color}`}>
+                    {def.target === "auto" ? "🤖 " : "🕹️ "}{L(lang, def.label[0], def.label[1])}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="text-sm font-bold text-muted-foreground">
+            💡 {L(lang, "🤖 是自動積木、🕹️ 是遙控積木。同類遙控積木拼兩塊時，後拼的會蓋掉先拼的。",
+              "🤖 = autonomous blocks, 🕹️ = teleop blocks. If you stack two teleop blocks of the same kind, the later one wins.")}</p>
+        </div>
+        <div className="grid content-start gap-4">
+          {stack("auto", L(lang, "🏁 當自動開始", "🏁 When autonomous starts"),
+            L(lang, "還沒有積木，把 🤖 動作積木拖進來拼滿 4 個動作！", "No blocks yet — drag 🤖 action blocks here, 4 actions total!"))}
+          {stack("teleop", L(lang, "🕹️ 當遙控開始", "🕹️ When teleop starts"),
+            L(lang, "還沒有積木，把 🕹️ 事件／感測／控制／駕駛積木拖進來！", "No blocks yet — drag 🕹️ event/sensing/control/drive blocks here!"))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1318,7 +1746,7 @@ function OperationBlocks({ lang, advanced, setAdvanced }: {
 /* ---------- 主流程：組裝 → 方塊程式 → 比賽（全年齡、簡單好懂） ---------- */
 const GAME_SAVE_KEY = "frc7526:robot-game:v1";
 interface GameSave { build: PartialBuild; program: Program; step: 0 | 1 | 2; introSeen: boolean;
-  mode: GameMode | null; machining: MachiningMap; advanced: AdvancedProgram }
+  mode: GameMode | null; workshop: WorkshopMap; mounted: PartKey[]; scratch: ScratchProgram }
 function loadGameSave(): GameSave | null {
   try {
     const raw = localStorage.getItem(GAME_SAVE_KEY);
@@ -1332,29 +1760,40 @@ function loadGameSave(): GameSave | null {
     const auto = Array.isArray(d.program?.auto)
       ? d.program.auto.filter((x): x is AutoBlock => AUTO_BLOCKS.some((b) => b.id === x)).slice(0, AUTO_STEPS_REQUIRED) : [];
     const program: Program = { auto, autoAim: !!d.program?.autoAim, rapid: !!d.program?.rapid, autoClimb: !!d.program?.autoClimb };
-    const machining: MachiningMap = { ...EMPTY_MACHINING };
-    for (const part of PARTS) {
-      const m = d.machining?.[part.key];
-      machining[part.key] = {
-        material: MATERIALS.some((x) => x.id === m?.material) ? m!.material : null,
-        method: METHODS.some((x) => x.id === m?.method) ? m!.method : null,
-        precision: typeof m?.precision === "number" && m.precision >= 0 && m.precision <= 100 ? m.precision : null,
-      };
+    const scoreOrNull = (v: unknown) =>
+      typeof v === "number" && v >= 0 && v <= 100 ? v : null;
+    const workshop: WorkshopMap = { ...EMPTY_WORKSHOP };
+    for (const part of WORKSHOP_PARTS) {
+      const w = (d as { workshop?: WorkshopMap }).workshop?.[part.key];
+      workshop[part.key] = { cut: scoreOrNull(w?.cut), assemble: scoreOrNull(w?.assemble),
+        screw: scoreOrNull(w?.screw) };
     }
-    const advanced: AdvancedProgram = { ...EMPTY_ADVANCED };
-    for (const block of OPERATION_BLOCKS) {
-      const v = d.advanced?.[block.key];
-      if (typeof v === "string" && block.options.some((o) => o.id === v)) advanced[block.key] = v;
-    }
+    const mounted = Array.isArray((d as { mounted?: unknown }).mounted)
+      ? ((d as { mounted: unknown[] }).mounted.filter((k): k is PartKey =>
+          WORKSHOP_PARTS.some((part) => part.key === k))) : [];
+    const cleanBlocks = (list: unknown, target: "auto" | "teleop"): ScratchBlock[] =>
+      Array.isArray(list) ? list.filter((b): b is ScratchBlock =>
+        !!b && typeof (b as ScratchBlock).kind === "string" &&
+        SCRATCH_DEFS[(b as ScratchBlock).kind]?.target === target)
+        .map((b, i) => ({ uid: typeof b.uid === "string" ? b.uid : `saved-${target}-${i}`, kind: b.kind }))
+        .slice(0, 10) : [];
+    const scratch: ScratchProgram = {
+      auto: cleanBlocks((d as { scratch?: ScratchProgram }).scratch?.auto, "auto"),
+      teleop: cleanBlocks((d as { scratch?: ScratchProgram }).scratch?.teleop, "teleop"),
+    };
     const hasProgress = Object.values(build).some((v) => v !== null) || auto.length > 0;
     const mode: GameMode | null = d.mode === "advanced" ? "advanced"
       : d.mode === "simple" || hasProgress ? "simple" : null;
-    const buildReady = isBuildComplete(build) && (mode !== "advanced" || isMachiningComplete(machining));
-    const programReady = auto.length === AUTO_STEPS_REQUIRED && (mode !== "advanced" || isAdvancedComplete(advanced));
+    const buildReady = mode === "advanced"
+      ? isWorkshopComplete(workshop) && mounted.length === WORKSHOP_PARTS.length
+      : isBuildComplete(build);
+    const programReady = mode === "advanced"
+      ? isScratchComplete(scratch)
+      : auto.length === AUTO_STEPS_REQUIRED;
     let step = (d.step === 1 || d.step === 2 ? d.step : 0) as 0 | 1 | 2;
     if (step === 2 && !(buildReady && programReady)) step = buildReady ? 1 : 0;
     if (step === 1 && !buildReady) step = 0;
-    return { build, program, step, introSeen: !!d.introSeen, mode, machining, advanced };
+    return { build, program, step, introSeen: !!d.introSeen, mode, workshop, mounted, scratch };
   } catch { return null; }
 }
 
@@ -1363,7 +1802,8 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
 }) {
   const [saved] = useState(loadGameSave);
   const [step, setStep] = useState<0 | 1 | 2>(saved?.step ?? 0);
-  const [showIntro, setShowIntro] = useState(!saved?.introSeen); // 開始前先播玩法簡介影片（可跳過，看過不再自動播）
+  const [introSeen, setIntroSeen] = useState(!!saved?.introSeen);
+  const [showIntro, setShowIntro] = useState(false); // 先選模式，選完才播玩法簡介影片（可跳過，看過不再自動播）
   const [portrait, setPortrait] = useState(false);
   const [landscapeTipClosed, setLandscapeTipClosed] = useState(false);
   useEffect(() => {
@@ -1376,17 +1816,24 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
   // 所有選擇一開始都未選，由玩家自己選（沒有預設）
   const [build, setBuild] = useState<PartialBuild>(saved?.build ?? EMPTY_BUILD);
   const [program, setProgram] = useState<Program>(saved?.program ?? EMPTY_PROGRAM);
-  // 模式由玩家自己選（無預設）；進階加工/操作積木也全部未選
-  const [mode, setMode] = useState<GameMode | null>(saved?.mode ?? null);
-  const [machining, setMachining] = useState<MachiningMap>(saved?.machining ?? EMPTY_MACHINING);
-  const [advanced, setAdvanced] = useState<AdvancedProgram>(saved?.advanced ?? EMPTY_ADVANCED);
+  // 模式由玩家自己選（無預設）；進階部件固定、加工與 Scratch 積木全部自己做
+  // 進入遊戲先選模式（簡單/進階同層級、無預設、不自動恢復上次模式；進度仍保留）
+  const [mode, setMode] = useState<GameMode | null>(null);
+  const chooseMode = (m: GameMode) => {
+    setMode(m);
+    if (saved?.mode !== m) setStep(0);
+    if (!introSeen) setShowIntro(true);
+  };
+  const [workshop, setWorkshop] = useState<WorkshopMap>(saved?.workshop ?? EMPTY_WORKSHOP);
+  const [mounted, setMounted] = useState<PartKey[]>(saved?.mounted ?? []);
+  const [scratch, setScratch] = useState<ScratchProgram>(saved?.scratch ?? EMPTY_SCRATCH);
   // 狀態保存：重載/回來不從頭（組裝/程式/步驟/簡介看過）
   useEffect(() => {
     try {
       localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(
-        { build, program, step, introSeen: !showIntro, mode, machining, advanced } satisfies GameSave));
+        { build, program, step, introSeen, mode: mode ?? saved?.mode ?? null, workshop, mounted, scratch } satisfies GameSave));
     } catch { /* 隱私模式等存不了就略過 */ }
-  }, [build, program, step, showIntro, mode, machining, advanced]);
+  }, [build, program, step, introSeen, mode, workshop, mounted, scratch]);
   // 遊戲進行中（已開始選/比賽中）禁止 chunk 自動重載中斷遊戲
   const gameStarted = mode !== null || step === 2 || program.auto.length > 0 || Object.values(build).some((v) => v !== null);
   useEffect(() => {
@@ -1394,36 +1841,46 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
     return () => setGameActive(false);
   }, [gameStarted]);
   const partsDone = isBuildComplete(build);
-  const machiningDone = mode !== "advanced" || isMachiningComplete(machining);
-  const buildDone = partsDone && machiningDone;
-  const quality = mode === "advanced" ? averageQuality(machining) : null;
-  const missing = missingParts(build);
-  const missingNames = [
-    ...missing.map((part) => L(lang, part.title[0], part.title[1])),
-    ...(mode === "advanced" ? PARTS.filter((part) => machiningQuality(machining[part.key]) === null)
-      .map((part) => L(lang, `${part.title[0]}加工`, `${part.title[1]} machining`)) : []),
-  ].join("、");
-  const programDone = program.auto.length === AUTO_STEPS_REQUIRED &&
-    (mode !== "advanced" || isAdvancedComplete(advanced));
-  const stats = partsDone ? buildStats(build) : null;
+  const workshopDone = isWorkshopComplete(workshop);
+  const buildDone = mode === "advanced"
+    ? workshopDone && mounted.length === WORKSHOP_PARTS.length
+    : partsDone;
+  const quality = mode === "advanced" ? averageQuality(workshop) : null;
+  const missingNames = mode === "advanced"
+    ? [...WORKSHOP_PARTS.filter((part) => partQuality(workshop[part.key]) === null)
+        .map((part) => L(lang, `${part.name[0]}加工`, `${part.name[1]} machining`)),
+       ...(workshopDone && mounted.length < WORKSHOP_PARTS.length
+        ? [L(lang, "組裝成一台車", "final assembly")] : [])].join("、")
+    : missingParts(build).map((part) => L(lang, part.title[0], part.title[1])).join("、");
+  const programDone = mode === "advanced"
+    ? isScratchComplete(scratch)
+    : program.auto.length === AUTO_STEPS_REQUIRED;
+  // 進階固定車：大吸球+自動砲塔+高吊掛；預覽只顯示已裝上車的部件
+  const previewBuild: PartialBuild = mode === "advanced" ? {
+    chassis: mounted.includes("chassis") ? ADVANCED_BUILD.chassis : null,
+    intake: mounted.includes("intake") ? ADVANCED_BUILD.intake : null,
+    shooter: mounted.includes("shooter") ? ADVANCED_BUILD.shooter : null,
+    climber: mounted.includes("climber") ? ADVANCED_BUILD.climber : null,
+  } : build;
+  const effectiveBuild = (mode === "advanced" ? ADVANCED_BUILD : build) as BuildChoice;
+  const effectiveProgram: Program = mode === "advanced"
+    ? { auto: scratchAutoSequence(scratch), autoAim: true, rapid: false, autoClimb: false }
+    : program;
+  const stats = mode === "advanced"
+    ? (buildDone ? buildStats(ADVANCED_BUILD) : null)
+    : (partsDone ? buildStats(build) : null);
   const pickRandom = <T,>(arr: readonly T[]) => arr[Math.floor(Math.random() * arr.length)];
   const randomBuild = () => {
     setBuild(Object.fromEntries(
       PARTS.map((part) => [part.key, pickRandom(part.options).id])) as PartialBuild);
-    if (mode === "advanced") setMachining(Object.fromEntries(PARTS.map((part) => [part.key, {
-      material: pickRandom(MATERIALS).id, method: pickRandom(METHODS).id,
-      precision: 55 + Math.floor(Math.random() * 45),
-    }])) as MachiningMap);
   };
   const randomProgram = () => {
     const ids = AUTO_BLOCKS.map((b) => b.id).sort(() => Math.random() - 0.5).slice(0, AUTO_STEPS_REQUIRED);
     setProgram({ auto: ids, autoAim: Math.random() < 0.5, rapid: Math.random() < 0.5, autoClimb: Math.random() < 0.5 });
-    if (mode === "advanced") setAdvanced(Object.fromEntries(
-      OPERATION_BLOCKS.map((b) => [b.key, pickRandom(b.options).id])) as unknown as AdvancedProgram);
   };
   const steps = mode === "advanced" ? [
-    L(lang, "🏭 加工製作部件", "🏭 Machine parts"),
-    L(lang, "🧩 積木寫所有操作", "🧩 Program every control"),
+    L(lang, "🏭 加工做部件", "🏭 Machine parts"),
+    L(lang, "🧩 Scratch 積木程式", "🧩 Scratch program"),
     L(lang, "🏟️ 三打三比賽", "🏟️ 3v3 Match"),
   ] : [
     L(lang, "🔧 組裝機器人", "🔧 Build"),
@@ -1438,7 +1895,8 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
   ];
   return (
     <div>
-      {showIntro && <IntroMovie lang={lang} onClose={() => setShowIntro(false)}
+      {mode !== null && showIntro && <IntroMovie lang={lang}
+        onClose={() => { setShowIntro(false); setIntroSeen(true); }}
         videoSrc={videoSrc} videoPoster={videoPoster} videoSubtitle={videoSubtitle} />}
       <p className="mb-3 flex flex-wrap items-center gap-2 text-sm font-black">
         <span className="rounded-full bg-amber-500 px-3 py-1 text-slate-950">📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
@@ -1454,10 +1912,10 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
         </div>
       )}
 
-      {mode === null && !showIntro && (
+      {mode === null && (
         <div className="grid gap-4 sm:grid-cols-2" role="group"
           aria-label={L(lang, "選擇玩法模式", "Choose a game mode")}>
-          <button type="button" onClick={() => setMode("simple")}
+          <button type="button" onClick={() => chooseMode("simple")}
             className="rounded-3xl border-2 border-dashed bg-card p-6 text-left transition hover:scale-[1.02] hover:border-blue-600">
             <span className="text-4xl" aria-hidden>😊</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "簡單模式", "Simple mode")}</span>
@@ -1465,13 +1923,13 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
               {L(lang, "選部件組裝、拼自動程式，幾分鐘就上場。小孩大人都適合！",
                 "Pick parts, snap auto blocks, play in minutes. Great for everyone!")}</span>
           </button>
-          <button type="button" onClick={() => setMode("advanced")}
+          <button type="button" onClick={() => chooseMode("advanced")}
             className="rounded-3xl border-2 border-dashed bg-card p-6 text-left transition hover:scale-[1.02] hover:border-violet-600">
             <span className="text-4xl" aria-hidden>🏭</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "進階模式", "Advanced mode")}</span>
             <span className="mt-1 block leading-relaxed text-muted-foreground">
-              {L(lang, "部件要自己加工製作（選材料、切割、鑽孔對準），所有操作都用積木程式寫。像真的 FRC 隊員一樣！",
-                "Machine every part yourself (material, cutting, drilling) and program every control with blocks — like a real FRC member!")}</span>
+              {L(lang, "不選部件，全部自己加工：切板材、組裝、鎖螺絲，做出大吸球、自動砲塔、高吊掛，再用 Scratch 積木寫所有操作。像真的 FRC 隊員一樣！",
+                "No picking parts — machine everything: cut plates, assemble, drive screws to build the big intake, auto turret, and high climber, then program it all with Scratch blocks!")}</span>
           </button>
           <p className="text-center font-bold text-muted-foreground sm:col-span-2">
             {L(lang, "兩種模式同層級，選一個開始（沒有預設，之後也能換）",
@@ -1510,7 +1968,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       {step === 0 && (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <div>
-            <BuildPreview build={build} lang={lang} />
+            <BuildPreview build={previewBuild} lang={lang} />
             <p className="mt-2 text-center text-sm font-bold text-muted-foreground">
               👆 {L(lang, "拖拉可以旋轉看你的機器人", "Drag to spin your robot")}</p>
             <div className="mt-3 grid gap-2 rounded-3xl border bg-card p-4">
@@ -1523,8 +1981,11 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
                   {v === null && <span className="text-muted-foreground">？</span>}
                 </div>
               ))}
-              {!partsDone && <p className="text-sm font-bold text-amber-700 dark:text-amber-300">
-                {L(lang, `選完所有部件才看得到性能，還差：${missingNames}`, `Pick every part to see performance — still missing: ${missingNames}`)}</p>}
+              {!buildDone && <p className="text-sm font-bold text-amber-700 dark:text-amber-300">
+                {mode === "advanced"
+                  ? L(lang, `加工完四個部件並組裝成車才看得到性能，還差：${missingNames}`,
+                      `Machine all four parts and assemble the robot to see performance — still missing: ${missingNames}`)
+                  : L(lang, `選完所有部件才看得到性能，還差：${missingNames}`, `Pick every part to see performance — still missing: ${missingNames}`)}</p>}
               {mode === "advanced" && quality !== null && (
                 <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
                   🏭 {L(lang, `加工品質 ${quality} 分，性能已依品質增減`, `Machining quality ${quality} — performance adjusted`)}</p>)}
@@ -1532,19 +1993,16 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
           </div>
           {mode === "advanced" ? (
             <div className="grid content-start gap-4">
-              <MachiningPanel lang={lang} build={build} setBuild={setBuild}
-                machining={machining} setMachining={setMachining} />
+              <WorkshopPanel lang={lang} workshop={workshop} setWorkshop={setWorkshop}
+                mounted={mounted} setMounted={setMounted} />
               {!buildDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
-                {L(lang, `還差：${missingNames}，全部加工完才能下一步喔！`, `Still missing: ${missingNames} — finish machining to continue!`)}</p>}
-              {quality !== null && <p className="rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
-                {L(lang, `🏭 加工完成！平均品質 ${quality} 分 ${qualityLabel(quality, lang)}，比賽性能已依品質調整。`,
-                  `🏭 Machining done! Average quality ${quality} ${qualityLabel(quality, lang)} — match performance adjusted.`)}</p>}
-              <button type="button" onClick={randomBuild}
-                className="min-h-12 rounded-full border-2 border-dashed px-6 font-black hover:bg-muted">
-                🎲 {L(lang, "隨機幫我加工", "Machine for me at random")}</button>
+                {L(lang, `還差：${missingNames}，全部做完才能下一步喔！`, `Still missing: ${missingNames} — finish to continue!`)}</p>}
+              {quality !== null && buildDone && <p className="rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
+                {L(lang, `🏭 加工加組裝完成！平均品質 ${quality} 分 ${qualityLabel(quality, lang)}，比賽性能已依品質調整。`,
+                  `🏭 Machining + assembly done! Average quality ${quality} ${qualityLabel(quality, lang)} — match performance adjusted.`)}</p>}
               <button type="button" disabled={!buildDone} onClick={() => setStep(1)}
                 className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
-                {L(lang, "加工好了！下一步：寫操作積木 🧩", "Machined! Next: operation blocks 🧩")}</button>
+                {L(lang, "車做好了！下一步：Scratch 積木程式 🧩", "Robot built! Next: Scratch program 🧩")}</button>
             </div>
           ) : (
           <div className="grid content-start gap-4">
@@ -1582,7 +2040,23 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
         </div>
       )}
 
-      {step === 1 && (
+      {step === 1 && (mode === "advanced" ? (
+        <div className="mt-5 grid gap-4">
+          <ScratchEditor lang={lang} scratch={scratch} setScratch={setScratch} />
+          {!programDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
+            {L(lang, "還沒拼完：自動要拼滿 4 個動作，遙控的射球、傳球、爬塔、駕駛積木也要全部拼好才能上場喔！",
+              "Not done yet: auto needs 4 actions, and teleop shooting/passing/climbing/drive blocks must all be built!")}</p>}
+          {programDone && <p className="rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
+            {L(lang, "🧩 Scratch 程式拼好了！自動和遙控操作都會照你的積木執行。",
+              "🧩 Scratch program complete! Auto and teleop will run exactly as your blocks say.")}</p>}
+          <button type="button" disabled={!programDone} onClick={() => setStep(2)}
+            className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
+            {L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")}</button>
+          <button type="button" onClick={() => setStep(0)}
+            className="min-h-12 rounded-full border font-black">
+            {L(lang, "← 回去加工坊", "← Back to the workshop")}</button>
+        </div>
+      ) : (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <div className="rounded-3xl border bg-card p-5">
             <h3 className="text-lg font-black">🤖 {L(lang, "自動階段程式（比賽一開始，機器人自己動）", "Autonomous program (robot drives itself first)")}</h3>
@@ -1621,9 +2095,6 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
             </div>
           </div>
           <div className="grid content-start gap-4">
-            {mode === "advanced"
-              ? <OperationBlocks lang={lang} advanced={advanced} setAdvanced={setAdvanced} />
-              : (<>
             <div className="rounded-3xl border bg-card p-5">
               <h3 className="text-lg font-black">🕹️ {L(lang, "遙控小幫手（你開車時程式幫你）", "Driver helpers (code helps while you drive)")}</h3>
               <div className="mt-3 grid gap-2">
@@ -1649,12 +2120,8 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
                 {L(lang, "例如：中場撿球 → 回場射球 → 去 Depot 撿球 → 回場吊掛。程式寫得好，自動階段就能先得分，隊友也會為你歡呼！",
                   "Try: midfield pickup → return & shoot → Depot pickup → return & climb. A good program scores before you even touch the controls!")}</p>
             </div>
-            </>)}
             {!programDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
-              {mode === "advanced"
-                ? L(lang, `還沒拼完：自動步驟 ${program.auto.length}/${AUTO_STEPS_REQUIRED}，操作積木也要全部選完才能上場喔！`,
-                    `Not done yet: auto steps ${program.auto.length}/${AUTO_STEPS_REQUIRED}, and every operation block must be picked!`)
-                : L(lang, `還差 ${AUTO_STEPS_REQUIRED - program.auto.length} 個自動步驟（要選滿 ${AUTO_STEPS_REQUIRED} 個），小幫手可開可不開，選滿才能上場喔！`,
+              {L(lang, `還差 ${AUTO_STEPS_REQUIRED - program.auto.length} 個自動步驟（要選滿 ${AUTO_STEPS_REQUIRED} 個），小幫手可開可不開，選滿才能上場喔！`,
                 `Still need ${AUTO_STEPS_REQUIRED - program.auto.length} more autonomous step(s) — pick ${AUTO_STEPS_REQUIRED} to play (helpers are optional)!`)}</p>}
             <button type="button" onClick={randomProgram}
               className="min-h-12 rounded-full border-2 border-dashed px-6 font-black hover:bg-muted">
@@ -1667,12 +2134,12 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
               {L(lang, "← 回去改機器人", "← Back to building")}</button>
           </div>
         </div>
-      )}
+      ))}
 
       {step === 2 && buildDone && (
         <div className="mt-5">
-          <MatchGame build={build} program={program} lang={lang} onExit={() => setStep(0)}
-            advanced={mode === "advanced" ? advanced : null} buildQuality={quality} />
+          <MatchGame build={effectiveBuild} program={effectiveProgram} lang={lang} onExit={() => setStep(0)}
+            advanced={mode === "advanced" ? deriveAdvanced(scratch) : null} buildQuality={quality} />
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
             {L(lang, "規則依 2026 官方 REBUILT：場地 54×27 英尺（16.5×8.2 公尺）、三打三、Fuel 射進啟動中的 Hub 得 1 分、Hub 輪流啟動（自動得分較少的一方先亮）、爬 Tower 低/中/高層 10/20/30 分（自動爬低層 15 分）。只有比賽時間等比例縮短（官方自動 20 秒＋轉換 10 秒＋四輪各 25 秒＋終局 30 秒；本遊戲 8＋3＋4×8＋12 秒），場地元件位置為試玩簡化。",
               "Rules follow official 2026 REBUILT: 54×27 ft field, 3v3, Fuel in an active Hub = 1 point, Hubs alternate (lower auto scorer lights first), Tower climb 10/20/30 (auto low climb 15). Only the clock is scaled down (official 20+10+4×25+30s; here 8+3+4×8+12s); element positions are simplified for play.")}

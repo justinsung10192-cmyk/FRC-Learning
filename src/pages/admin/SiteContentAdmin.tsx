@@ -6,6 +6,7 @@ import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { useProfile } from "@/context/ProfileContext";
 import { processPhotoFile } from "@/lib/public-profile-api";
 import { scrollBehavior } from "@/lib/motion";
+import { parseJsonInput } from "@/lib/json-input";
 import { formatDate, taipeiToday } from "@/lib/format";
 import { AI_KEY_FORMAT_HINT, detectAiProvider, normalizeAiKey, type AiProviderId } from "@/lib/ai-key";
 import {
@@ -88,7 +89,7 @@ function PhotoField({ label, value, onChange }: {
           上傳圖片
           <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
             onChange={async (e) => {
-              const f = e.target.files?.[0]; if (!f) return;
+              const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
               try { onChange(await processPhotoFile(f)); toast.success(`「${label}」上傳成功，記得儲存草稿後發布`); } catch (err) { toast.error(errMsg(err)); }
             }} />
         </label>
@@ -1761,7 +1762,9 @@ export default function SiteContentAdmin() {
                 onChange={(e) => {
                   const f = e.target.files?.[0]; if (!f) return;
                   void run(async () => {
-                    const parsed = JSON.parse(await f.text()) as SiteContent;
+                    const parsed = parseJsonInput<SiteContent>(await f.text(),
+                      `官網內容備份檔「${f.name}」`,
+                      "請確認選的是「匯出內容備份」下載的 .json 檔，內容沒有被改過或截斷；修正後重新匯入。");
                     if (!window.confirm("匯入後會先產生草稿（不直接發布），確定？")) return;
                     await apiPost("/api/admin/site-content/import", { content: parsed });
                     toast.success("已匯入為草稿，請預覽檢查後發布"); await load();

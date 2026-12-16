@@ -743,7 +743,7 @@ export default function TrackLessonPage() {
                       <input
                         type="file"
                         accept=".stl,model/stl,application/octet-stream"
-                        onChange={(e) => void onStlFile(e.target.files?.[0] ?? null)}
+                        onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ""; void onStlFile(f); }}
                         className="mt-1 block w-full text-sm font-normal"
                       />
                     </label>

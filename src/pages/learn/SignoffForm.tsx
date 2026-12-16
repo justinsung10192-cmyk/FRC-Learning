@@ -246,7 +246,7 @@ export function SignoffForm({
           id={`${uid}-file`}
           {...fieldErrorProps(error, `${uid}-error`, `${uid}-file`, errorFieldId)}
           type="file"
-          onChange={(e) => { uploadedRef.current = null; setFile(e.target.files?.[0] ?? null); }}
+          onChange={(e) => { uploadedRef.current = null; setFile(e.target.files?.[0] ?? null); e.target.value = ""; }}
           className="mt-1 block w-full text-sm font-normal"
         />
       </label>

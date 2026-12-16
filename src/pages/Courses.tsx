@@ -143,6 +143,18 @@ export default function Courses() {
       toast.error("請選擇要上傳的檔案");
       return;
     }
+    // 上傳前先驗證：標題全空白／長度非整數或負數會被後端退件，
+    // 若等上傳完才發現，剛上傳的 Drive 檔會被補償刪除、白傳一次。
+    if (!form.title.trim()) {
+      toast.error("請填寫課程名稱");
+      return;
+    }
+    const durationRaw = form.duration_minutes.trim();
+    const durationMinutes = durationRaw === "" ? null : Number(durationRaw);
+    if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < 0)) {
+      toast.error("影片長度請填 0 以上的整數分鐘，或留空");
+      return;
+    }
     setSaving(true);
     setUploadError(null);
     setUploadProgress(null);
@@ -195,7 +207,7 @@ export default function Courses() {
         fileName: driveFile.name || file.name,
         fileType: driveFile.mimeType || file.type || null,
         fileSize: driveFile.size != null ? Number(driveFile.size) : file.size,
-        durationMinutes: form.duration_minutes ? Number(form.duration_minutes) : null,
+        durationMinutes,
       });
     } catch (err) {
       // 補償刪除：metadata 寫入失敗時刪掉剛上傳的 Drive 檔
@@ -470,6 +482,7 @@ export default function Courses() {
                 disabled={saving}
                 onChange={(e) => {
                   setFile(e.target.files?.[0] ?? null);
+                  e.target.value = "";
                   setUploadError(null);
                   setUploadProgress(null);
                 }}
