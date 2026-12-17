@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NewWindowHint } from "@/components/external-link";
 import { scrollBehavior } from "@/lib/motion";
-import { formatDate } from "@/lib/format";
+import { DateTime } from "@/components/date-time";
 import { estimateAlliance, type TeamStatLike } from "@/lib/season-tools-calc";
 import {
   completeInspection, createOpponent, createSchedule, createScout,
@@ -35,7 +35,8 @@ const num = (v: string) => {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : 0;
 };
-const fmtTime = (iso: string | null) => (iso ? formatDate(iso, true) : "—");
+const FmtTime = ({ iso }: { iso: string | null }) =>
+  iso ? <DateTime value={iso} withTime /> : <>—</>;
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -316,7 +317,7 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                紀錄者 {r.createdByName || "—"}・{fmtTime(r.createdAt)}
+                紀錄者 {r.createdByName || "—"}・<FmtTime iso={r.createdAt} />
               </p>
               {(canModerate || r.createdBy === myId) && (
                 <div className="flex gap-2 pt-1">
@@ -846,7 +847,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
         </p>
         {completed && (
           <p className="text-sm">
-            簽核人 {round.completedByName || "—"}・{fmtTime(round.completedAt)}
+            簽核人 {round.completedByName || "—"}・<FmtTime iso={round.completedAt} />
           </p>
         )}
         {canModerate && (
@@ -893,7 +894,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
             </label>
             {item.checked && (
               <p className="text-xs text-muted-foreground">
-                打勾：{item.checkedByName || "—"}・{fmtTime(item.checkedAt)}
+                打勾：{item.checkedByName || "—"}・<FmtTime iso={item.checkedAt} />
               </p>
             )}
             <div className="flex gap-2">
@@ -916,9 +917,9 @@ function InspectionTab({ round, history, canModerate, reload }: {
           {history.map((h) => (
             <p key={h.id} className="text-sm text-muted-foreground">
               {h.title}・{h.status === "completed" ? "已簽核" : "進行中"}・
-              建立 {fmtTime(h.createdAt)}
+              建立 <FmtTime iso={h.createdAt} />
               {h.completedAt
-                ? `・簽核 ${h.completedByName || "—"} ${fmtTime(h.completedAt)}` : ""}
+                ? `・簽核 ${h.completedByName || "—"} $<FmtTime iso={h.completedAt} />` : ""}
             </p>
           ))}
         </CardContent></Card>

@@ -75,6 +75,7 @@ console.log("\n== 全站動態掃描（新增用法須先分類） ==");
 const classified = new Set([
   "pages/Account.tsx", "pages/AdminAccounts.tsx",
   "pages/admin/PublicProfilesAdmin.tsx", "pages/admin/SiteContentAdmin.tsx",
+  "pages/admin/LegacyAdmin.tsx", // 五分頁 CardTitle 全 as=h2（h1 之下）
 ]);
 const unclassified = [];
 const badAs = [];

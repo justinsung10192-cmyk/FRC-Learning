@@ -113,7 +113,7 @@ for (const [f, t] of all) {
 const fixedAllowed = ([f, cls]) =>
   (f === "src/components/ui/table.tsx" && cls.startsWith("h-12 px-4 py-2")) || // th 高度為最小值
   cls.includes("accent-blue-600") || // range 滑桿（無文字）
-  cls.includes("object-contain") || // logo 圖
+  cls.includes("object-contain") || cls.includes("object-cover") || // logo/照片圖（無文字）
   cls.includes("animate-pulse") || cls.startsWith("h-10") ||
   f === "src/pages/Leaderboard.tsx"; // Skeleton
 const fixedBad = fixedH.filter((x) => !fixedAllowed(x));
@@ -130,10 +130,11 @@ check("line-clamp 只剩 4 處摘要段落 <p>（設計取捨，點進詳情看�
 const truncateLines = all.flatMap(([f, t]) =>
   t.split("\n").filter((l) => /(?<![\w.])truncate\b/.test(l) && l.includes("className"))
     .map((l) => [f, l.trim()]));
-check("truncate 只剩 6 處受控（成員名有 title、品牌列、使用者名/隊名側欄）",
-  truncateLines.length === 6
+check("truncate 只剩 7 處受控（成員/校友名有 title、品牌列、使用者名/隊名側欄）",
+  truncateLines.length === 7
   && truncateLines.every(([f]) => [
     "src/pages/public/OfficialSite.tsx",
+    "src/pages/public/legacy-sections.tsx",
     "src/components/layout/AppHeader.tsx",
     "src/components/layout/AppSidebar.tsx",
   ].includes(f)),

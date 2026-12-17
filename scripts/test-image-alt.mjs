@@ -32,7 +32,7 @@ for (const [f, src] of allSrc) {
     if (/alt="(圖片|照片|image|photo|picture)"/i.test(m[0])) bareGeneric.push(f);
   }
 }
-check(`全站 <img> 共 ${imgTotal} 張皆有 alt`, imgTotal === 13 && noAlt.length === 0, noAlt.join(","));
+check(`全站 <img> 共 ${imgTotal} 張皆有 alt`, imgTotal === 19 && noAlt.length === 0, noAlt.join(","));
 check("無「圖片/photo」空話 alt", bareGeneric.length === 0, bareGeneric.join(","));
 check("無裸檔名/路徑 alt（alt={previewPath}）",
   !allSrc.some(([, s]) => s.includes("alt={previewPath}")));

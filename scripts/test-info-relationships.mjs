@@ -130,6 +130,9 @@ for (const [f, t] of srcOf) {
       }
       const pre = t.slice(Math.max(0, pos - 800), pos);
       if (pre.lastIndexOf("<label") > pre.lastIndexOf("</label>")) continue;
+      // <Field label=...> 包裝元件內部渲染 <label> 包住 children
+      // （LegacyAdmin/SeasonTools），同屬包裹 label 關聯。
+      if (pre.lastIndexOf("<Field ") > pre.lastIndexOf("</Field>")) continue;
       unlabelled.push(`${r}:${t.slice(0, pos).split("\n").length} <${name}>`);
     }
   }

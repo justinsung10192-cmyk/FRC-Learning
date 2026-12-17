@@ -30,7 +30,7 @@ for (const [f, s] of all) {
     if (!m[0].includes("disabled=") || !/aria-busy=\{[A-Za-z_$]/.test(m[0])) submitBad.push(f);
   }
 }
-check(`全站 type=submit 共 ${submitTotal} 顆皆 disabled＋aria-busy`, submitTotal === 20 && submitBad.length === 0, submitBad.join(","));
+check(`全站 type=submit 共 ${submitTotal} 顆皆 disabled＋aria-busy`, submitTotal === 24 && submitBad.length === 0, submitBad.join(","));
 
 console.log("\n== 防重複送出守衛（Enter 連按不重送）==");
 const guards = [

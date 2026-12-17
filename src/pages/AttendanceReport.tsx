@@ -16,6 +16,8 @@ function taipeiToday(offsetDays = 0): string {
     .toISOString().slice(0, 10);
 }
 
+const RANGE_PRESETS = [[30, "近 30 天"], [90, "近 90 天"], [365, "近一年"]] as const;
+
 export default function AttendanceReport() {
   const { canModerate } = useProfile();
   const [from, setFrom] = useState(() => taipeiToday(-89));
@@ -84,6 +86,10 @@ export default function AttendanceReport() {
     setFrom(taipeiToday(-(days - 1)));
     setTo(taipeiToday());
   };
+  // 目前日期區間若正好對應某個快速期間，標示該選項（自訂區間則全未選）。
+  const activePresetIndex = to === taipeiToday()
+    ? RANGE_PRESETS.findIndex(([days]) => from === taipeiToday(-(days - 1)))
+    : -1;
 
   return (
     <div className="space-y-6">
@@ -116,10 +122,12 @@ export default function AttendanceReport() {
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-2" aria-label="快速期間">
-          {([[30, "近 30 天"], [90, "近 90 天"], [365, "近一年"]] as const).map(([days, label]) => (
-            <button key={days} type="button" onClick={() => applyPreset(days)}
-              className="min-h-11 rounded-xl border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="快速期間" onKeyDown={radioGroupKeyDown}>
+          {RANGE_PRESETS.map(([days, label], pIdx) => (
+            <button key={days} type="button" role="radio" aria-checked={activePresetIndex === pIdx}
+              tabIndex={radioTabIndex(pIdx, activePresetIndex >= 0 ? activePresetIndex : null)}
+              onClick={() => applyPreset(days)}
+              className={`min-h-11 rounded-xl px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${activePresetIndex === pIdx ? "bg-blue-600 font-medium text-white" : "border"}`}>
               {label}
             </button>
           ))}
@@ -144,7 +152,10 @@ export default function AttendanceReport() {
         </div>
       )}
       {report && (
-        <>
+        <div className="space-y-6" aria-busy={loading}>
+          {loading && (
+            <p role="status" className="sr-only">出席率報表查詢中，以下仍是上一次查詢結果。</p>
+          )}
           <p className="text-sm text-muted-foreground">
             期間 {report.from} ~ {report.to}：成員 {report.memberCount} 人 ·
             簽到活動日 {report.totalActivityDays} 天 ·
@@ -227,7 +238,7 @@ export default function AttendanceReport() {
             </table>
             </div>
           </section>
-        </>
+        </div>
       )}
     </div>
   );

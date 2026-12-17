@@ -43,7 +43,7 @@ for (const f of tsxFiles("src")) {
   if (tags.length) byFile[f] = tags;
   total += tags.length;
 }
-check("全站 <img> 總數", total === 13, String(total));
+check("全站 <img> 總數", total === 19, String(total));
 for (const [f, tags] of Object.entries(byFile)) {
   tags.forEach((t, i) => {
     check(`${f} img#${i + 1} 有 alt`, /\balt=/.test(t));

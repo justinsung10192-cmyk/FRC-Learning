@@ -125,5 +125,15 @@ check("帳號恢復/停用/重設密碼帶帳號識別（刪除原已帶）",
   && accounts.includes('aria-label={`重設密碼：${u.name')
   && accounts.includes('aria-label={`刪除帳號：${u.name'));
 
+console.log("\n== 白板顏色色票與畫布名稱（2026-12-17 13:03） ==");
+check("白板色票有中文顏色名（不只報 hex 色碼）且觸控範圍 44px",
+  wb.includes('{ value: "#ef4444", name: "紅色" }')
+  && wb.includes('aria-label={`顏色：${c.name}`}')
+  && !wb.includes('aria-label={`顏色 ${c}`}')
+  && wb.includes('className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full'));
+check("白板畫布 role=img 且名稱含標題/筆觸數/唯讀或可繪圖",
+  wb.includes('role="img"')
+  && wb.includes('aria-label={`白板畫布「${boardTitle}」，共 ${strokes.length} 筆筆觸'));
+
 console.log(`\n結果：${passed} 通過、${failed} 失敗`);
 process.exit(failed ? 1 : 0);

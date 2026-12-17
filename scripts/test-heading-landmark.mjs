@@ -35,7 +35,8 @@ check("PageHeader 元件恰一 h1",
 const pageFiles = all.filter(([f]) => f.startsWith("src/pages/"));
 // AdminExtras/SignoffForm 為子元件（分別嵌入 TeachingAdmin/TrackLessonPage，
 // 由宿主頁提供 h1），非路由頁，不要求自帶 h1。
-const subComponents = ["src/pages/admin/AdminExtras.tsx", "src/pages/learn/SignoffForm.tsx"];
+const subComponents = ["src/pages/admin/AdminExtras.tsx", "src/pages/learn/SignoffForm.tsx",
+  "src/pages/public/legacy-sections.tsx"]; // 嵌入 OfficialSite（宿主 h1）之區段元件
 const noH1 = pageFiles.filter(([f, s]) => !subComponents.includes(f) &&
   !s.includes("<h1") && !s.includes("<PageHeader"));
 check("每頁皆有 h1（自帶或 PageHeader）", noH1.length === 0,

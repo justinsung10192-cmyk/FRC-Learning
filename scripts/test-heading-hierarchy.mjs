@@ -110,6 +110,7 @@ const classifiedFirst = new Set([
   "pages/learn/LessonPage.tsx", "pages/public/OfficialSite.tsx", "pages/AiDebug.tsx",
   "components/LegalNotice.tsx", // LegalDocumentBody h3 在彈窗標題/LegalPage h2 之下
   "components/robot-game.tsx", // 嵌入 GamePage h1 之下，區段標題 h2
+  "pages/public/legacy-sections.tsx", // 嵌入 OfficialSite（h1）之區段元件，首標題 h2
 ]);
 const badFirst = [];
 for (const [f, t] of srcOf) {
@@ -125,7 +126,8 @@ const multiH1 = {
   "pages/admin/TracksAdmin.tsx": 2, "pages/learn/LessonPage.tsx": 2,
   "pages/learn/TrackLessonPage.tsx": 2,
 };
-const zeroH1 = new Set(["pages/admin/AdminExtras.tsx", "pages/learn/SignoffForm.tsx"]);
+const zeroH1 = new Set(["pages/admin/AdminExtras.tsx", "pages/learn/SignoffForm.tsx",
+  "pages/public/legacy-sections.tsx"]); // 嵌入 OfficialSite，h1 由宿主提供
 const badH1 = [];
 for (const [f, t] of srcOf) {
   if (!f.startsWith("pages/")) continue;

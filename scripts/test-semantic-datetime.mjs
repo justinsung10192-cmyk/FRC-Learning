@@ -50,8 +50,8 @@ const sources = new Map(files.map((f) => [f, read(f)]));
 const uses = [...sources.values()]
   .reduce((n, s) => n + (s.match(/<DateTime /g) || []).length, 0);
 const useFiles = [...sources].filter(([, s]) => s.includes("<DateTime ")).length;
-check("<DateTime> 盤點 36 處", uses === 36, `實際 ${uses}`);
-check("<DateTime> 分布 15 檔", useFiles === 15, `實際 ${useFiles}`);
+check("<DateTime> 盤點 37 處", uses === 37, `實際 ${uses}`);
+check("<DateTime> 分布 16 檔", useFiles === 16, `實際 ${useFiles}`);
 
 // 殘留 formatDate/formatDateTime 呼叫只能在 aria-label、條件標籤、
 // <DateTime> children、CSV 匯出或本地函式定義，不得再直接當 JSX 文字

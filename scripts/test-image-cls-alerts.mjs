@@ -72,7 +72,7 @@ function walk(dir) {
 }
 const imgs = walk("src").filter((p) => p.endsWith(".tsx"))
   .flatMap((p) => [...read(p).matchAll(/<img\b[^>]*>/gs)].map((m) => [p, m[0]]));
-check("全站 img 數量盤點", imgs.length === 13, `${imgs.length} 張`);
+check("全站 img 數量盤點", imgs.length === 19, `${imgs.length} 張`);
 check("ServerFileImage 佔位/失敗繼承呼叫端尺寸（簽名等待不塌陷）",
   read("src/components/server-file-link.tsx").includes('block bg-muted ${className') &&
   read("src/components/server-file-link.tsx").includes('text-muted-foreground ${className'));

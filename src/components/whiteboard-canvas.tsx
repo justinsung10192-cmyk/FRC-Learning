@@ -65,17 +65,18 @@ const TOOLS: { id: DrawTool; label: string; Icon: typeof Pen }[] = [
   { id: "ellipse", label: "圓形", Icon: Circle },
 ];
 
+// 色票名稱供螢幕閱讀器與 title 使用：只報 hex 色碼（如 #ef4444）無法辨識顏色。
 const PRESET_COLORS = [
-  "#1f2937",
-  "#6b7280",
-  "#ef4444",
-  "#f97316",
-  "#eab308",
-  "#22c55e",
-  "#3b82f6",
-  "#8b5cf6",
-  "#ec4899",
-  "#92400e",
+  { value: "#1f2937", name: "深灰色" },
+  { value: "#6b7280", name: "灰色" },
+  { value: "#ef4444", name: "紅色" },
+  { value: "#f97316", name: "橙色" },
+  { value: "#eab308", name: "黃色" },
+  { value: "#22c55e", name: "綠色" },
+  { value: "#3b82f6", name: "藍色" },
+  { value: "#8b5cf6", name: "紫色" },
+  { value: "#ec4899", name: "粉紅色" },
+  { value: "#92400e", name: "棕色" },
 ];
 
 interface WhiteboardCanvasProps {
@@ -94,7 +95,7 @@ export function WhiteboardCanvas({
   onDrawingActiveChange,
 }: WhiteboardCanvasProps) {
   const [tool, setTool] = useState<DrawTool>("pen");
-  const [color, setColor] = useState(PRESET_COLORS[0]);
+  const [color, setColor] = useState(PRESET_COLORS[0].value);
   const [baseSize, setBaseSize] = useState(4);
   const [history, setHistory] = useState<StrokeHistory>(historyInit);
   const [clearOpen, setClearOpen] = useState(false);
@@ -381,36 +382,48 @@ export function WhiteboardCanvas({
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5" role="radiogroup" aria-label="顏色" onKeyDown={radioGroupKeyDown}>
-              {PRESET_COLORS.map((c, colorIdx) => (
+            <div className="flex flex-wrap items-center gap-0.5" role="radiogroup" aria-label="顏色" onKeyDown={radioGroupKeyDown}>
+              {PRESET_COLORS.map((c, colorIdx) => {
+                const selectedIdx = PRESET_COLORS.findIndex((p) => p.value === color);
+                return (
                 <button
-                  key={c}
+                  key={c.value}
                   type="button"
                   role="radio"
-                  aria-checked={color === c}
-                  tabIndex={radioTabIndex(colorIdx, PRESET_COLORS.indexOf(color) >= 0 ? PRESET_COLORS.indexOf(color) : null)}
-                  aria-label={`顏色 ${c}`}
-                  title={c}
-                  onClick={() => setColor(c)}
-                  className={cn(
-                    "h-9 w-9 shrink-0 rounded-full border border-black/10 transition-transform hover:scale-110",
-                    color === c && "ring-2 ring-primary ring-offset-2 ring-offset-card",
-                  )}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
+                  aria-checked={color === c.value}
+                  tabIndex={radioTabIndex(colorIdx, selectedIdx >= 0 ? selectedIdx : null)}
+                  aria-label={`顏色：${c.name}`}
+                  title={c.name}
+                  onClick={() => setColor(c.value)}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "h-9 w-9 rounded-full border border-black/10 transition-transform hover:scale-110",
+                      color === c.value && "ring-2 ring-primary ring-offset-2 ring-offset-card",
+                    )}
+                    style={{ backgroundColor: c.value }}
+                  />
+                </button>
+                );
+              })}
               <label
                 title="自訂顏色"
-                className={cn(
-                  "relative h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-black/10",
-                  !PRESET_COLORS.includes(color) &&
-                    "ring-2 ring-primary ring-offset-2 ring-offset-card",
-                )}
-                style={{
-                  background:
-                    "conic-gradient(#ef4444,#f97316,#eab308,#22c55e,#3b82f6,#8b5cf6,#ec4899,#ef4444)",
-                }}
+                className="relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full"
               >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "h-9 w-9 rounded-full border border-black/10",
+                    !PRESET_COLORS.some((p) => p.value === color) &&
+                      "ring-2 ring-primary ring-offset-2 ring-offset-card",
+                  )}
+                  style={{
+                    background:
+                      "conic-gradient(#ef4444,#f97316,#eab308,#22c55e,#3b82f6,#8b5cf6,#ec4899,#ef4444)",
+                  }}
+                />
                 <input
                   type="color"
                   aria-label="自訂顏色"
@@ -533,7 +546,8 @@ export function WhiteboardCanvas({
           onPointerUp={finishStroke}
           onPointerCancel={finishStroke}
           onContextMenu={(e) => e.preventDefault()}
-          aria-label="白板畫布"
+          role="img"
+          aria-label={`白板畫布「${boardTitle}」，共 ${strokes.length} 筆筆觸${canEdit ? "，可用指標拖曳繪圖" : "，唯讀"}`}
         />
         {strokes.length === 0 && canEdit && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">

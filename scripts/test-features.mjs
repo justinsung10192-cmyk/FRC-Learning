@@ -331,6 +331,14 @@ console.log("\n== 前端靜態檢查 ==");
   check("出席率頁有 CSV 匯出與定義註明",
     read("src/pages/AttendanceReport.tsx").includes("attendanceCsv") &&
     read("src/lib/features-api.ts").includes("﻿"));
+  const attReport = read("src/pages/AttendanceReport.tsx");
+  check("出席率快速期間為 radiogroup 且標示目前區間（自訂區間全未選）",
+    attReport.includes('role="radiogroup" aria-label="快速期間" onKeyDown={radioGroupKeyDown}') &&
+    attReport.includes("aria-checked={activePresetIndex === pIdx}") &&
+    attReport.includes("activePresetIndex >= 0 ? activePresetIndex : null"));
+  check("出席率重新查詢時舊報表有 aria-busy＋sr-only 狀態播報",
+    attReport.includes('aria-busy={loading}') &&
+    attReport.includes("出席率報表查詢中，以下仍是上一次查詢結果。"));
 }
 
 globalThis.fetch = realFetch;

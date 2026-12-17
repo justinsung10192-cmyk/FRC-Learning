@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, LoadError } from "@/components/page-header";
+import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 
 const inputCls = "min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base sm:text-sm";
 const labelCls = "block text-sm font-bold";
@@ -114,9 +115,10 @@ export default function LegacyAdmin() {
         </p>
       </div>
 
-      <div role="tablist" aria-label="傳承與招募分頁" className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
+      <div role="radiogroup" aria-label="傳承與招募分頁" onKeyDown={radioGroupKeyDown} className="flex flex-wrap gap-2">
+        {TABS.map((t, i) => (
+          <button key={t.key} type="button" role="radio" aria-checked={tab === t.key}
+            tabIndex={radioTabIndex(i, TABS.findIndex((x) => x.key === tab))}
             onClick={() => setTab(t.key)}
             className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition-colors ${tab === t.key
               ? "bg-blue-700 text-white" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
@@ -167,10 +169,11 @@ function ApplicationsTab({ applications, statusFilter, onFilter, busy, run }: {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="依狀態篩選">
-          {(["all", ...RECRUIT_STATUSES.map((s) => s.key)] as const).map((s) => (
-            <button key={s} type="button" onClick={() => onFilter(s)}
-              aria-pressed={statusFilter === s}
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="依狀態篩選" onKeyDown={radioGroupKeyDown}>
+          {(["all", ...RECRUIT_STATUSES.map((s) => s.key)] as const).map((s, i, arr) => (
+            <button key={s} type="button" onClick={() => onFilter(s)} role="radio"
+              aria-checked={statusFilter === s}
+              tabIndex={radioTabIndex(i, arr.indexOf(statusFilter))}
               className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${statusFilter === s
                 ? "bg-blue-700 text-white" : "border bg-card text-muted-foreground"}`}>
               {s === "all" ? "全部" : RECRUIT_STATUSES.find((x) => x.key === s)?.zh}
@@ -274,7 +277,7 @@ function AlumniTab({ items, busy, run }: { items: Alumni[]; busy: boolean; run: 
         {items.length === 0 && <EmptyState title="尚未建立校友資料" hint="按下方新增，取得本人同意後再開啟公開。" />}
         {items.map((a) => (
           <div key={a.id} className="flex flex-wrap items-center gap-3 rounded-2xl border p-4">
-            {a.photoUrl && <img src={a.photoUrl} alt="" loading="lazy" className="h-12 w-12 rounded-xl object-cover" />}
+            {a.photoUrl && <img src={a.photoUrl} alt="" loading="lazy" decoding="async" width={48} height={48} className="h-12 w-12 rounded-xl object-cover" />}
             <div className="min-w-0 flex-1">
               <p className="font-bold">{a.name}{a.cohortYear ? `（${a.cohortYear} 屆）` : ""}</p>
               <p className="text-sm text-muted-foreground">
@@ -309,7 +312,7 @@ function AlumniTab({ items, busy, run }: { items: Alumni[]; busy: boolean; run: 
                 onChange={(e) => setEditing({ ...editing, nameEn: e.target.value })} />
             </Field>
             <Field label="屆次（入學年份）">
-              <Input type="number" min={1990} max={2100} value={editing.cohortYear ?? ""}
+              <Input type="number" inputMode="numeric" min={1990} max={2100} value={editing.cohortYear ?? ""}
                 onChange={(e) => setEditing({
                   ...editing, cohortYear: e.target.value ? Number(e.target.value) : null,
                 })} />
@@ -348,7 +351,7 @@ function AlumniTab({ items, busy, run }: { items: Alumni[]; busy: boolean; run: 
               本人同意公開（未勾選不會出現在官網）
             </label>
             <div className="flex gap-2 sm:col-span-2">
-              <Button type="submit" disabled={busy}>儲存</Button>
+              <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "儲存中…" : "儲存"}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>取消</Button>
             </div>
           </form>
@@ -383,7 +386,7 @@ function RobotsTab({ items, busy, run }: { items: RobotArchive[]; busy: boolean;
         {items.length === 0 && <EmptyState title="尚未建立機器人檔案" hint="按下方新增歷屆機器人，確認資料後開啟公開。" />}
         {items.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-2xl border p-4">
-            {r.photoUrl && <img src={r.photoUrl} alt="" loading="lazy" className="h-12 w-16 rounded-xl object-cover" />}
+            {r.photoUrl && <img src={r.photoUrl} alt="" loading="lazy" decoding="async" width={64} height={48} className="h-12 w-16 rounded-xl object-cover" />}
             <div className="min-w-0 flex-1">
               <p className="font-bold">{r.year}・{r.name}</p>
               <p className="text-sm text-muted-foreground">
@@ -411,7 +414,7 @@ function RobotsTab({ items, busy, run }: { items: RobotArchive[]; busy: boolean;
           <form className="grid gap-3 rounded-2xl border bg-muted/30 p-4 sm:grid-cols-2"
             onSubmit={(e) => { e.preventDefault(); void save(editing); }}>
             <Field label="年份 *">
-              <Input required type="number" min={1992} max={2100} value={editing.year}
+              <Input required type="number" inputMode="numeric" min={1992} max={2100} value={editing.year}
                 onChange={(e) => setEditing({ ...editing, year: Number(e.target.value) })} />
             </Field>
             <Field label="機器人名稱 *">
@@ -474,7 +477,7 @@ function RobotsTab({ items, busy, run }: { items: RobotArchive[]; busy: boolean;
               公開顯示
             </label>
             <div className="flex gap-2 sm:col-span-2">
-              <Button type="submit" disabled={busy}>儲存</Button>
+              <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "儲存中…" : "儲存"}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>取消</Button>
             </div>
           </form>
@@ -510,7 +513,7 @@ function SponsorsTab({ items, busy, run }: { items: SponsorRecord[]; busy: boole
         {items.length === 0 && <EmptyState title="尚未建立贊助商資料" hint="按下方新增，確認同意列名後開啟公開。" />}
         {items.map((s) => (
           <div key={s.id} className="flex flex-wrap items-center gap-3 rounded-2xl border p-4">
-            {s.logoUrl && <img src={s.logoUrl} alt="" loading="lazy" className="h-10 w-28 rounded object-contain" />}
+            {s.logoUrl && <img src={s.logoUrl} alt="" loading="lazy" decoding="async" width={112} height={40} className="h-10 w-28 rounded object-contain" />}
             <div className="min-w-0 flex-1">
               <p className="font-bold">{s.name}</p>
               <p className="text-sm text-muted-foreground">
@@ -562,7 +565,7 @@ function SponsorsTab({ items, busy, run }: { items: SponsorRecord[]; busy: boole
               </select>
             </Field>
             <Field label="年份">
-              <Input type="number" min={1990} max={2100} value={editing.year ?? ""}
+              <Input type="number" inputMode="numeric" min={1990} max={2100} value={editing.year ?? ""}
                 onChange={(e) => setEditing({
                   ...editing, year: e.target.value ? Number(e.target.value) : null,
                 })} />
@@ -584,7 +587,7 @@ function SponsorsTab({ items, busy, run }: { items: SponsorRecord[]; busy: boole
               公開顯示（已確認對方同意列名）
             </label>
             <div className="flex gap-2 sm:col-span-2">
-              <Button type="submit" disabled={busy}>儲存</Button>
+              <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "儲存中…" : "儲存"}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>取消</Button>
             </div>
           </form>
@@ -644,7 +647,7 @@ function StatsTab({ data }: { data: LegacyAdminData }) {
         {days.length === 0 ? (
           <EmptyState title="尚無統計資料" hint="官網開始被瀏覽後，這裡會出現每日瀏覽與贊助區塊曝光次數。" />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="近 30 天每日統計表（可左右捲動）">
             <table className="w-full text-left text-sm">
               <caption className="pb-2 text-left font-bold">近 30 天每日統計（Asia/Taipei）</caption>
               <thead>

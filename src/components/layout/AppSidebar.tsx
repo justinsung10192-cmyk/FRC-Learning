@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Globe,
   GraduationCap,
+  History,
   LayoutDashboard,
   Lightbulb,
   ShieldCheck,
@@ -441,7 +442,7 @@ export function AppSidebar() {
                   tooltip="傳承與招募"
                 >
                   <Link to="/admin/legacy" onClick={closeOnMobile} {...preloadProps("/admin/legacy")} aria-current={isActive("/admin/legacy") ? "page" : undefined}>
-                    <GraduationCap />
+                    <History />
                     <span>傳承與招募</span>
                   </Link>
                 </SidebarMenuButton>
