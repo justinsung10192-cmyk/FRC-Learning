@@ -22,14 +22,14 @@ check("encodedPath 已 export 供共用", gh.includes("export function encodedPa
 check("GitHub API owner/repo 已編碼", !gh.includes("/repos/${parsed.owner}/${parsed.repo}/"));
 
 const asg = read("src/pages/Assignments.tsx");
-check("作業 Drive 縮圖/連結 ID 已編碼",
-  asg.includes("thumbnail?id=${encodeURIComponent(value)}") &&
+check("作業舊 Drive 連結 ID 已編碼（legacyImageLink）",
   asg.includes("/file/d/${encodeURIComponent(value)}/view"));
+check("ServerFileImage 舊 Drive 縮圖/連結 ID 已編碼", (() => { const s = read("src/components/server-file-link.tsx"); return s.includes("thumbnail?id=${encodeURIComponent(fileRef)}") && s.includes("/file/d/${encodeURIComponent(fileRef)}/view"); })());
 check("作業 GitHub tree 連結逐段編碼",
   asg.includes("github.com/${encodedPath(githubRepo)}/tree/${encodedPath(submitForm.branch)}"));
 
 const courses = read("src/pages/Courses.tsx");
-check("教材 Drive 連結 ID 已編碼", courses.includes("const id = encodeURIComponent(fileId);"));
+check("教材檔案網址由後端簽發、刪除 ID 已編碼", !courses.includes("drive.google.com") && courses.includes("/api/files/${encodeURIComponent(uploadedFile.id)}"));
 
 // 行為案例：與 encodedPath 相同規則
 const encodedPath = (path) => path.split("/").map(encodeURIComponent).join("/");

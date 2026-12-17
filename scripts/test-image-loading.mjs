@@ -3,7 +3,7 @@
 // 首屏 logo、使用者主動開啟的對話框主圖與預覽圖 loading="eager"，
 // 對話框主圖另加 fetchPriority="high"；全部 decoding="async" 且有 alt。
 // 官網 hero 無真圖（漸層/格線），無 LCP 圖可 preload，不做假 preload。
-// 作業縮圖只抓 Drive w400，放大檢視才抓 w2000。
+// 作業縮圖經 ServerFileImage（校內伺服器簽名連結，預設 lazy）；放大檢視 eager/high。
 // 用法：node scripts/test-image-loading.mjs
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -43,12 +43,12 @@ for (const f of tsxFiles("src")) {
   if (tags.length) byFile[f] = tags;
   total += tags.length;
 }
-check("全站 <img> 總數", total === 14, String(total));
+check("全站 <img> 總數", total === 13, String(total));
 for (const [f, tags] of Object.entries(byFile)) {
   tags.forEach((t, i) => {
     check(`${f} img#${i + 1} 有 alt`, /\balt=/.test(t));
     check(`${f} img#${i + 1} decoding=async`, t.includes('decoding="async"'));
-    check(`${f} img#${i + 1} loading 明示 lazy/eager`, /loading="(lazy|eager)"/.test(t));
+    check(`${f} img#${i + 1} loading 明示 lazy/eager`, /loading="(lazy|eager)"/.test(t) || t.includes('loading={eager ? "eager" : "lazy"}'));
     check(`${f} img#${i + 1} 無 fetchPriority=low`, !t.includes('fetchPriority="low"'));
   });
 }
@@ -57,14 +57,14 @@ const eagerIn = (f) => (byFile[f] || []).filter((t) => t.includes('loading="eage
 const highIn = (f) => (byFile[f] || []).filter((t) => t.includes('fetchPriority="high"')).length;
 
 console.log("\n== 分類：非首屏 lazy / 首屏與對話框 eager ==");
-// 官網：成員/新聞/照片牆/自訂區塊/贊助 logo 共 5 張 lazy；header logo 1 張 eager（首屏）
-check("OfficialSite lazy=5（成員/新聞/照片牆/自訂/贊助）", lazyIn("src/pages/public/OfficialSite.tsx") === 5);
+// 官網：遊戲海報/成員/新聞/照片牆/自訂區塊/贊助 logo 共 6 張 lazy；header logo 1 張 eager（首屏）
+check("OfficialSite lazy=6（海報/成員/新聞/照片牆/自訂/贊助）", lazyIn("src/pages/public/OfficialSite.tsx") === 6);
 check("OfficialSite eager=1（header logo 首屏）", eagerIn("src/pages/public/OfficialSite.tsx") === 1);
 check("OfficialSite logo 明示 eager", read("src/pages/public/OfficialSite.tsx").includes('cms.logoData} alt="" width={40} height={40} loading="eager"'));
-// 作業：已上傳縮圖+繳交縮圖 lazy；放大檢視+檔案預覽 eager/high
-check("Assignments lazy=2（縮圖）", lazyIn("src/pages/Assignments.tsx") === 2);
-check("Assignments eager=2（放大/預覽）", eagerIn("src/pages/Assignments.tsx") === 2);
-check("Assignments fetchPriority high=2", highIn("src/pages/Assignments.tsx") === 2);
+// 作業：縮圖/放大經 ServerFileImage（預設 lazy、放大 eager）；檔案預覽直接 img eager/high
+check("Assignments 直接 img 僅檔案預覽 eager/high", eagerIn("src/pages/Assignments.tsx") === 1 && highIn("src/pages/Assignments.tsx") === 1);
+check("ServerFileImage 預設 lazy、eager 時 high", (() => { const s = read("src/components/server-file-link.tsx"); return s.includes('loading={eager ? "eager" : "lazy"}') && s.includes('fetchPriority: "high"'); })());
+check("作業放大檢視傳 eager、縮圖不傳", (() => { const a = read("src/pages/Assignments.tsx"); return /alt="繳交圖片放大檢視"\s+eager/.test(a) && (a.match(/<ServerFileImage/g) || []).length === 3; })());
 // 課程圖片對話框主圖 eager/high
 check("Courses eager=1 且 high=1", eagerIn("src/pages/Courses.tsx") === 1 && highIn("src/pages/Courses.tsx") === 1);
 // 管理縮圖 lazy；個人資料預覽 eager
@@ -72,12 +72,10 @@ check("PublicProfilesAdmin lazy=1", lazyIn("src/pages/admin/PublicProfilesAdmin.
 check("SiteContentAdmin lazy=1", lazyIn("src/pages/admin/SiteContentAdmin.tsx") === 1);
 check("PublicProfileEditor eager=1（預覽）", eagerIn("src/components/PublicProfileEditor.tsx") === 1);
 
-console.log("\n== Drive 縮圖尺寸（縮圖不抓大圖）==");
-const asg = read("src/pages/Assignments.tsx");
-check("driveImageThumbnail 預設 w400", asg.includes("function driveImageThumbnail(value: string | undefined, width = 400)"));
-check("縮圖呼叫用預設寬度", asg.includes("src={driveImageThumbnail(existingImage)}") && asg.includes("src={driveImageThumbnail(url)}"));
-check("放大檢視抓 w2000", asg.includes("src={driveImageThumbnail(zoomImage, 2000)}"));
-check("課程對話框主圖維持 w2000", read("src/pages/Courses.tsx").includes("thumbnail?id=${fileId}&sz=w2000"));
+console.log("\n== 舊 Drive 唯讀連結（待遷移，ID 已編碼）==");
+const sfl = read("src/components/server-file-link.tsx");
+check("舊 Drive 縮圖 ID 編碼 w800", sfl.includes("thumbnail?id=${encodeURIComponent(fileRef)}&sz=w800"));
+check("課程檔案網址由後端簽發（前端不拼 Drive 連結）", !read("src/pages/Courses.tsx").includes("drive.google.com"));
 
 console.log("\n== 頭像 alt / index.html ==");
 check("AppHeader AvatarImage 有 alt（裝飾性，選單 aria-label 已標示）",

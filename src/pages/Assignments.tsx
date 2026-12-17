@@ -1041,6 +1041,7 @@ export default function Assignments() {
             <ServerFileImage
               fileRef={zoomImage}
               alt="繳交圖片放大檢視"
+              eager
               className="aspect-video max-h-[70vh] w-full rounded-2xl border object-contain" />
           )}
           <DialogFooter>

@@ -18,10 +18,13 @@ export function ServerFileImage({
   fileRef,
   alt,
   className,
+  eager = false,
 }: {
   fileRef: string;
   alt: string;
   className?: string;
+  /** 使用者主動開啟的放大檢視用 eager/high；列表縮圖維持 lazy。 */
+  eager?: boolean;
 }) {
   const [src, setSrc] = useState<string | undefined>(() =>
     isServerFileRef(fileRef)
@@ -39,15 +42,25 @@ export function ServerFileImage({
       .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [fileRef]);
+  // 佔位/失敗狀態沿用呼叫端的尺寸 class，避免簽名等待期間版面塌陷跳動（CLS）。
   if (failed) {
     return (
-      <span className="flex items-center justify-center bg-muted p-2 text-center text-xs text-muted-foreground">
+      <span className={`flex items-center justify-center bg-muted p-2 text-center text-xs text-muted-foreground ${className || ""}`}>
         校內伺服器離線，圖片暫時無法顯示
       </span>
     );
   }
-  if (!src) return <span className="block bg-muted" aria-label="圖片載入中" />;
-  return <img src={src} alt={alt} loading="lazy" decoding="async" className={className} />;
+  if (!src) return <span className={`block bg-muted ${className || ""}`} role="img" aria-label="圖片載入中" />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading={eager ? "eager" : "lazy"}
+      {...(eager ? { fetchPriority: "high" as const } : {})}
+      decoding="async"
+      className={className}
+    />
+  );
 }
 
 /** 檔案連結：srv: 參照點擊時換簽名連結開啟；舊連結直接開。 */
