@@ -41,8 +41,8 @@ for (const [file, src] of sources) {
     if (!ok) badSearch.push(file);
   }
 }
-check("即時篩選搜尋欄盤點 5 處（共用 PageSearch/LearnIndex/TrackIndex/CMS×2）",
-  searchCount === 5, `實際 ${searchCount}`);
+check("即時篩選搜尋欄盤點 6 處（共用 PageSearch/LearnIndex/TrackIndex/CMS×2/課程後台跨主線搜尋）",
+  searchCount === 6, `實際 ${searchCount}`);
 check("每個搜尋欄皆 enterKeyHint=search＋Enter 收鍵盤＋Escape 清除",
   badSearch.length === 0, badSearch.join(", "));
 
@@ -52,7 +52,7 @@ check("登入密碼欄 enterKeyHint=go（登入模式最後一欄、Enter 送出
 check("註冊加入金鑰欄 enterKeyHint=go（註冊最後一欄）",
   /id="account-team-key"[\s\S]{0,600}enterKeyHint="go"/.test(account));
 check("變更密碼最後一欄 enterKeyHint=done",
-  account.includes('id="account-new-password2" type="password" required enterKeyHint="done"'));
+  /id="account-new-password2"[^>]*enterKeyHint="done"/.test(account));
 
 const adminAccounts = read("src/pages/AdminAccounts.tsx");
 check("管理員授權代碼單欄表單 enterKeyHint=done",
@@ -67,8 +67,8 @@ check("無 enterKeyHint next/previous/send 誤用（Enter 行為與標籤須一�
 
 const hintCount = [...sources.values()]
   .reduce((n, s) => n + (s.match(/enterKeyHint=/g) || []).length, 0);
-check("enterKeyHint 總數盤點 10 處（搜尋 5＋帳號 3＋管理員 2）",
-  hintCount === 10, `實際 ${hintCount}`);
+check("enterKeyHint 總數盤點 11 處（搜尋 6＋帳號 3＋管理員 2）",
+  hintCount === 11, `實際 ${hintCount}`);
 
 console.log(`\ntest-enter-key-hint: ${passed}/${passed + failed} 通過`);
 process.exit(failed ? 1 : 0);

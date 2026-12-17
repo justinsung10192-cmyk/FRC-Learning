@@ -419,9 +419,15 @@ export default function CourseContentAdmin() {
         <h2 className="font-bold">課程編輯（{edition} 版）</h2>
         <div>
           <label className="block text-sm">搜尋課程（跨六主線，標題／摘要／課文／題目／id，多關鍵字以空白分隔）
-            <input type="search" className="mt-1 w-full rounded-lg border p-2"
+            <input type="search" autoComplete="off" enterKeyHint="search"
+              className="mt-1 min-h-11 w-full rounded-lg border p-2 text-base md:text-sm"
               value={lessonQuery} placeholder="例如：吊掛、PID、machining"
-              onChange={(e) => setLessonQuery(e.target.value)} />
+              onChange={(e) => setLessonQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && lessonQuery) setLessonQuery("");
+                // 即時篩選已完成搜尋，Enter 只收鍵盤露出結果（與全站搜尋欄一致）
+                if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+              }} />
           </label>
           {lessonQuery.trim() && (
             <div aria-live="polite" className="mt-2 text-sm">
