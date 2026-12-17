@@ -668,14 +668,21 @@ export async function handleCourseRoutes(request, env, path, url, deps) {
       return errorResponse("請輸入 1000 字內的中文指令。", 400, request);
     if (!deps.aiGenerate)
       return errorResponse("AI 助理尚未啟用。", 503, request);
-    const today = new Date().toISOString().slice(0, 10);
+    // 每日上限以台北日計算（deps.aiDayRange 由 index.js 注入；created_at
+    // 為 UTC ISO，須用區間查詢，UTC 日期前綴在台北凌晨會計到前一天）。
+    const dayRange = deps.aiDayRange ? deps.aiDayRange() : (() => {
+      const startMs = Date.parse(
+        `${new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)}T00:00:00+08:00`);
+      return { start: new Date(startMs).toISOString(),
+        end: new Date(startMs + 24 * 3600 * 1000).toISOString() };
+    })();
     let usedToday = 0;
     try {
       const used = await env.DB.prepare(
         `SELECT COUNT(*) AS n FROM audit_logs
          WHERE action IN ('site_ai.request','course_ai.request')
-           AND actor_id=? AND created_at LIKE ?`)
-        .bind(caller.id, today + "%").first();
+           AND actor_id=? AND created_at >= ? AND created_at < ?`)
+        .bind(caller.id, dayRange.start, dayRange.end).first();
       usedToday = used ? used.n : 0;
     } catch { usedToday = 0; }
     if (usedToday >= (deps.aiDailyLimit || 30))

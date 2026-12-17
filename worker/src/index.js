@@ -1568,6 +1568,16 @@ async function handleAssignmentReminders(env, now = new Date()) {
 function taipeiDateStr(ms) {
   return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
+// 台北「今天」的 UTC ISO 區間 [start, end)：audit_logs.created_at 存
+// UTC ISO，每日計數（AI 上限）須用區間查詢；用 UTC 日期 LIKE 前綴會在
+// 台北凌晨 00:00–08:00 仍計前一天（2026-12-17 修復）。
+function taipeiDayRangeUtc(nowMs) {
+  const startMs = Date.parse(`${taipeiDateStr(nowMs)}T00:00:00+08:00`);
+  return {
+    start: new Date(startMs).toISOString(),
+    end: new Date(startMs + 24 * 3600 * 1000).toISOString(),
+  };
+}
 function bucketKey(dateStr, granularity) {
   if (granularity === "month") return dateStr.slice(0, 7);
   const d = new Date(`${dateStr}T00:00:00Z`);
@@ -2577,6 +2587,7 @@ async function handleFetch(request, env) {
       auditLog, newId, parseJsonText,
       // AI 改課程助理複用官網 CMS 的幹部自備金鑰產生器與每日上限。
       aiGenerate, aiDailyLimit: AI_DAILY_LIMIT,
+      aiDayRange: () => taipeiDayRangeUtc(Date.now()),
     });
     if (courseResponse) {
       await refreshCourseIds(env);
@@ -2672,12 +2683,12 @@ async function handleFetch(request, env) {
     if (path === "/api/admin/site-content/ai-settings" &&
         (request.method === "GET" || request.method === "POST")) {
       const own = await getOfficerAiSettings(env, caller.id);
-      const today = new Date().toISOString().slice(0, 10);
+      const dayRange = taipeiDayRangeUtc(Date.now());
       let usage = null;
       try {
         usage = await env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at LIKE ?")
-          .bind(caller.id, today + "%").first();
+          "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at >= ? AND created_at < ?")
+          .bind(caller.id, dayRange.start, dayRange.end).first();
       } catch { usage = null; }
       const view = () => ({
         configured: !!own,
@@ -2758,10 +2769,10 @@ async function handleFetch(request, env) {
       const body = await readJson(request);
       const instruction = body && typeof body.instruction === "string" ? body.instruction.trim() : "";
       if (!instruction || instruction.length > 1000) return errorResponse("請輸入 1000 字內的中文指令。", 400, request);
-      const today = new Date().toISOString().slice(0, 10);
+      const dayRange = taipeiDayRangeUtc(Date.now());
       const used = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at LIKE ?")
-        .bind(caller.id, today + "%").first();
+        "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at >= ? AND created_at < ?")
+        .bind(caller.id, dayRange.start, dayRange.end).first();
       if (used && used.n >= AI_DAILY_LIMIT) return errorResponse("今天 AI 助理使用次數已達上限，明天再試。", 429, request);
       await auditLog(env, caller, "site_ai.request", "site_content", null, { instruction: instruction.slice(0, 200) });
       // AI 只能以目前草稿（或已發布）為基底產生新草稿，永不直接發布。
@@ -2792,10 +2803,10 @@ async function handleFetch(request, env) {
         total += it.zh.length;
       }
       if (total > 30000) return errorResponse("一次翻譯文字太多，請分批翻譯。", 400, request);
-      const today = new Date().toISOString().slice(0, 10);
+      const dayRange = taipeiDayRangeUtc(Date.now());
       const used = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at LIKE ?")
-        .bind(caller.id, today + "%").first();
+        "SELECT COUNT(*) AS n FROM audit_logs WHERE action='site_ai.request' AND actor_id=? AND created_at >= ? AND created_at < ?")
+        .bind(caller.id, dayRange.start, dayRange.end).first();
       if (used && used.n >= AI_DAILY_LIMIT) return errorResponse("今天 AI 使用次數已達上限，明天再試；英文欄位仍可手動編輯。", 429, request);
       await auditLog(env, caller, "site_ai.request", "site_content", null,
         { translateItems: items.length });
@@ -5775,7 +5786,7 @@ async function handleFetch(request, env) {
     const existingTables = new Set(
       (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all())
         .results.map((r) => r.name));
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = taipeiDateStr(Date.now()); // 檔名日期用台北日，凌晨匯出不差一天
     if (format === "csv") {
       if (!existingTables.has(dataset)) {
         return errorResponse("這個資料集目前不存在，請重新整理後再試；若持續發生請聯絡管理者。", 404, request);

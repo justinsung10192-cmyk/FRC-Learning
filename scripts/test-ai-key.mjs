@@ -32,7 +32,7 @@ check("辨識 claude", detectAiProvider(fakes.claude) === "claude");
 check("sk- 不亂猜供應商", detectAiProvider(fakes.openai) === null);
 
 const aiDebug = readFileSync(new URL("../src/pages/AiDebug.tsx", import.meta.url), "utf8");
-check("AI 除錯留空保留已存金鑰", aiDebug.includes("留空保留原金鑰") && aiDebug.includes("loadAiConfig().key"));
+check("AI 除錯留空保留已存金鑰", aiDebug.includes("留空保留原金鑰") && aiDebug.includes("loadAiConfig(profileId).key"));
 check("AI 除錯含六家預設", ["groq", "xai", "gemini", "openrouter", "openai", "deepseek", "claude"]
   .every((id) => aiDebug.includes(`id: "${id}"`)));
 check("AI 除錯貼上自動套用", aiDebug.includes("detectAiProvider"));
