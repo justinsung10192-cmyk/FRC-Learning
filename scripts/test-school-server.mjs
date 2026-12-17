@@ -156,17 +156,28 @@ console.log("\n== heartbeat / 狀態 / 佇列 ==");
 console.log("\n== 檔案 token ==");
 {
   const token = await signFileToken(env, {
-    fileId: "a".repeat(32), op: "download",
+    fileId: "a".repeat(32), op: "download", uid: "stu1",
     exp: Math.floor(Date.now() / 1000) + 600,
   });
   check("正確 token 通過", !!(await verifyFileToken(env, token, "download")));
+  check("uid 相符通過", !!(await verifyFileToken(env, token, "download", "stu1")));
+  check("uid 不符拒絕", !(await verifyFileToken(env, token, "download", "stu2")));
   check("op 不符拒絕", !(await verifyFileToken(env, token, "delete")));
   check("竄改拒絕", !(await verifyFileToken(env, token.slice(0, -2) + "00", "download")));
   const expired = await signFileToken(env, {
-    fileId: "a".repeat(32), op: "download",
+    fileId: "a".repeat(32), op: "download", uid: "stu1",
     exp: Math.floor(Date.now() / 1000) - 10,
   });
   check("過期拒絕", !(await verifyFileToken(env, expired, "download")));
+  const noUid = await signFileToken(env, {
+    fileId: "a".repeat(32), op: "download",
+    exp: Math.floor(Date.now() / 1000) + 600,
+  });
+  check("缺 uid 拒絕", !(await verifyFileToken(env, noUid, "download")));
+  const noExp = await signFileToken(env, {
+    fileId: "a".repeat(32), op: "download", uid: "stu1",
+  });
+  check("缺 exp 拒絕", !(await verifyFileToken(env, noExp, "download")));
 }
 
 console.log("\n== Drive 遷移 ==");

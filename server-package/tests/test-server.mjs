@@ -1,20 +1,21 @@
 // 本機整合測試：node tests/test-server.mjs
-// 涵蓋檔案分段/續傳/Range/token/配額/危險類型、CORS、mock SMTP、HMAC、
+// 涵蓋檔案分段/續傳/Range/token（短效）/配額/可執行檔封鎖/併發與慢速上傳/CORS、mock SMTP、HMAC、
 // mock Worker poll/result（judge/email/migrate-drive）、校園降級（mailApi/tunnel/佇列模式）、
 // Java 判題與 sim（有 JDK 才跑，否則 skip）
 import http from 'node:http';
 import net from 'node:net';
 import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync, chmodSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../app/server.mjs';
-import { signBody, makeFileToken, normalizeConfig, mailConfigured } from '../app/lib/util.mjs';
+import { signBody, makeFileToken, verifyFileToken, normalizeConfig, mailConfigured, FILE_TOKEN_MAX_TTL_SEC } from '../app/lib/util.mjs';
+import { isDangerousFile, sniffExecutableContent } from '../app/lib/files.mjs';
 import { sendMail, sendMailViaApi, sendMailWithFallback } from '../app/lib/mail.mjs';
 import { Tunnel, buildTunnelArgs, initialTunnelProtocol, nextTunnelProtocol, parseTunnelUrl } from '../app/lib/tunnel.mjs';
-import { buildTranscodeArgs, buildThumbArgs, parseFfmpegProgress, isVideoFile } from '../app/lib/transcode.mjs';
+import { buildTranscodeArgs, buildThumbArgs, parseFfmpegProgress, isVideoFile, TranscodeQueue } from '../app/lib/transcode.mjs';
 import { DiscordNotifier, isDiscordWebhookUrl } from '../app/lib/notify.mjs';
 import { compareVersions, parseUpdateResponse, checkForUpdate } from '../app/lib/update.mjs';
 import { judgeJava, scanDangerous } from '../app/lib/judge.mjs';
@@ -143,7 +144,7 @@ const cfg = {
 const app = createApp(cfg, { toConsole: false });
 const addr = await app.start({ worker: false, tunnel: false });
 const base = `http://127.0.0.1:${addr.port}`;
-const exp = () => Math.floor(Date.now() / 1000) + 3600;
+const exp = () => Math.floor(Date.now() / 1000) + 600; // 短效 token（上限 15 分鐘）
 const token = (payload) => makeFileToken(SECRET, { exp: exp(), ...payload });
 
 try {
@@ -230,6 +231,80 @@ try {
   });
   check('危險類型 svg 拒絕 415', r.status === 415);
 
+  // ---------- 可執行檔封鎖：副檔名全段 / 偽裝 / 內容嗅探；合法格式保留 ----------
+  const blockedNames = ['a.exe', 'a.dll', 'a.bat', 'a.cmd', 'a.ps1', 'a.vbs', 'a.js', 'a.jar', 'a.msi',
+    'a.com', 'a.scr', 'a.sh', 'a.apk', 'a.docm', 'a.xlsm', 'a.php', '報告.pdf.exe', '報告.exe.pdf',
+    'a.exe.', 'a.exe ', '.exe', 'a.EXE', 'evil.exe::$DATA'];
+  check('可執行檔副檔名（含雙副檔名/尾隨點/ADS）全擋',
+    blockedNames.every((n) => isDangerousFile(n, 'application/octet-stream')),
+    blockedNames.filter((n) => !isDangerousFile(n, '')).join(','));
+  const allowedNames = ['比賽.mp4', 'a.mov', 'a.mkv', '照片.jpg', 'a.png', 'a.webp', '報告.pdf',
+    'a.docx', 'a.xlsx', 'a.pptx', '底盤.step', 'a.stp', 'a.stl', 'a.dwg', 'a.sldprt', 'a.f3d',
+    'a.zip', '程式.java', 'a.py', '筆記.md', '數據.csv', '音樂.mp3'];
+  check('影片/圖片/文件/CAD/壓縮檔保留允許',
+    allowedNames.every((n) => !isDangerousFile(n, 'application/octet-stream')),
+    allowedNames.filter((n) => isDangerousFile(n, '')).join(','));
+  check('可執行檔 MIME 擋下', isDangerousFile('a.bin', 'application/x-msdownload')
+    && isDangerousFile('a.bin', 'application/java-archive'));
+  check('內容嗅探 MZ/ELF/Mach-O/MSI/shebang',
+    sniffExecutableContent(Buffer.from([0x4d, 0x5a, 0x90, 0]), '照片.jpg') !== null
+    && sniffExecutableContent(Buffer.from([0x7f, 0x45, 0x4c, 0x46]), 'noext') !== null
+    && sniffExecutableContent(Buffer.from([0xfe, 0xed, 0xfa, 0xcf]), 'noext') !== null
+    && sniffExecutableContent(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), 'setup.bin') !== null
+    && sniffExecutableContent(Buffer.from('#!/bin/sh\necho hi'), 'readme.txt') === null
+    && sniffExecutableContent(Buffer.from('#!/bin/sh\necho hi'), 'noext') !== null
+    && sniffExecutableContent(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), '舊文件.doc') === null
+    && sniffExecutableContent(Buffer.from('%PDF-1.7'), 'a.pdf') === null);
+  // 整合：exe 副檔名、改名偽裝（jpg 內容 MZ）、無副檔名 MZ 都回 415 且不落磁碟
+  for (const [label, name, type, body] of [
+    ['exe', 'setup.exe', 'application/octet-stream', Buffer.from('MZxxxx')],
+    ['改名 jpg', 'photo.jpg', 'image/jpeg', Buffer.from([0x4d, 0x5a, 0x90, 0, 1, 2])],
+    ['無副檔名', 'setup', 'application/octet-stream', Buffer.from([0x4d, 0x5a, 0x90, 0])],
+    ['雙副檔名', '報告.exe.pdf', 'application/pdf', Buffer.from('%PDF-fake')],
+  ]) {
+    const id = `evil${label.length}${name.length}pad`.replace(/[^A-Za-z0-9_-]/g, 'x').padEnd(10, '0').slice(0, 12);
+    const t = token({ fileId: id, op: 'upload', name, size: body.length, type });
+    r = await fetch(`${base}/files/${id}/chunk?offset=0`, {
+      method: 'PUT', headers: { 'x-file-token': t }, body,
+    });
+    check(`上傳封鎖 ${label} 回 415`, r.status === 415, `status=${r.status}`);
+  }
+  // magic bytes 切在兩個 chunk：complete 時再嗅探並刪檔
+  const splitId = 'splitevil1';
+  const splitToken = token({ fileId: splitId, op: 'upload', name: 'photo.png', size: 6, type: 'image/png' });
+  await fetch(`${base}/files/${splitId}/chunk?offset=0`, {
+    method: 'PUT', headers: { 'x-file-token': splitToken }, body: Buffer.from([0x4d]),
+  });
+  await fetch(`${base}/files/${splitId}/chunk?offset=1`, {
+    method: 'PUT', headers: { 'x-file-token': splitToken }, body: Buffer.from([0x5a, 0x90, 0, 1, 2]),
+  });
+  r = await fetch(`${base}/files/${splitId}/complete`, { method: 'POST', headers: { 'x-file-token': splitToken } });
+  check('magic bytes 切分 complete 嗅探拒絕 415', r.status === 415);
+  check('complete 嗅探命中已刪檔', !existsSync(join(storageDir, 'files', splitId)));
+  // 舊資料：手動放入 exe meta+data，下載也被擋
+  const legacyId = 'legacyexe1';
+  mkdirSync(join(storageDir, 'files', legacyId), { recursive: true });
+  writeFileSync(join(storageDir, 'files', legacyId, 'data'), Buffer.from([0x4d, 0x5a, 1, 2]));
+  writeFileSync(join(storageDir, 'files', legacyId, 'meta.json'), JSON.stringify({
+    fileId: legacyId, name: 'old.exe', size: 4, type: 'application/octet-stream', complete: true,
+  }));
+  const legacyDl = token({ fileId: legacyId, op: 'download', name: 'old.exe', size: 4, type: 'application/octet-stream' });
+  r = await fetch(`${base}/files/${legacyId}?token=${encodeURIComponent(legacyDl)}`);
+  check('舊存可執行檔下載拒絕 415', r.status === 415);
+  rmSync(join(storageDir, 'files', legacyId), { recursive: true, force: true });
+
+  // ---------- 短效 token：長效簽發被拒（Worker 需同步 exp<=iat+900） ----------
+  check('token TTL 上限 15 分鐘', FILE_TOKEN_MAX_TTL_SEC === 900);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const longToken = makeFileToken(SECRET, { fileId, op: 'download', iat: nowSec, exp: nowSec + 3600 });
+  check('長效 token（1 小時）驗證拒絕', verifyFileToken(SECRET, longToken).ok === false);
+  const noIatLong = makeFileToken(SECRET, { fileId, op: 'download', exp: nowSec + 86400 });
+  check('無 iat 長效 token 驗證拒絕', verifyFileToken(SECRET, noIatLong).ok === false);
+  const shortToken = makeFileToken(SECRET, { fileId, op: 'download', iat: nowSec, exp: nowSec + 900 });
+  check('短效 token（15 分鐘）驗證通過', verifyFileToken(SECRET, shortToken).ok === true);
+  r = await fetch(`${base}/files/${fileId}?token=${encodeURIComponent(longToken)}`);
+  check('長效 token 下載回 401', r.status === 401);
+
   // 配額（已用 1000，配額 4096；再傳 3500 應被拒）
   const bigId = 'bigfile001';
   const bigToken = token({ fileId: bigId, op: 'upload', name: 'big.bin', size: 3500, type: 'application/octet-stream' });
@@ -241,6 +316,78 @@ try {
   // 路徑穿越 fileId
   r = await fetch(`${base}/files/..%2F..%2Fetc/status`, { headers: { 'x-file-token': upToken } });
   check('fileId 路徑穿越拒絕', r.status === 400 || r.status === 403 || r.status === 404);
+
+  // ---------- 併發與慢速上傳限制（獨立 app：併發 1、閒置 1 秒、最低速率寬限 200ms） ----------
+  {
+    const slowStorage = mkdtempSync(join(tmpdir(), 'frc-test-slow-'));
+    const appS = createApp({
+      secret: SECRET, workerUrl, port: 0, storageDir: slowStorage, quotaBytes: 100 * 1024 * 1024,
+      smtp: { host: 'smtp.gmail.com', port: 587, user: '', pass: '', from: '', secureStartTls: true },
+      tunnel: { mode: 'off' }, transcode: { enabled: false },
+      maxConcurrentUploads: 1, uploadIdleTimeoutMs: 1000, uploadChunkTimeoutMs: 10000,
+      uploadMinBytesPerSec: 100000, uploadRateGraceMs: 200,
+    }, { toConsole: false });
+    const addrS = await appS.start({ worker: false, tunnel: false });
+    const baseS = `http://127.0.0.1:${addrS.port}`;
+    const rawChunk = (id, t, bodyLen) => {
+      const req = http.request(`${baseS}/files/${id}/chunk?offset=0`, {
+        method: 'PUT',
+        headers: { 'x-file-token': t, 'content-length': bodyLen },
+      });
+      const response = new Promise((resolve) => {
+        req.on('response', (res) => {
+          const parts = [];
+          res.on('data', (c) => parts.push(c));
+          res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(parts).toString() }));
+        });
+        req.on('error', (e) => resolve({ status: 0, body: e.message }));
+      });
+      return { req, response };
+    };
+    // 佔住唯一併發名額（送一半不結束），第二個上傳應回 429
+    const holdId = 'holdfile01';
+    const holdToken = token({ fileId: holdId, op: 'upload', name: 'a.mp4', size: 100, type: 'video/mp4' });
+    const hold = rawChunk(holdId, holdToken, 100);
+    hold.req.write(Buffer.alloc(10, 0x61));
+    await sleep(150);
+    const secondId = 'secondfile1';
+    const secondToken = token({ fileId: secondId, op: 'upload', name: 'b.mp4', size: 10, type: 'video/mp4' });
+    r = await fetch(`${baseS}/files/${secondId}/chunk?offset=0`, {
+      method: 'PUT', headers: { 'x-file-token': secondToken }, body: Buffer.alloc(10, 0x62),
+    });
+    check('同時上傳達上限回 429+Retry-After', r.status === 429 && r.headers.get('retry-after') === '5');
+    await r.text();
+    // 閒置逾時：hold 連線 1 秒無資料 -> 408，名額釋放
+    const holdRes = await hold.response;
+    check('慢速/閒置上傳回 408', holdRes.status === 408, JSON.stringify(holdRes));
+    hold.req.destroy();
+    await sleep(100);
+    r = await fetch(`${baseS}/files/${secondId}/chunk?offset=0`, {
+      method: 'PUT', headers: { 'x-file-token': secondToken }, body: Buffer.alloc(10, 0x62),
+    });
+    check('逾時後併發名額釋放可再上傳', r.status === 200);
+    await r.text();
+    // 最低速率：寬限 200ms 後仍遠低於 100KB/s -> 408
+    const dripId = 'dripfile01';
+    const dripToken = token({ fileId: dripId, op: 'upload', name: 'c.mp4', size: 100000, type: 'video/mp4' });
+    const drip = rawChunk(dripId, dripToken, 100000);
+    drip.req.write(Buffer.alloc(10, 0x63));
+    await sleep(500);
+    drip.req.write(Buffer.alloc(10, 0x63));
+    const dripRes = await drip.response;
+    check('低於最低速率上傳回 408', dripRes.status === 408, JSON.stringify(dripRes));
+    drip.req.destroy();
+    // chunk 大小上限：宣告超過 16MB 直接 413（不需送完整 body）
+    const bigChunkId = 'bigchunk01';
+    const bigChunkToken = token({ fileId: bigChunkId, op: 'upload', name: 'd.mp4', size: 64 * 1024 * 1024, type: 'video/mp4' });
+    const bigChunk = rawChunk(bigChunkId, bigChunkToken, 16 * 1024 * 1024 + 1);
+    bigChunk.req.write(Buffer.alloc(1024, 0x64));
+    const bigChunkRes = await bigChunk.response;
+    check('chunk 超過 16MB 回 413', bigChunkRes.status === 413, JSON.stringify(bigChunkRes));
+    bigChunk.req.destroy();
+    await appS.stop().catch(() => {});
+    rmSync(slowStorage, { recursive: true, force: true });
+  }
 
   // SMTP 直接寄信（mock，明文）
   await sendMail(cfg.smtp, { to: 'student@example.com', subject: '驗證碼通知', text: '你的驗證碼是 123456' });
@@ -442,6 +589,32 @@ try {
   check('轉檔參數 720p 上限/2.5Mbps/faststart',
     tcArgs.join(' ').includes('scale=-2:min(ih\\,720)') && tcArgs.includes('2500k') && tcArgs.includes('+faststart'));
   check('縮圖參數', buildThumbArgs({ input: 'in', output: 't.jpg' }).join(' ').includes('scale=480:-2'));
+  const thumbArgs = buildThumbArgs({ input: 'in', output: 't.jpg' });
+  const whitelistOk = (args) => {
+    const i = args.indexOf('-protocol_whitelist');
+    return i >= 0 && args[i + 1] === 'file,pipe' && i < args.indexOf('-i') && args.includes('-nostdin');
+  };
+  check('ffmpeg protocol whitelist file,pipe（轉檔+縮圖）', whitelistOk(tcArgs) && whitelistOk(thumbArgs));
+
+  // 轉檔佇列上限：maxQueue=2（執行中1+等待1），其後延後 2 支、再其後明確拒絕
+  {
+    const qLogger = { info: () => {}, warn: () => {}, error: () => {} };
+    const q = new TranscodeQueue(
+      { storageDir, transcode: { enabled: true, maxQueue: 2, timeoutMs: 60000, stallTimeoutMs: 60000 } },
+      qLogger, storageDir, { isBusy: () => true }); // 判題忙碌中，current 停在等待，不真的跑 ffmpeg
+    const states = ['qvideo0001', 'qvideo0002', 'qvideo0003', 'qvideo0004', 'qvideo0005']
+      .map((id) => q.enqueue(id, { name: `${id}.mp4`, type: 'video/mp4' }).state);
+    check('轉檔佇列滿：queued->deferred->rejected 明確狀態',
+      JSON.stringify(states) === JSON.stringify(
+        ['queued', 'queued', 'deferred_queue_full', 'deferred_queue_full', 'rejected_queue_full']),
+      states.join(','));
+    check('statusFor 回延後/拒絕狀態且 status 顯示上限',
+      q.statusFor('qvideo0003')?.state === 'deferred_queue_full'
+      && q.statusFor('qvideo0005')?.state === 'rejected_queue_full'
+      && q.status().maxQueue === 2 && q.status().queueFull === true && q.status().rejected === 1);
+    check('重複 enqueue 回 duplicate', q.enqueue('qvideo0001', { name: 'x.mp4', type: 'video/mp4' }).state === 'duplicate');
+    q.stop();
+  }
   const prog = parseFfmpegProgress('Duration: 00:01:40.00, start: 0\nframe= 100 time=00:00:25.00 bitrate=1');
   check('ffmpeg 進度解析 time=/Duration', prog.durationSec === 100 && prog.timeSec === 25 && prog.percent === 25);
 
@@ -505,6 +678,30 @@ try {
     r = await fetch(`${baseT}/files/${vId}?variant=bogus&token=${encodeURIComponent(vDl)}`);
     check('variant 亂填回 400', r.status === 400);
     await appT.stop().catch(() => {});
+
+    // ffmpeg 逾時：mock 睡 10 秒、timeoutMs=800 -> 約 0.8 秒被殺並標記失敗（不卡佇列）
+    const sleepyFfmpeg = join(tcStorage, 'sleepy-ffmpeg');
+    writeFileSync(sleepyFfmpeg, [
+      '#!/usr/bin/env node',
+      "console.error('Duration: 00:10:00.00, start: 0');",
+      'setTimeout(() => {}, 10000);',
+      '',
+    ].join('\n'));
+    chmodSync(sleepyFfmpeg, 0o755);
+    const timeoutId = 'timeoutvid1';
+    mkdirSync(join(tcStorage, 'files', timeoutId), { recursive: true });
+    writeFileSync(join(tcStorage, 'files', timeoutId, 'data'), Buffer.from('fake-video'));
+    const qTimeout = new TranscodeQueue(
+      { storageDir: tcStorage, transcode: { enabled: true, maxHeight: 720, ffmpegPath: sleepyFfmpeg, timeoutMs: 800, stallTimeoutMs: 60000, maxQueue: 5 } },
+      { info: () => {}, warn: () => {}, error: () => {} }, tcStorage, {});
+    const tcStart = Date.now();
+    qTimeout.enqueue(timeoutId, { name: 'slow.mp4', type: 'video/mp4' });
+    const timedOut = await waitFor(() => qTimeout.status().failed === 1, 6000);
+    check('ffmpeg 轉檔逾時殺除並標記失敗', Boolean(timedOut)
+      && Date.now() - tcStart < 6000
+      && (qTimeout.status().lastError || '').includes('逾時'),
+      JSON.stringify(qTimeout.status()));
+    qTimeout.stop();
     rmSync(tcStorage, { recursive: true, force: true });
   }
 

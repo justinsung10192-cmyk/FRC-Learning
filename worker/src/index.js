@@ -746,22 +746,108 @@ async function checkUploadSessionRate(env, profileId) {
   ).bind(profileId).run();
   return true;
 }
-// 簽發校內檔案下載網址（時效 token）；伺服器離線回 null。
-async function signedServerFileUrl(env, fileId, name, type) {
+// 檔案 token 效期：下載/刪除短效 15 分鐘（洩漏網址的可用窗口最小化）；
+// 上傳 token 例外保留 6 小時——20 GB 分段上傳＋斷點續傳無法在 15 分鐘內
+// 完成，且前端尚無 refresh 流程；上傳 token 綁定 fileId+uid+name+size+type，
+// 洩漏僅能對該預留檔續傳同大小內容，不能讀取或刪除。
+const FILE_TOKEN_TTL_SEC = 15 * 60;
+const FILE_UPLOAD_TOKEN_TTL_SEC = 6 * 3600;
+
+// 讀 server_files 列；SELECT * 相容 0026 未套用環境（status 欄位不存在時
+// 視為 ready）。查無列或 DB 錯誤一律回 null，呼叫端 fail-closed 回 404，
+// 不洩漏檔案是否存在。
+async function getServerFile(env, fileId) {
+  try {
+    return await env.DB.prepare("SELECT * FROM server_files WHERE id = ?").bind(fileId).first();
+  } catch { return null; }
+}
+function serverFileReady(row) {
+  return !!row && (row.status == null || row.status === "ready");
+}
+async function isFileModerator(env, caller) {
+  return caller.role === "admin" || (await isOfficer(env, caller.id));
+}
+// 檔案是否被課程引用（教材為全體登入成員共享，幹部建立課程即共享意圖）。
+async function isCourseReferencedFile(env, fileId) {
+  try {
+    const row = await env.DB.prepare(
+      "SELECT id FROM courses WHERE drive_file_id = ? LIMIT 1").bind(`srv:${fileId}`).first();
+    return !!row;
+  } catch { return false; }
+}
+// 舊檔（owner_id 為 NULL：Drive 遷移/bot 錄音）是否被呼叫者自己的
+// 隊伍繳交或簽核附件引用；僅供 owner 未知舊檔保留本人存取，
+// 有 owner 的檔案不走此路徑，避免把他人 fileId 塞進自己繳交來取得授權。
+async function isOwnSubmissionReferencedFile(env, callerId, fileId) {
+  const ref = `srv:${fileId}`;
+  try {
+    const signoff = await env.DB.prepare(
+      "SELECT id FROM signoff_submissions WHERE profile_id = ? AND file_url = ? LIMIT 1"
+    ).bind(callerId, ref).first();
+    if (signoff) return true;
+  } catch { /* 表不存在視為未引用 */ }
+  try {
+    const team = await env.DB.prepare(
+      "SELECT id FROM team_submissions WHERE profile_id = ? AND drive_images LIKE ? LIMIT 1"
+    ).bind(callerId, `%${ref}%`).first();
+    return !!team;
+  } catch { return false; }
+}
+// 下載簽發授權：擁有者或 admin/officer；另含課程共享與舊檔本人引用例外。
+// 回傳 { row, via } 或 null（不存在/未授權/未 finalize 一律 null → 404）。
+async function authorizeServerFileDownload(env, caller, fileId) {
+  const row = await getServerFile(env, fileId);
+  if (!serverFileReady(row)) return null;
+  if (row.owner_id && row.owner_id === caller.id) return { row, via: "owner" };
+  if (await isFileModerator(env, caller)) return { row, via: "moderator" };
+  if (await isCourseReferencedFile(env, fileId)) return { row, via: "course" };
+  if (!row.owner_id && (await isOwnSubmissionReferencedFile(env, caller.id, fileId))) {
+    return { row, via: "legacy-own-submission" };
+  }
+  return null;
+}
+// 刪除授權：僅擁有者或 admin/officer（課程共享/舊檔引用不含刪除權；
+// owner 未知的舊檔僅幹部可刪）。pending 預留列亦可由擁有者/幹部刪除清理。
+async function authorizeServerFileDelete(env, caller, fileId) {
+  const row = await getServerFile(env, fileId);
+  if (!row) return null;
+  if (row.owner_id && row.owner_id === caller.id) return { row, via: "owner" };
+  if (await isFileModerator(env, caller)) return { row, via: "moderator" };
+  return null;
+}
+// 把 srv: 參照寫入繳交/簽核/課程前的授權：只能引用自己擁有（或幹部
+// 管理）的 ready 檔案；owner 未知舊檔限課程共享或本人既有引用，
+// 防把他人 fileId 塞進自己資料再反向取得下載授權。
+async function canAttachServerFile(env, caller, fileId) {
+  const row = await getServerFile(env, fileId);
+  if (!serverFileReady(row)) return false;
+  if (row.owner_id && row.owner_id === caller.id) return true;
+  if (await isFileModerator(env, caller)) return true;
+  if (!row.owner_id) {
+    if (await isCourseReferencedFile(env, fileId)) return true;
+    return isOwnSubmissionReferencedFile(env, caller.id, fileId);
+  }
+  return false;
+}
+
+// 簽發校內檔案下載網址（15 分鐘、綁定 fileId+uid）；伺服器離線回 null。
+async function signedServerFileUrl(env, fileId, name, type, uid) {
   const state = await readServerState(env);
   if (!state.online || !state.tunnelUrl) return null;
   const token = await signFileToken(env, {
-    fileId, op: "download", name: name || undefined, type: type || undefined,
-    exp: Math.floor(Date.now() / 1000) + 2 * 3600,
+    fileId, op: "download", uid: uid || "system",
+    name: name || undefined, type: type || undefined,
+    exp: Math.floor(Date.now() / 1000) + FILE_TOKEN_TTL_SEC,
   });
   return `${state.tunnelUrl}/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(token)}`;
 }
-// 課程檔案網址：srv: 走校內簽名連結；舊 Drive id 唯讀保留並標示待遷移。
-async function courseFileUrls(env, course) {
+// 課程檔案網址：srv: 走校內簽名連結（綁定瀏覽者 uid）；
+// 舊 Drive id 唯讀保留並標示待遷移。
+async function courseFileUrls(env, course, uid) {
   const ref = course.drive_file_id;
   if (!ref) return { downloadUrl: null, previewUrl: null, pendingMigration: false, serverOnline: false };
   if (String(ref).startsWith("srv:")) {
-    const url = await signedServerFileUrl(env, String(ref).slice(4), course.file_name, course.file_type);
+    const url = await signedServerFileUrl(env, String(ref).slice(4), course.file_name, course.file_type, uid);
     return { downloadUrl: url, previewUrl: url, pendingMigration: false, serverOnline: !!url };
   }
   const id = encodeURIComponent(ref);
@@ -771,12 +857,14 @@ async function courseFileUrls(env, course) {
     pendingMigration: true, serverOnline: false,
   };
 }
-// 刪除校內檔案（Worker 經 tunnel 帶 delete token）；離線/失敗回 false 不擋主流程。
-async function deleteServerFile(env, fileId) {
+// 刪除校內檔案（Worker 經 tunnel 帶 delete token，15 分鐘、綁定 uid）；
+// 離線/失敗回 false 不擋主流程。授權由呼叫端先行驗證，審計亦由呼叫端寫。
+async function deleteServerFile(env, fileId, uid) {
   const state = await readServerState(env);
   if (!state.online || !state.tunnelUrl) return false;
   const token = await signFileToken(env, {
-    fileId, op: "delete", exp: Math.floor(Date.now() / 1000) + 600,
+    fileId, op: "delete", uid: uid || "system",
+    exp: Math.floor(Date.now() / 1000) + FILE_TOKEN_TTL_SEC,
   });
   try {
     const res = await fetch(`${state.tunnelUrl}/files/${encodeURIComponent(fileId)}`, {
@@ -1243,6 +1331,13 @@ async function cleanupExpiredAuthData(env) {
       await env.DB.prepare("DELETE FROM audit_logs WHERE created_at <= ?")
         .bind(new Date(now - 730 * 24 * 60 * 60 * 1000).toISOString()).run();
     } catch { /* 0011 未套用 */ }
+    // 0026：上傳預留（pending）過期逾 24 小時未 finalize 者清列；
+    // 校內伺服器端未完成檔案由伺服器自行清理，ready 列永不自動刪。
+    try {
+      await env.DB.prepare(
+        "DELETE FROM server_files WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?"
+      ).bind(new Date(now - 24 * 60 * 60 * 1000).toISOString()).run();
+    } catch { /* 0026 未套用 */ }
   } catch (err) {
     console.error(`過期認證資料清理失敗：${err && err.message ? err.message : err}`);
   }
@@ -4248,10 +4343,12 @@ async function handleFetch(request, env) {
 
   // ---- 課程檔案 metadata ----
   if (request.method === "GET" && path === "/api/courses") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
     const rows = await env.DB.prepare("SELECT * FROM courses ORDER BY created_at DESC").all();
     const courses = [];
     for (const course of rows.results) {
-      courses.push({ ...course, ...(await courseFileUrls(env, course)) });
+      courses.push({ ...course, ...(await courseFileUrls(env, course, caller.id)) });
     }
     return jsonResponse({ ok: true, courses }, 200, request);
   }
@@ -4269,6 +4366,12 @@ async function handleFetch(request, env) {
     if (body.fileType != null && (typeof body.fileType !== "string" || body.fileType.length > 200)) return errorResponse("檔案類型格式不正確。", 400, request);
     if (body.fileSize != null && (!Number.isInteger(Number(body.fileSize)) || Number(body.fileSize) < 0)) return errorResponse("檔案大小格式不正確。", 400, request);
     if (body.durationMinutes != null && (!Number.isInteger(Number(body.durationMinutes)) || Number(body.durationMinutes) < 0)) return errorResponse("課程長度格式不正確。", 400, request);
+    // srv: 參照須為已 finalize 的檔案（幹部可引用任何 ready 檔共享為教材；
+    // pending/不存在一律 404，不把未完成上傳掛上課程）。
+    if (typeof body.driveFileId === "string" && body.driveFileId.startsWith("srv:")
+        && !(await canAttachServerFile(env, caller, body.driveFileId.slice(4)))) {
+      return errorResponse("找不到這個檔案。", 404, request);
+    }
     const now = new Date().toISOString();
     const id = isNonEmptyString(body.id, 128) ? body.id : newId();
     await env.DB.prepare(
@@ -4286,9 +4389,16 @@ async function handleFetch(request, env) {
     await env.DB.prepare("DELETE FROM courses WHERE id = ?").bind(courseMatch[1]).run();
     await auditLog(env, courseCaller, "course.delete", "course", course.id,
       { title: course.title });
-    // 附帶的校內檔案盡力刪除（伺服器離線或失敗不影響課程刪除結果）。
+    // 附帶的校內檔案盡力刪除（伺服器離線或失敗不影響課程刪除結果）；
+    // 刪除成功另留 file.delete 審計（與檔案刪除端點同一 action）。
     if (course.drive_file_id && String(course.drive_file_id).startsWith("srv:")) {
-      try { await deleteServerFile(env, String(course.drive_file_id).slice(4)); } catch { /* 忽略 */ }
+      const fileId = String(course.drive_file_id).slice(4);
+      try {
+        if (await deleteServerFile(env, fileId, courseCaller.id)) {
+          await auditLog(env, courseCaller, "file.delete", "server_file", fileId,
+            { via: "course-delete", courseId: course.id });
+        }
+      } catch { /* 忽略 */ }
     }
     return jsonResponse({ ok: true }, 200, request);
   }
@@ -4347,46 +4457,101 @@ async function handleFetch(request, env) {
       return errorResponse("上傳次數太頻繁，請稍後再試。", 429, request);
     }
     const fileId = newServerFileId();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + FILE_UPLOAD_TOKEN_TTL_SEC * 1000);
+    // 先預留目錄列綁定 owner（pending），finalize 只能由預留者完成，
+    // 防他人搶先登記/冒領 fileId。預留失敗 fail-closed 不簽 token。
+    try {
+      await env.DB.prepare(
+        "INSERT INTO server_files (id, name, type, size, owner_id, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)"
+      ).bind(fileId, body.fileName, fileType, body.fileSize, caller.id,
+        expiresAt.toISOString(), now.toISOString()).run();
+    } catch {
+      // 0026 未套用環境降級：仍以舊欄位預留 owner（status 視為 ready，
+      // finalize 授權不變）；表不存在則第二次插入亦失敗 → 503。
+      try {
+        await env.DB.prepare(
+          "INSERT INTO server_files (id, name, type, size, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(fileId, body.fileName, fileType, body.fileSize, caller.id, now.toISOString()).run();
+      } catch {
+        return jsonResponse({ ok: false, error: "file_catalog_unavailable", message: "檔案目錄暫時無法使用，上傳請稍後再試。" }, 503, request);
+      }
+    }
     const token = await signFileToken(env, {
-      fileId, op: "upload", name: body.fileName, size: body.fileSize, type: fileType,
-      exp: Math.floor(Date.now() / 1000) + 24 * 3600,
+      fileId, op: "upload", uid: caller.id,
+      name: body.fileName, size: body.fileSize, type: fileType,
+      exp: Math.floor(expiresAt.getTime() / 1000),
     });
     return jsonResponse({
       ok: true, fileId, token,
       uploadBaseUrl: `${state.tunnelUrl}/files/${fileId}`,
       chunkSize: 8 * 1024 * 1024,
+      tokenExpiresAt: expiresAt.toISOString(),
     }, 200, request);
   }
 
-  // 上傳完成登記（檔案本體已在校內伺服器；此處寫目錄供管理/刪除）。
+  // 上傳完成登記：僅預留者（owner）可 finalize 自己 pending 的檔案；
+  // 不存在/他人/已過期預留一律 404 不洩漏。metadata 以預留列為準，
+  // 不接受 finalize body 改名/改型別（防 content-type 偽裝）。
+  // 已 ready 且為本人者重複 finalize 冪等回 200（前端重試安全）。
   if (request.method === "POST" && path === "/api/files/finalize") {
     const { error, caller } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || typeof body.fileId !== "string" || !/^[0-9a-f]{32}$/.test(body.fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
-    const name = isNonEmptyString(body.fileName, 500) ? body.fileName : "uploaded-file";
-    const type = typeof body.fileType === "string" && body.fileType.length <= 200 ? body.fileType : null;
-    const size = Number.isInteger(body.fileSize) && body.fileSize > 0 ? body.fileSize : null;
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO server_files (id, name, type, size, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(body.fileId, name, type, size, caller.id, new Date().toISOString()).run().catch(() => {});
-    const url = await signedServerFileUrl(env, body.fileId, name, type);
+    const row = await getServerFile(env, body.fileId);
+    if (!row || !row.owner_id || row.owner_id !== caller.id) {
+      return errorResponse("找不到這個檔案。", 404, request);
+    }
+    if (row.status === "pending") {
+      if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+        return errorResponse("找不到這個檔案。", 404, request);
+      }
+      const now = new Date().toISOString();
+      let updated = false;
+      try {
+        const res = await env.DB.prepare(
+          "UPDATE server_files SET status = 'ready', finalized_at = ?, expires_at = NULL WHERE id = ? AND owner_id = ? AND status = 'pending'"
+        ).bind(now, body.fileId, caller.id).run();
+        updated = !!(res.meta && res.meta.changes > 0);
+      } catch { updated = false; }
+      if (!updated) {
+        // 併發下已被本人 finalize（ready）視為冪等成功，否則 404。
+        const again = await getServerFile(env, body.fileId);
+        if (!again || again.owner_id !== caller.id || !serverFileReady(again)) {
+          return errorResponse("找不到這個檔案。", 404, request);
+        }
+      }
+    }
+    const name = row.name || "uploaded-file";
+    const type = row.type || null;
+    const size = row.size != null ? row.size : null;
+    const url = await signedServerFileUrl(env, body.fileId, name, type, caller.id);
     return jsonResponse({
       ok: true, id: `srv:${body.fileId}`, fileId: body.fileId, name, mimeType: type, size,
       webViewLink: url, downloadUrl: url, previewUrl: url,
     }, 200, request);
   }
 
-  // 簽發下載連結（srv: 校內檔案；舊 Drive id 回唯讀連結並標示待遷移）。
+  // 簽發下載連結（srv: 校內檔案先驗擁有者/幹部/課程共享/舊檔本人引用，
+  // 未授權與不存在同回 404；授權通過但伺服器離線才回 503。
+  // 舊 Drive id 回唯讀連結並標示待遷移，存取由 Google 共享設定決定）。
   if (request.method === "POST" && path === "/api/files/sign") {
-    const { error } = await requireCaller(request, env);
+    const { error, caller } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
     const ref = body && typeof body.fileRef === "string" ? body.fileRef : "";
     if (ref.startsWith("srv:") && /^[0-9a-f]{32}$/.test(ref.slice(4))) {
-      const url = await signedServerFileUrl(env, ref.slice(4), body.fileName, body.fileType);
+      const fileId = ref.slice(4);
+      const auth = await authorizeServerFileDownload(env, caller, fileId);
+      if (!auth) return errorResponse("找不到這個檔案。", 404, request);
+      // name/type 以目錄列為準，不接受請求端指定（防偽裝型別/檔名）。
+      const url = await signedServerFileUrl(env, fileId, auth.row.name, auth.row.type, caller.id);
       if (!url) return jsonResponse({ ok: false, error: "server_offline", message: "校內伺服器目前離線，檔案暫時無法開啟，請稍後再試。" }, 503, request);
-      return jsonResponse({ ok: true, url, pendingMigration: false }, 200, request);
+      return jsonResponse({
+        ok: true, url, pendingMigration: false,
+        expiresAt: new Date(Date.now() + FILE_TOKEN_TTL_SEC * 1000).toISOString(),
+      }, 200, request);
     }
     const driveMatch = ref.match(/drive\.google\.com\/(?:file\/d\/|.*[?&]id=)([A-Za-z0-9_-]{10,200})/)
       || (/^[A-Za-z0-9_-]{10,200}$/.test(ref) ? [null, ref] : null);
@@ -4408,14 +4573,15 @@ async function handleFetch(request, env) {
     const ref = decodeURIComponent(fileDeleteMatch[1]);
     const fileId = ref.startsWith("srv:") ? ref.slice(4) : ref;
     if (!/^[0-9a-f]{32}$/.test(fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
-    let row = null;
-    try { row = await env.DB.prepare("SELECT owner_id FROM server_files WHERE id = ?").bind(fileId).first(); } catch { row = null; }
-    const isMod = caller.role === "admin" || (await isOfficer(env, caller.id));
-    if (row && row.owner_id && row.owner_id !== caller.id && !isMod) {
-      return errorResponse("只能刪除自己上傳的檔案。", 403, request);
-    }
-    const deleted = await deleteServerFile(env, fileId);
+    // 僅擁有者或 admin/officer 可刪；不存在/未授權同回 404 不洩漏存在性。
+    const auth = await authorizeServerFileDelete(env, caller, fileId);
+    if (!auth) return errorResponse("找不到這個檔案。", 404, request);
+    const deleted = await deleteServerFile(env, fileId, caller.id);
     if (!deleted) return jsonResponse({ ok: false, error: "server_offline", message: "校內伺服器目前離線，檔案刪除稍後再試。" }, 503, request);
+    await auditLog(env, caller, "file.delete", "server_file", fileId, {
+      ownerId: auth.row.owner_id || null, name: auth.row.name || null,
+      size: auth.row.size != null ? auth.row.size : null, via: auth.via,
+    });
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -4505,6 +4671,16 @@ async function handleFetch(request, env) {
     // 繳交一律本人（幹部只檢視/回饋，不可代繳或覆寫他人繳交）。
     if (caller.id !== body.profileId) {
       return errorResponse("只能為自己繳交作業。", 403, request);
+    }
+    // srv: 圖片參照須為本人擁有（或幹部管理）的 ready 檔案，
+    // 防引用他人 fileId 後反向取得下載授權；未授權同回 404。
+    if (body.driveImages != null) {
+      for (const v of Object.values(body.driveImages)) {
+        if (typeof v === "string" && v.startsWith("srv:")
+            && !(await canAttachServerFile(env, caller, v.slice(4)))) {
+          return errorResponse("找不到這個檔案。", 404, request);
+        }
+      }
     }
     const assignment = await env.DB.prepare("SELECT id FROM team_assignments WHERE id = ?").bind(body.assignmentId).first();
     if (!assignment) return errorResponse("找不到這份作業。", 404, request);
@@ -4701,8 +4877,8 @@ async function handleFetch(request, env) {
     try {
       const fileId = newServerFileId();
       const token = await signFileToken(env, {
-        fileId, op: "upload", name: fileName, size: file.size, type: fileType,
-        exp: Math.floor(Date.now() / 1000) + 3600,
+        fileId, op: "upload", uid: "discord-bot", name: fileName, size: file.size, type: fileType,
+        exp: Math.floor(Date.now() / 1000) + FILE_TOKEN_TTL_SEC,
       });
       const bytes = await file.arrayBuffer();
       const chunkRes = await fetch(`${state.tunnelUrl}/files/${fileId}/chunk?offset=0`, {
@@ -5145,6 +5321,11 @@ async function handleFetch(request, env) {
     const fileName = typeof body.fileName === "string" && body.fileName.trim() ? body.fileName.trim() : null;
     if (!content && !fileUrl) {
       return errorResponse("請填寫提交說明或附上檔案連結。", 400, request);
+    }
+    // srv: 附件須為本人擁有（或幹部管理）的 ready 檔案；未授權同回 404。
+    if (typeof fileUrl === "string" && fileUrl.startsWith("srv:")
+        && !(await canAttachServerFile(env, caller, fileUrl.slice(4)))) {
+      return errorResponse("找不到這個檔案。", 404, request);
     }
     // 每次提交都會推播+Discord 通知幹部，限每人每小時 20 次防洗版。
     if ((await windowRateCount(env, caller.id, "signoff", 3600_000)) >= 20) {

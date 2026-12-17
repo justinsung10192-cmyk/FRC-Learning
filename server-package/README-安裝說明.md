@@ -33,6 +33,8 @@
    - 「最近 heartbeat」顯示成功。
    - 看到這兩項就代表網站已經連上這台伺服器，安裝完成。
 
+安裝精靈寫入 `config.json` 後會自動收緊它的檔案權限（ACL）：只有目前使用者（選 SYSTEM 啟動時再加 SYSTEM）可讀寫，移除 Everyone/Users 等同機其他帳號的讀取權；收緊失敗會跳黃字警告但不中斷安裝，請依「十四、資安」手動補做。
+
 之後這台電腦**登入 Windows 後**就會自動啟動伺服器（排程 AtLogOn；若安裝時選了 SYSTEM 則開機即啟動；若排程註冊被群組原則擋下，精靈會建桌面手動啟動捷徑，登入後點一下）。狀態頁只能在這台電腦本機看，外面看不到；遠端維護請用 Tailscale + SSH 轉發（見「十二」）。若狀態頁顯示「**佇列模式：判題/寄信正常，影片上傳停用**」，代表 tunnel 被校園網路擋下但核心功能正常，見「十一」。
 
 ---
@@ -44,7 +46,7 @@
 - **SmartScreen「Windows 已保護您的電腦」**：點「其他資訊」→「仍要執行」。
 - **PowerShell 執行原則擋下**（紅字說無法載入指令碼）：在 PowerShell 輸入
   `Set-ExecutionPolicy -Scope Process Bypass` 後再跑 `.\install.ps1`（只影響這個視窗）。
-- **防毒軟體攔截 cloudflared.exe 或 node.exe**：把安裝資料夾（預設 `%USERPROFILE%\FRC7526Server`）加入防毒的排除清單。cloudflared 是 Cloudflare 官方的 tunnel 程式，node.exe 是官方 Node.js，都是安裝包內附的正版檔案。
+- **防毒軟體攔截 cloudflared.exe 或 node.exe**：排除清單請**最小化**——防毒支援以程序/檔案排除時，只排除 `runtime\cloudflared.exe`、`runtime\node\node.exe`（轉檔被擋再加 `runtime\ffmpeg.exe`），不要一開始就排除整個安裝資料夾；真的只能排除資料夾時，範圍也只限安裝資料夾（預設 `%USERPROFILE%\FRC7526Server`），不要排除整個使用者目錄或磁碟，理由見「十四、資安」。cloudflared 是 Cloudflare 官方的 tunnel 程式，node.exe 是官方 Node.js，都是安裝包內附的正版檔案。
 - **Windows 防火牆跳出詢問**：伺服器只監聽本機 127.0.0.1、對外靠 tunnel 連出，原則上不需要允許任何入站連線；跳出詢問時選「取消」或「封鎖」都不影響運作。
 
 ---
@@ -187,11 +189,33 @@
   zip 內含密鑰，存放在安全位置。
 - **還原**：在新電腦跑 install.ps1 安裝（精靈問沿用密鑰時先隨意，裝完再把備份 zip 裡的 `config.json` 蓋回去）；若備份含檔案本體，把 zip 內的 `files\` 內容複製到 `storageDir\files\`；重啟伺服器。Cloudflare 那邊的密鑰不用改。
 
-## 八、更新
+## 八、更新（已安裝的那台怎麼更新：覆蓋檔案，不要重裝）
 
-1. 下載新版 zip，解壓到**另一個**資料夾（不要直接蓋安裝目錄）。
-2. 在新版資料夾執行 `update.ps1`（一鍵更新：自動備份、暫停 watchdog、停機、覆蓋程式保留 config/data/logs、重啟並健康檢查）。不想被問路徑可加 `-Yes`：`powershell -ExecutionPolicy Bypass -File .\update.ps1 -Yes`。
-3. 狀態頁確認版本號與 heartbeat 正常。若有設定 `updateCheckUrl`，狀態頁會主動提示新版。
+結論：**已安裝且運作中的電腦，更新一律用「覆蓋檔案」路線（新版資料夾跑 `update.ps1`），不要重跑 `install.ps1` 重裝。**覆蓋只換程式，`config.json`（含密鑰）、上傳檔案資料、logs、備份全部原地保留，Cloudflare 那邊什麼都不用改；重裝則會依精靈回答**重寫整份 config.json**（快速安裝會把 Gmail、網域/tunnel token、Discord webhook 等沒問到的欄位清回預設值），只適合換電腦、安裝損壞或想改啟動身分（目前使用者 ↔ SYSTEM）時用，而且重裝前務必先備份 config。
+
+### 標準更新步驟（覆蓋檔案，約 2 分鐘）
+
+1. 用**平常跑伺服器的同一個 Windows 帳號**登入（排程以哪個帳號啟動，就用哪個帳號更新；用別的帳號更新會讓 config.json 權限收緊到錯誤帳號，伺服器可能讀不到設定）。
+2. 下載新版 zip，解壓到**另一個**資料夾（例如桌面 `FRC7526-Server-new`），**不要**直接解壓蓋到安裝目錄（預設 `%USERPROFILE%\FRC7526Server`），也不要把新版的 `config.example.json` 改名蓋掉現有 `config.json`。
+3. 在新版資料夾執行 `update.ps1`：右鍵 →「以 PowerShell 執行」，或 `powershell -ExecutionPolicy Bypass -File .\update.ps1`。它會依序：重新收緊 `config.json` 權限（ACL，見「十四」）→ 自動備份 config+檔案清單到 `backups\` → 暫停 watchdog → 停機 → 覆蓋 `app`/`runtime`/`scripts`/`docs` 與 README 等程式檔 → 重啟並健康檢查。安裝路徑不是預設值時，精靈會問路徑；不想被問可加 `-Yes`（用預設路徑）或 `-InstallPath <路徑>`。
+4. 看到「更新完成，版本 x.x.x，健康檢查通過」後，開狀態頁 `http://127.0.0.1:8787/` 確認：版本號是新版、heartbeat 成功、tunnel 網址有出現。判題/寄信在更新停機的幾十秒內會排隊，恢復後自動消化，不會遺失。
+5. 確認正常後，桌面上的新版解壓資料夾可以刪掉；`backups\` 裡更新前的備份 zip 先留著（內含密鑰，不要外傳），確認新版穩定幾天後再依保留份數自動清理。
+
+### 覆蓋更新保留什麼、換掉什麼
+
+| 項目 | 覆蓋更新（update.ps1） | 重跑 install.ps1 重裝 |
+|---|---|---|
+| `config.json`（密鑰、SMTP、tunnel token 等） | **原封不動保留**，並重新收緊 ACL | **整份重寫**：只問沿用舊密鑰與否，其他欄位依精靈回答/預設值，沒填的會被清掉 |
+| 上傳檔案（`storageDir`，預設安裝目錄 `data\`，或別顆磁碟的資料夾） | 保留，不碰 | 保留（除非精靈選了別的儲存路徑，舊檔案不會自動搬過去） |
+| `logs\`、`backups\`、排程工作（主程式/watchdog/每週備份） | 保留 | logs/backups 保留；排程重新註冊（可改啟動身分） |
+| 程式（`app`/`runtime`/`scripts`/`docs`、README） | 覆蓋為新版 | 覆蓋為新版 |
+| Cloudflare 的 `SCHOOL_SERVER_SECRET` | 不用改（密鑰沒變） | 沿用舊密鑰就不用改；產生新密鑰就必須重貼並重新部署 Worker |
+
+### 什麼情況才重裝、重裝前先做什麼
+
+- 換電腦、安裝目錄損壞到 update.ps1 跑不起來、或要改啟動身分（目前使用者 ↔ SYSTEM）時，才重跑 `install.ps1`。
+- 重裝前先跑 `backup.ps1`（或手動複製 `config.json` 到安全位置）；重裝時精靈問「沿用舊密鑰」選是，裝完再把備份的 `config.json` 蓋回去（蓋回去後依「十四」的手動指令重新收緊 ACL，因為複製可能帶回舊權限），重啟後確認狀態頁 heartbeat 成功。
+- 更新失敗要回退：用更新前 `backups\` 的 zip 還原 config（見「七」），程式則用舊版 zip 解壓到別的資料夾跑 `update.ps1` 蓋回去；資料（`data\`/storageDir）不要刪。
 
 ## 九、解除安裝
 
@@ -325,4 +349,72 @@ SMB 預設關閉，本安裝包**不提供** enable/disable 腳本。網站串�
 | 2 GB | 約 27 分鐘 | 約 5.3 分鐘 | 約 2.7 分鐘 |
 
 上傳支援分段續傳，中斷後從已傳位置接續，不必重頭來。建議：影片先壓縮再上傳、避開上課尖峰、配額與上傳時段先跟資訊組講好。
+
+---
+
+## 十四、資安：威脅模型、已防護與學校網路隔離建議
+
+先說結論：這台電腦的設計前提是**校內網路不可信、學員程式碼不可信、經 tunnel 進來的網際網路請求不可信**。它不開任何入站 port、只主動連出；真正要守住的是 `config.json` 裡的一把密鑰（`secret`，以及同檔的 Gmail 應用程式密碼、寄信 API 金鑰、tunnel token、Discord webhook）和上傳的檔案。以下先講威脅模型與已做防護，再給學校網路與主機層面的建議，最後誠實列出殘餘風險——防護不是零風險，知道邊界才知道要補什麼。
+
+### 威脅模型（假設誰會攻擊、想拿什麼）
+
+| 來源 | 想拿/想做什麼 | 主要防線 |
+|---|---|---|
+| 網際網路陌生人（經 Cloudflare Tunnel 的檔案服務網址） | 未授權下載/上傳/刪除檔案、灌爆磁碟與頻寬 | 檔案 token 簽章+效期+綁定檔案與操作、配額、rate limit |
+| 學員提交的判題/模擬程式碼（本質是執行陌生程式） | 讀 config/密鑰、連校內網路、執行外部程式、挖礦/無窮迴圈耗資源 | 靜態掃描+import 白名單、JVM policy 沙箱（預設拒絕）、清空環境變數、逾時/記憶體/輸出上限 |
+| 校內網路同網段的其他電腦 | 掃描這台電腦的 port、SMB/RDP 入侵、橫向移動 | 只監聽 127.0.0.1、不開入站；建議獨立 VLAN/訪客網段（見下） |
+| 同一台電腦的其他 Windows 帳號（共用電腦、學弟妹借用） | 直接讀 `config.json`、備份 zip、上傳檔案 | config.json ACL 收緊（僅目前使用者/SYSTEM）；專用低權限帳號 |
+| 密鑰外洩（截圖、貼到聊天/公開 repo、備份 zip 外流） | 冒充這台伺服器向 Worker 領工作/回假結果、偽造任意檔案 token | 密鑰保管規範+外洩輪換程序（見下） |
+| 假更新包/供應鏈（來路不明的 zip、被竄改的 runtime） | 在這台電腦執行任意程式 | 只從隊伍確認的來源下載更新；安裝包未簽章的殘餘風險見下 |
+| 勒索軟體/實體接觸（電腦被搬走、硬碟被拆） | 加密或竊取檔案與密鑰 | 離線備份、BitLocker、實體上鎖（學校政策配合） |
+
+### 已防護（程式與安裝程式目前就有的）
+
+- **Outbound only**：伺服器只監聽 `127.0.0.1`（本機），不綁校內網段 IP、不需要開防火牆入站、不需固定 IP 或 port forwarding。對外連線全部由這台主動發起：HTTPS 到 Worker 領工作/回結果、cloudflared tunnel 連出供檔案服務、SMTP/寄信 API 連出寄信。狀態頁也只限本機，且會檢查代理標頭，經 tunnel 進來的請求看不到狀態頁。
+- **Worker 通訊 HMAC 簽章**：heartbeat/領工作/回結果的每個請求都帶時間戳與 `HMAC-SHA256(secret, 時間戳 + "." + 內容)` 簽章，網站端驗章不過就拒絕；密鑰本身不在網路上傳輸。本機時間差超過 5 分鐘簽章會失敗（順便防重放），所以要開自動校時。
+- **檔案 token**：上傳/下載/刪除都要帶網站核發的 token，token 內容（檔案 ID、允許的操作、效期）經同一把密鑰 HMAC 簽章；改檔案 ID、把下載 token 拿去上傳、或 token 過期都會被拒。CORS 只允許網站網域跨域呼叫（CORS 是瀏覽器層限制，不取代 token 驗證）。
+- **判題/模擬沙箱**：學員 Java 程式先過靜態掃描（擋網路/檔案/反射/外部程式等 API 與非白名單 import，含 unicode escape 還原），執行時再套 JVM SecurityManager policy——預設拒絕一切，只允許讀自己編譯產物的暫存目錄與少數唯讀系統屬性；子程序清空環境變數（讀不到伺服器環境）、有逾時殺程序樹、記憶體與輸出上限、暫存目錄用完刪除。行為模擬同樣在 harness 的 SecurityManager 隔離下執行。影片轉檔的 ffmpeg 限制 protocol 白名單（僅 file/pipe），惡意影片容器不能讓它去連網路或讀其他協定。
+- **配額與 rate limit**：上傳總量有 `quotaBytes` 配額上限，檔案服務有每分鐘請求上限，避免被灌爆磁碟（頻寬被打滿的可用性風險仍在，見殘餘風險）。
+- **config.json ACL 收緊**：`install.ps1` 寫入 config 後、`update.ps1` 更新時，都會自動用 `icacls` 停用繼承、只授目前使用者讀寫（排程以 SYSTEM 啟動時再加 SYSTEM 讀寫），並移除 Everyone / Authenticated Users / Users / Administrators 的允許權限；失敗只跳黃字警告、不中斷安裝/更新，但要手動補做（指令見下）。這樣即使安裝在共用電腦或非使用者目錄，同機其他一般帳號也讀不到密鑰。
+- **log 不記密鑰**：`logs\` 只記運作事件，不記錄密鑰與信件內容；更新檢查只提示新版、不自動下載執行，避免供應鏈被劫持時自動中招。
+
+### 手動收緊/檢查 config.json 權限（警告出現時，或已安裝的舊版補做）
+
+用跑伺服器的帳號開 PowerShell，執行（把路徑換成實際安裝路徑；排程以 SYSTEM 啟動時，`icacls` 那行再加 `/grant:r "*S-1-5-18:(R,W)"`）：
+
+```powershell
+$cfg = "$env:USERPROFILE\FRC7526Server\config.json"
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $cfg /inheritance:r /grant:r "*${sid}:(R,W)" /remove:g "*S-1-1-0" "*S-1-5-11" "*S-1-5-32-545" "*S-1-5-32-544"
+icacls $cfg
+```
+
+檢查輸出：應該只剩目前使用者（和 SYSTEM，如適用）有 `(R,W)`，不應出現 `Everyone`、`BUILTIN\Users`、`NT AUTHORITY\Authenticated Users`。注意兩件事：(1) 有些編輯器存檔是「寫新檔再取代」，會讓 config.json 換成繼承資料夾權限的新檔——**每次手改 config 後，順手重跑一次上面的指令**；(2) 備份 zip（`backups\`）與上傳檔案資料夾（`storageDir`，尤其放在別顆磁碟根目錄如 `D:\FRC7526Data` 時）**不會**被自動收緊，建議比照辦理：對資料夾用 `icacls <資料夾> /inheritance:r /grant:r "*${sid}:(OI)(CI)F" /remove:g "*S-1-1-0" "*S-1-5-11" "*S-1-5-32-545" "*S-1-5-32-544"`（SYSTEM 啟動再加 `"*S-1-5-18:(OI)(CI)F"`），先確認該資料夾沒有要跟其他帳號共用再執行。
+
+### 學校網路隔離建議（給資訊組的最小需求）
+
+1. **獨立網段**：這台電腦放獨立 VLAN 或訪客/隔離網段，與教室/辦公室電腦互不可達（client isolation），它被入侵時也跳不進校內其他系統；它本身不需要連任何校內伺服器。
+2. **防火牆只允許出站、預設拒絕**：入站全部拒絕（不需要任何入站規則，更不要做 port forwarding 或開 UPnP）。出站以白名單放行：TCP 443 到 Worker 網域與 Cloudflare（heartbeat/領工作/寄信 API 都走 443）；檔案服務需要 cloudflared 的 TCP/UDP 7844 到 `region1/region2.v2.argotunnel.com`；寄信用 SMTP 時加 TCP 587 到 `smtp.gmail.com`（改用寄信 API 就免）；DNS/NTP 只到學校指定伺服器。若學校政策只能放行 443，判題/寄信（改走寄信 API）仍可運作，檔案服務會降級為佇列模式（影片上傳停用），這是可接受的取捨，先跟資訊組講好。
+3. **關閉不必要的本機服務**：不要開 SMB 檔案分享、RDP、WinRM 對校內網段（遠端維護用 Tailscale+SSH，見「十二」，且只允許隊伍帳號）；Windows 防火牆維持開啟，跳出入站詢問一律選封鎖/取消。
+4. **專用低權限帳號**：用一個專門跑伺服器的一般使用者帳號（非管理員、強且唯一的密碼、不拿來日常上網/寫作業、不與個人帳號共用密碼），安裝、更新、排程都用這個帳號；離開座位鎖定螢幕、開啟自動鎖定。不要用 SYSTEM 啟動當預設——目前使用者啟動的權限邊界小得多，SYSTEM 只在「開機未登入就要跑」且資訊組同意時用。
+5. **防毒排除最小化**：即時保護保持開啟；排除只給必要的程序/檔案（`runtime\cloudflared.exe`、`runtime\node\node.exe`，必要時 `runtime\ffmpeg.exe`），不要排除整個磁碟/使用者目錄；真的只能排除資料夾時只限安裝資料夾，並記錄在案、交接時一併交代。
+6. **定期更新**：Windows Update 與防毒定義保持自動更新，挑非上課時段重開機（重開後登入專用帳號確認狀態頁 heartbeat 恢復）；本程式的 runtime（Node/JDK/cloudflared/ffmpeg）隨新版安裝包更新，用 `update.ps1` 覆蓋，不要自己亂換版本。每月瞄一次狀態頁與 `logs\` 有無異常（大量失敗請求、未知 tunnel 網址變更）。
+7. **實體與磁碟**：電腦放可上鎖的空間、機殼/螢幕上鎖；能開 BitLocker 就開（硬碟被拆走也讀不到密鑰與檔案），復原金鑰交資訊組/隊伍保管，不要貼在機身上。
+
+### secret 保管與外洩處置
+
+- 保管：密鑰只存在三個地方——這台的 `config.json`、Cloudflare 的 Secret、隊伍密碼管理器（交接用）。不要貼到聊天、截圖、公開 repo、雲端文件；一次性設定碼貼到 Cloudflare 後清掉剪貼簿。備份 zip 內含整份 config，等同密鑰本體，存放位置與權限比照 config，不要上傳公開空間。
+- 懷疑外洩（config/備份 zip/截圖流出、電腦被陌生人登入過）就**整組輪換**，不要只換一把：`secret`、Gmail 應用程式密碼、寄信 API 金鑰、tunnel token、Discord webhook 都在同一份 config 裡，流出就是一起流出。
+- 輪換 `secret` 步驟：(1) 停伺服器（`stop.ps1`）；(2) 產生新密鑰（PowerShell：`$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join ''`）；(3) 把新密鑰寫入 `config.json` 的 `secret`，並重跑上面 ACL 指令；(4) 到 Cloudflare 把 `SCHOOL_SERVER_SECRET` 改成同一串並重新部署 Worker；(5) 啟動伺服器，確認狀態頁 heartbeat 成功。舊的檔案 token 會因換鑰全部失效，網站會重新核發，使用者重新整理頁面即可。其他金鑰（Gmail/寄信 API/tunnel/Discord）到各自後台撤銷舊的、建立新的、更新 config 後重啟。
+- 輪換後回頭查：`logs\` 與 Cloudflare 後台有無異常時間的 heartbeat/部署紀錄，並通知隊伍幹部與資訊組；若電腦本身可能被入侵，先隔離網路、請資訊組協助檢查，不要只換鑰就當沒事。
+
+### 殘餘風險（誠實說明，防護的邊界）
+
+- **沙箱不是虛擬機**：判題隔離靠 JVM SecurityManager policy 與靜態掃描（SecurityManager 在新版 JDK 已被標記棄用，未來升級 JDK 要重新驗證隔離方式），不是容器/AppContainer/VM 等級的隔離。沙箱若被繞過，學員程式能以「跑伺服器的帳號」權限存取該帳號能讀的一切——所以專用低權限帳號、config ACL、獨立網段是必要的第二道防線，這台電腦上不要放與教學無關的個人檔案。
+- **同帳號即全失守**：伺服器與專用帳號同權限；該帳號被登入、密碼外洩或電腦在登入狀態被操作，ACL 擋不住。管理員與 SYSTEM 本來就能讀所有檔案（ACL 只擋一般帳號），實體接觸與硬碟拆卸靠 BitLocker 與上鎖，不靠 ACL。
+- **備份與資料未加密**：備份 zip、上傳檔案都是明文；`backups\` 與 `storageDir` 的權限不會自動收緊（見手動指令），放錯位置（共用資料夾、公開雲端）等同密鑰與檔案外洩。
+- **一把密鑰多用途**：同一把 `secret` 同時用於 Worker 簽章與檔案 token，外洩影響面大；輪換會讓既有檔案 token 失效。下載 token 放在網址參數時，可能留在瀏覽器紀錄或被轉貼，效期內拿到連結的人就能下載該檔——敏感檔案不要只靠 token 保密。
+- **可用性與頻寬**：tunnel 網址公開後，陌生人即使拿不到檔案，也能消耗學校上行頻寬與請求額度；rate limit 對經 tunnel 進來的請求辨識度有限。學校停電/斷網/強制關機期間服務就中斷，判題寄信會排隊、影片無法上傳，這是校內自架的先天取捨。
+- **未簽章與供應鏈**：安裝包沒有付費程式碼簽章，SmartScreen/防毒警告是常態，更新 zip 也沒有簽章驗證——只從隊伍確認的來源下載，不要執行別人傳來的「新版」；防毒排除範圍越大，這個風險越大，所以排除要最小化。
+- **資料責任**：上傳的影片/檔案存在學校電腦上，保留期限、誰能看、畢業交接與刪除，屬於隊伍與學校的資料管理責任，程式不會自動幫你決定。
 

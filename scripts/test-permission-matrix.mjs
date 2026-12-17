@@ -201,8 +201,10 @@ await matrix("教材新增", (r) => call("POST", "/api/courses", { title: `教�
 await matrix("校內上傳 session（伺服器離線 503=已通過鑑權）", (r) => call("POST", "/api/files/upload-session",
   { fileName: "a.png", fileType: "image/png", fileSize: 100 }, H[r]),
   { guest: 401, student: 503, officer: 503, admin: 503 });
-await matrix("校內檔案刪除", (r) => call("DELETE", "/api/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", undefined, H[r]),
-  { guest: 401, student: 503, officer: 503, admin: 503 });
+// 不存在/未授權檔案刪除一律 404 不洩漏存在性（2026-12-17 檔案授權強化；
+// 擁有者/幹部刪既有檔的完整矩陣見 test-file-authorization.mjs）。
+await matrix("校內檔案刪除（不存在一律 404）", (r) => call("DELETE", "/api/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", undefined, H[r]),
+  { guest: 401, student: 404, officer: 404, admin: 404 });
 
 console.log("\n== 白板 / 腦力激盪 / 討論 ==");
 await matrix("白板列表（學員/幹部看不到他人私人；管理員見中繼資料且內容遮罩）", async (r) => {

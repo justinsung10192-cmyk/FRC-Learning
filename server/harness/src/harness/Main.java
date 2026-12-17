@@ -14,12 +14,62 @@ import javax.tools.*;
  * Harness CLI：java -jar harness.jar run --lesson <lessonId> --code <file.java>
  * stdout 單行 JSON（見 server/SPEC.md）。學員程式以 javax.tools 真編譯，
  * 在獨立 thread 執行並有牆鐘逾時與輸出上限保護；例外捕捉回報不掛 harness。
- * 注意：本 CLI 本身不是沙箱，伺服器端須以容器隔離執行（見 SPEC 伺服器 API）。
+ * 資安：學員程式與 harness 同 JVM，靠三層防線——(1) import 白名單+危險 API 掃描
+ * （含 unicode escape 還原）；(2) 自訂 SecurityManager：呼叫堆疊含學員 classloader
+ * 的 frame 時，拒絕檔案/網路/子程序/反射等權限，harness 自身不受限；
+ * (3) 伺服器端子程序逾時/記憶體上限與清空環境變數。這不是作業系統級沙箱，
+ * 校內網路隔離（VLAN/防火牆）仍是必要配合，見安裝說明資安章節。
  */
 public final class Main {
   private static final int MAX_CODE_CHARS = 200_000;
   private static final long RUN_TIMEOUT_MS = 15_000;
   private static final int MAX_FRAMES = 2500;
+  // 學員 classloader（SecurityManager 以此辨識學員 frame）
+  private static volatile ClassLoader studentLoader;
+  // 預先建立：checkPermission 內呼叫 getInstance 會再觸發 checkPermission 造成遞迴
+  private static final StackWalker WALKER =
+      StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+  private static final ThreadLocal<Boolean> IN_CHECK = ThreadLocal.withInitial(() -> false);
+
+  // 自訂 SecurityManager：堆疊中只要有學員 classloader 的 frame，
+  // 檔案/網路/子程序/反射/執行緒等敏感權限一律拒絕；harness 自身 frame 不受限。
+  // 需以 -Djava.security.manager=allow 啟動（sim.mjs 已帶）。
+  @SuppressWarnings("removal")
+  private static void installStudentSandbox() {
+    try {
+      System.setSecurityManager(new SecurityManager() {
+        @Override public void checkPermission(java.security.Permission perm) {
+          ClassLoader sl = studentLoader;
+          if (sl == null || IN_CHECK.get()) return;
+          IN_CHECK.set(true);
+          boolean fromStudent;
+          try {
+            fromStudent = WALKER.walk(frames ->
+                frames.anyMatch(f -> f.getDeclaringClass().getClassLoader() == sl));
+          } finally {
+            IN_CHECK.set(false);
+          }
+          if (!fromStudent) return;
+          String name = perm.getName() == null ? "" : perm.getName();
+          boolean allowed = perm instanceof java.util.PropertyPermission
+              && "read".equals(perm.getActions())
+              && Set.of("java.version", "file.encoding", "line.separator", "os.name", "user.language")
+                  .contains(name);
+          if (!allowed) {
+            throw new SecurityException("學員程式不允許此操作（" + perm.getClass().getSimpleName()
+                + " " + name + "），請只用 WPILib/REV stub API");
+          }
+        }
+        @Override public void checkPermission(java.security.Permission perm, Object context) {
+          checkPermission(perm);
+        }
+      });
+    } catch (UnsupportedOperationException e) {
+      // 未帶 -Djava.security.manager=allow 時無法安裝；掃描與子程序隔離仍在，
+      // 但要讓伺服器 log 看得到（stderr），不可默默降級。
+      System.err.println("[harness] SecurityManager 安裝失敗，學員程式隔離降級：" + e.getMessage());
+    }
+  }
 
   public static void main(String[] args) {
     System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
@@ -54,11 +104,25 @@ public final class Main {
     // 不需反射、檔案、網路、子程序或 System.exit（容器隔離之外的第二道防線，
     // 主要目的是擋竄改模擬狀態作弊與讀取主機檔案）。
     String scanCode = decodeUnicodeEscapes(code);
-    if (Pattern.compile("(?m)^\\s*import\\s+harness\\.|\\bharness\\.SimWorld\\b|\\bharness\\.Scenarios\\b"
-        + "|java\\.lang\\.reflect|Class\\.forName|getClassLoader|setAccessible"
-        + "|ProcessBuilder|Runtime\\.getRuntime|System\\.exit|System\\.getenv"
-        + "|java\\.io\\.File|java\\.nio\\.file|java\\.net\\.|java\\.lang\\.invoke"
-        + "|sun\\.misc|jdk\\.internal").matcher(scanCode).find()) {
+    // import 白名單：WPILib/REV stub + java.util/math/time/lang，其餘一律擋。
+    Matcher impM = Pattern.compile("(?m)^\\s*import\\s+(static\\s+)?([\\w.]+(?:\\.\\*)?)\\s*;").matcher(scanCode);
+    while (impM.find()) {
+      String imp = impM.group(2);
+      boolean allowed = impM.group(1) == null && (imp.startsWith("edu.wpi.first.")
+          || imp.startsWith("org.wpilib.") || imp.startsWith("com.revrobotics.")
+          || imp.startsWith("java.util") || imp.startsWith("java.math")
+          || imp.startsWith("java.time") || imp.startsWith("java.lang"));
+      if (!allowed) {
+        System.out.println(jsonError("學員程式不可使用 harness 內部類別或反射/檔案/網路 API，請只用 WPILib/REV stub API", null));
+        return;
+      }
+    }
+    if (Pattern.compile("\\bharness\\.SimWorld\\b|\\bharness\\.Scenarios\\b"
+        + "|java\\.lang\\.reflect|Class\\.forName|getClassLoader|setAccessible|MethodHandles|ServiceLoader|Unsafe"
+        + "|ProcessBuilder|Runtime|System\\.exit|System\\.getenv|System\\.getProperty|System\\.load"
+        + "|java\\.io\\.|java\\.nio\\.|java\\.net\\.|java\\.lang\\.invoke|java\\.sql|javax\\.script"
+        + "|\\bFiles\\b|\\bPaths\\b|\\bSocket\\b|\\bThread\\b|\\bExecutor\\b"
+        + "|sun\\.misc|jdk\\.internal|ManagementFactory").matcher(scanCode).find()) {
       System.out.println(jsonError("學員程式不可使用 harness 內部類別或反射/檔案/網路 API，請只用 WPILib/REV stub API", null));
       return;
     }
@@ -135,6 +199,8 @@ public final class Main {
           return super.loadClass(name, resolve);
         }
       };
+      studentLoader = loader;
+      installStudentSandbox();
       studentClass = Class.forName(pkg.isEmpty() ? className : pkg + "." + className, false, loader);
     } catch (Exception e) {
       System.out.println(jsonError("編譯學員程式時發生錯誤：" + e, null));
@@ -144,6 +210,7 @@ public final class Main {
     // ---- 執行情境（獨立 thread + 牆鐘逾時） ----
     SimWorld.reset();
     CommandScheduler.resetInstance();
+    org.wpilib.command2.CommandScheduler.resetInstance();
     lesson.init();
     List<Scenarios.Frame> trajectory = new ArrayList<>();
     String[] errorHolder = new String[1];
@@ -162,7 +229,9 @@ public final class Main {
     Thread worker = new Thread(() -> {
       try {
         Object instance = studentClass.getDeclaredConstructor().newInstance();
-        if (!(instance instanceof SubsystemBase)) {
+        // 2026 edu.wpi.first 與 2027 alpha org.wpilib 兩種 SubsystemBase 都接受。
+        if (!(instance instanceof SubsystemBase)
+            && !(instance instanceof org.wpilib.command2.SubsystemBase)) {
           errorHolder[0] = "學員類別 " + className + " 必須 extends SubsystemBase（照 starter 骨架）";
           return;
         }
@@ -170,6 +239,7 @@ public final class Main {
         while (!lesson.isDone() && trajectory.size() < MAX_FRAMES) {
           lesson.sense();
           CommandScheduler.getInstance().run();
+          org.wpilib.command2.CommandScheduler.getInstance().run();
           lesson.step();
           SimWorld.timeSec += Scenarios.TICK;
           trajectory.add(lesson.frame());

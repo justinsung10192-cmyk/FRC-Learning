@@ -65,13 +65,17 @@ export async function verifyServerSignature(env, request, rawBody) {
 }
 
 // 檔案 token（上傳/下載/刪除）：base64url(JSON) + "." + HMAC hex。
-// 校內伺服器以同一密鑰驗證；token 含 op 與到期時間，未授權不可下載。
+// 校內伺服器以同一密鑰驗證；token 綁定 fileId + op + uid（簽發對象）
+// 與到期時間 exp（三者皆必填，缺一律拒絕，未授權不可下載）。
+// 注意：uid 是簽發綁定與審計依據；校內伺服器無使用者 session，
+// 無法驗證持有人身分，洩漏的下載網址在 exp 前仍可被他人使用，
+// 故下載/刪除 token 一律短效（Worker 端 15 分鐘內）。
 export async function signFileToken(env, payload) {
   const head = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
   const sig = await hmacHex(env.SCHOOL_SERVER_SECRET, head);
   return `${head}.${sig}`;
 }
-export async function verifyFileToken(env, token, op) {
+export async function verifyFileToken(env, token, op, expectedUid) {
   if (!schoolServerConfigured(env) || typeof token !== "string") return null;
   const dot = token.lastIndexOf(".");
   if (dot <= 0) return null;
@@ -81,8 +85,11 @@ export async function verifyFileToken(env, token, op) {
   if (!timingSafeEqualStr(expected, sig)) return null;
   try {
     const payload = JSON.parse(b64urlDecodeText(head));
-    if (payload.op !== op || !payload.fileId) return null;
-    if (payload.exp && payload.exp * 1000 <= Date.now()) return null;
+    if (payload.op !== op || !/^[0-9a-f]{32}$/.test(payload.fileId || "")) return null;
+    if (typeof payload.uid !== "string" || !payload.uid) return null;
+    if (expectedUid !== undefined && payload.uid !== expectedUid) return null;
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)
+        || payload.exp * 1000 <= Date.now()) return null;
     return payload;
   } catch {
     return null;

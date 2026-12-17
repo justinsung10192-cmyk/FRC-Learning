@@ -52,6 +52,7 @@ export function createApp(rawConfig = {}, opts = {}) {
     },
   });
   const handleFiles = createFilesHandler(cfg, logger, {
+    // 回傳排程狀態（queued/deferred_queue_full/rejected_queue_full…）給 complete 回應明確呈現
     onComplete: (fileId, meta) => transcode.enqueue(fileId, meta),
     transcodeStatus: (fileId) => transcode.statusFor(fileId),
   });
@@ -243,8 +244,8 @@ export function createApp(rawConfig = {}, opts = {}) {
       : state.lastHeartbeatOk ? '在線（heartbeat 成功）' : '異常（heartbeat 失敗）';
     const tcText = !tc.enabled ? '已關閉（config transcode.enabled=false）'
       : tc.current
-        ? `轉檔中：${escapeHtml(tc.current.name)}${tc.current.percent != null ? `（${tc.current.percent}%）` : '（進度未知）'}，等待 ${tc.pending} 支`
-        : `閒置（等待 ${tc.pending} 支）`;
+        ? `轉檔中：${escapeHtml(tc.current.name)}${tc.current.percent != null ? `（${tc.current.percent}%）` : '（進度未知）'}，等待 ${tc.pending} 支、延後 ${tc.deferred} 支（佇列上限 ${tc.maxQueue}）`
+        : `閒置（等待 ${tc.pending} 支、延後 ${tc.deferred} 支，佇列上限 ${tc.maxQueue}）`;
     const recentErrors = state.lastErrors.slice(-5).reverse()
       .map((e) => `<li>${escapeHtml(e.at)} ${escapeHtml(e.message)}</li>`).join('');
     const updateBanner = state.updateInfo?.updateAvailable
@@ -263,7 +264,8 @@ pre{background:#111;color:#ddd;padding:12px;overflow:auto;max-height:420px;font-
 ${updateBanner}
 <table>
 <tr><th>在線狀態</th><td>${onlineText}；${state.tunnelUrl ? '完整模式' : '佇列模式（影片上傳停用）'}</td></tr>
-<tr><th>工作佇列</th><td>判題/寄信執行中 ${queue.running}、等待 ${queue.pending.length}；轉檔等待 ${tc.pending} 支</td></tr>
+<tr><th>工作佇列</th><td>判題/寄信執行中 ${queue.running}、等待 ${queue.pending.length}；轉檔等待 ${tc.pending} 支、延後 ${tc.deferred} 支</td></tr>
+<tr><th>檔案服務上限</th><td>同時上傳 ${handleFiles.activeUploads()} / ${cfg.maxConcurrentUploads}；檔案 token 最長 ${Math.round(cfg.fileTokenMaxTtlSec / 60)} 分鐘；chunk 上限 16MB</td></tr>
 <tr><th>儲存</th><td>${gb(usedBytes)} / ${gb(cfg.quotaBytes)}（${storagePct}%）</td></tr>
 <tr><th>轉檔</th><td>${tcText}；完成 ${tc.done}、失敗 ${tc.failed}${tc.lastError ? `；最近失敗：${escapeHtml(tc.lastError)}` : ''}</td></tr>
 <tr><th>最近錯誤</th><td>${recentErrors ? `<ul style="margin:0;padding-left:18px">${recentErrors}</ul>` : '無'}</td></tr>
@@ -333,10 +335,12 @@ ${state.tunnelUrl
     }
   });
   server.headersTimeout = 30000;
-  server.requestTimeout = 0; // 大檔分段上傳不設總時限（每段有大小上限）
+  // 單一請求（含 chunk body）總時限後備：略大於 chunk 上傳時限，慢速連線由 files 層先回 408
+  server.requestTimeout = (cfg.uploadChunkTimeoutMs || 5 * 60 * 1000) + 60000;
+  server.maxConnections = 512; // 連線數後備上限（tunnel 後方多人串流仍有餘裕）
 
   return {
-    cfg, logger, queue, state, server, tunnel, transcode, notifier,
+    cfg, logger, queue, state, server, tunnel, transcode, notifier, handleFiles,
     capabilities, heartbeatOnce, pollOnce, executeJob, runUpdateCheck,
     start({ worker = true, tunnel: startTunnel = true } = {}) {
       return new Promise((resolve) => {

@@ -17,6 +17,71 @@ function Ask-YesNo($prompt, $defaultYes) {
     return $v -match '^[Yy]'
 }
 
+# 收緊 config.json 的 ACL：config 內含 secret、SMTP/寄信 API 金鑰、tunnel token 與
+# Discord webhook，不能讓同機其他帳號讀到。作法：停用繼承、只授目前使用者讀寫
+# （排程改 SYSTEM 啟動時再加 SYSTEM 讀寫），並移除 Everyone / Authenticated Users /
+# Users / Administrators 的允許權限。全部用 SID 指定，不受 Windows 語言與帳號改名影響：
+#   目前使用者 = 本人 SID；SYSTEM = S-1-5-18；Everyone = S-1-1-0；
+#   Authenticated Users = S-1-5-11；Users = S-1-5-32-545；Administrators = S-1-5-32-544。
+# 失敗（例如檔案擁有者是別人、群組原則限制）只警告、不中斷安裝/更新；
+# 請依 README「十四、資安」的手動指令以擁有者或管理員身分補做。
+function Protect-ConfigFileAcl {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [switch]$IncludeSystem
+    )
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) {
+            Write-Host "警告：找不到 $Path，略過 config.json ACL 收緊。" -ForegroundColor Yellow
+            return $false
+        }
+        $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $removeSids = @('*S-1-1-0', '*S-1-5-11', '*S-1-5-32-545', '*S-1-5-32-544')
+        if (-not $IncludeSystem) { $removeSids += '*S-1-5-18' }
+        $icaclsArgs = @($Path, '/inheritance:r', '/grant:r', "*${currentSid}:(R,W)")
+        if ($IncludeSystem) { $icaclsArgs += @('/grant:r', '*S-1-5-18:(R,W)') }
+        $icaclsArgs += '/remove:g'
+        $icaclsArgs += $removeSids
+        $icaclsArgs += '/Q'
+        # icacls 是原生程式：暫時放寬 ErrorActionPreference，避免它寫 stderr 時
+        # 在 PowerShell 5.1 被當成終止錯誤而中斷安裝；成敗改看 exit code。
+        $ErrorActionPreference = 'Continue'
+        $icaclsOutput = & icacls.exe @icaclsArgs 2>&1
+        $icaclsExitCode = $LASTEXITCODE
+        if ($icaclsExitCode -ne 0) {
+            Write-Host "警告：config.json ACL 收緊失敗（icacls exit code $icaclsExitCode），安裝/更新繼續，但請儘快手動補做（見 README「十四、資安」）。" -ForegroundColor Yellow
+            if ($icaclsOutput) { Write-Host ($icaclsOutput | Out-String).Trim() -ForegroundColor Yellow }
+            return $false
+        }
+        # 複查：確認 Everyone / Authenticated Users / Users 沒有殘留的允許權限
+        try {
+            $broadSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545')
+            $leftover = @()
+            foreach ($rule in (Get-Acl -LiteralPath $Path).Access) {
+                if ($rule.AccessControlType -ne 'Allow') { continue }
+                $ruleSid = $null
+                try { $ruleSid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch {}
+                if ($ruleSid -and $broadSids -contains $ruleSid) { $leftover += $ruleSid }
+            }
+            if ($leftover.Count -gt 0) {
+                Write-Host "警告：config.json 仍有廣泛群組的允許權限（$($leftover -join ', ')），請依 README「十四、資安」手動檢查 icacls 輸出。" -ForegroundColor Yellow
+                return $false
+            }
+        } catch {
+            Write-Host "提醒：config.json ACL 已套用，但複查失敗（$($_.Exception.Message)）；可用 icacls `"$Path`" 人工確認。" -ForegroundColor Yellow
+        }
+        $who = if ($IncludeSystem) { '目前使用者與 SYSTEM' } else { '僅目前使用者' }
+        Write-Host "已收緊 config.json ACL：$who 可讀寫，已移除 Everyone/Users 等廣泛群組權限並停用繼承。"
+        return $true
+    } catch {
+        Write-Host "警告：config.json ACL 收緊失敗（$($_.Exception.Message)），安裝/更新繼續，但請儘快手動補做（見 README「十四、資安」）。" -ForegroundColor Yellow
+        return $false
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+}
+
 try {
     Write-Host 'FRC 7526 校內伺服器安裝精靈' -ForegroundColor Green
     Write-Host '全程只需要回答幾個問題；不確定的項目可以直接按 Enter 跳過，之後可改 config.json。'
@@ -285,6 +350,10 @@ try {
     $json = $config | ConvertTo-Json -Depth 5
     [IO.File]::WriteAllText($configPath, $json, (New-Object Text.UTF8Encoding($false)))
     Write-Host "已寫入 $configPath（內含密鑰，請勿外流或上傳公開 repo）"
+    # 立刻收緊 ACL（重裝覆寫既有 config 時也一樣）。此時還沒決定排程要用目前使用者
+    # 還是 SYSTEM，先一併授 SYSTEM，避免舊的 SYSTEM 排程在安裝中途重啟讀不到 config；
+    # 步驟 9 決定啟動身分後會再套用一次最終版（選目前使用者時會移除 SYSTEM）。
+    $configAclOk = Protect-ConfigFileAcl -Path $configPath -IncludeSystem
 
     # ---- 9. 排程工作 + 立即啟動 ----
     Write-Step '步驟 9/9：註冊自動啟動並立即啟動'
@@ -317,6 +386,13 @@ try {
         $taskModeText = "目前使用者 $($identity.Name) 登入後啟動（AtLogOn，免管理員）"
     }
     Write-Host '不用開防火牆入站：伺服器只監聽 127.0.0.1，對外靠 tunnel/HTTPS 主動連出。'
+    # 依最終啟動身分套用 config.json ACL 最終版：SYSTEM 啟動才保留 SYSTEM 權限，
+    # 目前使用者啟動則移除 SYSTEM，只剩目前使用者可讀寫。失敗只警告、不中斷安裝。
+    if ($useSystemTask) {
+        $configAclOk = Protect-ConfigFileAcl -Path $configPath -IncludeSystem
+    } else {
+        $configAclOk = Protect-ConfigFileAcl -Path $configPath
+    }
     $taskRegistered = $false
     $manualShortcut = $null
     try {
@@ -419,6 +495,11 @@ try {
     Write-Host "Watchdog：$(if ($watchdogRegistered) { '已啟用（每 5 分鐘健康檢查，掛了自動重啟）' } else { '未註冊' })；每週自動備份：$(if ($backupRegistered) { '已啟用（週日 03:00）' } else { '未註冊' })"
     Write-Host "影片轉檔：已啟用（上傳後背景產生 720p 串流版+縮圖）；Discord 異常通知：$(if ($discordWebhookUrl) { '已設定' } else { '未設定' })"
     Write-Host "儲存：$storageDir（配額 $quotaGb GB）"
+    if ($configAclOk) {
+        Write-Host "config.json 權限：已收緊（$(if ($useSystemTask) { '目前使用者與 SYSTEM' } else { '僅目前使用者' })可讀寫）。"
+    } else {
+        Write-Host 'config.json 權限：ACL 收緊未完成，請依 README「十四、資安」手動補做後再離開這台電腦。' -ForegroundColor Yellow
+    }
     Write-Host "預檢報告：$(Join-Path $installPath 'precheck-report.txt')"
     if ($tunnelMode -eq 'funnel') {
         Write-Host 'Tunnel：Tailscale Funnel 備援模式（頻寬不適合多人看大影片；預設主力仍建議 Cloudflare Tunnel）。'

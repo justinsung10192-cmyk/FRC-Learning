@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { FILE_ID_RE } from './util.mjs';
-import { isDangerousFile, storageUsedBytes } from './files.mjs';
+import { isDangerousFile, sniffExecutableContent, storageUsedBytes } from './files.mjs';
 
 const DRIVE_ID_RE = /^[A-Za-z0-9_-]{5,128}$/;
 
@@ -71,6 +71,23 @@ export async function migrateDrive(cfg, payload, logger) {
   } catch (e) {
     await rm(tmpPath, { force: true }).catch(() => {});
     throw e;
+  }
+  // 內容嗅探與上傳同一套：改名/無副檔名的可執行檔不因遷移而繞過
+  {
+    const { open } = await import('node:fs/promises');
+    let head = Buffer.alloc(0);
+    try {
+      const fh = await open(dataPath, 'r');
+      const buf = Buffer.alloc(16);
+      const { bytesRead } = await fh.read(buf, 0, 16, 0);
+      head = buf.subarray(0, bytesRead);
+      await fh.close();
+    } catch { /* 讀不到檔頭時下方 stat/meta 會再報錯 */ }
+    const sniffed = sniffExecutableContent(head, name);
+    if (sniffed) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw new Error(`此檔案類型不允許遷移（內容為可執行檔：${sniffed}）`);
+    }
   }
   const meta = {
     fileId: newFileId, name, size: written, type,

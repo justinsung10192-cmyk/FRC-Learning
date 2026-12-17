@@ -48,7 +48,10 @@ export async function runSim(cfg, payload, packageRoot) {
     await writeFile(file, code, 'utf8');
     const java = javaBin(cfg, 'java', packageRoot);
     const r = await runProcess(java, [
-      '-Xmx160m', '-XX:+UseSerialGC',
+      '-Xmx160m', '-XX:MaxMetaspaceSize=96m', '-XX:MaxDirectMemorySize=32m',
+      '-Xss512k', '-XX:+UseSerialGC',
+      // 允許 harness 安裝自訂 SecurityManager 隔離學員程式（見 harness Main）
+      '-Djava.security.manager=allow',
       '-jar', jar, 'run', '--lesson', lessonId, '--code', file,
     ], {
       cwd: dir, env: cleanEnv(dir), timeoutMs: 20000, maxOutputBytes: 5 * 1024 * 1024,
