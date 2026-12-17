@@ -50,11 +50,12 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import {
-  startDriveUpload,
-  type DriveUploadHandle,
-  type DriveUploadResult,
+  startFileUpload,
+  type FileUploadHandle,
+  type FileUploadResult,
   type UploadProgress,
-} from "@/lib/drive-upload";
+} from "@/lib/file-upload";
+import { ServerFileImage, signFileRef } from "@/components/server-file-link";
 import { UploadProgressView } from "@/components/upload-progress";
 import { DateTime } from "@/components/date-time";
 import { SUBMIT_SHORTCUT_HINT, submitShortcutHandler } from "@/lib/submit-shortcut";
@@ -91,15 +92,9 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "發生未知錯誤";
 }
 
-// drive_images 存 Google Drive 檔案 ID（或舊的完整 URL）
-function driveImageThumbnail(value: string | undefined, width = 400): string | undefined {
-  if (!value) return value;
-  if (/^https?:\/\//.test(value)) return value;
-  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(value)}&sz=w${width}`;
-}
-
-function driveImageLink(value: string | undefined): string | undefined {
-  if (!value) return value;
+// drive_images 欄位沿用：新值 srv:<fileId>（校內伺服器），舊值 Drive id/URL（待遷移）。
+function legacyImageLink(value: string | undefined): string | undefined {
+  if (!value || value.startsWith("srv:")) return undefined;
   if (/^https?:\/\//.test(value)) return value;
   return `https://drive.google.com/file/d/${encodeURIComponent(value)}/view`;
 }
@@ -130,7 +125,7 @@ export default function Assignments() {
   const [feedbackBusyIds, setFeedbackBusyIds] = useState<string[]>([]);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
+  const uploadHandleRef = useRef<FileUploadHandle | null>(null);
   const [branches, setBranches] = useState<string[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [branchesError, setBranchesError] = useState("");
@@ -307,25 +302,27 @@ export default function Assignments() {
 
     if (submitting.allow_image && submitForm.image) {
       try {
-        // 分段直傳 Google Drive：顯示進度條、速度與預估剩餘時間，可取消。
-        const handle = startDriveUpload(
+        // 分段直傳 校內伺服器：顯示進度條、速度與預估剩餘時間，可取消。
+        const handle = startFileUpload(
           submitForm.image,
           {
             createSession: (f) =>
-              apiPost<{ sessionUrl: string }>("/api/drive/upload-session", {
+              apiPost("/api/files/upload-session", {
                 fileName: f.name,
                 fileType: f.type || undefined,
                 fileSize: f.size,
               }),
-            finalize: (fileId) =>
-              apiPost<DriveUploadResult>("/api/drive/finalize", { fileId }),
+            finalize: (fileId, f) =>
+              apiPost<FileUploadResult>("/api/files/finalize", {
+                fileId, fileName: f.name, fileType: f.type || undefined, fileSize: f.size,
+              }),
           },
           setUploadProgress,
         );
         uploadHandleRef.current = handle;
-        const driveFile = await handle.promise;
-        if (!driveFile?.id) throw new Error("上傳失敗：未取得 Google Drive 檔案 ID，請重新上傳。");
-        uploadedImageId = driveFile.id;
+        const uploadedFile = await handle.promise;
+        if (!uploadedFile?.id) throw new Error("上傳失敗：未取得 校內伺服器 檔案 ID，請重新上傳。");
+        uploadedImageId = uploadedFile.id;
       } catch (e) {
         setSubmitBusy(false);
         setUploadProgress(null);
@@ -825,11 +822,9 @@ export default function Assignments() {
               <div className="space-y-2">
                 <Label>圖片（上傳檔案）</Label>
                 {existingImage && !submitForm.image && (
-                  <img
-                    src={driveImageThumbnail(existingImage)}
+                  <ServerFileImage
+                    fileRef={existingImage}
                     alt="已上傳圖片"
-                    loading="lazy"
-                    decoding="async"
                     className="h-20 w-20 rounded-lg border object-cover"
                   />
                 )}
@@ -975,13 +970,7 @@ export default function Assignments() {
                               className="group relative overflow-hidden rounded-lg border transition-transform hover:scale-[1.03]"
                               aria-label={`放大檢視 ${name} 的繳交圖片`}
                             >
-                              <img
-                                src={driveImageThumbnail(url)}
-                                alt=""
-                                loading="lazy"
-                                decoding="async"
-                                className="h-24 w-24 object-cover"
-                              />
+                              <ServerFileImage fileRef={url} alt="" className="h-24 w-24 object-cover" />
                               <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
                                 <ZoomIn className="h-6 w-6 text-white" />
                               </span>
@@ -991,7 +980,7 @@ export default function Assignments() {
                               variant="ghost"
                               size="sm"
                               className="min-h-11 gap-1 rounded-lg px-2 text-xs"
-                              onClick={() => void copyImageUrl(driveImageLink(url))}
+                              onClick={() => void (url.startsWith("srv:") ? signFileRef(url).then(copyImageUrl).catch(() => toast.error("校內伺服器離線，暫時無法取得連結")) : copyImageUrl(legacyImageLink(url)))}
                             >
                               <Copy className="h-3.5 w-3.5" />
                               複製連結
@@ -1049,22 +1038,21 @@ export default function Assignments() {
             <DialogDescription>放大檢視社員繳交的圖片</DialogDescription>
           </DialogHeader>
           {zoomImage && (
-            <img
-              src={driveImageThumbnail(zoomImage, 2000)}
+            <ServerFileImage
+              fileRef={zoomImage}
               alt="繳交圖片放大檢視"
-              decoding="async"
-              className="aspect-video max-h-[70vh] w-full rounded-2xl border object-contain" loading="eager" fetchPriority="high" />
+              className="aspect-video max-h-[70vh] w-full rounded-2xl border object-contain" />
           )}
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => zoomImage && window.open(driveImageLink(zoomImage), "_blank", "noopener,noreferrer")}
+              onClick={() => { if (!zoomImage) return; if (zoomImage.startsWith("srv:")) { void signFileRef(zoomImage).then((u) => window.open(u, "_blank", "noopener,noreferrer")).catch(() => toast.error("校內伺服器離線，暫時無法開啟")); } else window.open(legacyImageLink(zoomImage), "_blank", "noopener,noreferrer"); }}
             >
               <ExternalLink className="mr-2 h-4 w-4" />
               開啟原圖
             </Button>
-            <Button type="button" onClick={() => zoomImage && void copyImageUrl(driveImageLink(zoomImage))}>
+            <Button type="button" onClick={() => { if (!zoomImage) return; void (zoomImage.startsWith("srv:") ? signFileRef(zoomImage).then(copyImageUrl).catch(() => toast.error("校內伺服器離線，暫時無法取得連結")) : copyImageUrl(legacyImageLink(zoomImage))); }}>
               <Copy className="mr-2 h-4 w-4" />
               複製連結
             </Button>

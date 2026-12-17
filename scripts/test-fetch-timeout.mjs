@@ -1,5 +1,5 @@
 // 直連 fetch 逾時一致性測試（2026-12-16）：
-// features-api 公開 season-calendar、github.ts 四處、drive-upload 取消
+// features-api 公開 season-calendar、github.ts 四處、file-upload 取消
 // session 兩處原本無逾時，補上與 lib/api.ts 一致的逾時＋中文訊息；
 // AiDebug 已有 60 秒 AbortController（不動）。呼叫端語意不變：
 // 公開日曆失敗仍回空陣列、GitHub HTTP 錯誤文案不變、Drive 取消仍 best-effort。
@@ -98,9 +98,9 @@ check("github 四處全走 githubFetch（30 秒＋中文訊息）",
 check("github HTTP 錯誤文案保留",
   github.includes("取得分支失敗（HTTP") && github.includes("取得檔案列表失敗（HTTP") &&
   (github.match(/讀取檔案失敗（HTTP/g) || []).length === 2);
-const drive = read("src/lib/drive-upload.ts");
-check("drive 取消 session 兩處帶 best-effort 逾時且仍吞錯",
-  (drive.match(/fetchWithTimeout\(sessionUrl, \{ method: "DELETE" \}, BEST_EFFORT_TIMEOUT_MS\)\.catch\(\(\) => undefined\)/g) || []).length === 2);
+const upload = read("src/lib/file-upload.ts");
+check("file-upload 取消走 xhr abort",
+  upload.includes("currentXhr?.abort()"));
 const api = read("src/lib/api.ts");
 check("api.ts 既有 60 秒逾時與中文訊息未動",
   api.includes("AbortSignal.timeout(60_000)") &&

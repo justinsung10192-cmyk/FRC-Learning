@@ -6,7 +6,7 @@ import { LESSONS, getLesson } from "../../data/robot-course";
 import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
 import { apiDelete, apiGet, apiPost } from "../../lib/api";
 import { useProfile } from "../../context/ProfileContext";
-import { AuditLogAdmin, BadgesAdmin, DataExportAdmin, SeasonCalendarAdmin } from "./AdminExtras";
+import { AuditLogAdmin, BadgesAdmin, DataExportAdmin, SchoolServerAdmin, SeasonCalendarAdmin } from "./AdminExtras";
 import { SignoffReviewAdmin, TracksOverviewAdmin } from "./TracksAdmin";
 import { PERMISSION_MATRIX, PERMISSION_NOTES } from "../../lib/permission-matrix";
 import { EmptyState, LoadError, PageHeader, SearchField, ShowMore, matchesQuery } from "@/components/page-header";
@@ -59,7 +59,7 @@ interface SettingsMap {
   maxRpm?: string;
 }
 
-type Tab = "overview" | "robot" | "tracks" | "signoffs" | "badges" | "season" | "assignments" | "grading" | "accounts" | "settings" | "permissions" | "audit" | "export";
+type Tab = "overview" | "robot" | "tracks" | "signoffs" | "badges" | "season" | "assignments" | "grading" | "accounts" | "settings" | "permissions" | "audit" | "export" | "server";
 
 const TABS: Array<{ id: Tab; label: string; adminOnly?: boolean }> = [
   { id: "overview", label: "總覽" },
@@ -75,6 +75,7 @@ const TABS: Array<{ id: Tab; label: string; adminOnly?: boolean }> = [
   { id: "permissions", label: "權限總覽" },
   { id: "audit", label: "操作審計", adminOnly: true },
   { id: "export", label: "資料匯出", adminOnly: true },
+  { id: "server", label: "校內伺服器" },
 ];
 
 export default function TeachingAdmin() {
@@ -396,6 +397,7 @@ export default function TeachingAdmin() {
       {tab === "season" && isAdmin && <SeasonCalendarAdmin />}
       {tab === "audit" && isAdmin && <AuditLogAdmin />}
       {tab === "export" && isAdmin && <DataExportAdmin />}
+      {tab === "server" && <SchoolServerAdmin />}
 
       {tab === "assignments" && (
         <section className="space-y-3 rounded-2xl border p-4">

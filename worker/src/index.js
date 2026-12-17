@@ -15,6 +15,11 @@ import {
   handleCourseRoutes, getActiveCourse,
   programmingLessonIdsFrom, simLessonIdsFrom,
 } from "./course-content.js";
+import {
+  readServerState, runServerJob, enqueueServerJob, verifyServerSignature, signFileToken,
+  handleServerHeartbeat, handleServerPoll, handleServerResult, listLegacyDriveRefs,
+  schoolServerConfigured,
+} from "./school-server.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -394,36 +399,65 @@ async function decryptCode(env, stored) {
     return null;
   }
 }
+// 寄信路徑（Cloudflare 本身不能一般寄信：Email Routing 是收信轉寄、
+// Workers send_email 只能寄帳號內已驗證地址）：
+// 1) 校內伺服器 Gmail SMTP（經佇列，伺服器在線且設定完成時自動啟用）
+// 2) 選配 Brevo API（BREVO_API_KEY + EMAIL_FROM，單一寄件者驗證免網域，預設關閉）
+// 3) 舊 Resend（RESEND_API_KEY + EMAIL_FROM，相容保留）
 function emailConfigured(env) {
-  return !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+  return !!((env.BREVO_API_KEY || env.RESEND_API_KEY) && env.EMAIL_FROM);
 }
-// 驗證碼功能暫時停用（2026-12-14 使用者指示）：預設關閉，
-// 之後接上寄信網域時把 Worker 環境變數 EMAIL_CODE_ENABLED 設為 "true" 即可重新啟用。
-function emailCodeEnabled(env) {
-  return env.EMAIL_CODE_ENABLED === "true";
+async function schoolMailOnline(env) {
+  const state = await readServerState(env);
+  return state.online && state.capabilities && state.capabilities.mail === true;
+}
+// 驗證碼開關：EMAIL_CODE_ENABLED="true" 強制開；或校內伺服器寄信在線自動開；
+// 或已設定外部寄信 API。伺服器離線且無外部 API 時自動關閉（維持現行行為）。
+async function emailCodeEnabled(env) {
+  if (env.EMAIL_CODE_ENABLED === "true") return true;
+  if (env.EMAIL_CODE_ENABLED === "false") return false;
+  if (emailConfigured(env)) return true;
+  return schoolMailOnline(env);
 }
 function codeDisabled(request) {
   return jsonResponse({ ok: false, error: "code_disabled", message: "驗證碼功能暫時停用，註冊不需驗證碼；忘記密碼請聯絡管理者重設。" }, 403, request);
 }
-// 寄信可插拔：設定 RESEND_API_KEY + EMAIL_FROM 後自動以 Resend 寄碼；
-// 未設定時碼照常產生，管理者在管理頁查看後轉交。
 async function sendCodeEmail(env, email, code, purpose) {
-  if (!emailConfigured(env)) return { sent: false, configured: false };
   const label = purpose === "register" ? "註冊驗證" : purpose === "reset" ? "重設密碼" : "舊帳號更新驗證";
+  const subject = `FRC 7526 ${label}驗證碼：${code}`;
+  const text = `你的 FRC 7526 ${label}驗證碼是 ${code}，10 分鐘內有效。\n\n若不是你本人操作，請忽略這封信。\n— FRC 7526 團隊網站`;
+  // 校內伺服器優先（Gmail SMTP，經拉取佇列；等結果最多 20 秒）。
+  if (await schoolMailOnline(env)) {
+    const outcome = await runServerJob(env, "email", { to: email, subject, text }, 20_000);
+    if (outcome && outcome.ok) return { sent: true, configured: true, via: "school-server" };
+    if (!emailConfigured(env)) return { sent: false, configured: true, via: "school-server" };
+  }
+  if (env.BREVO_API_KEY && env.EMAIL_FROM) {
+    try {
+      const fromMatch = String(env.EMAIL_FROM).match(/^(.*?)\s*<([^>]+)>$/);
+      const sender = fromMatch
+        ? { name: fromMatch[1].trim() || "FRC 7526", email: fromMatch[2].trim() }
+        : { name: "FRC 7526", email: String(env.EMAIL_FROM).trim() };
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": env.BREVO_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ sender, to: [{ email }], subject, textContent: text }),
+      });
+      return { sent: res.ok, configured: true, via: "brevo" };
+    } catch {
+      return { sent: false, configured: true, via: "brevo" };
+    }
+  }
+  if (!emailConfigured(env)) return { sent: false, configured: false };
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [email],
-        subject: `FRC 7526 ${label}驗證碼：${code}`,
-        text: `你的 FRC 7526 ${label}驗證碼是 ${code}，10 分鐘內有效。若不是你本人操作，請忽略這封信。`,
-      }),
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [email], subject, text }),
     });
-    return { sent: res.ok, configured: true };
+    return { sent: res.ok, configured: true, via: "resend" };
   } catch {
-    return { sent: false, configured: true };
+    return { sent: false, configured: true, via: "resend" };
   }
 }
 // 產生並儲存驗證碼（含寄碼速率限制）；回傳 { error } 或 { code, sent, configured }。
@@ -674,278 +708,85 @@ async function teamKeyMatches(env, supplied) {
 }
 
 
-// ---- Drive 上傳共用 helper（bot-ingest 使用；瀏覽器上傳走 resumable session） ----
-// 用 env 的 GOOGLE_CLIENT_ID／GOOGLE_CLIENT_SECRET／GOOGLE_REFRESH_TOKEN 換 access token，
-// 再以 multipart 上傳到 Drive，成功後設 anyone-reader（沿用 B 的行為）。
-// 缺少任一 secret 時丟出 { status: 503 } 標記，由呼叫端回通用 503，不洩漏細節。
-function driveNotConfigured(env) {
-  return !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN;
+// ---- 校內伺服器檔案儲存（取代 Google Drive，2026-12-17 使用者指示徹底移除） ----
+// 新上傳一律校內伺服器（tunnel 直連分段上傳）；伺服器離線明確回 503，不退回 Drive。
+// 既有 Drive 參照唯讀保留待遷移（/api/admin/drive-migration），遷移後值改 srv:<fileId>。
+const FILE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024 * 1024; // 單檔上限 20 GB（另受伺服器配額限制）
+const DANGEROUS_FILE_TYPES = ["text/html", "application/xhtml+xml", "image/svg+xml", "text/javascript", "application/javascript"];
+const DANGEROUS_FILE_EXTS = [".html", ".htm", ".xhtml", ".svg", ".js", ".mjs"];
+
+function isDangerousFile(fileName, fileType) {
+  if (fileType && DANGEROUS_FILE_TYPES.includes(String(fileType).toLowerCase())) return true;
+  const lower = String(fileName || "").toLowerCase();
+  return DANGEROUS_FILE_EXTS.some((ext) => lower.endsWith(ext));
 }
-
-async function getDriveAccessToken(env) {
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-      refresh_token: env.GOOGLE_REFRESH_TOKEN,
-      grant_type: "refresh_token"
-    })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.access_token) throw new Error("drive token exchange failed");
-  return data.access_token;
+function newServerFileId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
-function buildDriveMultipart(boundary, metadata, fileBytes, mimeType) {
-  const enc = new TextEncoder();
-  const parts = [
-    enc.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`),
-    enc.encode(`--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
-    new Uint8Array(fileBytes),
-    enc.encode(`\r\n--${boundary}--\r\n`)
-  ];
-  let total = 0;
-  for (const p of parts) total += p.length;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const p of parts) { out.set(p, offset); offset += p.length; }
-  return out;
-}
-
-async function uploadToDrive(env, fileBytes, fileName, mimeType) {
-  if (driveNotConfigured(env)) {
-    const err = new Error("drive not configured");
-    err.status = 503;
-    throw err;
-  }
-  const accessToken = await getDriveAccessToken(env);
-  const folderId = env.GOOGLE_DRIVE_FOLDER_ID || "root";
-  const boundary = "merged" + crypto.randomUUID().replace(/-/g, "");
-  const metadata = JSON.stringify({ name: fileName, parents: [folderId], mimeType });
-  const body = buildDriveMultipart(boundary, metadata, fileBytes, mimeType);
-  const uploadRes = await fetch(
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": `multipart/related; boundary=${boundary}`
-      },
-      body
-    }
-  );
-  const file = await uploadRes.json().catch(() => ({}));
-  if (!uploadRes.ok || !file.id) throw new Error("drive upload failed");
-  // 設為「知道連結的人可檢視」（沿用 B 的行為）；設權限失敗不影響上傳結果。
-  try {
-    await fetch(
-      `https://www.googleapis.com/drive/v3/files/${file.id}/permissions?supportsAllDrives=true`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "reader", type: "anyone" })
-      }
-    );
-  } catch { /* 忽略 */ }
-  return {
-    id: file.id,
-    name: file.name,
-    mimeType: file.mimeType,
-    size: file.size,
-    webViewLink: file.webViewLink,
-    downloadUrl: `https://drive.google.com/uc?export=download&id=${file.id}`,
-    previewUrl: `https://drive.google.com/file/d/${file.id}/preview`,
-    thumbnailUrl: `https://drive.google.com/thumbnail?id=${file.id}&sz=w2000`
-  };
-}
-
-async function deleteDriveFile(env, fileId) {
-  if (driveNotConfigured(env)) {
-    const err = new Error("drive not configured");
-    err.status = 503;
-    throw err;
-  }
-  const accessToken = await getDriveAccessToken(env);
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
-    { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  if (!res.ok && res.status !== 404) throw new Error("drive delete failed");
-}
-
-// 幹部手動刪除 Drive 檔的歸屬驗證：只允許刪「已被課程/繳交引用」或
-// 「近 7 天建立且在隊上資料夾（有設定時）」的檔案，避免幹部帳號被盜/誤用時
-// 刪掉 Drive 帳號內任意既有檔案（finalize 同款檢查）。
-async function assertDriveDeletable(env, fileId) {
-  if (env.DB) {
-    const refCourse = await env.DB.prepare(
-      "SELECT id FROM courses WHERE drive_file_id = ? LIMIT 1").bind(fileId).first();
-    const refSub = refCourse ? null : await env.DB.prepare(
-      "SELECT id FROM team_submissions WHERE drive_images IS NOT NULL AND instr(drive_images, ?) > 0 LIMIT 1"
-    ).bind(fileId).first();
-    if (refCourse || refSub) return;
-  }
-  const accessToken = await getDriveAccessToken(env);
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,createdTime,parents,trashed`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  const file = await res.json().catch(() => ({}));
-  const reject = (status) => { const e = new Error("drive delete rejected"); e.status = status; throw e; };
-  if (!res.ok || !file.id || file.trashed) reject(404);
-  const createdMs = Date.parse(file.createdTime || "");
-  if (!Number.isFinite(createdMs) || createdMs < Date.now() - DRIVE_FINALIZE_MAX_AGE_MS) reject(403);
-  if (env.GOOGLE_DRIVE_FOLDER_ID &&
-      !(Array.isArray(file.parents) && file.parents.includes(env.GOOGLE_DRIVE_FOLDER_ID))) reject(403);
-}
-
-// ---- Drive resumable upload（瀏覽器直傳 Google Drive，支援數 GB 影片） ----
-// 舊 multipart 路徑要把整包檔案載入 Worker 記憶體，約 100MB 就爆；
-// 新架構由 Worker 只負責建立 resumable session 與完成後設權限，
-// 檔案本體由瀏覽器分段 PUT 直傳 Google Drive（見 src/lib/drive-upload.ts），
-// 因此可傳數 GB，並能在前端顯示進度條與預估時間。
-const DRIVE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024 * 1024; // 單檔上限 20 GB
-
-function driveResultFromFile(file) {
-  return {
-    id: file.id,
-    name: file.name,
-    mimeType: file.mimeType,
-    size: file.size,
-    webViewLink: file.webViewLink,
-    downloadUrl: `https://drive.google.com/uc?export=download&id=${file.id}`,
-    previewUrl: `https://drive.google.com/file/d/${file.id}/preview`,
-    thumbnailUrl: `https://drive.google.com/thumbnail?id=${file.id}&sz=w2000`
-  };
-}
-
-// 設為「知道連結的人可檢視」（沿用 uploadToDrive 的行為）；失敗不影響結果。
-async function setDriveAnyoneReader(accessToken, fileId) {
-  try {
-    await fetch(
-      `https://www.googleapis.com/drive/v3/files/${fileId}/permissions?supportsAllDrives=true`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "reader", type: "anyone" })
-      }
-    );
-  } catch { /* 忽略 */ }
-}
-
-// 建立 resumable upload session，回傳 Google Drive 給的 session URL（Location header）。
-// 帶 Origin header 讓 Google Drive 回 CORS，瀏覽器才能分段直傳並讀到 Range 回應。
-async function createDriveUploadSession(env, { fileName, fileType, fileSize, origin }) {
-  if (driveNotConfigured(env)) {
-    const err = new Error("drive not configured");
-    err.status = 503;
-    throw err;
-  }
-  const accessToken = await getDriveAccessToken(env);
-  const metadata = { name: fileName, mimeType: fileType };
-  if (env.GOOGLE_DRIVE_FOLDER_ID) metadata.parents = [env.GOOGLE_DRIVE_FOLDER_ID];
-  const res = await fetch(
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json; charset=UTF-8",
-        "X-Upload-Content-Type": fileType,
-        "X-Upload-Content-Length": String(fileSize),
-        Origin: origin
-      },
-      body: JSON.stringify(metadata)
-    }
-  );
-  const sessionUrl = res.headers.get("Location");
-  if (!res.ok || !sessionUrl) throw new Error("drive upload session failed");
-  return sessionUrl;
-}
-
-// finalize 歸屬／新近驗證：避免任何登入者拿任意既有 fileId 呼叫 finalize
-// 把不屬於本次上傳的檔案設成 anyone-reader。檢查（全部通過才設權限）：
-// 1) 檔案存在且未被丟進垃圾桶；2) createdTime 在近 7 天內（直傳完成後
-//    立即 finalize 的正常流程遠在此窗內；大檔上傳數小時亦不受影響）；
-// 3) 有設定 GOOGLE_DRIVE_FOLDER_ID 時，parents 必須包含該資料夾
-//    （upload-session 建立的檔案必在此資料夾）；
-// 4) 檔案尚未被課程條目或隊伍繳交引用（已被引用代表不是本次新上傳，
-//    重複 finalize 不應再改權限；正常流程是 finalize 後才建立引用）。
-const DRIVE_FINALIZE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-async function finalizeDriveUpload(env, fileId) {
-  if (driveNotConfigured(env)) {
-    const err = new Error("drive not configured");
-    err.status = 503;
-    throw err;
-  }
-  const accessToken = await getDriveAccessToken(env);
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink,createdTime,parents,trashed`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  const file = await res.json().catch(() => ({}));
-  if (!res.ok || !file.id) {
-    const err = new Error("drive finalize failed");
-    err.status = res.status === 404 ? 404 : 500;
-    throw err;
-  }
-  const reject = (status) => {
-    const err = new Error("drive finalize rejected");
-    err.status = status;
-    throw err;
-  };
-  if (file.trashed) reject(404);
-  const createdMs = Date.parse(file.createdTime || "");
-  // 允許 1 天時鐘誤差的未來時間；查不到建立時間一律拒絕。
-  if (!Number.isFinite(createdMs) || createdMs < Date.now() - DRIVE_FINALIZE_MAX_AGE_MS ||
-      createdMs > Date.now() + 24 * 60 * 60 * 1000) reject(403);
-  if (env.GOOGLE_DRIVE_FOLDER_ID &&
-      !(Array.isArray(file.parents) && file.parents.includes(env.GOOGLE_DRIVE_FOLDER_ID))) reject(403);
-  if (Number(file.size) > DRIVE_UPLOAD_MAX_BYTES) reject(403);
-  if (env.DB) {
-    const referencedCourse = await env.DB.prepare(
-      "SELECT id FROM courses WHERE drive_file_id = ? LIMIT 1").bind(fileId).first();
-    const referencedSubmission = referencedCourse ? null : await env.DB.prepare(
-      "SELECT id FROM team_submissions WHERE drive_images IS NOT NULL AND instr(drive_images, ?) > 0 LIMIT 1"
-    ).bind(fileId).first();
-    if (referencedCourse || referencedSubmission) reject(409);
-  }
-  await setDriveAnyoneReader(accessToken, fileId);
-  return driveResultFromFile(file);
-}
-
-// upload-session 每人頻率限制：借用 auth_rate 表（kind='drive_upload'，
-// email 欄存 profile id），fail_count 為目前 1 小時窗內的建立次數、
-// last_at 為窗起點、locked_until 為超限後的鎖定截止。每人每小時 30 次，
-// 正常上傳（課程影片／作業圖片）遠低於此；超限回 429。
-const DRIVE_SESSION_LIMIT = 30;
-const DRIVE_SESSION_WINDOW_MS = 60 * 60 * 1000;
-async function checkDriveSessionRate(env, profileId) {
+// 上傳 session 頻率限制（每人每小時 30 次，借 auth_rate）。
+async function checkUploadSessionRate(env, profileId) {
   const now = Date.now();
-  // authRateRow 不回 last_at（窗起點），這裡自行查詢。
   const row = await env.DB.prepare(
-    "SELECT fail_count, locked_until, last_at FROM auth_rate WHERE email = ? AND kind = 'drive_upload'"
+    "SELECT fail_count, locked_until, last_at FROM auth_rate WHERE email = ? AND kind = 'file_upload'"
   ).bind(profileId).first();
   if (row && isLocked(row)) return false;
   const windowStart = row ? Date.parse(row.last_at) : NaN;
-  if (!row || !Number.isFinite(windowStart) || now - windowStart >= DRIVE_SESSION_WINDOW_MS) {
+  if (!row || !Number.isFinite(windowStart) || now - windowStart >= 3600_000) {
     await env.DB.prepare(
-      "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, 'drive_upload', 1, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET fail_count = 1, locked_until = NULL, last_at = excluded.last_at"
+      "INSERT INTO auth_rate (email, kind, fail_count, locked_until, last_at) VALUES (?, 'file_upload', 1, NULL, ?) ON CONFLICT(email, kind) DO UPDATE SET fail_count = 1, locked_until = NULL, last_at = excluded.last_at"
     ).bind(profileId, new Date(now).toISOString()).run();
     return true;
   }
-  if (row.fail_count >= DRIVE_SESSION_LIMIT) {
-    await env.DB.prepare(
-      "UPDATE auth_rate SET locked_until = ? WHERE email = ? AND kind = 'drive_upload'"
-    ).bind(new Date(now + DRIVE_SESSION_WINDOW_MS).toISOString(), profileId).run();
-    return false;
-  }
+  if (row.fail_count >= 30) return false;
   await env.DB.prepare(
-    "UPDATE auth_rate SET fail_count = fail_count + 1 WHERE email = ? AND kind = 'drive_upload'"
+    "UPDATE auth_rate SET fail_count = fail_count + 1 WHERE email = ? AND kind = 'file_upload'"
   ).bind(profileId).run();
   return true;
+}
+// 簽發校內檔案下載網址（時效 token）；伺服器離線回 null。
+async function signedServerFileUrl(env, fileId, name, type) {
+  const state = await readServerState(env);
+  if (!state.online || !state.tunnelUrl) return null;
+  const token = await signFileToken(env, {
+    fileId, op: "download", name: name || undefined, type: type || undefined,
+    exp: Math.floor(Date.now() / 1000) + 2 * 3600,
+  });
+  return `${state.tunnelUrl}/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(token)}`;
+}
+// 課程檔案網址：srv: 走校內簽名連結；舊 Drive id 唯讀保留並標示待遷移。
+async function courseFileUrls(env, course) {
+  const ref = course.drive_file_id;
+  if (!ref) return { downloadUrl: null, previewUrl: null, pendingMigration: false, serverOnline: false };
+  if (String(ref).startsWith("srv:")) {
+    const url = await signedServerFileUrl(env, String(ref).slice(4), course.file_name, course.file_type);
+    return { downloadUrl: url, previewUrl: url, pendingMigration: false, serverOnline: !!url };
+  }
+  const id = encodeURIComponent(ref);
+  return {
+    downloadUrl: `https://drive.google.com/uc?export=download&id=${id}`,
+    previewUrl: `https://drive.google.com/file/d/${id}/preview`,
+    pendingMigration: true, serverOnline: false,
+  };
+}
+// 刪除校內檔案（Worker 經 tunnel 帶 delete token）；離線/失敗回 false 不擋主流程。
+async function deleteServerFile(env, fileId) {
+  const state = await readServerState(env);
+  if (!state.online || !state.tunnelUrl) return false;
+  const token = await signFileToken(env, {
+    fileId, op: "delete", exp: Math.floor(Date.now() / 1000) + 600,
+  });
+  try {
+    const res = await fetch(`${state.tunnelUrl}/files/${encodeURIComponent(fileId)}`, {
+      method: "DELETE", headers: { "X-File-Token": token },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok) {
+      await env.DB.prepare("DELETE FROM server_files WHERE id = ?").bind(fileId).run().catch(() => {});
+      return true;
+    }
+  } catch { /* 忽略 */ }
+  return false;
 }
 
 // ---- Web Push：WebCrypto VAPID JWT（不用 web-push 套件） ----
@@ -1859,9 +1700,10 @@ function isSignoffAllowedLesson(track, lessonId) {
     TRACK_SIGNOFF_ALLOWED_IDS[track].includes(lessonId);
 }
 
-// fileUrl 限 https（Drive 上傳元件回傳的連結），擋 javascript:/data:/http 與帶帳密的 URL。
+// fileUrl 限 https 連結或校內檔案參照 srv:<fileId>，擋 javascript:/data:/http 與帶帳密的 URL。
 function isValidSignoffFileUrl(v) {
   if (typeof v !== "string" || v.length === 0 || v.length > SIGNOFF_FILE_URL_MAX) return false;
+  if (/^srv:[0-9a-f]{32}$/.test(v)) return true;
   try {
     const u = new URL(v);
     return u.protocol === "https:" && !u.username && !u.password;
@@ -2410,11 +2252,11 @@ async function handleFetch(request, env) {
   }
   // ---- 登入系統 ----
   if (request.method === "GET" && path === "/api/auth/status") {
-    return jsonResponse({ ok: true, emailConfigured: emailConfigured(env), emailCodeEnabled: emailCodeEnabled(env) }, 200, request);
+    return jsonResponse({ ok: true, emailConfigured: emailConfigured(env), emailCodeEnabled: await emailCodeEnabled(env) }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/auth/request-code") {
-    if (!emailCodeEnabled(env)) return codeDisabled(request);
+    if (!await emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     const purpose = body && body.purpose;
@@ -2473,7 +2315,7 @@ async function handleFetch(request, env) {
       }
       await clearAuthFailures(env, email, "join_key");
     }
-    if (emailCodeEnabled(env) && !existing) {
+    if (await emailCodeEnabled(env) && !existing) {
       const consumed = await consumeEmailCode(request, env, email, "register", body.code);
       if (consumed.error) return consumed.error;
     }
@@ -2505,7 +2347,7 @@ async function handleFetch(request, env) {
 
   // 舊帳號強制更新：驗證碼 + 設密碼，資料與角色全保留。
   if (request.method === "POST" && path === "/api/auth/upgrade") {
-    if (!emailCodeEnabled(env)) return codeDisabled(request);
+    if (!await emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email)) return errorResponse("Email 格式不正確。", 400, request);
@@ -2526,7 +2368,7 @@ async function handleFetch(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/auth/reset-password") {
-    if (!emailCodeEnabled(env)) return codeDisabled(request);
+    if (!await emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email)) return errorResponse("Email 格式不正確。", 400, request);
@@ -2611,7 +2453,7 @@ async function handleFetch(request, env) {
 
   // 管理者查看待驗證碼（寄信未設定時轉交學員）；存取記錄於 admin_code_views。
   if (request.method === "GET" && path === "/api/auth/pending-codes") {
-    if (!emailCodeEnabled(env)) return codeDisabled(request);
+    if (!await emailCodeEnabled(env)) return codeDisabled(request);
     const { caller, error } = await requireAdmin(request, env);
     if (error) return error;
     await env.DB.prepare("INSERT INTO admin_code_views (id, admin_id, viewed_at) VALUES (?, ?, ?)")
@@ -2633,7 +2475,7 @@ async function handleFetch(request, env) {
   // 管理員授權碼（app_settings.admin_code）取回自己的更新驗證碼；
   // 一旦有管理者完成驗證，此端點永久停用。嘗試次數受鎖定限制。
   if (request.method === "POST" && path === "/api/auth/bootstrap-code") {
-    if (!emailCodeEnabled(env)) return codeDisabled(request);
+    if (!await emailCodeEnabled(env)) return codeDisabled(request);
     const body = await readJson(request);
     const email = normalizeEmail(body && body.email);
     if (!isValidEmail(email) || typeof (body && body.adminCode) !== "string" || !body.adminCode) {
@@ -2718,7 +2560,7 @@ async function handleFetch(request, env) {
 
   // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
   // 有效 session token；舊帳號（未驗證/未設密碼）回 403 upgrade_required。
-  const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key",
+  const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key", "/api/server/heartbeat", "/api/server/poll", "/api/server/result",
     ...(request.method === "GET" && path === "/api/season-calendar" ? ["/api/season-calendar"] : []),
     ...(request.method === "GET" && path === "/api/public/members" ? ["/api/public/members"] : []),
     ...(request.method === "GET" && path === "/api/public/site-content" ? ["/api/public/site-content"] : [])];
@@ -3932,18 +3774,22 @@ async function handleFetch(request, env) {
   // ---- 課程檔案 metadata ----
   if (request.method === "GET" && path === "/api/courses") {
     const rows = await env.DB.prepare("SELECT * FROM courses ORDER BY created_at DESC").all();
-    return jsonResponse({ ok: true, courses: rows.results }, 200, request);
+    const courses = [];
+    for (const course of rows.results) {
+      courses.push({ ...course, ...(await courseFileUrls(env, course)) });
+    }
+    return jsonResponse({ ok: true, courses }, 200, request);
   }
 
   if (request.method === "POST" && path === "/api/courses") {
-    // 前端「新增課程」限幹部，後端同步（避免學員塞任意 Drive 檔進課程區）。
+    // 前端「新增課程」限幹部，後端同步（避免學員塞任意檔案進課程區）。
     const { error, caller } = await requireModerator(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.title, 200)) return errorResponse("課程標題格式不正確。", 400, request);
     if (body.description != null && (typeof body.description !== "string" || body.description.length > 5000)) return errorResponse("課程說明過長（最多 5000 字）。", 400, request);
     if (body.category != null && (typeof body.category !== "string" || body.category.length > 64)) return errorResponse("課程分類格式不正確。", 400, request);
-    if (body.driveFileId != null && (typeof body.driveFileId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(body.driveFileId))) return errorResponse("檔案編號格式不正確。", 400, request);
+    if (body.driveFileId != null && (typeof body.driveFileId !== "string" || !/^(srv:[0-9a-f]{32}|[A-Za-z0-9_-]{1,200})$/.test(body.driveFileId))) return errorResponse("檔案編號格式不正確。", 400, request);
     if (body.fileName != null && (typeof body.fileName !== "string" || body.fileName.length > 500)) return errorResponse("檔案名稱過長。", 400, request);
     if (body.fileType != null && (typeof body.fileType !== "string" || body.fileType.length > 200)) return errorResponse("檔案類型格式不正確。", 400, request);
     if (body.fileSize != null && (!Number.isInteger(Number(body.fileSize)) || Number(body.fileSize) < 0)) return errorResponse("檔案大小格式不正確。", 400, request);
@@ -3965,83 +3811,163 @@ async function handleFetch(request, env) {
     await env.DB.prepare("DELETE FROM courses WHERE id = ?").bind(courseMatch[1]).run();
     await auditLog(env, courseCaller, "course.delete", "course", course.id,
       { title: course.title });
-    // 附帶的 Drive 檔案盡力刪除（無憑證或失敗時不影響課程刪除結果）。
-    if (course.drive_file_id) {
-      try { await deleteDriveFile(env, course.drive_file_id); } catch { /* 忽略 */ }
+    // 附帶的校內檔案盡力刪除（伺服器離線或失敗不影響課程刪除結果）。
+    if (course.drive_file_id && String(course.drive_file_id).startsWith("srv:")) {
+      try { await deleteServerFile(env, String(course.drive_file_id).slice(4)); } catch { /* 忽略 */ }
     }
     return jsonResponse({ ok: true }, 200, request);
   }
 
-  // ---- Drive resumable upload：建立 session（瀏覽器分段直傳 Google Drive） ----
-  if (request.method === "POST" && path === "/api/drive/upload-session") {
+  // ---- 校內伺服器佇列（HMAC 簽章；伺服器主動領工作，無公網 IP 也能運作） ----
+  if (request.method === "POST" && (path === "/api/server/heartbeat" || path === "/api/server/poll" || path === "/api/server/result")) {
+    const rawBody = await request.text();
+    const verified = await verifyServerSignature(env, request, rawBody);
+    if (!verified.ok) return jsonResponse({ ok: false, error: verified.error }, verified.status, request);
+    let body = {};
+    try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return errorResponse("內容格式不正確。", 400, request); }
+    try {
+      if (path === "/api/server/heartbeat") return jsonResponse(await handleServerHeartbeat(env, body), 200, request);
+      if (path === "/api/server/poll") return jsonResponse(await handleServerPoll(env, body), 200, request);
+      const result = await handleServerResult(env, body);
+      return jsonResponse(result, result.status || 200, request);
+    } catch {
+      return errorResponse("伺服器佇列暫時無法使用。", 500, request);
+    }
+  }
+
+  // 校內伺服器狀態（登入者可看是否在線；不露 tunnel 網址細節給一般學員以外資訊）。
+  if (request.method === "GET" && path === "/api/server/status") {
+    const { error } = await requireCaller(request, env);
+    if (error) return error;
+    const state = await readServerState(env);
+    return jsonResponse({
+      ok: true, configured: state.configured, online: state.online,
+      capabilities: state.capabilities, storage: state.storage,
+      lastSeenAt: state.lastSeenAt,
+    }, 200, request);
+  }
+
+  // ---- 校內檔案上傳：建立 session（瀏覽器分段直傳 tunnel，支援數 GB 影片） ----
+  if (request.method === "POST" && path === "/api/files/upload-session") {
     const { error, caller } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.fileName, 500)) return errorResponse("檔案名稱格式不正確（最多 500 字）。", 400, request);
     const fileType = body.fileType == null || body.fileType === "" ? "application/octet-stream" : body.fileType;
     if (typeof fileType !== "string" || fileType.length > 200 || !/^[\w.+-]+\/[\w.+-]+$/.test(fileType)) return errorResponse("檔案類型格式不正確。", 400, request);
-    // 上傳後會設 anyone-reader，擋可在瀏覽器直接執行的類型（HTML/SVG script/JS），
-    // 避免隊上 Drive 被當釣魚/惡意頁面代管。
-    if (["text/html", "application/xhtml+xml", "image/svg+xml", "text/javascript", "application/javascript"].includes(fileType.toLowerCase())) {
+    if (isDangerousFile(body.fileName, fileType)) {
       return errorResponse("不支援這種檔案類型，請改上傳影片、圖片、文件或壓縮檔。", 400, request);
     }
     if (!Number.isInteger(body.fileSize) || body.fileSize <= 0) return errorResponse("檔案大小格式不正確。", 400, request);
-    if (body.fileSize > DRIVE_UPLOAD_MAX_BYTES) return errorResponse("檔案太大，單一檔案上限為 20 GB。", 400, request);
-    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-    if (!(await checkDriveSessionRate(env, caller.id))) {
+    if (body.fileSize > FILE_UPLOAD_MAX_BYTES) return errorResponse("檔案太大，單一檔案上限為 20 GB。", 400, request);
+    const state = await readServerState(env);
+    if (!state.online || !state.tunnelUrl) {
+      return jsonResponse({ ok: false, error: "server_offline", message: "校內伺服器目前離線，上傳暫時不可用，請稍後再試。" }, 503, request);
+    }
+    if (state.storage && Number.isFinite(state.storage.quotaBytes) && Number.isFinite(state.storage.usedBytes)
+        && state.storage.usedBytes + body.fileSize > state.storage.quotaBytes) {
+      return errorResponse("校內伺服器儲存空間不足，請聯絡管理者清理或擴充配額。", 507, request);
+    }
+    if (!(await checkUploadSessionRate(env, caller.id))) {
       return errorResponse("上傳次數太頻繁，請稍後再試。", 429, request);
     }
-    // Origin 讓 Google Drive 回 CORS 給瀏覽器直傳；只接受本站網域，其餘用正式網域。
-    const requestOrigin = request.headers.get("Origin");
-    const origin = requestOrigin && isAllowedOrigin(requestOrigin) ? requestOrigin : ALLOWED_ORIGINS[0];
-    try {
-      const sessionUrl = await createDriveUploadSession(env, {
-        fileName: body.fileName,
-        fileType,
-        fileSize: body.fileSize,
-        origin
-      });
-      return jsonResponse({ ok: true, sessionUrl }, 200, request);
-    } catch (err) {
-      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-      return errorResponse("建立上傳工作階段失敗，請稍後再試。", 500, request);
-    }
+    const fileId = newServerFileId();
+    const token = await signFileToken(env, {
+      fileId, op: "upload", name: body.fileName, size: body.fileSize, type: fileType,
+      exp: Math.floor(Date.now() / 1000) + 24 * 3600,
+    });
+    return jsonResponse({
+      ok: true, fileId, token,
+      uploadBaseUrl: `${state.tunnelUrl}/files/${fileId}`,
+      chunkSize: 8 * 1024 * 1024,
+    }, 200, request);
   }
 
-  // ---- Drive resumable upload：直傳完成後設權限並回傳檔案資訊 ----
-  if (request.method === "POST" && path === "/api/drive/finalize") {
+  // 上傳完成登記（檔案本體已在校內伺服器；此處寫目錄供管理/刪除）。
+  if (request.method === "POST" && path === "/api/files/finalize") {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || typeof body.fileId !== "string" || !/^[0-9a-f]{32}$/.test(body.fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
+    const name = isNonEmptyString(body.fileName, 500) ? body.fileName : "uploaded-file";
+    const type = typeof body.fileType === "string" && body.fileType.length <= 200 ? body.fileType : null;
+    const size = Number.isInteger(body.fileSize) && body.fileSize > 0 ? body.fileSize : null;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO server_files (id, name, type, size, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(body.fileId, name, type, size, caller.id, new Date().toISOString()).run().catch(() => {});
+    const url = await signedServerFileUrl(env, body.fileId, name, type);
+    return jsonResponse({
+      ok: true, id: `srv:${body.fileId}`, fileId: body.fileId, name, mimeType: type, size,
+      webViewLink: url, downloadUrl: url, previewUrl: url,
+    }, 200, request);
+  }
+
+  // 簽發下載連結（srv: 校內檔案；舊 Drive id 回唯讀連結並標示待遷移）。
+  if (request.method === "POST" && path === "/api/files/sign") {
     const { error } = await requireCaller(request, env);
     if (error) return error;
     const body = await readJson(request);
-    if (!body || typeof body.fileId !== "string" || !/^[A-Za-z0-9_-]{10,200}$/.test(body.fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
-    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-    try {
-      const uploaded = await finalizeDriveUpload(env, body.fileId);
-      return jsonResponse({ ok: true, ...uploaded }, 200, request);
-    } catch (err) {
-      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-      if (err && err.status === 404) return errorResponse("找不到這個雲端硬碟檔案。", 404, request);
-      if (err && err.status === 403) return errorResponse("這個檔案不是剛上傳的檔案，無法完成上傳，請重新上傳。", 403, request);
-      if (err && err.status === 409) return errorResponse("這個檔案已被課程或繳交引用，無法重複完成上傳。", 409, request);
-      return errorResponse("完成上傳失敗，請稍後再試。", 500, request);
+    const ref = body && typeof body.fileRef === "string" ? body.fileRef : "";
+    if (ref.startsWith("srv:") && /^[0-9a-f]{32}$/.test(ref.slice(4))) {
+      const url = await signedServerFileUrl(env, ref.slice(4), body.fileName, body.fileType);
+      if (!url) return jsonResponse({ ok: false, error: "server_offline", message: "校內伺服器目前離線，檔案暫時無法開啟，請稍後再試。" }, 503, request);
+      return jsonResponse({ ok: true, url, pendingMigration: false }, 200, request);
     }
+    const driveMatch = ref.match(/drive\.google\.com\/(?:file\/d\/|.*[?&]id=)([A-Za-z0-9_-]{10,200})/)
+      || (/^[A-Za-z0-9_-]{10,200}$/.test(ref) ? [null, ref] : null);
+    if (driveMatch) {
+      const id = encodeURIComponent(driveMatch[1]);
+      return jsonResponse({
+        ok: true, pendingMigration: true,
+        url: `https://drive.google.com/file/d/${id}/view`,
+        downloadUrl: `https://drive.google.com/uc?export=download&id=${id}`,
+      }, 200, request);
+    }
+    return errorResponse("檔案參照格式不正確。", 400, request);
   }
 
-  const driveDeleteMatch = path.match(/^\/api\/drive\/([^/]+)$/);
-  if (request.method === "DELETE" && driveDeleteMatch) {
+  const fileDeleteMatch = path.match(/^\/api\/files\/([^/]+)$/);
+  if (request.method === "DELETE" && fileDeleteMatch) {
+    const { error, caller } = await requireCaller(request, env);
+    if (error) return error;
+    const ref = decodeURIComponent(fileDeleteMatch[1]);
+    const fileId = ref.startsWith("srv:") ? ref.slice(4) : ref;
+    if (!/^[0-9a-f]{32}$/.test(fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
+    let row = null;
+    try { row = await env.DB.prepare("SELECT owner_id FROM server_files WHERE id = ?").bind(fileId).first(); } catch { row = null; }
+    const isMod = caller.role === "admin" || (await isOfficer(env, caller.id));
+    if (row && row.owner_id && row.owner_id !== caller.id && !isMod) {
+      return errorResponse("只能刪除自己上傳的檔案。", 403, request);
+    }
+    const deleted = await deleteServerFile(env, fileId);
+    if (!deleted) return jsonResponse({ ok: false, error: "server_offline", message: "校內伺服器目前離線，檔案刪除稍後再試。" }, 503, request);
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- Drive 既有檔案遷移（幹部）：盤點 + 派工作給校內伺服器搬檔 ----
+  if (request.method === "GET" && path === "/api/admin/drive-migration") {
     const { error } = await requireModerator(request, env);
     if (error) return error;
-    if (!/^[A-Za-z0-9_-]{1,200}$/.test(driveDeleteMatch[1])) return errorResponse("檔案編號格式不正確。", 400, request);
-    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-    try {
-      await assertDriveDeletable(env, driveDeleteMatch[1]);
-      await deleteDriveFile(env, driveDeleteMatch[1]);
-      return jsonResponse({ ok: true }, 200, request);
-    } catch (err) {
-      if (err && err.status === 404) return errorResponse("找不到這個雲端硬碟檔案。", 404, request);
-      if (err && err.status === 403) return errorResponse("這個檔案不是本站上傳的檔案，無法在此刪除。", 403, request);
-      return errorResponse("刪除雲端硬碟檔案失敗，請稍後再試。", 500, request);
+    const refs = await listLegacyDriveRefs(env);
+    const state = await readServerState(env);
+    return jsonResponse({ ok: true, pending: refs, pendingCount: refs.length, serverOnline: state.online }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/admin/drive-migration/start") {
+    const { error, caller } = await requireModerator(request, env);
+    if (error) return error;
+    const state = await readServerState(env);
+    if (!state.online) return jsonResponse({ ok: false, error: "server_offline", message: "校內伺服器離線，遷移需伺服器在線時執行。" }, 503, request);
+    const refs = await listLegacyDriveRefs(env);
+    let queued = 0;
+    for (const ref of refs.slice(0, 50)) {
+      const jobId = await enqueueServerJob(env, "migrate-drive", {
+        driveFileId: ref.driveFileId, newFileId: newServerFileId(),
+        name: ref.name || "migrated-file", type: ref.type || null,
+      }); // 只派工不等結果（大檔搬移耗時），完成後由 result 套用連結更新
+      if (jobId) queued++;
     }
+    await auditLog(env, caller, "drive_migration.start", "server", null, { queued });
+    return jsonResponse({ ok: true, queued, pendingCount: refs.length }, 200, request);
   }
 
   // ---- 隊伍作業 ----
@@ -4098,7 +4024,7 @@ async function handleFetch(request, env) {
     if (body.driveImages != null && !isJsonObject(body.driveImages)) return errorResponse("繳交圖片格式不正確。", 400, request);
     if (jsonTooLarge(body.driveImages, 20000)) return errorResponse("繳交圖片資料過大（上限約 20KB）。", 400, request);
     if (body.driveImages != null && Object.values(body.driveImages).some(
-      (v) => v != null && v !== "" && !(typeof v === "string" && (/^[A-Za-z0-9_-]{10,200}$/.test(v) || isHttpsUrl(v, 1000)))
+      (v) => v != null && v !== "" && !(typeof v === "string" && (/^(srv:[0-9a-f]{32}|[A-Za-z0-9_-]{10,200})$/.test(v) || isHttpsUrl(v, 1000)))
     )) return errorResponse("繳交圖片格式不正確。", 400, request);
     if (body.textContent != null && (typeof body.textContent !== "string" || body.textContent.length > 20000)) return errorResponse("文字繳交過長（最多 20000 字）。", 400, request);
     // 繳交一律本人（幹部只檢視/回饋，不可代繳或覆寫他人繳交）。
@@ -4277,7 +4203,7 @@ async function handleFetch(request, env) {
     }, 200, request);
   }
 
-  // ---- 機器人錄音上傳（x-bot-secret；收音檔 multipart → Drive 上傳 → courses insert） ----
+  // ---- 機器人錄音上傳（x-bot-secret；收音檔 multipart → 校內伺服器 → courses insert） ----
   if (request.method === "POST" && path === "/api/bot-ingest") {
     if (!isBot(request, env)) return errorResponse("未授權。", 401, request);
     let form;
@@ -4295,18 +4221,35 @@ async function handleFetch(request, env) {
     if (file.size > 100 * 1024 * 1024) return errorResponse("音訊檔案太大（上限 100MB）。", 413, request);
     if (title.length > 200 || fileName.length > 500) return errorResponse("檔案名稱過長。", 400, request);
     if (!/^audio\/[\w.+-]+$/.test(fileType)) return errorResponse("檔案類型格式不正確（限音訊）。", 400, request);
-    if (driveNotConfigured(env)) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
+    const state = await readServerState(env);
+    if (!state.online || !state.tunnelUrl) return errorResponse("校內伺服器目前離線，錄音上傳暫時不可用，請稍後再試。", 503, request);
     try {
-      const uploaded = await uploadToDrive(env, await file.arrayBuffer(), fileName, fileType);
+      const fileId = newServerFileId();
+      const token = await signFileToken(env, {
+        fileId, op: "upload", name: fileName, size: file.size, type: fileType,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      const bytes = await file.arrayBuffer();
+      const chunkRes = await fetch(`${state.tunnelUrl}/files/${fileId}/chunk?offset=0`, {
+        method: "PUT", headers: { "X-File-Token": token, "Content-Type": "application/octet-stream" },
+        body: bytes, signal: AbortSignal.timeout(120000),
+      });
+      if (!chunkRes.ok) throw new Error("school upload failed");
+      const completeRes = await fetch(`${state.tunnelUrl}/files/${fileId}/complete`, {
+        method: "POST", headers: { "X-File-Token": token }, signal: AbortSignal.timeout(30000),
+      });
+      if (!completeRes.ok) throw new Error("school upload complete failed");
       const now = new Date().toISOString();
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO server_files (id, name, type, size, owner_id, created_at) VALUES (?, ?, ?, ?, NULL, ?)"
+      ).bind(fileId, fileName, fileType, file.size, now).run().catch(() => {});
       const courseId = newId();
       await env.DB.prepare(
         "INSERT INTO courses (id, title, description, category, drive_file_id, file_name, file_type, file_size, duration_minutes, created_by, created_at) VALUES (?, ?, 'Discord 語音頻道會議錄音', '錄音', ?, ?, ?, ?, NULL, NULL, ?)"
-      ).bind(courseId, title, uploaded.id, fileName, fileType, file.size, now).run();
-      return jsonResponse({ ok: true, driveFileId: uploaded.id, courseId }, 200, request);
-    } catch (err) {
-      if (err && err.status === 503) return errorResponse("檔案上傳服務尚未設定，請稍後再試。", 503, request);
-      return errorResponse("上傳到雲端硬碟失敗，請稍後再試。", 500, request);
+      ).bind(courseId, title, `srv:${fileId}`, fileName, fileType, file.size, now).run();
+      return jsonResponse({ ok: true, fileId: `srv:${fileId}`, courseId }, 200, request);
+    } catch {
+      return errorResponse("上傳到校內伺服器失敗，請稍後再試。", 500, request);
     }
   }
 
@@ -4498,12 +4441,18 @@ async function handleFetch(request, env) {
       return errorResponse("缺少程式碼。", 400, request);
     }
     if (body.code.length > 30000) return errorResponse("程式碼太長（上限 30000 字）。", 400, request);
-    if (!env.SIM_SERVER_URL || !env.SIM_SERVER_SECRET) {
-      return jsonResponse({ ok: false, mode: "fallback", reason: "not_configured" }, 200, request);
-    }
-    // 每人送出間隔限制（借 auth_rate kind='sim_run'，5 秒一次，防伺服器被灌爆）。
+    // 校內伺服器在線時行為模擬走佇列（真編譯執行 harness）；離線退回下方路徑。
     if (!(await claimIntervalSlot(env, caller.id, "sim_run", 5000))) {
       return jsonResponse({ ok: false, mode: "fallback", reason: "rate_limited" }, 200, request);
+    }
+    const schoolSim = await runServerJob(env, "sim", {
+      lessonId: body.lessonId, code: body.code,
+    }, 35_000).catch(() => null);
+    if (schoolSim && schoolSim.ok && schoolSim.result && typeof schoolSim.result === "object") {
+      return jsonResponse({ ...schoolSim.result, mode: "server" }, 200, request);
+    }
+    if (!env.SIM_SERVER_URL || !env.SIM_SERVER_SECRET) {
+      return jsonResponse({ ok: false, mode: "fallback", reason: "not_configured" }, 200, request);
     }
     try {
       const base = String(env.SIM_SERVER_URL).replace(/\/+$/, "");
@@ -4689,7 +4638,7 @@ async function handleFetch(request, env) {
 
   // 提交待簽核：同課已有 pending 則更新該筆（created_at 更新為本次提交時間，
   // 待審佇列依此排序）；通知幹部推播+Discord，失敗不擋提交。
-  // content 與 fileUrl 至少一項；fileUrl 限 https。
+  // content 與 fileUrl 至少一項；fileUrl 限 https 或 srv: 參照。
   if (request.method === "POST" && path === "/api/tracks/signoff") {
     const { caller, error } = await requireCaller(request, env);
     if (error) return error;
@@ -5079,7 +5028,30 @@ async function handleFetch(request, env) {
 
     let runs;
     let results;
-    try {
+    // 校內伺服器在線時判題走校內（自製 Java 判題，early-stop）；離線/逾時/失敗
+    // 自動退回免費 Judge0，學員無感。校內結果 runs 格式與 Judge0 相同。
+    const schoolJudge = await runServerJob(env, "judge", {
+      code: body.code,
+      tests: problem.tests.map((t) => ({ input: t.input, output: t.output })),
+      floatTolerance: problem.floatTolerance ?? null,
+      timeLimitMs: 5000,
+    }, 45_000).catch(() => null);
+    if (schoolJudge && schoolJudge.ok && schoolJudge.result
+        && Array.isArray(schoolJudge.result.runs) && schoolJudge.result.runs.length > 0) {
+      runs = schoolJudge.result.runs;
+      results = [];
+      for (let i = 0; i < runs.length && i < problem.tests.length; i++) {
+        const r = runs[i];
+        const t = problem.tests[i];
+        let verdict;
+        if (r.statusId === 6) verdict = "CE";
+        else if (r.statusId === 5) verdict = "TLE";
+        else if (r.statusId >= 7 && r.statusId <= 12) verdict = "RE";
+        else verdict = ojOutputMatches(r.stdout, t.output, problem.floatTolerance) ? "AC" : "WA";
+        results.push({ index: i + 1, verdict, timeMs: r.timeMs });
+        if (verdict !== "AC") break;
+      }
+    } else try {
       // 省額度早停（2026-12-16 使用者同意）：依測資順序逐組判，
       // 第一組非 AC（WA/RE/TLE/CE）即停，不再送其餘測資浪費
       // Judge0 額度。相同 stdin 只判一次

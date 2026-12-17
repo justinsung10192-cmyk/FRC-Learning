@@ -22,6 +22,7 @@ import {
   type SignoffSubmission,
   type TrackOverviewMember,
 } from "@/lib/tracks-api";
+import { ServerFileLink } from "@/components/server-file-link";
 
 const STATUS_FILTERS: Array<{ id: SignoffStatus | "all"; label: string }> = [
   { id: "pending", label: "待簽核" },
@@ -273,14 +274,9 @@ export function SignoffReviewAdmin() {
             {submission.fileUrl && (
               <p>
                 附件：
-                <a
-                  href={submission.fileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-600 underline"
-                >
-                  {submission.fileName || submission.fileUrl}<NewWindowHint />
-                </a>
+                <ServerFileLink fileRef={submission.fileUrl} fileName={submission.fileName} className="text-blue-600 underline">
+                  {submission.fileName || (submission.fileUrl.startsWith("srv:") ? "開啟附件" : submission.fileUrl)}<NewWindowHint />
+                </ServerFileLink>
               </p>
             )}
             {submission.status !== "pending" && (

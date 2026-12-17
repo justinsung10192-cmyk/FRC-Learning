@@ -2,7 +2,7 @@
 // 進入網站彈窗（components/LegalNotice.tsx）與固定頁面（/legal）共用同一份內容，
 // 避免兩處文字漂移。彈窗每次進入網站都顯示（使用者 2026-12-16 指示），
 // 文件內容有實質變更時提高 LEGAL_VERSION 並更新生效日期。
-export const LEGAL_VERSION = "2026-12-16.1";
+export const LEGAL_VERSION = "2026-12-17.1";
 export const LEGAL_EFFECTIVE_DATE = "2026 年 12 月 16 日";
 
 export interface LegalSection {
@@ -48,13 +48,13 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
         heading: "四、上傳內容",
         paragraphs: [
           "你上傳的教材、作業、影片與檔案，著作權仍歸你或原權利人所有；你同意隊伍在本平台與隊內教學範圍內儲存、顯示與分享這些內容。你應確保上傳內容不侵害他人權利，且不含隊伍以外不應公開的個人資料。",
-          "課程檔案儲存於團隊 Google Drive 並以「知道連結的人可檢視」方式分享，請勿將檔案連結轉傳給隊伍以外的人。",
+          "課程檔案儲存於團隊校內伺服器，下載連結為時效簽名連結，請勿將連結轉傳給隊伍以外的人。校內伺服器離線時，檔案功能可能暫時無法使用。",
         ],
       },
       {
         heading: "五、第三方服務與自備金鑰",
         paragraphs: [
-          "本平台使用 Cloudflare（網站與資料庫）、Google Drive（檔案）、Discord（公告與簽到通知）及 Judge0（程式判題）等第三方服務，其服務條款亦適用於相關功能。",
+          "本平台使用 Cloudflare（網站與資料庫）、Discord（公告與簽到通知）等第三方服務；檔案儲存、程式判題與驗證碼寄信由團隊校內伺服器執行（校內伺服器離線時判題可能改用 Judge0 免費判題服務），其服務條款亦適用於相關功能。",
           "AI 除錯與後台 AI 功能需使用者自備 API 金鑰；金鑰僅保存在你的瀏覽器（學員 AI 除錯）或以加密方式保存於你的帳號設定（幹部功能），使用費用與額度由金鑰持有者自行負責，請勿將金鑰提供給他人。",
         ],
       },
@@ -82,7 +82,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
         paragraphs: [
           "帳號資料：姓名、電子郵件、學號（自行填寫）、密碼（以雜湊方式保存，管理員無法得知原密碼）與帳號角色。",
           "隊務與學習紀錄：簽到簽退、集會與作業紀錄、課程進度、測驗成績、程式作答與通過紀錄、簽核申請。",
-          "上傳檔案：教材、作業、影片、STL 等檔案，儲存於團隊 Google Drive，本平台保存檔案連結。",
+          "上傳檔案：教材、作業、影片、STL 等檔案，儲存於團隊校內伺服器，本平台保存檔案編號與連結資訊。",
           "通知資料：瀏覽器推播訂閱資訊；簽到與公告通知會透過 Discord 機器人傳送至隊伍頻道，內容包含姓名與時間。",
           "本機資料：登入狀態、遊戲組裝與程式紀錄、AI 除錯金鑰等保存在你的瀏覽器 localStorage，可於遊戲內或瀏覽器設定中刪除。",
         ],
@@ -97,7 +97,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
       {
         heading: "三、第三方處理",
         paragraphs: [
-          "資料儲存於 Cloudflare（Pages、Workers、D1 資料庫）；上傳檔案儲存於 Google Drive；公告與簽到通知經 Discord 傳送；程式判題的程式碼與測資會送至 Judge0 判題服務執行；使用自備 AI 金鑰時，提問內容會送至你選擇的 AI 服務商。請勿在作答、作業或 AI 提問中填入不必要的個人敏感資料。",
+          "資料儲存於 Cloudflare（Pages、Workers、D1 資料庫）；上傳檔案儲存於團隊校內伺服器；公告與簽到通知經 Discord 傳送；程式判題由校內伺服器執行，校內伺服器離線時程式碼與測資可能送至 Judge0 判題服務執行；驗證碼信件由校內伺服器經 Gmail 寄送；使用自備 AI 金鑰時，提問內容會送至你選擇的 AI 服務商。請勿在作答、作業或 AI 提問中填入不必要的個人敏感資料。",
         ],
       },
       {
@@ -150,7 +150,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
       {
         heading: "四、外部連結與服務可用性",
         paragraphs: [
-          "本站連結至 Instagram、Facebook、The Blue Alliance、FIRST、Google Drive、Discord 等外部網站，其內容與可用性由各該網站負責。免費第三方服務（判題、推播、檔案）可能因額度或故障中斷，本站不保證服務不中斷或資料絕不遺失，重要檔案請自行備份。",
+          "本站連結至 Instagram、Facebook、The Blue Alliance、FIRST、Discord 等外部網站，其內容與可用性由各該網站負責。免費第三方服務（判題、推播、檔案）可能因額度或故障中斷，本站不保證服務不中斷或資料絕不遺失，重要檔案請自行備份。",
         ],
       },
       {

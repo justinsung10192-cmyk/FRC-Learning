@@ -1,7 +1,7 @@
 // 教學管理新增分頁（2026-12-14）：全班徽章總覽、賽季日曆編輯。
 // 徽章資料走 /api/leaderboard（管理員看全班）；賽季隊伍日期走
 // /api/admin/season-calendar（admin 限定，後端驗證），官網公開讀取。
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchLeaderboard, fetchSeasonTeamEvents, saveSeasonTeamEvents,
   type LeaderboardData, type SeasonEventKind, type SeasonTeamEvent,
@@ -477,6 +477,82 @@ export function DataExportAdmin() {
         >
           {busy ? "匯出中…" : "匯出 CSV"}
         </button>
+      </div>
+    </section>
+  );
+}
+
+// 校內伺服器狀態與舊檔案遷移（2026-12-17）：伺服器在線自動啟用判題/檔案/寄信，
+// 離線自動降級；舊 Drive 檔案待遷移清單與一鍵遷移（伺服器上線後執行）。
+import { apiGet, apiPost } from "@/lib/api";
+
+interface ServerStatus {
+  configured: boolean; online: boolean;
+  capabilities: Record<string, boolean>;
+  storage: { usedBytes?: number; quotaBytes?: number } | null;
+  lastSeenAt: string | null;
+}
+interface MigrationInfo {
+  pendingCount: number; serverOnline: boolean;
+  pending: Array<{ driveFileId: string; name: string | null; sources: string[] }>;
+}
+
+export function SchoolServerAdmin() {
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [migration, setMigration] = useState<MigrationInfo | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    apiGet<ServerStatus>("/api/server/status").then(setStatus).catch(() => setStatus(null));
+    apiGet<MigrationInfo>("/api/admin/drive-migration").then(setMigration).catch(() => setMigration(null));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const startMigration = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const res = await apiPost<{ queued: number }>("/api/admin/drive-migration/start", {});
+      setMessage(`已排入遷移 ${res.queued} 個檔案，伺服器會在背景搬移，完成後連結自動更新。`);
+      load();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "遷移啟動失敗。");
+    } finally { setBusy(false); }
+  };
+  const gb = (n?: number) => (n == null ? "—" : `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`);
+  return (
+    <section className="space-y-3 rounded-2xl border p-4">
+      <h2 className="text-lg font-bold">校內伺服器</h2>
+      {!status ? (
+        <p className="text-sm text-muted-foreground">讀取狀態中…</p>
+      ) : !status.configured ? (
+        <p className="text-sm">尚未設定：安裝校內伺服器後，把安裝精靈顯示的密鑰貼到 Cloudflare 後台（Worker secret：SCHOOL_SERVER_SECRET）即自動啟用。在此之前判題走免費備援、上傳停用、驗證碼關閉。</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          <li>狀態：{status.online ? "在線" : "離線（自動降級中）"}</li>
+          <li>功能：判題 {status.capabilities.judge ? "✓" : "—"}、行為驗收 {status.capabilities.sim ? "✓" : "—"}、檔案 {status.capabilities.files ? "✓" : "—"}、寄信 {status.capabilities.mail ? "✓（驗證碼自動開啟）" : "—"}</li>
+          <li>儲存：已用 {gb(status.storage?.usedBytes)} / 配額 {gb(status.storage?.quotaBytes)}</li>
+          <li>最後心跳：{status.lastSeenAt ? new Date(status.lastSeenAt).toLocaleString("zh-TW") : "—"}</li>
+        </ul>
+      )}
+      <div className="space-y-2 border-t pt-3">
+        <h3 className="font-semibold">舊檔案遷移</h3>
+        {migration ? (
+          <>
+            <p className="text-sm">待遷移舊檔案：{migration.pendingCount} 個（遷移前連結仍可正常開啟）。</p>
+            {migration.pending.slice(0, 20).map((f) => (
+              <p key={f.driveFileId} className="text-xs text-muted-foreground">
+                {f.name || "（未命名）"} — {f.sources.join("、")}
+              </p>
+            ))}
+            <button type="button" disabled={busy || !migration.serverOnline || migration.pendingCount === 0}
+              onClick={startMigration}
+              className="min-h-11 rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-50">
+              {migration.serverOnline ? "開始遷移到校內伺服器" : "伺服器上線後才能遷移"}
+            </button>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">讀取遷移狀態中…</p>
+        )}
+        {message && <p role="status" className="text-sm">{message}</p>}
       </div>
     </section>
   );

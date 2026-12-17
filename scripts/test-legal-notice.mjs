@@ -22,7 +22,7 @@ for (const d of LEGAL_DOCUMENTS) {
     && d.sections.every((s) => s.heading && s.paragraphs.length > 0));
 }
 const allText = LEGAL_DOCUMENTS.flatMap((d) => d.sections.flatMap((s) => s.paragraphs)).join("\n");
-for (const kw of ["加入金鑰", "Google Drive", "Discord", "Judge0", "localStorage",
+for (const kw of ["加入金鑰", "校內伺服器", "Discord", "Judge0", "localStorage",
   "非 FIRST", "官方手冊", "加工課程僅教原理", "frc7526@gmail.com"]) {
   check(`內容涵蓋「${kw}」`, allText.includes(kw));
 }

@@ -39,6 +39,10 @@ export interface Course {
   duration_minutes: number | null;
   created_by: string | null;
   created_at: string;
+  downloadUrl?: string | null;
+  previewUrl?: string | null;
+  pendingMigration?: boolean;
+  serverOnline?: boolean;
 }
 
 export interface ActionItem {

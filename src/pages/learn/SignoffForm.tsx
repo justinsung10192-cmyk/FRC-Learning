@@ -1,15 +1,16 @@
-// 幹部簽核提交表單（2026-12-14）：說明文字 + 選用檔案（走既有 Google Drive
-// 分段上傳元件 upload-progress / drive-upload）或貼上 https 連結。
+// 幹部簽核提交表單（2026-12-14）：說明文字 + 選用檔案（走既有 校內伺服器
+// 分段上傳元件 upload-progress / file-upload）或貼上 https 連結。
 // 同課已有 pending 時後端更新該筆；退回後可修改重交。
 import { useId, useRef, useState } from "react";
 import { NewWindowHint } from "@/components/external-link";
 import { apiPost } from "@/lib/api";
 import {
-  startDriveUpload,
-  type DriveUploadHandle,
-  type DriveUploadResult,
+  startFileUpload,
+  type FileUploadHandle,
+  type FileUploadResult,
   type UploadProgress,
-} from "@/lib/drive-upload";
+} from "@/lib/file-upload";
+import { ServerFileLink } from "@/components/server-file-link";
 import { UploadProgressView } from "@/components/upload-progress";
 import {
   SIGNOFF_STATUS_LABEL,
@@ -47,9 +48,9 @@ export function SignoffStatusCard({ submission }: { submission: SignoffSubmissio
       {submission.fileUrl && (
         <p>
           附件：
-          <a href={submission.fileUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">
-            {submission.fileName || submission.fileUrl}<NewWindowHint />
-          </a>
+          <ServerFileLink fileRef={submission.fileUrl} fileName={submission.fileName} className="text-blue-600 underline">
+            {submission.fileName || (submission.fileUrl.startsWith("srv:") ? "開啟附件" : submission.fileUrl)}<NewWindowHint />
+          </ServerFileLink>
         </p>
       )}
       {submission.comment && (
@@ -112,7 +113,7 @@ export function SignoffForm({
     resultDescribed: false,
     attachmentOpenable: false,
   });
-  const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
+  const uploadHandleRef = useRef<FileUploadHandle | null>(null);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const errorSuffix = signoffErrorFieldSuffix(error);
   const errorFieldId = errorSuffix ? `${uid}-${errorSuffix}` : null;
@@ -166,28 +167,30 @@ export function SignoffForm({
       fileName = uploadedRef.current.name;
     } else if (file) {
       try {
-        const handle = startDriveUpload(
+        const handle = startFileUpload(
           file,
           {
             createSession: (f) =>
-              apiPost<{ sessionUrl: string }>("/api/drive/upload-session", {
+              apiPost("/api/files/upload-session", {
                 fileName: f.name,
                 fileType: f.type || undefined,
                 fileSize: f.size,
               }),
-            finalize: (fileId) =>
-              apiPost<DriveUploadResult>("/api/drive/finalize", { fileId }),
+            finalize: (fileId, f) =>
+              apiPost<FileUploadResult>("/api/files/finalize", {
+                fileId, fileName: f.name, fileType: f.type || undefined, fileSize: f.size,
+              }),
           },
           setUploadProgress,
         );
         uploadHandleRef.current = handle;
-        const driveFile = await handle.promise;
-        const url = driveFile.webViewLink || driveFile.downloadUrl || null;
+        const uploadedFile = await handle.promise;
+        const url = uploadedFile.id || null;
         if (!url) {
-          throw new Error("檔案已上傳但未取得連結，請改貼上檔案連結後再提交。");
+          throw new Error("檔案已上傳但未取得編號，請重新上傳。");
         }
         fileUrl = url;
-        fileName = driveFile.name || file.name;
+        fileName = uploadedFile.name || file.name;
         uploadedRef.current = { file, url, name: fileName };
       } catch (err) {
         const message = err instanceof Error ? err.message : "上傳失敗，請重新上傳。";
@@ -242,7 +245,7 @@ export function SignoffForm({
         />
       </label>
       <label className="block text-sm font-medium">
-        附上檔案（選用，照片/截圖/STL/STEP 等，上傳至隊上 Google Drive）
+        附上檔案（選用，照片/截圖/STL/STEP 等，上傳至隊上 校內伺服器）
         <input
           id={`${uid}-file`}
           {...fieldErrorProps(error, `${uid}-error`, `${uid}-file`, errorFieldId)}

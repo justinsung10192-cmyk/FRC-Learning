@@ -183,7 +183,7 @@ check("幹部不可回饋自己", (await call("POST", "/api/team/submissions/tsu
 check("幹部可回饋學員", (await call("POST", "/api/team/submissions/tsub-stu/feedback",
   { feedback: "好" }, H.officer)).status === 200);
 
-console.log("\n== 簽到 / 集會 / 教材 / Drive ==");
+console.log("\n== 簽到 / 集會 / 教材 / 校內檔案 ==");
 await matrix("簽到列表（學員只看自己）", async (r) => {
   const res = await call("GET", "/api/attendance", undefined, H[r]);
   if (r === "student" && res.data?.attendance?.some((a) => a.profile_id !== "stu1")) return { status: 599 };
@@ -198,11 +198,11 @@ await matrix("集會建立", (r) => call("POST", "/api/meetings", { title: `會-
 await matrix("集會編輯", (r) => call("PUT", "/api/meetings/m1", { title: "週會" }, H[r]), MOD);
 await matrix("教材列表", (r) => call("GET", "/api/courses", undefined, H[r]), LOGIN);
 await matrix("教材新增", (r) => call("POST", "/api/courses", { title: `教材-${r}` }, H[r]), MOD);
-await matrix("Drive 上傳 session（無憑證 503=已通過鑑權）", (r) => call("POST", "/api/drive/upload-session",
+await matrix("校內上傳 session（伺服器離線 503=已通過鑑權）", (r) => call("POST", "/api/files/upload-session",
   { fileName: "a.png", fileType: "image/png", fileSize: 100 }, H[r]),
   { guest: 401, student: 503, officer: 503, admin: 503 });
-await matrix("Drive 刪除", (r) => call("DELETE", "/api/drive/abcdefghij1234567890", undefined, H[r]),
-  { guest: 401, student: 403, officer: 503, admin: 503 });
+await matrix("校內檔案刪除", (r) => call("DELETE", "/api/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", undefined, H[r]),
+  { guest: 401, student: 503, officer: 503, admin: 503 });
 
 console.log("\n== 白板 / 腦力激盪 / 討論 ==");
 await matrix("白板列表（學員/幹部看不到他人私人；管理員見中繼資料且內容遮罩）", async (r) => {

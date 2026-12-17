@@ -1,0 +1,41 @@
+{
+  "allowedOrigins": [],
+  "domain": "",
+  "driveDownloadBaseUrl": "https://drive.google.com",
+  "javaHome": "",
+  "mailApi": {
+    "apiKey": "",
+    "baseUrl": "",
+    "from": "",
+    "provider": ""
+  },
+  "port": 8787,
+  "quotaBytes": 10737418240,
+  "rateLimitPerMinute": 1200,
+  "secret": "請改成 install.ps1 產生的隨機密鑰（至少 32 字元），並把同一把貼到 Cloudflare 的 SCHOOL_SERVER_SECRET",
+  "smtp": {
+    "from": "",
+    "host": "smtp.gmail.com",
+    "pass": "",
+    "port": 587,
+    "secureStartTls": true,
+    "user": ""
+  },
+  "storageDir": "",
+  "tunnel": {
+    "cloudflaredPath": "",
+    "mode": "quick",
+    "protocol": "auto",
+    "publicUrl": "",
+    "token": "",
+    "tailscalePath": ""
+  },
+  "workerUrl": "https://frc-learning-api.justinsung1019-2.workers.dev",
+  "transcode": {
+    "enabled": true,
+    "maxHeight": 720,
+    "ffmpegPath": ""
+  },
+  "discordWebhookUrl": "",
+  "updateCheckUrl": ""
+}

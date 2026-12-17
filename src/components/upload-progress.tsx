@@ -6,7 +6,7 @@ import {
   formatEta,
   formatSpeed,
   type UploadProgress,
-} from "@/lib/drive-upload";
+} from "@/lib/file-upload";
 
 interface UploadProgressViewProps {
   /** 目前上傳進度；null 且無錯誤時不顯示。 */

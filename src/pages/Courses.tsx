@@ -44,11 +44,11 @@ import { apiDelete, apiGet, apiPost, apiPut, asArray } from "@/lib/api";
 import { formatDuration } from "@/lib/format";
 import {
   formatBytes,
-  startDriveUpload,
-  type DriveUploadHandle,
-  type DriveUploadResult,
+  startFileUpload,
+  type FileUploadHandle,
+  type FileUploadResult,
   type UploadProgress,
-} from "@/lib/drive-upload";
+} from "@/lib/file-upload";
 import { UploadProgressView } from "@/components/upload-progress";
 import type { Course } from "@/lib/types";
 
@@ -66,13 +66,14 @@ const EMPTY_FORM = {
   duration_minutes: "",
 };
 
-function getDriveUrls(fileId: string | null | undefined) {
-  if (!fileId) return null;
-  const id = encodeURIComponent(fileId);
+// 檔案網址由後端簽發（校內伺服器簽名連結；舊 Drive 檔唯讀保留待遷移）。
+function getFileUrls(course: Course | null | undefined) {
+  if (!course?.drive_file_id) return null;
+  if (!course.downloadUrl && !course.previewUrl) return null;
   return {
-    download: `https://drive.google.com/uc?export=download&id=${id}`,
-    preview: `https://drive.google.com/file/d/${id}/preview`,
-    thumbnail: `https://drive.google.com/thumbnail?id=${id}&sz=w2000`,
+    download: course.downloadUrl || course.previewUrl || "",
+    preview: course.previewUrl || course.downloadUrl || "",
+    thumbnail: course.previewUrl || course.downloadUrl || "",
   };
 }
 
@@ -96,9 +97,10 @@ export default function Courses() {
   const [saving, setSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const uploadHandleRef = useRef<DriveUploadHandle | null>(null);
+  const uploadHandleRef = useRef<FileUploadHandle | null>(null);
 
   const [watching, setWatching] = useState<Course | null>(null);
+  const [videoQuality, setVideoQuality] = useState<"stream" | "original">("stream");
   const [deleting, setDeleting] = useState<Course | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -145,7 +147,7 @@ export default function Courses() {
       return;
     }
     // 上傳前先驗證：標題全空白／長度非整數或負數會被後端退件，
-    // 若等上傳完才發現，剛上傳的 Drive 檔會被補償刪除、白傳一次。
+    // 若等上傳完才發現，剛上傳的檔案會被補償刪除、白傳一次。
     if (!form.title.trim()) {
       toast.error("請填寫課程名稱");
       return;
@@ -159,25 +161,27 @@ export default function Courses() {
     setSaving(true);
     setUploadError(null);
     setUploadProgress(null);
-    let driveFile: DriveUploadResult | null = null;
+    let uploadedFile: FileUploadResult | null = null;
     try {
-      // 分段直傳 Google Drive：顯示進度條、速度與預估剩餘時間，可取消。
-      const handle = startDriveUpload(
+      // 分段直傳 校內伺服器：顯示進度條、速度與預估剩餘時間，可取消。
+      const handle = startFileUpload(
         file,
         {
           createSession: (f) =>
-            apiPost<{ sessionUrl: string }>("/api/drive/upload-session", {
+            apiPost("/api/files/upload-session", {
               fileName: f.name,
               fileType: f.type || undefined,
               fileSize: f.size,
             }),
-          finalize: (fileId) =>
-            apiPost<DriveUploadResult>("/api/drive/finalize", { fileId }),
+          finalize: (fileId, f) =>
+            apiPost<FileUploadResult>("/api/files/finalize", {
+              fileId, fileName: f.name, fileType: f.type || undefined, fileSize: f.size,
+            }),
         },
         setUploadProgress,
       );
       uploadHandleRef.current = handle;
-      driveFile = await handle.promise;
+      uploadedFile = await handle.promise;
     } catch (err) {
       setSaving(false);
       setUploadProgress(null);
@@ -192,10 +196,10 @@ export default function Courses() {
       uploadHandleRef.current = null;
     }
 
-    if (!driveFile?.id) {
+    if (!uploadedFile?.id) {
       setSaving(false);
       setUploadProgress(null);
-      setUploadError("上傳失敗：未取得 Google Drive 檔案 ID，請重新上傳。");
+      setUploadError("上傳失敗：未取得 校內伺服器 檔案 ID，請重新上傳。");
       return;
     }
 
@@ -204,16 +208,16 @@ export default function Courses() {
         title: form.title.trim(),
         description: form.description.trim() || null,
         category: form.category.trim() || null,
-        driveFileId: driveFile.id,
-        fileName: driveFile.name || file.name,
-        fileType: driveFile.mimeType || file.type || null,
-        fileSize: driveFile.size != null ? Number(driveFile.size) : file.size,
+        uploadedFileId: uploadedFile.id,
+        fileName: uploadedFile.name || file.name,
+        fileType: uploadedFile.mimeType || file.type || null,
+        fileSize: uploadedFile.size != null ? Number(uploadedFile.size) : file.size,
         durationMinutes,
       });
     } catch (err) {
-      // 補償刪除：metadata 寫入失敗時刪掉剛上傳的 Drive 檔
+      // 補償刪除：metadata 寫入失敗時刪掉剛上傳的檔案
       try {
-        await apiDelete(`/api/drive/${encodeURIComponent(driveFile.id)}`);
+        await apiDelete(`/api/files/${encodeURIComponent(uploadedFile.id)}`);
       } catch {
         // ignore
       }
@@ -247,9 +251,9 @@ export default function Courses() {
     }
     if (deleting.drive_file_id) {
       try {
-        await apiDelete(`/api/drive/${encodeURIComponent(deleting.drive_file_id)}`);
+        await apiDelete(`/api/files/${encodeURIComponent(deleting.drive_file_id)}`);
       } catch {
-        // Drive 檔刪除失敗不擋課程刪除結果
+        // 檔案刪除失敗不擋課程刪除結果
       }
     }
     setDeleteBusy(false);
@@ -258,7 +262,7 @@ export default function Courses() {
     void load();
   }
 
-  const driveUrls = watching ? getDriveUrls(watching.drive_file_id) : null;
+  const fileUrls = watching ? getFileUrls(watching) : null;
   const isVideo = watching?.file_type?.startsWith("video/");
   const isImage = watching?.file_type?.startsWith("image/");
   const isPdf = watching?.file_type === "application/pdf";
@@ -530,9 +534,38 @@ export default function Courses() {
               {watching?.description || "課程檔案預覽"}
             </DialogDescription>
           </DialogHeader>
-          {driveUrls && isVideo && (
+          {watching?.drive_file_id?.startsWith("srv:") && !fileUrls && (
+            <p role="alert" className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">
+              校內伺服器目前離線，這份檔案暫時無法開啟，請稍後再試。
+            </p>
+          )}
+          {watching?.pendingMigration && (
+            <p className="text-xs text-muted-foreground">此檔案尚在舊儲存位置（待遷移至校內伺服器），仍可正常開啟。</p>
+          )}
+          {fileUrls && isVideo && watching?.drive_file_id?.startsWith("srv:") && (
+            <>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-muted-foreground">畫質</span>
+              <Button type="button" size="sm" variant={videoQuality === "stream" ? "default" : "outline"}
+                onClick={() => setVideoQuality("stream")}>串流版 720p（省頻寬）</Button>
+              <Button type="button" size="sm" variant={videoQuality === "original" ? "default" : "outline"}
+                onClick={() => setVideoQuality("original")}>原畫質</Button>
+            </div>
+            <video
+              key={videoQuality}
+              src={videoQuality === "stream" ? `${fileUrls.preview}&variant=stream` : fileUrls.preview}
+              poster={`${fileUrls.preview}&variant=thumb`}
+              title={`課程影片：${watching?.title || "未命名課程"}`}
+              controls
+              playsInline
+              preload="metadata"
+              className="aspect-video w-full rounded-2xl border bg-black"
+            />
+            </>
+          )}
+          {fileUrls && isVideo && !watching?.drive_file_id?.startsWith("srv:") && (
             <iframe
-              src={driveUrls.preview}
+              src={fileUrls.preview}
               title={`課程影片：${watching?.title || "未命名課程"}`}
               loading="eager"
               allowFullScreen
@@ -540,9 +573,9 @@ export default function Courses() {
               className="aspect-video w-full rounded-2xl border bg-black"
             />
           )}
-          {driveUrls && isImage && (
+          {fileUrls && isImage && (
             <img
-              src={driveUrls.thumbnail}
+              src={fileUrls.thumbnail}
               alt={watching?.title ? "" : "課程圖片"}
               loading="eager"
               fetchPriority="high"
@@ -550,15 +583,15 @@ export default function Courses() {
               className="aspect-video max-h-[60vh] w-full rounded-2xl border object-contain"
             />
           )}
-          {driveUrls && isPdf && (
+          {fileUrls && isPdf && (
             <iframe
-              src={driveUrls.preview}
+              src={fileUrls.preview}
               title={`課程文件（PDF）：${watching?.title || "未命名課程"}`}
               loading="eager"
               className="h-[60vh] w-full rounded-2xl border bg-muted"
             />
           )}
-          {driveUrls && !isVideo && !isImage && !isPdf && (
+          {fileUrls && !isVideo && !isImage && !isPdf && (
             <div className="flex flex-col items-center gap-3 rounded-2xl border bg-muted p-12 text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
                 <FileText className="h-7 w-7" />
@@ -567,10 +600,10 @@ export default function Courses() {
               <p className="text-sm text-muted-foreground">此類型檔案無法直接預覽，請下載後開啟</p>
             </div>
           )}
-          {driveUrls && (
+          {fileUrls && (
             <Button asChild variant="outline" size="sm" className="rounded-xl">
               <a
-                href={driveUrls.download}
+                href={fileUrls.download}
                 target="_blank"
                 rel="noopener noreferrer"
               >
