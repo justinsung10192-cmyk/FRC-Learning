@@ -8,7 +8,7 @@
 // 本測試會以 App.tsx 路由清單核對，漏同步就失敗。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { robotsForPath } from "../src/lib/route-meta.ts";
+import { canonicalForPath, robotsForPath } from "../src/lib/route-meta.ts";
 
 let passed = 0, failed = 0;
 function check(name, ok, detail = "") {
@@ -83,6 +83,29 @@ check("RouteEffects 隨路由寫入 meta robots",
   && routeEffects.includes('meta[name="robots"]'));
 check("index.html 無靜態 noindex（不擋官網首頁）",
   !read("index.html").includes('name="robots"'));
+
+// canonical / og:url（2026-12-17）：靜態 shell 全站指向首頁會讓
+// /game、/legal 被宣告正規化到首頁。公開頁回自己、非公開回 null 移除。
+for (const p of routes) {
+  const path = sample(p);
+  const want = PUBLIC.includes(path)
+    ? "https://frc-learning.pages.dev" + (path === "/" ? "/" : path)
+    : null;
+  check(`canonical ${p} = ${want}`, canonicalForPath(path) === want,
+    String(canonicalForPath(path)));
+}
+check("證書 token 頁無 canonical（token 不進 og:url）",
+  canonicalForPath("/certificate/abc123") === null);
+check("公開頁尾斜線 canonical 正規化",
+  canonicalForPath("/game/") === "https://frc-learning.pages.dev/game");
+check("未知路徑無 canonical", canonicalForPath("/nope") === null);
+check("sitemap 公開 loc 與 canonical 一致",
+  locs.filter((u) => PUBLIC.includes(new URL(u).pathname))
+    .every((u) => canonicalForPath(new URL(u).pathname) === u));
+check("RouteEffects 隨路由寫入 canonical 與 og:url",
+  routeEffects.includes("canonicalForPath(location.pathname)")
+  && routeEffects.includes('link[rel="canonical"]')
+  && routeEffects.includes('meta[property="og:url"]'));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

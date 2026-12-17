@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import {
+  canonicalForPath,
   DETAIL_TITLE_EVENT,
   getDetailTitle,
   robotsForPath,
@@ -51,6 +52,37 @@ export default function RouteEffects() {
       document.head.appendChild(robotsMeta);
     }
     robotsMeta.content = robotsForPath(location.pathname);
+
+    // canonical / og:url 隨路由切換（見 route-meta canonicalForPath）：
+    // 公開頁指向自己，非公開頁移除標籤，避免 /game、/legal 被宣告
+    // 正規化到首頁、或證書 token 進 og:url。首次載入亦寫。
+    const canonical = canonicalForPath(location.pathname);
+    let canonicalLink = document.querySelector<HTMLLinkElement>(
+      'link[rel="canonical"]',
+    );
+    if (canonical) {
+      if (!canonicalLink) {
+        canonicalLink = document.createElement("link");
+        canonicalLink.rel = "canonical";
+        document.head.appendChild(canonicalLink);
+      }
+      canonicalLink.href = canonical;
+    } else {
+      canonicalLink?.remove();
+    }
+    let ogUrlMeta = document.querySelector<HTMLMetaElement>(
+      'meta[property="og:url"]',
+    );
+    if (canonical) {
+      if (!ogUrlMeta) {
+        ogUrlMeta = document.createElement("meta");
+        ogUrlMeta.setAttribute("property", "og:url");
+        document.head.appendChild(ogUrlMeta);
+      }
+      ogUrlMeta.content = canonical;
+    } else {
+      ogUrlMeta?.remove();
+    }
 
     const decision = scrollDecision({
       prevPathname: prevPathname.current,

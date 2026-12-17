@@ -87,6 +87,22 @@ export function robotsForPath(pathname: string): string {
   return INDEXABLE_PATHS.has(path) ? "index,follow" : "noindex,nofollow";
 }
 
+/**
+ * Canonical / og:url（2026-12-17）：index.html 的靜態 canonical 與
+ * og:url 指向官網首頁，SPA shell 在每個路由都送同一份，等於宣告
+ * /game、/legal（皆在 sitemap）正規化到首頁，搜尋引擎可能因此不
+ * 索引這兩頁。公開白名單回自己的絕對 URL；非公開頁回 null，
+ * RouteEffects 移除標籤（noindex 頁不需要 canonical，更不該指向
+ * 首頁或把證書 token 寫進 og:url）。
+ */
+export const SITE_ORIGIN = "https://frc-learning.pages.dev";
+
+export function canonicalForPath(pathname: string): string | null {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (!INDEXABLE_PATHS.has(path)) return null;
+  return path === "/" ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${path}`;
+}
+
 export type ScrollDecision =
   | { kind: "none" }
   | { kind: "top" }
