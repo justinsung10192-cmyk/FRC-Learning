@@ -12,7 +12,7 @@
 // lib/chunk-recovery.ts 的恢復機制接手。
 // 此檔同時是「可預載路由 → import 工廠」的唯一登記表：App.tsx 的
 // lazy 路由直接引用同一批工廠，避免預載與實際載入各寫一份而漂移。
-// /ai（AI 除錯）與 /oj（線上判題）本輪不登記預載：chunk 較重且
+// /ai（AI 除錯）不登記預載（/oj 已於 2026-12-16 移除、轉 /learn）：chunk 較重且
 // 使用頻率較低，之後要加只需在此登記並讓 App 改引用。
 import type { ComponentType } from "react";
 

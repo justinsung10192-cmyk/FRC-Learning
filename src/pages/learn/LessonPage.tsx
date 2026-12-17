@@ -1,5 +1,5 @@
 // 單一課程（實戰主線）：概念 content/details、測驗、驗收任務卡。
-// 課 1-5 判題驗收（rb- 題，全部 AC 完成該課）；課 6-20 行為判題驗收
+// 課 1-5 判題驗收（rb- 題，全部 AC 完成該課）；課 6-24 行為判題驗收
 // （學員寫 WPILib 風格子系統 Java，starter 來自 harness-starters 單一來源；
 // 送出先打 POST /api/sim/run 伺服器真編譯，mode fallback 時改走瀏覽器
 // 備援 Worker 執行同一情境，模式徽章明示）。
