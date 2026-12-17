@@ -18,6 +18,7 @@ import { CodeEditor } from "@/components/code-editor";
 import { DateTime } from "@/components/date-time";
 import { parseJsonInput } from "@/lib/json-input";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
+import { courseCompletenessIssues } from "@/lib/course-checklist";
 import { useProfile } from "@/context/ProfileContext";
 
 type Edition = "2026" | "2027";
@@ -246,6 +247,11 @@ export default function CourseContentAdmin() {
 
   const courseDirty = !!savedContent && !!content &&
     (JSON.stringify(savedContent) !== JSON.stringify(content) || savedEngineText !== engineText);
+  // 發布前完整性清單：即時列出空欄位/題庫問題，點擊跳到該課修正。
+  const completenessIssues = useMemo(
+    () => (content && content.edition === edition
+      ? courseCompletenessIssues(content) : []),
+    [content, edition]);
   // 未儲存時關分頁/重整先提醒（與官網編輯器一致）。
   // hook 必須在下方 early return 之前呼叫。
   useUnsavedWarning(courseDirty);
@@ -511,6 +517,34 @@ export default function CourseContentAdmin() {
             </div>
           </div>
         )}
+        <div aria-label="發布前完整性檢查"
+          className={`rounded-lg p-3 text-sm ${completenessIssues.length
+            ? "bg-amber-50 text-amber-950 dark:bg-amber-500/10 dark:text-amber-100"
+            : "bg-emerald-50 text-emerald-950 dark:bg-emerald-500/10 dark:text-emerald-100"}`}>
+          <p className="font-medium">
+            {completenessIssues.length
+              ? `發布前完整性檢查：${completenessIssues.length} 項待補（點項目跳到該課修正；空白選項等硬性錯誤發布時會被擋下）`
+              : "發布前完整性檢查：全部通過（六主線標題/摘要/課文/題庫齊全）"}
+          </p>
+          {completenessIssues.length > 0 && (
+            <ul className="mt-1 space-y-0.5">
+              {completenessIssues.slice(0, 30).map((issue, i) => (
+                <li key={i}>
+                  <button type="button" className="min-h-11 text-left underline"
+                    onClick={() => {
+                      setTrack(issue.track);
+                      if (issue.lessonId) setLessonId(issue.lessonId);
+                    }}>
+                    {issue.label}：{issue.message}
+                  </button>
+                </li>
+              ))}
+              {completenessIssues.length > 30 && (
+                <li>…另有 {completenessIssues.length - 30} 項，修正後清單會即時更新</li>
+              )}
+            </ul>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || !courseDirty}
             className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm disabled:opacity-50"
@@ -524,7 +558,10 @@ export default function CourseContentAdmin() {
           <button type="button" disabled={busy}
             className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
             onClick={() => void run(async () => {
-              if (!window.confirm(`發布 ${edition} 版課程內容？學員重新整理後看到新版。`)) return;
+              if (!window.confirm(`發布 ${edition} 版課程內容？學員重新整理後看到新版。${
+                completenessIssues.length
+                  ? `\n注意：完整性檢查尚有 ${completenessIssues.length} 項待補（見上方清單），確定仍要發布？`
+                  : ""}`)) return;
               await apiPost("/api/admin/course/publish", { edition, content });
               toast.success("課程內容已發布");
               await load(edition);

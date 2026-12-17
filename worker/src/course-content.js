@@ -59,7 +59,10 @@ function validateQuiz(quiz, where, answerKey) {
       return `${where} 第 ${i + 1} 題題目不可空白`;
     if (!isStrArr(q.options, 8, 1000) || q.options.length < 2)
       return `${where} 第 ${i + 1} 題選項需 2–8 個`;
-    if (new Set(q.options).size !== q.options.length)
+    // 空白選項會讓學員看到空按鈕；前後空白不同的同字選項也算重複。
+    if (q.options.some((o) => !o.trim()))
+      return `${where} 第 ${i + 1} 題選項不可空白`;
+    if (new Set(q.options.map((o) => o.trim())).size !== q.options.length)
       return `${where} 第 ${i + 1} 題選項不可重複`;
     const ans = q[answerKey];
     if (!Number.isInteger(ans) || ans < 0 || ans >= q.options.length)

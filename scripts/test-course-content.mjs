@@ -70,6 +70,36 @@ check("題庫正解超出範圍被擋", validateCourseContent(broken, "2026") !=
 const dup = JSON.parse(JSON.stringify(seed));
 dup.programming.lessons[1].id = dup.programming.lessons[0].id;
 check("課 id 重複被擋", validateCourseContent(dup, "2026") !== null);
+// 空白選項/前後空白重複選項（2026-12-17）：學員不可看到空選項按鈕。
+const blankOpt = JSON.parse(JSON.stringify(seed));
+blankOpt.programming.lessons[0].quiz[0].options[1] = "  ";
+check("題庫空白選項被擋",
+  /選項不可空白/.test(validateCourseContent(blankOpt, "2026") || ""));
+const trimDup = JSON.parse(JSON.stringify(seed));
+trimDup.tracks.machining[0].quiz[0].options[1] =
+  " " + trimDup.tracks.machining[0].quiz[0].options[0] + " ";
+check("題庫前後空白重複選項被擋",
+  /選項不可重複/.test(validateCourseContent(trimDup, "2026") || ""));
+// 發布前完整性清單（後台即時提示）：種子應零問題，破壞後逐項列出。
+const { courseCompletenessIssues } = await import("../src/lib/course-checklist.ts");
+check("種子完整性清單零問題", courseCompletenessIssues(seed).length === 0,
+  courseCompletenessIssues(seed).slice(0, 3)
+    .map((i) => i.label + i.message).join("；"));
+check("2027 種子完整性清單零問題",
+  courseCompletenessIssues(seed2027).length === 0,
+  courseCompletenessIssues(seed2027).slice(0, 3)
+    .map((i) => i.label + i.message).join("；"));
+const incomplete = JSON.parse(JSON.stringify(seed));
+incomplete.programming.lessons[5].starter = "";
+incomplete.programming.lessons[5].quiz = [];
+incomplete.tracks.fusion[0].summary = "";
+const incompleteIssues = courseCompletenessIssues(incomplete);
+check("完整性清單列出缺 starter/題庫/摘要且可定位課程",
+  incompleteIssues.some((i) => /starter/.test(i.message) &&
+    i.lessonId === incomplete.programming.lessons[5].id) &&
+  incompleteIssues.some((i) => /尚無題庫/.test(i.message)) &&
+  incompleteIssues.some((i) => i.track === "fusion" && /摘要空白/.test(i.message)),
+  incompleteIssues.map((i) => i.label + i.message).join("；"));
 
 // ---- 引擎設定驗證 ----
 const engine = buildSeedEngineConfig("2026");
