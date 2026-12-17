@@ -21,6 +21,8 @@ import { countdownParts } from "@/lib/season";
 import { dateTimeAttr } from "@/lib/format";
 import { fetchSiteContent, fetchDraftPreviewContent, pick, safeHref, DEFAULT_SITE_CONTENT, DEFAULT_SECTION_ORDER, type SiteContent } from "@/lib/site-content";
 import { Button } from "@/components/ui/button";
+import { LegacySection, RecruitForm, SponsorTiers } from "./legacy-sections";
+import { countView } from "@/lib/legacy-api";
 import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/external-link";
 
 /** 遊戲入口卡片：遊戲本體在獨立介面 /game（不嵌官網捲軸、遊玩時無官網導覽列），
@@ -315,6 +317,7 @@ function content(lang: Lang) {
       { href: "#season-calendar", label: L(lang, "賽季倒數", "Countdown") },
       { href: "#sponsors", label: L(lang, "贊助我們", "Sponsor") },
       { href: "#members", label: L(lang, "隊員與老師", "Members") },
+      { href: "#legacy", label: L(lang, "校友與機器人", "Alumni & Robots") },
       { href: "#join", label: L(lang, "加入我們", "Join Us") },
       { href: "#media", label: L(lang, "媒體紀錄", "Media") },
       { href: "#faq", label: "FAQ" },
@@ -1010,6 +1013,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
     })();
     return () => { c = true; };
   }, []);
+  // 官網瀏覽計數（給贊助商的曝光統計）：每工作階段計一次、
+  // 不蒐集個資；CMS 預覽嵌入不計，避免幹部預覽灌水。
+  useEffect(() => {
+    if (!embedded) countView("page_view");
+  }, [embedded]);
   useEffect(() => {
     if (embedded) return;
     if (cms.seo?.title?.trim()) document.title = cms.seo.title.trim();
@@ -1970,6 +1978,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </ul>
             </Reveal>
 
+            {/* 感謝等級呈現 + 後台維護的贊助商資料（不對應金額/回饋） */}
+            <SponsorTiers lang={lang} countEnabled={!embedded} />
+
             <Reveal className="relative mt-10 overflow-hidden rounded-3xl bg-slate-950 p-8 text-center text-white sm:p-10" dir="zoom" block="sponsors.cta">
               <div aria-hidden className="official-orb absolute -left-16 -top-16 h-56 w-56 rounded-full bg-violet-500/30 blur-3xl" />
               <div aria-hidden className="official-orb-slow absolute -bottom-16 -right-16 h-56 w-56 rounded-full bg-sky-500/30 blur-3xl" />
@@ -1995,6 +2006,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
         </section>
 
         <MembersSection lang={lang} cms={cms} />
+
+        {/* 傳承：校友牆（本人同意公開）+ 歷屆機器人檔案（成績標官方/模擬） */}
+        <LegacySection lang={lang} />
 
         {/* Join */}
         <section id="join" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
@@ -2040,6 +2054,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
               </Button>
             </div>
+            {/* 招募報名表：送出存後台、幹部主動聯繫（不建帳號、不寄信）。
+                CMS 預覽嵌入時不顯示真表單，避免預覽誤送。 */}
+            {!embedded && <RecruitForm lang={lang} />}
           </div>
         </section>
 

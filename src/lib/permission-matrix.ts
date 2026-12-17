@@ -83,6 +83,13 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
   { group: "學習強化", feature: "學習強化：成就徽章進度與六主線證書（自己的）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "證書可下載 PNG/PDF" },
   { group: "學習強化", feature: "學習強化：證書公開分享連結設定", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "預設不公開；本人同意才公開姓名與完成資訊，可關閉/重產連結" },
   { group: "學習強化", feature: "學習強化：公開證書連結（讀）", guest: "本人開啟公開時", student: "✓", officer: "✓", admin: "✓", note: "未公開/已關閉一律 404，不含 email/學號" },
+  // ---- 傳承與招募 ----
+  { group: "傳承與招募", feature: "傳承與招募：校友牆／歷屆機器人／贊助商公開頁（讀）", guest: "✓", student: "✓", officer: "✓", admin: "✓", note: "校友本人同意才公開；機器人成績標官方／模擬；贊助等級僅感謝呈現" },
+  { group: "傳承與招募", feature: "傳承與招募：招募報名表送出", guest: "✓", student: "✓", officer: "✓", admin: "✓", note: "需勾選個資同意；蜜罐＋IP 限流；不建帳號、不寄信，幹部主動聯繫" },
+  { group: "傳承與招募", feature: "傳承與招募：官網瀏覽／贊助區塊曝光計數", guest: "✓", student: "✓", officer: "✓", admin: "✓", note: "只存日期與次數，不蒐集個資；每工作階段計一次" },
+  { group: "傳承與招募", feature: "傳承與招募：招募報名清單審核（狀態／備註／刪除）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "報名個資僅幹部可見、永不公開；查看與處理留審計" },
+  { group: "傳承與招募", feature: "傳承與招募：校友／機器人／贊助商資料編輯與公開開關", guest: "—", student: "—", officer: "✓", admin: "✓", note: "預設不公開；照片/logo 僅 https 連結；刪除留審計" },
+  { group: "傳承與招募", feature: "傳承與招募：曝光統計查看與 CSV 匯出", guest: "—", student: "—", officer: "✓", admin: "✓", note: "給贊助商的統計；標示統計方式與僅供參考" },
   // ---- 管理 ----
   { group: "管理", feature: "教學管理頁（總覽／出作業／批改／簽核／權限總覽）", guest: "—", student: "—", officer: "✓", admin: "✓" },
   { group: "管理", feature: "成員名單（姓名／角色／統計）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "幹部看不到 email／學號" },

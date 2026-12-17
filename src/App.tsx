@@ -49,6 +49,7 @@ const TeachingAdmin = lazyRoute(routeLoaders["/admin/teaching"]);
 const PublicProfilesAdmin = lazyRoute(routeLoaders["/admin/public-profiles"]);
 const SiteContentAdmin = lazyRoute(routeLoaders["/admin/site-content"]);
 const CourseContentAdmin = lazyRoute(routeLoaders["/admin/course-content"]);
+const LegacyAdmin = lazyRoute(routeLoaders["/admin/legacy"]);
 const Leaderboard = lazyRoute(routeLoaders["/leaderboard"]);
 const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
 const GamePage = lazyRoute(() => import("./pages/public/GamePage"));
@@ -130,6 +131,8 @@ const App = () => (
                 <Route path="/admin/public-profiles" element={<PublicProfilesAdmin />} />
                 <Route path="/admin/site-content" element={<SiteContentAdmin />} />
                 <Route path="/admin/course-content" element={<CourseContentAdmin />} />
+                {/* 傳承與招募限 moderator（招募個資/校友同意/贊助/統計），後端再驗 */}
+                <Route path="/admin/legacy" element={<LegacyAdmin />} />
                 <Route element={<ProtectedRoute adminOnly />}>
                   <Route path="/admin" element={<AdminAccounts />} />
                 </Route>

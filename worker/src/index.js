@@ -21,6 +21,7 @@ import {
   schoolServerConfigured,
 } from "./school-server.js";
 import { handleLearningRoutes } from "./learning-plus.js";
+import { handleLegacyRoutes } from "./legacy.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -3008,6 +3009,18 @@ async function handleFetch(request, env) {
       sha256Hex,
       getActiveCourse: (e) => getActiveCourse(e, parseJsonText),
       robotLessonIds: ROBOT_LESSON_IDS, trackLessonIds: TRACK_LESSON_IDS,
+    });
+  }
+
+  // ---- 傳承與招募（校友牆／歷屆機器人／招募報名／贊助商／曝光計數，2026-12-17）----
+  // 公開讀取、報名送出與曝光計數免登入；後台由模組內 requireModerator
+  // 把關，故在全域閘門前分派。招募個資不公開、不建帳號、不寄信。
+  if (path === "/api/public/legacy" || path === "/api/public/recruit"
+    || path === "/api/public/stats/view" || path.startsWith("/api/admin/legacy")) {
+    return await handleLegacyRoutes(request, env, path, url, {
+      jsonResponse, errorResponse, readJson, requireModerator, moderatorIds,
+      notifyProfiles, pushToProfiles, postDiscordAnnouncement, auditLog, newId,
+      ipRateKey, windowRateCount, bumpWindowRate, isHttpsUrl,
     });
   }
 

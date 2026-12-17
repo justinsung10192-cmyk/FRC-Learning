@@ -437,6 +437,18 @@ export function AppSidebar() {
               <SidebarMenuItem>
                 <SidebarMenuButton
                   asChild
+                  isActive={isActive("/admin/legacy")}
+                  tooltip="傳承與招募"
+                >
+                  <Link to="/admin/legacy" onClick={closeOnMobile} {...preloadProps("/admin/legacy")} aria-current={isActive("/admin/legacy") ? "page" : undefined}>
+                    <GraduationCap />
+                    <span>傳承與招募</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
                   isActive={isActive("/attendance-report")}
                   tooltip="出席率報表"
                 >
