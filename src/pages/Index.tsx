@@ -19,6 +19,7 @@ import {
   Flag,
   HeartHandshake,
   ListTodo,
+  Radar,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,6 +47,7 @@ const QUICK_LINKS = [
   { to: "/learn/outreach", title: "公關行政主線", desc: "公關與行政實務", icon: HeartHandshake, className: "bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300" },
   { to: "/learn/assignments", title: "課程作業", desc: "主線課程作業", icon: ListTodo, className: "bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300" },
   { to: "/leaderboard", title: "排行榜與徽章", desc: "學習排行榜", icon: Trophy, className: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
+  { to: "/season-tools", title: "賽季工具組", desc: "偵查與檢錄", icon: Radar, className: "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300" },
 ];
 
 export default function Index() {

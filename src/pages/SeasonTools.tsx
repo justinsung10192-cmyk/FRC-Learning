@@ -16,6 +16,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
+import { NewWindowHint } from "@/components/external-link";
+import { scrollBehavior } from "@/lib/motion";
+import { formatDate } from "@/lib/format";
 import { estimateAlliance, type TeamStatLike } from "@/lib/season-tools-calc";
 import {
   completeInspection, createOpponent, createSchedule, createScout,
@@ -31,8 +35,7 @@ const num = (v: string) => {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : 0;
 };
-const fmtTime = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("zh-TW", { hour12: false }) : "—";
+const fmtTime = (iso: string | null) => (iso ? formatDate(iso, true) : "—");
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -72,7 +75,7 @@ export default function SeasonTools() {
       setHistory(insp.history);
       setLoadError("");
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "讀取賽季工具資料失敗");
+      setLoadError(err instanceof Error ? err.message : "讀取賽季工具資料失敗，請重新整理再試");
     } finally {
       setLoading(false);
     }
@@ -88,7 +91,7 @@ export default function SeasonTools() {
       />
       <Field label="賽事篩選（偵查／統計／賽程共用，空白＝全部）">
         <div className="flex flex-wrap gap-2">
-          <Input
+          <Input aria-label="賽事篩選（偵查／統計／賽程共用，空白＝全部）"
             value={eventFilter}
             onChange={(e) => setEventFilter(e.target.value)}
             placeholder="例：2026 台灣區域賽"
@@ -107,7 +110,7 @@ export default function SeasonTools() {
       {loadError ? (
         <LoadError message={loadError} onRetry={() => void load()} />
       ) : loading ? (
-        <LoadingState label="賽季工具資料載入中"><p className="text-sm text-muted-foreground">載入中…</p></LoadingState>
+        <LoadingState label="賽季工具資料載入中"><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /></LoadingState>
       ) : (
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="flex h-auto flex-wrap justify-start">
@@ -168,7 +171,7 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
       defenseRating: String(r.defenseRating), breakdown: r.breakdown,
       breakdownNote: r.breakdownNote, notes: r.notes,
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   };
 
   const submit = async () => {
@@ -196,7 +199,7 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
         breakdown: false, breakdownNote: "", notes: "" }));
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "儲存失敗");
+      toast.error(err instanceof Error ? err.message : "儲存失敗，請檢查網路後再試一次");
     } finally { setSaving(false); }
   };
 
@@ -207,7 +210,7 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
       toast.success("已刪除。");
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "刪除失敗");
+      toast.error(err instanceof Error ? err.message : "刪除失敗，請稍後再試");
     }
   };
 
@@ -217,15 +220,15 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
         <h2 className="font-bold">{editing ? "編輯偵查紀錄" : "新增偵查紀錄"}</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Field label="賽事 *">
-            <Input className="min-h-11" value={form.eventName}
+            <Input aria-label="賽事 *" className="min-h-11" value={form.eventName}
               onChange={(e) => set("eventName", e.target.value)} placeholder="2026 台灣區域賽" />
           </Field>
           <Field label="場次 *">
-            <Input className="min-h-11" value={form.matchLabel}
+            <Input aria-label="場次 *" className="min-h-11" value={form.matchLabel}
               onChange={(e) => set("matchLabel", e.target.value)} placeholder="Q12 / SF1-2" />
           </Field>
           <Field label="隊號 *">
-            <Input className="min-h-11" inputMode="numeric" value={form.teamNumber}
+            <Input aria-label="隊號 *" className="min-h-11" inputMode="numeric" value={form.teamNumber}
               onChange={(e) => set("teamNumber", e.target.value)} placeholder="7526" />
           </Field>
           <Field label="聯盟色">
@@ -240,19 +243,19 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
             </div>
           </Field>
           <Field label="Auto 得分">
-            <Input className="min-h-11" inputMode="decimal" value={form.autoScore}
+            <Input aria-label="Auto 得分" className="min-h-11" inputMode="decimal" value={form.autoScore}
               onChange={(e) => set("autoScore", e.target.value)} />
           </Field>
           <Field label="Teleop 得分">
-            <Input className="min-h-11" inputMode="decimal" value={form.teleopScore}
+            <Input aria-label="Teleop 得分" className="min-h-11" inputMode="decimal" value={form.teleopScore}
               onChange={(e) => set("teleopScore", e.target.value)} />
           </Field>
           <Field label="Endgame 得分">
-            <Input className="min-h-11" inputMode="decimal" value={form.endgameScore}
+            <Input aria-label="Endgame 得分" className="min-h-11" inputMode="decimal" value={form.endgameScore}
               onChange={(e) => set("endgameScore", e.target.value)} />
           </Field>
           <Field label="防守評分（0–5）">
-            <Input className="min-h-11" inputMode="numeric" min={0} max={5}
+            <Input aria-label="防守評分（0–5）" className="min-h-11" inputMode="numeric" min={0} max={5}
               value={form.defenseRating}
               onChange={(e) => set("defenseRating", e.target.value)} />
           </Field>
@@ -264,13 +267,13 @@ function ScoutTab({ records, defaultEvent, myId, canModerate, reload }: {
         </label>
         {form.breakdown && (
           <Field label="故障說明">
-            <Input className="min-h-11" value={form.breakdownNote}
+            <Input aria-label="故障說明" className="min-h-11" value={form.breakdownNote}
               onChange={(e) => set("breakdownNote", e.target.value)}
               placeholder="例：teleop 中段斷線約 30 秒" />
           </Field>
         )}
         <Field label="備註">
-          <Textarea value={form.notes} rows={2}
+          <Textarea aria-label="備註" value={form.notes} rows={2}
             onChange={(e) => set("notes", e.target.value)}
             placeholder="例：射球穩、爬升快、被防守時易失誤" />
         </Field>
@@ -357,14 +360,14 @@ function StatsTab({ stats }: { stats: TeamStatLike[] }) {
       <p className="text-sm text-muted-foreground">
         依隊號彙總隊內偵查紀錄（非官方成績）。點欄位標題可改排序。
       </p>
-      <div className="overflow-x-auto rounded-2xl border">
-        <table className="w-full min-w-[640px] text-sm">
+      <div className="overflow-x-auto rounded-2xl border" tabIndex={0} role="region" aria-label="偵查統計排名表（可橫向捲動）">
+        <table className="w-full min-w-[640px] text-sm" aria-label="偵查統計排名">
           <thead>
             <tr className="border-b bg-muted/50 text-left">
-              <th className="p-3">名次</th>
-              <th className="p-3">隊號</th>
+              <th scope="col" className="p-3">名次</th>
+              <th scope="col" className="p-3">隊號</th>
               {cols.map((c) => (
-                <th key={c.key} className="p-3">
+                <th key={c.key} scope="col" className="p-3">
                   <button type="button" className="min-h-11 font-semibold underline-offset-2 hover:underline"
                     onClick={() => setSortKey(c.key)}>
                     {c.label}{sortKey === c.key ? " ↓" : ""}
@@ -424,7 +427,7 @@ function ScheduleTab({ schedule, stats, opponents, defaultEvent, canModerate, re
         red: ["", "", ""], blue: ["", "", ""], notes: "" }));
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "儲存失敗");
+      toast.error(err instanceof Error ? err.message : "儲存失敗，請檢查網路後再試一次");
     }
   };
 
@@ -440,15 +443,15 @@ function ScheduleTab({ schedule, stats, opponents, defaultEvent, canModerate, re
           <h2 className="font-bold">{editing ? "編輯賽程" : "新增賽程（幹部）"}</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="賽事 *">
-              <Input className="min-h-11" value={form.eventName}
+              <Input aria-label="賽事 *" className="min-h-11" value={form.eventName}
                 onChange={(e) => set("eventName", e.target.value)} />
             </Field>
             <Field label="場次 *">
-              <Input className="min-h-11" value={form.matchLabel}
+              <Input aria-label="場次 *" className="min-h-11" value={form.matchLabel}
                 onChange={(e) => set("matchLabel", e.target.value)} placeholder="Q12" />
             </Field>
             <Field label="場次時間">
-              <Input className="min-h-11" type="datetime-local" value={form.scheduledAt}
+              <Input aria-label="場次時間" className="min-h-11" type="datetime-local" value={form.scheduledAt}
                 onChange={(e) => set("scheduledAt", e.target.value)} />
             </Field>
           </div>
@@ -456,14 +459,14 @@ function ScheduleTab({ schedule, stats, opponents, defaultEvent, canModerate, re
             <div key={side} className="grid grid-cols-3 gap-3">
               {[0, 1, 2].map((i) => (
                 <Field key={i} label={`${side === "red" ? "紅" : "藍"}聯盟隊號 ${i + 1}`}>
-                  <Input className="min-h-11" inputMode="numeric" value={form[side][i]}
+                  <Input aria-label={`${side === "red" ? "紅" : "藍"}聯盟隊號 ${i + 1}`} className="min-h-11" inputMode="numeric" value={form[side][i]}
                     onChange={(e) => setTeam(side, i, e.target.value)} />
                 </Field>
               ))}
             </div>
           ))}
           <Field label="備註">
-            <Input className="min-h-11" value={form.notes}
+            <Input aria-label="備註" className="min-h-11" value={form.notes}
               onChange={(e) => set("notes", e.target.value)} />
           </Field>
           <div className="flex gap-2">
@@ -513,14 +516,14 @@ function ScheduleTab({ schedule, stats, opponents, defaultEvent, canModerate, re
                         blue: s.blue.map((t) => (t ? String(t) : "")),
                         notes: s.notes,
                       });
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      window.scrollTo({ top: 0, behavior: scrollBehavior() });
                     }}><Pencil className="mr-1 h-4 w-4" />編輯</Button>
                   <Button type="button" size="sm" variant="outline" className="min-h-11"
                     onClick={() => {
                       if (!window.confirm(`確定刪除賽程 ${s.matchLabel}？`)) return;
                       void deleteSchedule(s.id)
                         .then(async () => { toast.success("已刪除。"); await reload(); })
-                        .catch((err) => toast.error(err instanceof Error ? err.message : "刪除失敗"));
+                        .catch((err) => toast.error(err instanceof Error ? err.message : "刪除失敗，請稍後再試"));
                     }}><Trash2 className="mr-1 h-4 w-4" />刪除</Button>
                 </div>
               )}
@@ -538,6 +541,7 @@ function ScheduleTab({ schedule, stats, opponents, defaultEvent, canModerate, re
           {[0, 1, 2].map((i) => (
             <Field key={i} label={`聯盟隊伍 ${i + 1}`}>
               <select
+                aria-label={`聯盟隊伍 ${i + 1}`}
                 className="min-h-11 w-full rounded-md border bg-background px-3"
                 value={picks[i]}
                 onChange={(e) =>
@@ -634,7 +638,7 @@ function OpponentsTab({ opponents, stats, canModerate, reload }: {
       setEditing(null); setShowForm(false);
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "儲存失敗");
+      toast.error(err instanceof Error ? err.message : "儲存失敗，請檢查網路後再試一次");
     }
   };
 
@@ -659,34 +663,34 @@ function OpponentsTab({ opponents, stats, canModerate, reload }: {
           <h2 className="font-bold">{editing ? "編輯對手資料" : "新增對手資料"}</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Field label="隊號 *">
-              <Input className="min-h-11" inputMode="numeric" value={form.teamNumber}
+              <Input aria-label="隊號 *" className="min-h-11" inputMode="numeric" value={form.teamNumber}
                 onChange={(e) => set("teamNumber", e.target.value)} />
             </Field>
             <Field label="年份 *">
-              <Input className="min-h-11" inputMode="numeric" value={form.year}
+              <Input aria-label="年份 *" className="min-h-11" inputMode="numeric" value={form.year}
                 onChange={(e) => set("year", e.target.value)} />
             </Field>
             <Field label="隊名">
-              <Input className="min-h-11" value={form.teamName}
+              <Input aria-label="隊名" className="min-h-11" value={form.teamName}
                 onChange={(e) => set("teamName", e.target.value)} />
             </Field>
             <Field label="機器人名稱">
-              <Input className="min-h-11" value={form.robotName}
+              <Input aria-label="機器人名稱" className="min-h-11" value={form.robotName}
                 onChange={(e) => set("robotName", e.target.value)} />
             </Field>
           </div>
           <Field label="機器人規格">
-            <Textarea rows={2} value={form.specs}
+            <Textarea aria-label="機器人規格" rows={2} value={form.specs}
               onChange={(e) => set("specs", e.target.value)}
               placeholder="例：swerve、重量、尺寸、射球機構" />
           </Field>
           <Field label="能力">
-            <Textarea rows={2} value={form.abilities}
+            <Textarea aria-label="能力" rows={2} value={form.abilities}
               onChange={(e) => set("abilities", e.target.value)}
               placeholder="例：auto 穩定得分、可爬升、防守強" />
           </Field>
           <Field label="賽事成績">
-            <Textarea rows={2} value={form.eventResults}
+            <Textarea aria-label="賽事成績" rows={2} value={form.eventResults}
               onChange={(e) => set("eventResults", e.target.value)}
               placeholder="例：區域賽八強、聯盟隊長" />
           </Field>
@@ -703,18 +707,18 @@ function OpponentsTab({ opponents, stats, canModerate, reload }: {
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="來源標示">
-              <Input className="min-h-11" value={form.sourceLabel}
+              <Input aria-label="來源標示" className="min-h-11" value={form.sourceLabel}
                 onChange={(e) => set("sourceLabel", e.target.value)}
                 placeholder="例：The Blue Alliance／現場偵查" />
             </Field>
             <Field label="來源連結（https）">
-              <Input className="min-h-11" value={form.sourceUrl}
+              <Input aria-label="來源連結（https）" className="min-h-11" value={form.sourceUrl}
                 onChange={(e) => set("sourceUrl", e.target.value)}
                 placeholder="https://www.thebluealliance.com/team/…" />
             </Field>
           </div>
           <Field label="備註">
-            <Textarea rows={2} value={form.notes}
+            <Textarea aria-label="備註" rows={2} value={form.notes}
               onChange={(e) => set("notes", e.target.value)} />
           </Field>
           <div className="flex gap-2">
@@ -757,7 +761,7 @@ function OpponentsTab({ opponents, stats, canModerate, reload }: {
                   來源：{o.sourceLabel || "幹部手動建檔"}
                   {o.sourceUrl && (
                     <>・<a className="underline" href={o.sourceUrl}
-                      target="_blank" rel="noreferrer">來源連結</a></>
+                      target="_blank" rel="noopener noreferrer">來源連結<NewWindowHint /></a></>
                   )}
                   ・建檔 {o.createdByName || "—"}
                 </p>
@@ -774,14 +778,14 @@ function OpponentsTab({ opponents, stats, canModerate, reload }: {
                           sourceLabel: o.sourceLabel, sourceUrl: o.sourceUrl,
                           notes: o.notes,
                         });
-                        window.scrollTo({ top: 0, behavior: "smooth" });
+                        window.scrollTo({ top: 0, behavior: scrollBehavior() });
                       }}><Pencil className="mr-1 h-4 w-4" />編輯</Button>
                     <Button type="button" size="sm" variant="outline" className="min-h-11"
                       onClick={() => {
                         if (!window.confirm(`確定刪除隊號 ${o.teamNumber} ${o.year} 年資料？`)) return;
                         void deleteOpponent(o.id)
                           .then(async () => { toast.success("已刪除。"); await reload(); })
-                          .catch((err) => toast.error(err instanceof Error ? err.message : "刪除失敗"));
+                          .catch((err) => toast.error(err instanceof Error ? err.message : "刪除失敗，請稍後再試"));
                       }}><Trash2 className="mr-1 h-4 w-4" />刪除</Button>
                   </div>
                 )}
@@ -812,7 +816,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
       await updateInspectionItem(id, { checked });
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "更新失敗");
+      toast.error(err instanceof Error ? err.message : "更新失敗，請稍後再試");
     }
   };
   const saveNote = async (id: string) => {
@@ -821,7 +825,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
       toast.success("備註已儲存。");
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "儲存失敗");
+      toast.error(err instanceof Error ? err.message : "儲存失敗，請檢查網路後再試一次");
     }
   };
 
@@ -853,7 +857,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
                   setBusy(true);
                   void completeInspection(round.id)
                     .then(async () => { toast.success("檢錄已簽核完成。"); await reload(); })
-                    .catch((err) => toast.error(err instanceof Error ? err.message : "簽核失敗"))
+                    .catch((err) => toast.error(err instanceof Error ? err.message : "簽核失敗，請稍後再試"))
                     .finally(() => setBusy(false));
                 }}>
                 幹部簽核完成（需全部打勾）
@@ -865,7 +869,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
                 setBusy(true);
                 void newInspectionRound("檢錄清單")
                   .then(async () => { toast.success("已開新一輪檢錄。"); await reload(); })
-                  .catch((err) => toast.error(err instanceof Error ? err.message : "重置失敗"))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "重置失敗，請稍後再試"))
                   .finally(() => setBusy(false));
               }}>
               重置（開新一輪）
@@ -893,7 +897,7 @@ function InspectionTab({ round, history, canModerate, reload }: {
               </p>
             )}
             <div className="flex gap-2">
-              <Input className="min-h-11" placeholder="備註（例：實測 54.2 kg）"
+              <Input aria-label="檢錄項目備註" className="min-h-11" placeholder="備註（例：實測 54.2 kg）"
                 disabled={completed}
                 value={notes[item.id] ?? item.note}
                 onChange={(e) => setNotes((n) => ({ ...n, [item.id]: e.target.value }))} />

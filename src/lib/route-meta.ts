@@ -35,6 +35,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/whiteboards": `白板${PLATFORM_SUFFIX}`,
   "/brainstorming": `集思廣益${PLATFORM_SUFFIX}`,
   "/assignments": `作業${PLATFORM_SUFFIX}`,
+  "/season-tools": `賽季工具組${PLATFORM_SUFFIX}`,
   "/admin": `帳號管理${PLATFORM_SUFFIX}`,
   "/admin/tracks": `主線簽核與總覽${PLATFORM_SUFFIX}`,
   "/admin/teaching": `教學管理${PLATFORM_SUFFIX}`,

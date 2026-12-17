@@ -18,5 +18,6 @@ Disallow: /meetings
 Disallow: /whiteboards
 Disallow: /brainstorming
 Disallow: /assignments
+Disallow: /season-tools
 Disallow: /api/
 Sitemap: https://frc-learning.pages.dev/sitemap.xml
