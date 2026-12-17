@@ -8,7 +8,11 @@
 // 本測試會以 App.tsx 路由清單核對，漏同步就失敗。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalForPath, robotsForPath } from "../src/lib/route-meta.ts";
+import {
+  canonicalForPath,
+  pageMetaForPath,
+  robotsForPath,
+} from "../src/lib/route-meta.ts";
 
 let passed = 0, failed = 0;
 function check(name, ok, detail = "") {
@@ -111,6 +115,47 @@ check("RouteEffects 隨路由寫入 canonical 與 og:url",
   routeEffects.includes("canonicalForPath(location.pathname)")
   && routeEffects.includes('link[rel="canonical"]')
   && routeEffects.includes('meta[property="og:url"]'));
+
+// description / 社群分享 meta（2026-12-17）：靜態 shell 全站共用官網
+// 首頁摘要，/game、/legal 被索引/分享時標題摘要與內容不符。公開頁
+// 各有專屬 meta、互不相同；非公開頁回官網泛稱（證書 token 不外洩、
+// 離開 /game 不殘留）；官網預設須與 index.html 靜態標籤一致防漂移。
+const indexHtml = read("index.html");
+const homeMeta = pageMetaForPath("/");
+check("官網預設 description 與 index.html 一致",
+  indexHtml.includes(`content="${homeMeta.description}"`));
+check("官網預設 og:description 與 index.html 一致",
+  indexHtml.includes(`content="${homeMeta.ogDescription}"`));
+check("官網預設 og:title 與 index.html 一致",
+  indexHtml.includes(`content="${homeMeta.title}"`));
+for (const p of ["/game", "/legal"]) {
+  const m = pageMetaForPath(p);
+  check(`${p} 有專屬分享標題（非官網泛稱）`,
+    m.title !== homeMeta.title && m.title.includes("FRC Team 7526"), m.title);
+  check(`${p} 有專屬 description（非官網摘要）`,
+    m.description !== homeMeta.description && m.description.length >= 20);
+  check(`${p} og:description 非空且非官網版`,
+    m.ogDescription !== homeMeta.ogDescription && m.ogDescription.length >= 10);
+}
+check("/game 與 /legal 分享 meta 互不相同",
+  pageMetaForPath("/game").title !== pageMetaForPath("/legal").title
+  && pageMetaForPath("/game").description
+    !== pageMetaForPath("/legal").description);
+check("公開頁尾斜線分享 meta 正規化",
+  pageMetaForPath("/game/").title === pageMetaForPath("/game").title);
+for (const p of ["/learn", "/account", "/certificate/abc123", "/nope"]) {
+  const m = pageMetaForPath(p);
+  check(`非公開 ${p} 分享 meta 回官網泛稱（不殘留/不外洩）`,
+    m.title === homeMeta.title && m.description === homeMeta.description
+    && !JSON.stringify(m).includes("abc123"));
+}
+check("RouteEffects 隨路由寫入 description/og/twitter meta",
+  routeEffects.includes("pageMetaForPath(location.pathname)")
+  && routeEffects.includes('meta[name="description"]')
+  && routeEffects.includes('meta[property="og:title"]')
+  && routeEffects.includes('meta[property="og:description"]')
+  && routeEffects.includes('meta[name="twitter:title"]')
+  && routeEffects.includes('meta[name="twitter:description"]'));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

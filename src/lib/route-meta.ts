@@ -103,6 +103,52 @@ export function canonicalForPath(pathname: string): string | null {
   return path === "/" ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${path}`;
 }
 
+/**
+ * Description / 社群分享 meta（2026-12-17）：index.html 靜態 shell 的
+ * description、og:title/description、twitter:title/description 全站
+ * 都是官網首頁版，渲染型爬蟲索引 /game、/legal（皆在 sitemap）時
+ * 讀到的摘要與分享標題與頁面內容不符。公開頁回自己的標題/摘要；
+ * 非公開頁回官網泛稱預設（與靜態 shell 相同，證書 token/姓名不進
+ * 分享 meta），同時確保從 /game 換頁離開後不殘留遊戲摘要。官網首頁
+ * 之後仍可由 CMS SEO 覆寫（OfficialSite effect 在資料載入後執行）。
+ * 預設值須與 index.html 靜態標籤一致（test-robots-sitemap 比對）。
+ */
+export interface PageMeta {
+  title: string;
+  description: string;
+  ogDescription: string;
+}
+
+const OFFICIAL_META: PageMeta = {
+  title: OFFICIAL_TITLE,
+  description:
+    "FRC Team 7526「Welcome to Team」官方網站 — 高雄中學 × 高雄女中聯隊，2018 年成立、2019 年首度參與 FIRST Robotics Competition。認識我們的組別、賽季成績與贊助資訊；隊員教學與隊務平台需登入使用。",
+  ogDescription:
+    "雄中 × 雄女聯隊的 FIRST Robotics Competition 隊伍。組別介紹、賽季成績、贊助與加入我們。",
+};
+
+const PUBLIC_PAGE_META: Record<string, PageMeta> = {
+  "/game": {
+    title: EXACT_TITLES["/game"],
+    description:
+      "FRC Team 7526 的 2026 REBUILT 機器人試開遊戲，公開、免登入、全年齡：自己組裝與寫程式，開機器人撿 Fuel 球、射進亮起來的 Hub 得分，最後爬上高塔。",
+    ogDescription:
+      "公開、免登入、全年齡的 2026 REBUILT 機器人試開遊戲：組裝、寫程式、撿球射 Hub、爬高塔。",
+  },
+  "/legal": {
+    title: EXACT_TITLES["/legal"],
+    description:
+      "FRC Team 7526 官方網站與隊務／教學平台的法律文件：使用條款、隱私權政策與免責聲明。",
+    ogDescription:
+      "FRC Team 7526 的使用條款、隱私權政策與免責聲明。",
+  },
+};
+
+export function pageMetaForPath(pathname: string): PageMeta {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return PUBLIC_PAGE_META[path] ?? OFFICIAL_META;
+}
+
 export type ScrollDecision =
   | { kind: "none" }
   | { kind: "top" }

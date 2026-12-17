@@ -4,6 +4,7 @@ import {
   canonicalForPath,
   DETAIL_TITLE_EVENT,
   getDetailTitle,
+  pageMetaForPath,
   robotsForPath,
   scrollDecision,
   titleForPath,
@@ -83,6 +84,21 @@ export default function RouteEffects() {
     } else {
       ogUrlMeta?.remove();
     }
+
+    // description / og / twitter 標題與摘要隨路由切換（見 route-meta
+    // pageMetaForPath）：/game、/legal 不再共用官網首頁摘要，非公開
+    // 頁回泛稱預設、不殘留上一頁內容。官網首頁 CMS SEO 覆寫在資料
+    // 載入後由 OfficialSite effect 執行，不受影響。
+    const pageMeta = pageMetaForPath(location.pathname);
+    const setMetaContent = (selector: string, value: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.content = value;
+    };
+    setMetaContent('meta[name="description"]', pageMeta.description);
+    setMetaContent('meta[property="og:title"]', pageMeta.title);
+    setMetaContent('meta[property="og:description"]', pageMeta.ogDescription);
+    setMetaContent('meta[name="twitter:title"]', pageMeta.title);
+    setMetaContent('meta[name="twitter:description"]', pageMeta.ogDescription);
 
     const decision = scrollDecision({
       prevPathname: prevPathname.current,
