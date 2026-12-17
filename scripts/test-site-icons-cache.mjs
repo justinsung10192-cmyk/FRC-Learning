@@ -65,7 +65,7 @@ for (const p of ["/videos/*", "/favicon.ico", "/apple-touch-icon.png", "/icon-19
   check("_headers " + p + " 一週快取+SWR",
     ruleFor(p).includes("Cache-Control: public, max-age=604800, stale-while-revalidate=86400"));
 }
-for (const p of ["/privacy.html", "/privacy", "/robots.txt", "/sitemap.xml"]) {
+for (const p of ["/privacy.html", "/privacy", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest"]) {
   check("_headers " + p + " 一小時快取+SWR",
     ruleFor(p).includes("Cache-Control: public, max-age=3600, stale-while-revalidate=86400"));
 }
@@ -73,6 +73,29 @@ check("_headers /assets 維持 immutable", ruleFor("/assets/*").includes("max-ag
 check("_headers /sw.js 維持 no-cache", ruleFor("/sw.js").includes("Cache-Control: no-cache"));
 check("_headers 安全標頭仍在", headers.includes("Content-Security-Policy:") &&
   headers.includes("Strict-Transport-Security:") && headers.includes("X-Content-Type-Options: nosniff"));
+
+// PWA manifest 完整性：index 有宣告、JSON 可解析、圖示引用實際存在且尺寸相符、
+// 捷徑指向 App.tsx 真實路由（避免捷徑改名後 manifest 指向死路）
+check("index.html 宣告 manifest", index.includes('rel="manifest" href="/manifest.webmanifest"'));
+let manifest = null;
+try { manifest = JSON.parse(read("public/manifest.webmanifest")); } catch { /* 下方斷言會失敗 */ }
+check("manifest.webmanifest 為合法 JSON", !!manifest);
+if (manifest) {
+  check("manifest name/short_name/start_url/scope 齊全",
+    !!manifest.name && !!manifest.short_name && manifest.start_url === "/" && manifest.scope === "/");
+  for (const icon of manifest.icons ?? []) {
+    const s = pngSize("public" + icon.src);
+    check("manifest 圖示 " + icon.src + " 存在且尺寸=" + icon.sizes,
+      !!s && icon.sizes === s[0] + "x" + s[1], s ? s.join("x") : "非 PNG/不存在");
+  }
+  check("manifest 含 192 與 512 圖示（可安裝門檻）",
+    ["/icon-192.png", "/icon-512.png"].every((src) => (manifest.icons ?? []).some((i) => i.src === src)));
+  const app = read("src/App.tsx");
+  for (const sc of manifest.shortcuts ?? []) {
+    check("manifest 捷徑 " + sc.url + " 為真實路由",
+      app.includes('path="' + sc.url + '"') && !!sc.name);
+  }
+}
 
 console.log(`\ntest-site-icons-cache: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

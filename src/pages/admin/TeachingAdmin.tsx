@@ -89,7 +89,7 @@ export default function TeachingAdmin() {
   const [ojAc, setOjAc] = useState<Record<string, number>>({});
   const [ojTotal, setOjTotal] = useState(0);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [roleError, setRoleError] = useState("");
   const [loading, setLoading] = useState(true);
   const [memberQuery, setMemberQuery] = useState("");
@@ -189,11 +189,11 @@ export default function TeachingAdmin() {
   const createAssignment = async () => {
     if (busyKey) return;
     if (!title.trim()) {
-      setNotice("請填寫作業標題。");
+      setNotice({ text: "請填寫作業標題。", error: true });
       return;
     }
     if (!profile) {
-      setNotice("請先建立帳號。");
+      setNotice({ text: "請先建立帳號。", error: true });
       return;
     }
     setBusyKey("create-assignment");
@@ -210,10 +210,10 @@ export default function TeachingAdmin() {
       setTitle("");
       setDescription("");
       setDueDate("");
-      setNotice("已建立作業。");
+      setNotice({ text: "已建立作業。" });
       await load();
     } catch (err) {
-      setNotice("建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setBusyKey(null);
     }
@@ -225,16 +225,16 @@ export default function TeachingAdmin() {
     // Number("") === 0：未填分數不能被當成 0 分送出（明填 0 仍合法）。
     const score = g.score.trim() === "" ? NaN : Number(g.score);
     if (!Number.isFinite(score) || score < 0 || score > 100) {
-      setNotice("分數必須在 0 到 100 之間。");
+      setNotice({ text: "分數必須在 0 到 100 之間。", error: true });
       return;
     }
     setBusyKey(`grade-${id}`);
     try {
       await apiPost(`/api/submissions/${id}/grade`, { score, comment: g.comment });
-      setNotice("已儲存批改。");
+      setNotice({ text: "已儲存批改。" });
       await load();
     } catch (err) {
-      setNotice("批改失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "批改失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setBusyKey(null);
     }
@@ -245,10 +245,10 @@ export default function TeachingAdmin() {
     setBusyKey(`del-assignment-${a.id}`);
     try {
       await apiDelete(`/api/assignments/${encodeURIComponent(a.id)}`);
-      setNotice("已刪除作業。");
+      setNotice({ text: "已刪除作業。" });
       await load();
     } catch (err) {
-      setNotice("刪除作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "刪除作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setBusyKey("");
     }
@@ -259,10 +259,10 @@ export default function TeachingAdmin() {
     setBusyKey(`del-submission-${s.id}`);
     try {
       await apiDelete(`/api/submissions/${encodeURIComponent(s.id)}`);
-      setNotice("已刪除繳交。");
+      setNotice({ text: "已刪除繳交。" });
       await load();
     } catch (err) {
-      setNotice("刪除繳交失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "刪除繳交失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setBusyKey("");
     }
@@ -274,7 +274,7 @@ export default function TeachingAdmin() {
     setRoleError("");
     try {
       await apiPost(`/api/profiles/${target.id}/role`, { role: newRole });
-      setNotice(`已將 ${target.name} 改為${newRole === "admin" ? "管理者" : "學員"}。`);
+      setNotice({ text: `已將 ${target.name} 改為${newRole === "admin" ? "管理者" : "學員"}。` });
       await load();
     } catch (err) {
       // 後端對最後一位管理者降級會回錯誤訊息，直接顯示。
@@ -288,7 +288,7 @@ export default function TeachingAdmin() {
     if (busyKey) return;
     const nums = [Number(wheel), Number(gear), Number(maxRpm)];
     if (!wpilib.trim() || !java.trim() || nums.some((n) => !Number.isFinite(n) || n <= 0)) {
-      setNotice("環境設定有誤：版本不可空白，輪徑／齒比／最高轉速必須是大於 0 的數字。");
+      setNotice({ text: "環境設定有誤：版本不可空白，輪徑／齒比／最高轉速必須是大於 0 的數字。", error: true });
       return;
     }
     setBusyKey("settings");
@@ -300,10 +300,10 @@ export default function TeachingAdmin() {
         gearRatio: Number(gear),
         maxRpm: Number(maxRpm),
       });
-      setNotice("已儲存環境設定。");
+      setNotice({ text: "已儲存環境設定。" });
       await load();
     } catch (err) {
-      setNotice("儲存設定失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "儲存設定失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setBusyKey(null);
     }
@@ -316,7 +316,7 @@ export default function TeachingAdmin() {
         description={`管理員與幹部可出作業、批改繳交、看全班進度與簽核；${isAdmin ? "賽季日曆、帳號角色與環境設定亦在此管理。" : "賽季日曆、帳號管理與環境設定限管理員。"}`}
       />
       {error && <LoadError message={error} onRetry={() => void load()} />}
-      {notice && <p role="status" className="rounded-xl border p-3 text-sm">{notice}</p>}
+      {notice && <p role={notice.error ? "alert" : "status"} className={`rounded-xl border p-3 text-sm ${notice.error ? "border-red-300 text-red-700 dark:border-red-800 dark:text-red-300" : ""}`}>{notice.text}</p>}
       {loading && profiles.length === 0 && !error && (
         <p role="status" aria-busy="true" className="text-sm text-muted-foreground">管理資料載入中…</p>
       )}

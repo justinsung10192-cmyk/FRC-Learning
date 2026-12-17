@@ -38,7 +38,7 @@ export default function LearnAssignments() {
   const [contents, setContents] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [title, setTitle] = useState("");
   const [lessonId, setLessonId] = useState(LESSONS[0]?.id || "");
   const [description, setDescription] = useState("");
@@ -68,12 +68,12 @@ export default function LearnAssignments() {
   const submit = async (assignmentId: string) => {
     if (submittingId) return;
     if (!profile) {
-      setNotice("請先建立帳號再繳交作業。");
+      setNotice({ text: "請先建立帳號再繳交作業。", error: true });
       return;
     }
     const content = (contents[assignmentId] || "").trim();
     if (!content) {
-      setNotice("請先填寫繳交內容。");
+      setNotice({ text: "請先填寫繳交內容。", error: true });
       return;
     }
     setSubmittingId(assignmentId);
@@ -85,11 +85,11 @@ export default function LearnAssignments() {
         content,
         createdAt: new Date().toISOString(),
       });
-      setNotice("已繳交。");
+      setNotice({ text: "已繳交。" });
       setContents((prev) => ({ ...prev, [assignmentId]: "" }));
       await load();
     } catch (err) {
-      setNotice("繳交失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "繳交失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setSubmittingId(null);
     }
@@ -98,11 +98,11 @@ export default function LearnAssignments() {
   const createAssignment = async () => {
     if (creating) return;
     if (!title.trim()) {
-      setNotice("請填寫作業標題。");
+      setNotice({ text: "請填寫作業標題。", error: true });
       return;
     }
     if (!profile) {
-      setNotice("請先建立帳號。");
+      setNotice({ text: "請先建立帳號。", error: true });
       return;
     }
     setCreating(true);
@@ -119,10 +119,10 @@ export default function LearnAssignments() {
       setTitle("");
       setDescription("");
       setDueDate("");
-      setNotice("已建立作業。");
+      setNotice({ text: "已建立作業。" });
       await load();
     } catch (err) {
-      setNotice("建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"));
+      setNotice({ text: "建立作業失敗：" + (err instanceof Error ? err.message : "未知錯誤"), error: true });
     } finally {
       setCreating(false);
     }
@@ -145,7 +145,7 @@ export default function LearnAssignments() {
       )}
       {error && <LoadError message={error} onRetry={() => void load()} />}
       {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">作業載入中…</p>}
-      {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+      {notice && <p role={notice.error ? "alert" : "status"} className={`text-sm ${notice.error ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>{notice.text}</p>}
 
       {canModerate && (
         <section className="space-y-3 rounded-2xl border p-4">

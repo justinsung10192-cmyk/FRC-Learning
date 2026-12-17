@@ -78,13 +78,17 @@ console.log("\n== CORS 收緊 ==");
 {
   const r = await call("GET", "/api/profiles", undefined, { Origin: "https://evil.example" });
   check("惡意 Origin 下 GET 仍正常回 200", r.status === 200 && r.data.ok === true, `status=${r.status}`);
-  check("惡意 Origin 不回 *", r.headers.get("access-control-allow-origin") === "https://frc-learning.pages.dev", r.headers.get("access-control-allow-origin"));
+  check("惡意 Origin 不回 *", r.headers.get("access-control-allow-origin") === "https://frc7526.com", r.headers.get("access-control-allow-origin"));
   const r2 = await call("GET", "/api/profiles", undefined, { Origin: "https://frc-learning.pages.dev" });
   check("正式網域 Origin 正常回應", r2.headers.get("access-control-allow-origin") === "https://frc-learning.pages.dev");
+  const r2b = await call("GET", "/api/profiles", undefined, { Origin: "https://frc7526.com" });
+  check("新正式網域 Origin 正常回應", r2b.headers.get("access-control-allow-origin") === "https://frc7526.com");
+  const r2c = await call("GET", "/api/profiles", undefined, { Origin: "https://www.frc7526.com" });
+  check("www 網域 Origin 正常回應", r2c.headers.get("access-control-allow-origin") === "https://www.frc7526.com");
   const r3 = await call("GET", "/api/profiles", undefined, { Origin: "https://x.frc-learning.pages.dev" });
   check("Pages 預覽子網域 Origin 允許", r3.headers.get("access-control-allow-origin") === "https://x.frc-learning.pages.dev");
   const pre = await call("OPTIONS", "/api/profiles", undefined, { Origin: "https://evil.example", "Access-Control-Request-Method": "POST" });
-  check("預覽 preflight 不回 *", pre.status === 204 && pre.headers.get("access-control-allow-origin") === "https://frc-learning.pages.dev");
+  check("預覽 preflight 不回 *", pre.status === 204 && pre.headers.get("access-control-allow-origin") === "https://frc7526.com");
 }
 
 console.log("\n== 設定 POST：空請求不再洗掉全部設定 ==");

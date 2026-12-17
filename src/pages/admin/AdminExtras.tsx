@@ -500,7 +500,7 @@ interface MigrationInfo {
 export function SchoolServerAdmin() {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [migration, setMigration] = useState<MigrationInfo | null>(null);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     apiGet<ServerStatus>("/api/server/status").then(setStatus).catch(() => setStatus(null));
@@ -508,13 +508,13 @@ export function SchoolServerAdmin() {
   }, []);
   useEffect(() => { load(); }, [load]);
   const startMigration = async () => {
-    setBusy(true); setMessage("");
+    setBusy(true); setMessage(null);
     try {
       const res = await apiPost<{ queued: number }>("/api/admin/drive-migration/start", {});
-      setMessage(`已排入遷移 ${res.queued} 個檔案，伺服器會在背景搬移，完成後連結自動更新。`);
+      setMessage({ text: `已排入遷移 ${res.queued} 個檔案，伺服器會在背景搬移，完成後連結自動更新。` });
       load();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "遷移啟動失敗。");
+      setMessage({ text: err instanceof Error ? err.message : "遷移啟動失敗。", error: true });
     } finally { setBusy(false); }
   };
   const gb = (n?: number) => (n == null ? "—" : `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`);
@@ -552,7 +552,7 @@ export function SchoolServerAdmin() {
         ) : (
           <p className="text-sm text-muted-foreground">讀取遷移狀態中…</p>
         )}
-        {message && <p role="status" className="text-sm">{message}</p>}
+        {message && <p role={message.error ? "alert" : "status"} className={`text-sm ${message.error ? "text-red-600 dark:text-red-400" : ""}`}>{message.text}</p>}
       </div>
     </section>
   );

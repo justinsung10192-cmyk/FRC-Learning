@@ -22,7 +22,22 @@ const judge = read("src/components/judge-help.tsx");
 check("判題說明錯誤 role=alert", judge.includes('{error && <p role="alert"'));
 check("判題結果摘要 role=status（只播報判定與通過數，不整面板）",
   judge.includes('<p className="font-bold" role="status">'));
-check("作業通知 role=status", read("src/pages/learn/LearnAssignments.tsx").includes('{notice && <p role="status"'));
+// 2026-12-17：作業/教學後台/校內伺服器遷移的失敗與驗證訊息原本共用成功 notice
+// （role=status＋灰字），螢幕閱讀器與視覺都分不出失敗；改為 error 旗標分流 alert＋紅字。
+for (const [label, file, varName, failCount] of [
+  ["作業頁", "src/pages/learn/LearnAssignments.tsx", "notice", 6],
+  ["教學後台", "src/pages/admin/TeachingAdmin.tsx", "notice", 9],
+  ["校內伺服器遷移", "src/pages/admin/AdminExtras.tsx", "message", 1],
+]) {
+  const src = read(file);
+  check(`${label}訊息依 error 分流 alert/status`,
+    src.includes(`role={${varName}.error ? "alert" : "status"}`) && src.includes(`{${varName}.text}`));
+  check(`${label}失敗/驗證訊息標 error:true（${failCount} 處）`,
+    (src.match(/error: true/g) || []).length === failCount,
+    `實際 ${(src.match(/error: true/g) || []).length}`);
+  check(`${label}無失敗訊息走純字串 notice`,
+    !/set(Notice|Message)\("[^"]*失敗/.test(src));
+}
 check("課程送出錯誤 role=alert", read("src/pages/learn/LessonPage.tsx").includes('{submitError && <p role="alert"'));
 check("簽核已選檔案 role=status", read("src/pages/learn/SignoffForm.tsx").includes('{file && <p role="status"'));
 check("CMS 全頁錯誤 role=alert", read("src/pages/admin/SiteContentAdmin.tsx").includes('if (error) return <p role="alert"'));

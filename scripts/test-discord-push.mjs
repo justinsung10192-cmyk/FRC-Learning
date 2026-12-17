@@ -226,7 +226,7 @@ const resetSendMocks = () => {
     && call.init.headers["Content-Type"] === "application/json"
     && call.init.headers["User-Agent"] === "FRC7526-AnnouncementPush (https://frc-learning.pages.dev, 1.0)");
   check("Discord content 格式與相對連結正確",
-    sentBody.content === "📢 集會通知\n明天晚上七點集會\nhttps://frc-learning.pages.dev/courses",
+    sentBody.content === "📢 集會通知\n明天晚上七點集會\nhttps://frc7526.com/courses",
     sentBody.content);
   check("Discord 公告 allowed_mentions 關閉解析",
     JSON.stringify(sentBody.allowed_mentions) === JSON.stringify({ parse: [] }));
