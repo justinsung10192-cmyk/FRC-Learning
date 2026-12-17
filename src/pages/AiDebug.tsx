@@ -133,7 +133,7 @@ function AiKeyTutorial({ onPreset }: { onPreset: (endpoint: string, model: strin
       </p>
       {AI_PRESETS.map((preset) => (
         <details key={preset.id} className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-900">
-          <summary className="min-h-11 cursor-pointer font-medium">{preset.name}</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">{preset.name}</summary>
           <ol className="mt-2 list-decimal space-y-1.5 pl-5 leading-relaxed">
             {preset.steps.map((step) => (
               <li key={step}>{step}</li>

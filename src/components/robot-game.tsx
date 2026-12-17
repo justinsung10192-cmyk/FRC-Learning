@@ -1575,17 +1575,17 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
             aria-label={L(lang, "按鈕 A 射球（按住連射）", "Button A shoot (hold)")}
             onPointerDown={() => { joyRef.current.shoot = true; }}
             onPointerUp={() => { joyRef.current.shoot = false; }}
-            onPointerLeave={() => { joyRef.current.shoot = false; }}>A 🏀</button>
+            onPointerLeave={() => { joyRef.current.shoot = false; }}>A <span aria-hidden="true">🏀</span></button>
           <button type="button" className="h-14 w-20 touch-none rounded-full bg-sky-600 text-xs font-black text-white shadow-lg active:scale-95"
-            aria-label={L(lang, "按鈕 B 射回聯盟區（按住連傳）", "Button B pass back to alliance zone (hold)")}
+            aria-label={L(lang, "按鈕 B 傳回：射回聯盟區（按住連傳）", "Button B Pass: pass back to alliance zone (hold)")}
             onPointerDown={() => { joyRef.current.pass = true; }}
             onPointerUp={() => { joyRef.current.pass = false; }}
-            onPointerLeave={() => { joyRef.current.pass = false; }}>B 📤 {L(lang, "傳回", "Pass")}</button>
+            onPointerLeave={() => { joyRef.current.pass = false; }}>B <span aria-hidden="true">📤</span> {L(lang, "傳回", "Pass")}</button>
           <button type="button" className="h-14 w-20 touch-none rounded-full bg-violet-600 text-xs font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "按鈕 X 爬塔", "Button X climb")}
             onPointerDown={() => { joyRef.current.climb = true; }}
             onPointerUp={() => { joyRef.current.climb = false; }}
-            onPointerLeave={() => { joyRef.current.climb = false; }}>X 🧗 {L(lang, "爬塔", "Climb")}</button>
+            onPointerLeave={() => { joyRef.current.climb = false; }}>X <span aria-hidden="true">🧗</span> {L(lang, "爬塔", "Climb")}</button>
         </div>
       </div>
       <p className="px-4 py-2.5 text-center text-sm text-slate-200">

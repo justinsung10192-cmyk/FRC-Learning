@@ -50,7 +50,7 @@ const wiring = [
     'aria-label={L(lang, "EN：Switch to English", "中文：切換為中文")}'],
   ["src/pages/AdminAccounts.tsx", "，調整角色：${u.name"],
   ["src/pages/Brainstorming.tsx",
-    "aria-label={`${IDEA_STATUS_LABELS[idea.status]}，變更提案狀態：${idea.title}`}"],
+    "aria-label={`${IDEA_STATUS_LABELS[idea.status]}，變更提案狀態：${idea.title}"],
 ];
 for (const [f, needle] of wiring)
   check(`${f.split("/").pop()} 名稱含可見文字`, byPath[f].includes(needle), needle.slice(0, 40));

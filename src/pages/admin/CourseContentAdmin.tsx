@@ -429,13 +429,14 @@ export default function CourseContentAdmin() {
                 if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
               }} />
           </label>
+          {/* aria-live 只放在筆數/無結果訊息：包住整份結果清單會在每個按鍵把全部課程唸一遍 */}
           {lessonQuery.trim() && (
-            <div aria-live="polite" className="mt-2 text-sm">
+            <div className="mt-2 text-sm">
               {searchHits.length === 0
-                ? <p className="text-slate-500">找不到符合「{lessonQuery.trim()}」的課程。</p>
+                ? <p aria-live="polite" className="text-slate-500">找不到符合「{lessonQuery.trim()}」的課程。</p>
                 : (
                   <>
-                    <p className="text-slate-500">找到 {searchHits.length} 課{searchHits.length >= 30 ? "（僅顯示前 30 課，請加關鍵字縮小範圍）" : ""}，點擊跳到該課：</p>
+                    <p aria-live="polite" className="text-slate-500">找到 {searchHits.length} 課{searchHits.length >= 30 ? "（僅顯示前 30 課，請加關鍵字縮小範圍）" : ""}，點擊跳到該課：</p>
                     <ul className="mt-1 space-y-1">
                       {searchHits.map((h) => (
                         <li key={`${h.track}:${h.lessonId}`}>

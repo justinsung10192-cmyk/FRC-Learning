@@ -481,6 +481,7 @@ export default function Meetings() {
               <Textarea
                 id="meeting-content"
                 rows={5}
+                spellCheck={false}
                 placeholder="記錄會議重點與決議…"
                 value={form.content_markdown}
                 onChange={(e) => setForm({ ...form, content_markdown: e.target.value })}

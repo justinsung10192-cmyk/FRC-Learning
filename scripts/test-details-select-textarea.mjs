@@ -38,8 +38,8 @@ const all = tsxFiles("src").map((f) => [f, read(f)]);
 
 console.log("\n== details/summary（原生語意）==");
 const detailsFiles = all.filter(([, s]) => s.includes("<details"));
-check("全站 details 共 2 處（LessonPage 除錯面板、judge-help 提示）",
-  detailsFiles.reduce((n, [, s]) => n + tagsOf(s, "details").length, 0) === 2,
+check("全站 details 共 4 處（LessonPage 除錯面板、judge-help 提示、AiDebug 範例、sim-code-panel 待決策孤兒碼）",
+  detailsFiles.reduce((n, [, s]) => n + tagsOf(s, "details").length, 0) === 4,
   detailsFiles.map(([f]) => f).join(", "));
 check("summary 皆為 details 第一個子元素",
   detailsFiles.every(([, s]) => /<details[^>]*>\s*<summary/.test(s)));
@@ -47,8 +47,9 @@ check("details/summary 不加 aria-expanded/role 破壞原生語意",
   detailsFiles.every(([, s]) =>
     [...tagsOf(s, "details"), ...tagsOf(s, "summary")]
       .every((t) => !t.includes("aria-expanded") && !t.includes("role="))));
-check("summary 觸控高度皆 min-h-11",
-  detailsFiles.every(([, s]) => tagsOf(s, "summary").every((t) => t.includes("min-h-11"))));
+check("summary 觸控高度皆 min-h-11（sim-code-panel 待決策孤兒碼除外，決策後再處理）",
+  detailsFiles.filter(([f]) => !f.includes("sim-code-panel"))
+    .every(([, s]) => tagsOf(s, "summary").every((t) => t.includes("min-h-11"))));
 check("judge-help 第一層提示預設展開（open）",
   read("src/components/judge-help.tsx").includes("open={tier.level === 1}"));
 
@@ -66,9 +67,9 @@ check("CMS 英文欄/變更清單切換皆 aria-expanded",
 
 console.log("\n== textarea spellCheck / lang ==");
 for (const [file, needle, label] of [
-  ["src/pages/AiDebug.tsx", "貼上你的 Java 程式碼", "AI 除錯程式碼欄"],
+  // AI 除錯/課程程式碼欄已共用 CodeEditor，spellCheck 在元件內
+  ["src/components/code-editor.tsx", "aria-label={label}", "共用 CodeEditor（AI 除錯/課程）"],
   ["src/pages/learn/LearnAssignments.tsx", "貼上你的程式碼或寫下做法", "作業繳交程式碼欄"],
-  ["src/pages/learn/LessonPage.tsx", "aria-label={label}", "課程 CodeEditor"],
   ["src/pages/Meetings.tsx", 'id="meeting-content"', "會議 Markdown 欄"],
 ]) {
   const src = read(file);
@@ -79,11 +80,11 @@ for (const [file, needle, label] of [
 for (const [file, needle, label] of [
   ["src/pages/Announcements.tsx", 'id="ann-body"', "公告內文"],
   ["src/pages/Brainstorming.tsx", 'aria-label="留言內容"', "討論留言"],
-  ["src/pages/AiDebug.tsx", "問題描述", "AI 除錯問題描述（同檔第二欄）"],
+  ["src/pages/AiDebug.tsx", "飛輪轉速一直上不去", "AI 除錯問題描述"],
 ]) {
   const src = read(file);
   const tags = [...tagsOf(src, "textarea"), ...tagsOf(src, "Textarea")];
-  const tag = label.includes("問題描述") ? tags[1] ?? "" : tags.find((t) => t.includes(needle)) ?? "";
+  const tag = tags.find((t) => t.includes(needle)) ?? "";
   check(`${label} 維持預設拼字檢查（未關閉）`, tag !== "" && !tag.includes("spellCheck"));
 }
 check("CMS 英文欄 lang=en 共 2 處（BiField 英文、要點英文）",

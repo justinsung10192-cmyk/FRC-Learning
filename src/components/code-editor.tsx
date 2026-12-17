@@ -111,7 +111,7 @@ export function CodeEditor({
             aria-label={`復原（${label}）`}
             className="min-h-11 rounded-lg border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-40"
           >
-            ↩ 復原
+            <span aria-hidden="true">↩</span> 復原
           </button>
           <button
             type="button"
@@ -120,7 +120,7 @@ export function CodeEditor({
             aria-label={`重做（${label}）`}
             className="min-h-11 rounded-lg border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-40"
           >
-            ↪ 重做
+            <span aria-hidden="true">↪</span> 重做
           </button>
           <span id={hintId} className="text-xs text-slate-500 dark:text-slate-400">
             {UNDO_SHORTCUT_HINT} · {TAB_HINT}

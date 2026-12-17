@@ -11,7 +11,6 @@ import { EmptyState, LoadError, SearchField, ShowMore, matchesQuery } from "@/co
 import { Skeleton } from "@/components/ui/skeleton";
 import { Plus, RefreshCcw } from "lucide-react";
 import { multiFieldErrorProps, seasonCalendarFirstInvalid } from "@/lib/form-errors";
-import { formatDate } from "@/lib/format";
 
 export function BadgesAdmin() {
   const [data, setData] = useState<LeaderboardData | null>(null);
@@ -531,7 +530,7 @@ export function SchoolServerAdmin() {
           <li>狀態：{status.online ? "在線" : "離線（自動降級中）"}</li>
           <li>功能：判題 {status.capabilities.judge ? "✓" : "—"}、行為驗收 {status.capabilities.sim ? "✓" : "—"}、檔案 {status.capabilities.files ? "✓" : "—"}、寄信 {status.capabilities.mail ? "✓（驗證碼自動開啟）" : "—"}</li>
           <li>儲存：已用 {gb(status.storage?.usedBytes)} / 配額 {gb(status.storage?.quotaBytes)}</li>
-          <li>最後心跳：{formatDate(status.lastSeenAt, true)}（台北時間）</li>
+          <li>最後心跳：<DateTime value={status.lastSeenAt} withTime />（台北時間）</li>
         </ul>
       )}
       <div className="space-y-2 border-t pt-3">

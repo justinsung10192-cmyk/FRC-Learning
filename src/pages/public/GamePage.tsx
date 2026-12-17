@@ -121,7 +121,8 @@ export default function GamePage() {
           <span className="ml-auto flex gap-2">
             <button type="button" onClick={toggleLang}
               className="min-h-11 rounded-full bg-white/10 px-4 font-black hover:bg-white/20"
-              aria-label={lang === "zh" ? "Switch to English" : "切換為中文"}>
+              lang={lang === "zh" ? "en" : "zh-TW"}
+              aria-label={lang === "zh" ? "EN — Switch to English" : "中文 — 切換為中文"}>
               {lang === "zh" ? "EN" : "中文"}</button>
             <button type="button" onClick={toggleFullscreen}
               className="min-h-11 rounded-full bg-amber-500 px-4 font-black text-slate-950 hover:bg-amber-400">

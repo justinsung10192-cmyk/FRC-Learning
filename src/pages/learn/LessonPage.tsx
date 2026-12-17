@@ -1346,7 +1346,7 @@ function SimTaskSection({
             </p>
           )}
           <details className="rounded-lg border bg-white/60 p-3 text-slate-700">
-            <summary className="cursor-pointer font-medium">除錯面板</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center font-medium">除錯面板</summary>
             {result.compileError && (
               <div className="mt-2">
                 <p className="font-medium text-red-700">編譯錯誤</p>

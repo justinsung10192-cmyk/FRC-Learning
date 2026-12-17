@@ -55,6 +55,8 @@ const known = new Set([
   "src/pages/Whiteboards.tsx", // 白板操作提示（事件型）
   "src/pages/admin/SiteContentAdmin.tsx", // CMS 草稿狀態（事件型）
   "src/pages/learn/LessonPage.tsx", // 驗收結果（事件型）
+  "src/components/code-editor.tsx", // Tab 移焦點模式切換提示（事件型）
+  "src/pages/admin/CourseContentAdmin.tsx", // 課程搜尋筆數/無結果（只播訊息不播清單）
 ]);
 const found = walk(join(root, "src"))
   .filter((p) => /\.tsx$/.test(p))
