@@ -147,7 +147,7 @@ export function MarkdownEditor({ value, onChange, label }: Props) {
         </div>
       </div>
       <details className="text-xs text-slate-600 dark:text-slate-300">
-        <summary className="cursor-pointer font-medium">Markdown 語法說明</summary>
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium">Markdown 語法說明</summary>
         <ul className="mt-1 list-disc space-y-0.5 pl-5">
           <li>標題：<code>## 小標題</code>；粗體 <code>**文字**</code>；斜體 <code>*文字*</code>；刪除線 <code>~~文字~~</code></li>
           <li>表格：<code>| 欄位 | 欄位 |</code> 下一行 <code>| --- | --- |</code>（對齊用 <code>:---:</code> 置中、<code>---:</code> 靠右）</li>
