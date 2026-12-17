@@ -1,27 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://frc-learning.pages.dev/</loc>
+    <loc>https://frc7526.com/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hant-TW" href="https://frc7526.com/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://frc7526.com/?lang=en" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://frc7526.com/" />
+    <lastmod>2026-12-17</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://frc-learning.pages.dev/og-image.png</image:loc>
+      <image:loc>https://frc7526.com/og-image.png</image:loc>
       <image:title>FRC Team 7526 Welcome to Team</image:title>
     </image:image>
   </url>
   <url>
-    <loc>https://frc-learning.pages.dev/game</loc>
+    <loc>https://frc7526.com/game</loc>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://frc-learning.pages.dev/legal</loc>
+    <loc>https://frc7526.com/legal</loc>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://frc-learning.pages.dev/privacy</loc>
+    <loc>https://frc7526.com/privacy</loc>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>

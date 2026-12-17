@@ -95,6 +95,7 @@ export default function RouteEffects() {
       if (el) el.content = value;
     };
     setMetaContent('meta[name="description"]', pageMeta.description);
+    setMetaContent('meta[name="keywords"]', pageMeta.keywords);
     setMetaContent('meta[property="og:title"]', pageMeta.title);
     setMetaContent('meta[property="og:description"]', pageMeta.ogDescription);
     setMetaContent('meta[name="twitter:title"]', pageMeta.title);

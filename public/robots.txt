@@ -22,4 +22,4 @@ Disallow: /season-tools
 Disallow: /learning-hub
 Disallow: /certificate
 Disallow: /api/
-Sitemap: https://frc-learning.pages.dev/sitemap.xml
+Sitemap: https://frc7526.com/sitemap.xml

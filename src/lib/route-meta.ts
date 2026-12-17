@@ -95,7 +95,7 @@ export function robotsForPath(pathname: string): string {
  * RouteEffects 移除標籤（noindex 頁不需要 canonical，更不該指向
  * 首頁或把證書 token 寫進 og:url）。
  */
-export const SITE_ORIGIN = "https://frc-learning.pages.dev";
+export const SITE_ORIGIN = "https://frc7526.com";
 
 export function canonicalForPath(pathname: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -117,6 +117,7 @@ export interface PageMeta {
   title: string;
   description: string;
   ogDescription: string;
+  keywords: string;
 }
 
 const OFFICIAL_META: PageMeta = {
@@ -125,6 +126,8 @@ const OFFICIAL_META: PageMeta = {
     "FRC Team 7526「Welcome to Team」官方網站 — 高雄中學 × 高雄女中聯隊，2018 年成立、2019 年首度參與 FIRST Robotics Competition。認識我們的組別、賽季成績與贊助資訊；隊員教學與隊務平台需登入使用。",
   ogDescription:
     "雄中 × 雄女聯隊的 FIRST Robotics Competition 隊伍。組別介紹、賽季成績、贊助與加入我們。",
+  keywords:
+    "FRC 7526,FRC Team 7526,Welcome to Team,雄中,雄女,高雄中學,高雄女中,FIRST Robotics Competition,FRC,機器人,機器人競賽,程式教學,Java,WPILib,STEM,高雄",
 };
 
 const PUBLIC_PAGE_META: Record<string, PageMeta> = {
@@ -134,6 +137,8 @@ const PUBLIC_PAGE_META: Record<string, PageMeta> = {
       "FRC Team 7526 的 2026 REBUILT 機器人試開遊戲，公開、免登入、全年齡：自己組裝與寫程式，開機器人撿 Fuel 球、射進亮起來的 Hub 得分，最後爬上高塔。",
     ogDescription:
       "公開、免登入、全年齡的 2026 REBUILT 機器人試開遊戲：組裝、寫程式、撿球射 Hub、爬高塔。",
+    keywords:
+      "FRC 7526,2026 REBUILT,機器人遊戲,FIRST Robotics Competition,積木程式,機器人模擬,STEM 遊戲",
   },
   "/legal": {
     title: EXACT_TITLES["/legal"],
@@ -141,6 +146,7 @@ const PUBLIC_PAGE_META: Record<string, PageMeta> = {
       "FRC Team 7526 官方網站與隊務／教學平台的法律文件：使用條款、隱私權政策與免責聲明。",
     ogDescription:
       "FRC Team 7526 的使用條款、隱私權政策與免責聲明。",
+    keywords: "FRC 7526,使用條款,隱私權政策,免責聲明",
   },
 };
 

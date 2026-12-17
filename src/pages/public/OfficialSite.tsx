@@ -558,7 +558,7 @@ function content(lang: Lang) {
           "Email frc7526@gmail.com, or message @kskgfrc_7526 on Instagram or our Facebook page. Financial, material, or technical support is all deeply appreciated.") },
       { q: L(lang, "隊員平台是什麼？外人可以進去嗎？", "What is the member platform? Can the public access it?"),
         a: L(lang, "隊員平台整合六條技能主線教學（程式、繪圖、加工、配電與氣動、比賽實務、公關行政）與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
-          "The member platform hosts our six learning tracks, online judge, and team management for members only; new accounts require a team join key. All public information is on this site.") },
+          "The member platform hosts our six learning tracks and team management for members only; new accounts require a team join key. All public information is on this site.") },
     ],
     visitorTitle: L(lang, "你想從哪裡開始？", "Where Would You Like to Start?"),
     visitorDesc: L(lang, "第一次認識 7526？依你的身分，快速找到需要的資訊。", "New to 7526? Jump straight to what matters for you."),
@@ -587,7 +587,7 @@ function content(lang: Lang) {
     platformEyebrow: "Member Platform",
     platformTitle: L(lang, "隊員教學與隊務平台", "Member Learning & Team Platform"),
     platformDesc: L(lang, "程式（Java）、繪圖（Fusion）、加工、配電與氣動、比賽實務、公關行政六條同等主線課程，連同隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需輸入加入金鑰，才能進入教學與隊務功能。",
-      "Six equal learning tracks — programming (Java), CAD (Fusion), machining, electrical & pneumatics, competition practice, and outreach/administration — plus the online judge and team management live in the member platform, for members only. New accounts need a team join key before accessing learning and team features."),
+      "Six equal learning tracks — programming (Java), CAD (Fusion), machining, electrical & pneumatics, competition practice, and outreach/administration — plus team management live in the member platform, for members only. New accounts need a team join key before accessing learning and team features."),
     platformTags: [L(lang, "程式主線", "Programming Track"), L(lang, "繪圖主線（Fusion）", "CAD Track (Fusion)"), L(lang, "加工主線", "Machining Track"), L(lang, "配電與氣動主線", "Electrical & Pneumatics Track"), L(lang, "比賽實務主線", "Competition Practice Track"), L(lang, "公關行政主線", "Outreach & Administration Track"), L(lang, "簽到與集會", "Attendance & Meetings")],
     enterPlatform: L(lang, "進入隊員平台", "Enter Member Platform"),
     viewStatus: L(lang, "查看申請狀態", "View Application Status"),
@@ -2186,6 +2186,27 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </div>
               </div>
             </Reveal>
+          </div>
+        </section>
+        {/* SEO 隊伍介紹（2026-12-17）：給搜尋引擎與第一次認識 7526 的
+            訪客看的完整介紹段落，自然帶入隊名/學校/FIRST/六主線關鍵字；
+            order 50 固定在平台區塊之後，不進 CMS 排序清單、不動版面骨架。 */}
+        <section id="about-frc-7526" style={{ order: 50 }} className="relative overflow-hidden py-16 sm:py-20">
+          <div className="mx-auto w-full max-w-4xl px-4 sm:px-6">
+            <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
+              {L(lang, "認識 FRC 7526：雄中 × 雄女的機器人隊伍", "Meet FRC 7526: Kaohsiung's Joint Robotics Team")}
+            </h2>
+            <div className="mt-4 space-y-4 leading-relaxed text-muted-foreground">
+              <p>{L(lang,
+                "FRC Team 7526「Welcome to Team」是高雄中學與高雄女中合組的聯隊，2018 年成立、2019 年首度參與 FIRST Robotics Competition（FRC）。FRC 是全球高中生參與的機器人競賽：每年公布新賽季題目，隊伍要在六週建置期內設計、加工、配電並寫程式，打造一台能上場與聯盟夥伴合作得分的比賽機器人。",
+                "FRC Team 7526 \u201cWelcome to Team\u201d is a joint team of Kaohsiung Senior High School and Kaohsiung Girls' Senior High School, founded in 2018 and competing in the FIRST Robotics Competition (FRC) since 2019. Each season, teams have a six-week build period to design, fabricate, wire, and program a competition robot that scores alongside alliance partners.")}</p>
+              <p>{L(lang,
+                "為了讓沒有基礎的學生也能一步步學會做機器人，我們建立了隊員教學平台，把訓練分成六條同等重要的技能主線：程式（Java 與 WPILib）、繪圖（Fusion）、加工、配電與氣動、比賽實務、公關行政。學長姐帶練加上 SOP 文件，讓知識能一屆屆傳承下去。公開的 2026 REBUILT 機器人遊戲也讓任何人免登入試開機器人、體驗組裝與寫程式。",
+                "So that students with no background can learn to build robots step by step, we run a member learning platform with six equal skill tracks: programming (Java and WPILib), CAD (Fusion), machining, electrical and pneumatics, competition practice, and outreach/administration. Senior members mentor newcomers, supported by SOP documents that pass knowledge down each year. Our public 2026 REBUILT robot game also lets anyone try assembling, coding, and driving a robot with no login required.")}</p>
+              <p>{L(lang,
+                "只要是高中生都歡迎詢問加入，跨校也可以先問問看；想贊助或提供技術指導的夥伴，也歡迎與我們聯繫。賽季歷程與成績可在本頁查證，模擬賽與正式賽事會清楚標示。",
+                "Any high-school student is welcome to ask about joining, including students from other schools, and sponsors or technical mentors are warmly welcomed too. Our season history and results are documented on this page, with simulation events and official competitions clearly labelled.")}</p>
+            </div>
           </div>
         </section>
         <CmsExtraSections lang={lang} cms={cms} />

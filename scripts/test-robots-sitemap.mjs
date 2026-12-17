@@ -49,14 +49,14 @@ for (const seg of topSegments) {
   }
 }
 check("robots 有指向 sitemap",
-  robots.includes("Sitemap: https://frc-learning.pages.dev/sitemap.xml"));
+  robots.includes("Sitemap: https://frc7526.com/sitemap.xml"));
 
 const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-check("sitemap 含官網首頁", locs.includes("https://frc-learning.pages.dev/"));
+check("sitemap 含官網首頁", locs.includes("https://frc7526.com/"));
 check("sitemap 含公開遊戲頁 /game",
-  locs.includes("https://frc-learning.pages.dev/game"));
-check("sitemap 含法律文件頁 /legal", locs.includes("https://frc-learning.pages.dev/legal"));
-check("sitemap 含隱私頁", locs.includes("https://frc-learning.pages.dev/privacy"));
+  locs.includes("https://frc7526.com/game"));
+check("sitemap 含法律文件頁 /legal", locs.includes("https://frc7526.com/legal"));
+check("sitemap 含隱私頁", locs.includes("https://frc7526.com/privacy"));
 check("sitemap 不含需登入頁面",
   locs.every((u) => {
     const path = new URL(u).pathname;
@@ -93,7 +93,7 @@ check("index.html 無靜態 noindex（不擋官網首頁）",
 for (const p of routes) {
   const path = sample(p);
   const want = PUBLIC.includes(path)
-    ? "https://frc-learning.pages.dev" + (path === "/" ? "/" : path)
+    ? "https://frc7526.com" + (path === "/" ? "/" : path)
     : null;
   check(`canonical ${p} = ${want}`, canonicalForPath(path) === want,
     String(canonicalForPath(path)));
@@ -101,7 +101,7 @@ for (const p of routes) {
 check("證書 token 頁無 canonical（token 不進 og:url）",
   canonicalForPath("/certificate/abc123") === null);
 check("公開頁尾斜線 canonical 正規化",
-  canonicalForPath("/game/") === "https://frc-learning.pages.dev/game");
+  canonicalForPath("/game/") === "https://frc7526.com/game");
 check("未知路徑無 canonical", canonicalForPath("/nope") === null);
 check("sitemap 公開 loc 與 canonical 一致",
   locs.filter((u) => PUBLIC.includes(new URL(u).pathname))
@@ -109,8 +109,8 @@ check("sitemap 公開 loc 與 canonical 一致",
 // 隱私靜態頁不經 SPA 路由，canonical 寫死在檔案裡，須與 sitemap loc 一致
 check("privacy.html canonical 與 sitemap loc 一致",
   read("public/privacy.html").includes(
-    '<link rel="canonical" href="https://frc-learning.pages.dev/privacy" />')
-  && locs.includes("https://frc-learning.pages.dev/privacy"));
+    '<link rel="canonical" href="https://frc7526.com/privacy" />')
+  && locs.includes("https://frc7526.com/privacy"));
 check("RouteEffects 隨路由寫入 canonical 與 og:url",
   routeEffects.includes("canonicalForPath(location.pathname)")
   && routeEffects.includes('link[rel="canonical"]')
@@ -156,6 +156,48 @@ check("RouteEffects 隨路由寫入 description/og/twitter meta",
   && routeEffects.includes('meta[property="og:description"]')
   && routeEffects.includes('meta[name="twitter:title"]')
   && routeEffects.includes('meta[name="twitter:description"]'));
+
+
+// SEO 完整化（2026-12-17 新網域 frc7526.com）：keywords 隨路由、
+// hreflang 雙語、JSON-LD Organization/WebSite/六主線 Course、
+// sitemap hreflang alternates；舊 pages.dev 不得殘留在公開 SEO 標籤。
+check("官網 keywords 與 index.html 一致且含核心詞",
+  indexHtml.includes(`content="${homeMeta.keywords}"`)
+  && homeMeta.keywords.includes("FRC 7526")
+  && homeMeta.keywords.includes("雄中")
+  && homeMeta.keywords.includes("FIRST Robotics Competition"));
+check("/game、/legal 有專屬 keywords",
+  pageMetaForPath("/game").keywords !== homeMeta.keywords
+  && pageMetaForPath("/legal").keywords !== homeMeta.keywords);
+check("RouteEffects 隨路由寫入 keywords",
+  routeEffects.includes('meta[name="keywords"]'));
+check("index.html hreflang 雙語 + x-default",
+  indexHtml.includes('hreflang="zh-Hant-TW" href="https://frc7526.com/"')
+  && indexHtml.includes('hreflang="en" href="https://frc7526.com/?lang=en"')
+  && indexHtml.includes('hreflang="x-default"'));
+check("sitemap hreflang alternates",
+  sitemap.includes('hreflang="en" href="https://frc7526.com/?lang=en"'));
+{
+  const ld = indexHtml.match(/<script type="application\/ld\+json">\s*(\{[\s\S]*?\})\s*<\/script>/);
+  let graph = null;
+  try { graph = JSON.parse(ld[1])["@graph"]; } catch { /* 下方 check 失敗 */ }
+  const types = (graph || []).map((x) => x["@type"]);
+  check("JSON-LD 含 Organization/WebSite/ItemList",
+    ["Organization", "WebSite", "ItemList"].every((t) => types.includes(t)), types.join(","));
+  const courses = (graph || []).find((x) => x["@type"] === "ItemList");
+  check("JSON-LD 六主線 Course 齊全",
+    courses?.itemListElement?.length === 6
+    && courses.itemListElement.every((e) => e.item["@type"] === "Course"));
+  check("JSON-LD 全指向新網域",
+    !!graph && JSON.stringify(graph).includes("https://frc7526.com/")
+    && !JSON.stringify(graph).includes("pages.dev"));
+}
+check("公開 SEO 標籤無舊 pages.dev 殘留",
+  ![indexHtml, robots, sitemap, read("public/privacy.html")]
+    .some((x) => x.includes("frc-learning.pages.dev")));
+check("官網 SEO 介紹區塊存在（雙語）",
+  read("src/pages/public/OfficialSite.tsx").includes('id="about-frc-7526"')
+  && read("src/pages/public/OfficialSite.tsx").includes("認識 FRC 7526"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
