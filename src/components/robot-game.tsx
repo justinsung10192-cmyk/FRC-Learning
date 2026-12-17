@@ -1796,8 +1796,9 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
   const [placed, setPlaced] = useState<boolean[]>(() => part.pieces.map(() => false));
   const onDoneRef = useRef(onDone); onDoneRef.current = onDone;
   const actionRef = useRef<{ rotate: (d: number) => void; placePiece: (i: number) => void;
-    holdStart: () => void; holdEnd: () => void }>(
-    { rotate: () => {}, placePiece: () => {}, holdStart: () => {}, holdEnd: () => {} });
+    holdStart: () => void; holdEnd: () => void; nudgeCut: (dx: number, dz: number) => void }>(
+    { rotate: () => {}, placePiece: () => {}, holdStart: () => {}, holdEnd: () => {},
+      nudgeCut: () => {} });
   const partKey = part.key;
   const cutCfg = CUT_CONFIG[partKey];
   const screwCfg = SCREW_CONFIG[partKey];
@@ -2007,6 +2008,23 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
         }
       };
       pointerUp = () => { active = false; };
+      // 拖曳替代（WCAG 2.5.7）：方向按鈕一步步移動工具/板材，
+      // 每按一下短暫啟動切割判定，與拖曳共用同一套檢查點與計分。
+      let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
+      actionRef.current.nudgeCut = (dx, dz) => {
+        if (finished) return;
+        const step = 0.18;
+        if (plateGroup) {
+          plateGroup.position.x = THREE.MathUtils.clamp(plateGroup.position.x - dx * step, -2.4, 2.4);
+          plateGroup.position.z = THREE.MathUtils.clamp(plateGroup.position.z - dz * step, -1.6, 1.6);
+        } else {
+          toolTarget.set(THREE.MathUtils.clamp(toolTarget.x + dx * step, -1.7, 1.7), toolPos.y,
+            THREE.MathUtils.clamp(toolTarget.z + dz * step, -1.2, 1.2));
+        }
+        active = true;
+        clearTimeout(nudgeTimer);
+        nudgeTimer = setTimeout(() => { active = false; }, 400);
+      };
       tickExtra = (dt) => {
         if (spinner && partKey === "shooter") spinner.rotation.y += dt * (active ? 22 : 6);
         if (spinner && partKey === "intake") spinner.position.y = 0.85 + Math.sin(performance.now() * 0.09) * 0.012;
@@ -2090,23 +2108,36 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
         if (finished) return; dragging = true;
         startClient = { x: e.clientX, y: e.clientY }; startSawX = sawX; startDepth = depth;
       };
-      pointerMove = (e) => {
-        if (!dragging || finished) return;
-        sawX = THREE.MathUtils.clamp(startSawX + (e.clientX - startClient.x) * 0.008, -1.8, 1.8);
-        depth = THREE.MathUtils.clamp(startDepth + (e.clientY - startClient.y) * 0.006, 0, 1);
+      const completeCutIfDeep = () => {
         if (depth >= 0.98 && cutIdx < marks.length) {
           devSum += Math.abs(sawX - marks[cutIdx]);
           markRings[cutIdx].visible = false;
           const piece = box(0.75, 0.22, 0.22, 0xcbd5e1, marks[cutIdx] + (cutIdx === 0 ? -0.45 : 0.45), 0.2, 0.35);
           scene.add(piece); cutPieces.push(piece);
           spawnSparks(new THREE.Vector3(sawX, 0.25, 0), 16);
-          cutIdx++; depth = 0; startDepth = 0; startClient = { x: e.clientX, y: e.clientY }; startSawX = sawX;
+          cutIdx++; depth = 0; startDepth = 0; startSawX = sawX;
           report((cutIdx / marks.length) * 100);
           setNote(cutIdx < marks.length
             ? L(lang, `切好一刀！再對準第 ${cutIdx + 1} 個綠色刻度壓下鋸片`, `One cut done! Line up mark ${cutIdx + 1} and chop again`)
             : "");
           if (cutIdx >= marks.length) finish(100 - (devSum / marks.length) * cutCfg.scoreFactor);
+          return true;
         }
+        return false;
+      };
+      pointerMove = (e) => {
+        if (!dragging || finished) return;
+        sawX = THREE.MathUtils.clamp(startSawX + (e.clientX - startClient.x) * 0.008, -1.8, 1.8);
+        depth = THREE.MathUtils.clamp(startDepth + (e.clientY - startClient.y) * 0.006, 0, 1);
+        if (completeCutIfDeep()) startClient = { x: e.clientX, y: e.clientY };
+      };
+      // 拖曳替代（WCAG 2.5.7）：左右鈕移鋸片、上下鈕壓下/抬起，
+      // 與拖曳共用同一套切斷判定與計分。
+      actionRef.current.nudgeCut = (dx, dz) => {
+        if (finished) return;
+        sawX = THREE.MathUtils.clamp(sawX + dx * 0.15, -1.8, 1.8);
+        depth = THREE.MathUtils.clamp(depth + dz * 0.25, 0, 1);
+        completeCutIfDeep();
       };
       pointerUp = () => { dragging = false; if (depth < 0.98) depth = Math.max(0, depth - 0.4); };
       tickExtra = (dt) => {
@@ -2402,6 +2433,24 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
       )}
       {note && <p className="mt-2 text-sm font-black text-amber-800 dark:text-amber-200" role="status">{note}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
+        {stage === "cut" && (
+          <span className="flex flex-wrap items-center gap-1.5" role="group"
+            aria-label={L(lang, "不用拖曳的方向按鈕", "Direction buttons (no dragging needed)")}>
+            {([[-1, 0, "⬅", "向左移", "Move left"], [1, 0, "➡", "向右移", "Move right"],
+              [0, -1, "⬆", "向前移／抬起", "Move away / raise"],
+              [0, 1, "⬇", "向後移／壓下", "Move closer / press down"]] as const).map(
+              ([dx, dz, icon, zh, en]) => (
+                <button key={zh} type="button" disabled={score !== null}
+                  aria-label={L(lang, zh, en)}
+                  onClick={() => actionRef.current.nudgeCut(dx, dz)}
+                  className="min-h-11 min-w-11 rounded-full border px-3 font-black hover:bg-muted disabled:opacity-45">
+                  {icon}</button>
+              ))}
+            <span className="text-xs font-bold text-muted-foreground">
+              {L(lang, "不用拖曳也可以：用方向按鈕一步步移動",
+                "No dragging needed: step with the direction buttons")}</span>
+          </span>
+        )}
         {stage === "screw" && (
           <button type="button" disabled={score !== null}
             className="min-h-14 touch-none select-none rounded-full bg-blue-600 px-6 font-black text-white shadow hover:bg-blue-500 disabled:opacity-45"

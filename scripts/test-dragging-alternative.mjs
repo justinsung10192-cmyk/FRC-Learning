@@ -1,7 +1,10 @@
 // 拖曳替代操作測試（2026-12-16 持續優化，WCAG 2.5.7 拖曳動作／2.1.1 鍵盤）。
 // 用法：node scripts/test-dragging-alternative.mjs
-// 盤點結論：全站指標拖曳點只有三處——白板便條（本輪補替代）、游標卡尺（已有滑桿）、
-// 白板畫布繪圖（路徑相依的繪圖本身，工具列為按鈕）；排序清單皆已用上下移按鈕。
+// 盤點結論：全站指標拖曳點四處——白板便條（方向鍵/拿起放下）、游標卡尺（滑桿）、
+// 白板畫布繪圖（路徑相依的繪圖本身，工具列為按鈕）、機器人遊戲（2026-12-17
+// 判讀：比賽鍵盤駕駛、積木點選加入＋上下移、組裝裝上按鈕、校準按住按鈕、
+// 視角旋轉按鈕皆已有替代；加工坊 cut 階段原僅拖曳，本輪補方向按鈕 nudgeCut，
+// 與拖曳共用檢查點/切斷判定與計分）；排序清單皆已用上下移按鈕。
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -67,14 +70,37 @@ const dragFiles = [];
   }
 })("src");
 const expected = [
+  "src/components/robot-game.tsx",
   "src/components/track-sims/measurement.tsx",
   "src/components/whiteboard-canvas.tsx",
   "src/pages/Whiteboards.tsx",
 ];
-check("指標拖曳點恰為已盤點三處", JSON.stringify(dragFiles.sort()) === JSON.stringify(expected),
+check("指標拖曳點恰為已盤點四處", JSON.stringify(dragFiles.sort()) === JSON.stringify(expected),
   dragFiles.join(", "));
 const meas = read("src/components/track-sims/measurement.tsx");
-check("游標卡尺拖曳已有滑桿替代", meas.includes('type="range"') && meas.includes('aria-label="活動卡爪位置"'));
+check("游標卡尺拖曳已有滑桿替代", meas.includes('type="range"')
+  && meas.includes('aria-label="活動卡爪位置（數值刻意不顯示，請讀游標尺）"'));
+const game = read("src/components/robot-game.tsx");
+check("遊戲比賽有鍵盤駕駛替代搖桿/按住鈕",
+  game.includes('k.has("w")') && game.includes('window.addEventListener("keydown", kd)'));
+check("遊戲積木可點選加入（非僅拖曳）",
+  game.includes("onClick={() => addBlock(def.target, kind)}"));
+check("遊戲積木有上下移/移除按鈕",
+  game.includes("moveBlock(target, b.uid, -1)") && game.includes("moveBlock(target, b.uid, 1)")
+  && game.includes("removeBlock(target, b.uid)"));
+check("遊戲積木分支區鍵盤可選插入點",
+  game.includes('e.key === "Enter" || e.key === " "') && game.includes("setInsertAt(path)"));
+check("遊戲組裝有裝上按鈕替代 3D 拖曳",
+  game.includes("onClick={() => actionRef.current.placePiece(i)}"));
+check("遊戲校準按住鈕支援鍵盤按住放開",
+  game.includes('e.key === " " || e.key === "Enter"') && game.includes("actionRef.current.holdStart()")
+  && game.includes("actionRef.current.holdEnd()"));
+check("遊戲 3D 視角有旋轉按鈕替代拖曳",
+  game.includes("actionRef.current.rotate(-0.45)") && game.includes("actionRef.current.rotate(0.45)"));
+check("遊戲加工 cut 有方向按鈕替代拖曳（路徑型與斜切鋸皆接 nudgeCut）",
+  (game.match(/actionRef\.current\.nudgeCut = /g) || []).length === 2
+  && game.includes("onClick={() => actionRef.current.nudgeCut(dx, dz)}")
+  && game.includes("不用拖曳也可以：用方向按鈕一步步移動"));
 check("排序清單用上下移按鈕而非拖曳",
   read("src/pages/admin/SiteContentAdmin.tsx").includes("上移：") &&
   read("src/components/track-sims/machining-sims2.tsx").includes("上下移動排序清單（手機不用拖曳）"));

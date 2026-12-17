@@ -27,8 +27,13 @@ const topSegments = [...new Set(routes
   .filter((p) => p !== "*" && p !== "/")
   .map((p) => "/" + p.split("/")[1]))];
 
-// 公開路由白名單：官網首頁與遊戲；其餘皆需登入或轉址到登入頁。
-const PUBLIC = ["/", "/game"];
+// 公開路由白名單：官網首頁、遊戲、法律文件頁（2026-12-17 判讀：/legal 在
+// App.tsx 為公開路由、未包 ProtectedRoute，內容為公開法律文件且已在
+// sitemap，屬刻意公開供搜尋引擎索引，非需登入頁）；其餘皆需登入或轉址。
+const PUBLIC = ["/", "/game", "/legal"];
+check("/legal 為公開路由（未包 ProtectedRoute）",
+  app.includes('<Route path="/legal" element={<LegalPage />} />')
+  && app.indexOf('path="/legal"') < app.indexOf("<ProtectedRoute"));
 const disallowed = [...robots.matchAll(/^Disallow: (\S+)$/gm)].map((m) => m[1]);
 
 for (const seg of topSegments) {
@@ -45,6 +50,7 @@ const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
 check("sitemap 含官網首頁", locs.includes("https://frc-learning.pages.dev/"));
 check("sitemap 含公開遊戲頁 /game",
   locs.includes("https://frc-learning.pages.dev/game"));
+check("sitemap 含法律文件頁 /legal", locs.includes("https://frc-learning.pages.dev/legal"));
 check("sitemap 含隱私頁", locs.includes("https://frc-learning.pages.dev/privacy.html"));
 check("sitemap 不含需登入頁面",
   locs.every((u) => {

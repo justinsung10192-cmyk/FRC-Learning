@@ -31,10 +31,17 @@ check("AI 換帳號重新載入設定（effect 依 profileId）", ai.includes("}
 
 const cms = read("src/pages/admin/SiteContentAdmin.tsx");
 check("CMS autosave key 綁 profileId", cms.includes("`frc.cmsAutosave.${profile?.id || \"anon\"}`"));
-check("CMS 讀取走綁帳號 key", cms.includes("localStorage.getItem(autosaveKey)"));
+// 2026-12-17 判讀：讀取改用 profileIdRef 組綁帳號 key（load 非同步期間
+// 帳號可能已切換，讀當下登入者自己的暫存）；清除點由 3 處增為 5 處
+// （存草稿/發布/取消編輯/自動暫存 effect 不 dirty 時/不用了），全走 autosaveKey。
+check("CMS 讀取走綁帳號 key（profileIdRef 組 key）",
+  cms.includes("localStorage.getItem(")
+  && cms.includes("`frc.cmsAutosave.${profileIdRef.current || \"anon\"}`")
+  && !cms.includes('localStorage.getItem("frc.cmsAutosave")'));
 check("CMS 寫入走綁帳號 key", cms.includes("localStorage.setItem(autosaveKey,"));
-check("CMS 清除全走綁帳號 key（取消編輯/已儲存/不用了）",
-  (cms.match(/localStorage\.removeItem\(autosaveKey\)/g) || []).length === 3);
+check("CMS 清除全走綁帳號 key（存草稿/發布/取消編輯/effect/不用了共 5 處）",
+  (cms.match(/localStorage\.removeItem\(autosaveKey\)/g) || []).length === 5
+  && (cms.match(/localStorage\.removeItem\(/g) || []).length === 6);
 check("CMS 舊版未綁帳號暫存只清除不沿用",
   (cms.match(/"frc\.cmsAutosave"/g) || []).length === 1
   && cms.includes('localStorage.removeItem("frc.cmsAutosave")'));

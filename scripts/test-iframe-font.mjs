@@ -58,21 +58,41 @@ check("影片 iframe title 帶類型前綴", courses.includes("課程影片：")
 check("PDF iframe title 帶類型前綴", courses.includes("課程文件（PDF）："));
 check("影片 iframe allow 含 fullscreen", courses.includes('allow="autoplay; encrypted-media; fullscreen"'));
 check("影片 iframe allowFullScreen", courses.includes("allowFullScreen"));
-// 2026-12-15 加工批新增成形 AI 示範 <video>（TrackLessonPage）：原生 controls、
-// preload="none" 不預載、playsInline、poster、aria-label 帶影片標題、figcaption 標示 AI 生成；
+// <video> 盤點（2026-12-17 判讀）：共 3 處各 1 個——TrackLessonPage AI 示範
+// （preload none、不自動播放）、Courses 課程影片（使用者點開、preload metadata）、
+// robot-game 玩法說明（靜音自動播放、prefers-reduced-motion 時不自動播放、
+// 有中文字幕 track）。三者皆原生 controls/playsInline/poster/可辨識名稱；
 // 仍不得出現 <audio>/<embed>/<object>。
-const videoFiles = tsxFiles("src").filter((f) => /<video[\s>]/.test(read(f)));
-check("全站 <video> 僅 TrackLessonPage 1 處", videoFiles.join() === "src/pages/learn/TrackLessonPage.tsx"
-  && (read(videoFiles[0]).match(/<video[\s>]/g) || []).length === 1, videoFiles.join());
+const videoFiles = tsxFiles("src").filter((f) => /<video[\s>]/.test(read(f))).sort();
+check("全站 <video> 恰為已盤點三處各 1 個",
+  videoFiles.join() === "src/components/robot-game.tsx,src/pages/Courses.tsx,src/pages/learn/TrackLessonPage.tsx"
+  && videoFiles.every((f) => (read(f).match(/<video[\s>]/g) || []).length === 1),
+  videoFiles.join());
+for (const f of videoFiles) {
+  const t = tagsOf(read(f), "video")[0] || "";
+  check(`${f} video 有原生 controls（鍵盤可操作）`, /\bcontrols\b/.test(t));
+  check(`${f} video playsInline（iPhone 不強制全螢幕）`, t.includes("playsInline"));
+  check(`${f} video 有 poster`, /\bposter=/.test(t));
+  check(`${f} video 有可辨識名稱（aria-label/title）`, /aria-label=|\btitle=/.test(t));
+}
 const videoTag = tagsOf(read("src/pages/learn/TrackLessonPage.tsx"), "video")[0] || "";
-check("video 有原生 controls（鍵盤可操作）", /\bcontrols\b/.test(videoTag));
-check('video preload="none"（不預載流量）', videoTag.includes('preload="none"'));
-check("video playsInline（iPhone 不強制全螢幕）", videoTag.includes("playsInline"));
-check("video aria-label 帶影片標題", videoTag.includes("aria-label={video.title}"));
-check("video 有 poster", videoTag.includes("poster={video.poster}"));
-check("video 無 autoPlay（不自動播放）", !/autoPlay/.test(videoTag));
+check('TrackLessonPage video preload="none"（不預載流量）', videoTag.includes('preload="none"'));
+check("TrackLessonPage video aria-label 帶影片標題", videoTag.includes("aria-label={video.title}"));
+check("TrackLessonPage video 無 autoPlay（不自動播放）", !/autoPlay/.test(videoTag));
 check("video figcaption 標示 AI 生成示範影片",
   read("src/pages/learn/TrackLessonPage.tsx").includes("AI 生成示範影片"));
+const coursesVideo = tagsOf(read("src/pages/Courses.tsx"), "video")[0] || "";
+check('Courses video preload="metadata" 且無 autoPlay（使用者點開才播）',
+  coursesVideo.includes('preload="metadata"') && !/autoPlay/.test(coursesVideo));
+check("Courses video title 帶課程名與未命名 fallback",
+  coursesVideo.includes("課程影片：") && coursesVideo.includes("未命名課程"));
+const gameVideo = tagsOf(read("src/components/robot-game.tsx"), "video")[0] || "";
+check("robot-game video 自動播放僅限未要求減少動態且靜音",
+  gameVideo.includes("autoPlay={!prefersReducedMotion()}") && /\bmuted=/.test(gameVideo));
+check('robot-game video preload="metadata"（不預載全片）',
+  gameVideo.includes('preload="metadata"'));
+check("robot-game video 有中文字幕 track",
+  read("src/components/robot-game.tsx").includes('<track kind="subtitles"'));
 check("全站無 <audio>/<embed>/<object>", tsxFiles("src").every((f) => !/<(audio|embed|object)[\s>]/.test(read(f))));
 
 console.log("\n== 字型載入盤點 ==");

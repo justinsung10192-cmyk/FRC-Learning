@@ -64,7 +64,7 @@ check("球進洞掉回聯盟區", game.includes('"drop"') && game.includes("掉�
 check("開始前玩法簡介影片可跳過重播", game.includes("IntroMovie") && game.includes("/videos/robot-game-intro.mp4") && game.includes("跳過，開始玩") && game.includes("poster="));
 check("Fuel 球量接近官方密度", game.includes("i < 160") && game.includes("官方 24"));
 check("建議橫螢幕遊玩提示", game.includes("建議橫螢幕遊玩") && game.includes("landscape"));
-check("射回聯盟區：按鈕B（K/F+手機B傳回）", game.includes('k.has("f")') && game.includes("joyRef.current.pass") && game.includes("按鈕 B 射回聯盟區"));
+check("射回聯盟區：按鈕B（K/F+手機B傳回）", game.includes('k.has("f")') && game.includes("joyRef.current.pass") && game.includes("按鈕 B 傳回：射回聯盟區"));
 check("射回聯盟區：高拋傳球不計分、落點聯盟區", game.includes("passBack") && game.includes('ball.kind = "pass"') && game.includes('b.kind !== "pass"'));
 check("AI中場傳球回聯盟區(ferry)", game.includes("inMidfield") && game.includes("ferry"));
 check("中場射不到提示改傳球", game.includes("中場有遮擋、射不到 Hub"));
@@ -122,7 +122,7 @@ check("Scratch舊積木隱藏但相容", game.includes("hidden: true") && game.i
 check("四輪全向底盤：移動與旋轉分開", game.includes("四輪全向底盤：移動與旋轉分開")
   && game.includes('k.has("q")') && game.includes("joyRef.current.rotate")
   && game.includes("逆時針旋轉底盤") && game.includes("順時針旋轉底盤"));
-check("A/B/X按鈕標示", ["按鈕 A 射球", "按鈕 B 射回聯盟區", "按鈕 X 爬塔"].every((x) => game.includes(x)));
+check("A/B/X按鈕標示", ["按鈕 A 射球", "按鈕 B 傳回：射回聯盟區", "按鈕 X 爬塔"].every((x) => game.includes(x)));
 check("穿模：機器人輪組外露與名牌深度", game.includes("保險桿邊框")
   && game.includes("depthTest: true") && game.includes("全向輪小滾子"));
 check("穿模：場地碰撞與Bump高度", game.includes("circleObstacles")

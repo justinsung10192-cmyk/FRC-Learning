@@ -1,9 +1,11 @@
 // 未處理 promise rejection／剪貼簿失敗提示測試（2026-12-16 持續優化）。
 // 用法：node scripts/test-unhandled-rejection.mjs
 // 盤點結論：全站 .then 鏈多數有 .catch，或被呼叫函式內部已 catch
-// （fetchPublicMembers、ProfileContext.refresh）；真缺口為 AdminAccounts
-// 複製加入金鑰無 catch（剪貼簿被拒時無聲失敗）與 use-push-notifications
-// 背景 refresh 無 catch。
+// （fetchPublicMembers、ProfileContext.refresh）；原真缺口（AdminAccounts
+// 複製加入金鑰無 catch、推播背景 refresh 無 catch）已修。2026-12-17 判讀：
+// 剪貼簿已抽共用 src/lib/clipboard.ts copyText（Clipboard API 失敗退回
+// execCommand、回傳 boolean 不拋錯），呼叫端 AdminAccounts/Assignments
+// 皆依回傳值顯示成功/「複製失敗」提示。
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,13 +27,24 @@ function walk(dir, out = []) {
 const files = walk("src").filter((f) => !f.includes("simulations.ts") && !f.includes("sim-code"));
 const all = files.map((f) => [f, read(f)]);
 
-// 剪貼簿：每處 writeText 都必須有失敗提示（同檔含「複製失敗」），
-// 且不得用無 catch 的 .then 串接。
+// 剪貼簿：writeText 僅存在共用 helper 一處；helper 必須 catch 並回傳
+// boolean（不無聲失敗、不拋 rejection），每個呼叫端必須依回傳值提示。
 const clipFiles = all.filter(([, s]) => s.includes("navigator.clipboard.writeText"));
-check("剪貼簿複製點盤點數量合理", clipFiles.length >= 2, String(clipFiles.length));
-for (const [f, s] of clipFiles) {
-  check(`${f} 複製失敗有提示`, s.includes("複製失敗"));
-  check(`${f} 無裸 writeText().then`, !/clipboard\.writeText\([^)]*\)\.then\(/.test(s));
+check("剪貼簿 writeText 僅共用 helper 一處",
+  clipFiles.length === 1 && clipFiles[0][0] === "src/lib/clipboard.ts",
+  clipFiles.map(([f]) => f).join(", "));
+const helper = read("src/lib/clipboard.ts");
+check("clipboard helper 失敗退回 execCommand 並回傳 boolean",
+  helper.includes("Promise<boolean>") && helper.includes('doc.execCommand("copy")')
+  && helper.includes("return false"));
+check("clipboard helper 無裸 writeText().then",
+  !/clipboard\.writeText\([^)]*\)\.then\(/.test(helper));
+const copyCallers = all.filter(([f, s]) => f !== "src/lib/clipboard.ts" && s.includes("copyText("));
+check("copyText 呼叫端恰為已盤點兩處",
+  copyCallers.map(([f]) => f).sort().join() === "src/pages/AdminAccounts.tsx,src/pages/Assignments.tsx",
+  copyCallers.map(([f]) => f).join(", "));
+for (const [f, s] of copyCallers) {
+  check(`${f} 複製失敗有提示`, s.includes("複製失敗") && s.includes("await copyText("));
 }
 
 const admin = read("src/pages/AdminAccounts.tsx");
