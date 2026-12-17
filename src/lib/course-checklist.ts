@@ -18,16 +18,24 @@ const TRACK_LABELS: Record<string, string> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function quizIssues(quiz: any[] | undefined, push: (m: string) => void) {
+function quizIssues(quiz: any[] | undefined, push: (m: string) => void,
+  answerKey: "answerIndex" | "answer") {
+  if ((quiz || []).length > 60) push("題庫超過 60 題（發布會被擋下）");
   for (const [i, q] of (quiz || []).entries()) {
     if (!q?.question?.trim()) push(`第 ${i + 1} 題題目空白`);
     const options: string[] = Array.isArray(q?.options) ? q.options : [];
     if (options.length < 2) push(`第 ${i + 1} 題選項少於 2 個`);
+    if (options.length > 8) push(`第 ${i + 1} 題選項超過 8 個（發布會被擋下）`);
     if (options.some((o) => !String(o).trim()))
       push(`第 ${i + 1} 題有空白選項（發布會被擋下）`);
     const trimmed = options.map((o) => String(o).trim());
     if (new Set(trimmed).size !== trimmed.length)
       push(`第 ${i + 1} 題選項重複（發布會被擋下）`);
+    // 正解索引超出選項範圍時學員永遠答不對，Worker 發布也會擋；
+    // 程式主線欄位 answerIndex、其他主線 answer，不可混用。
+    const ans = q?.[answerKey];
+    if (!Number.isInteger(ans) || ans < 0 || ans >= options.length)
+      push(`第 ${i + 1} 題正解索引超出選項範圍（發布會被擋下）`);
   }
 }
 
@@ -41,16 +49,25 @@ export function courseCompletenessIssues(content: CourseContent): CourseIssue[] 
   // 課程 id 是學員進度/作答的對應鍵：空白或同主線重複時 Worker
   // 發布會擋下，先在清單即時指出是哪一課，避免發布才逐項猜。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
   const idIssues = (track: CourseIssue["track"], lessons: any[]) => {
     const seen = new Set<string>();
+    const seenNumbers = new Set<number>();
     for (const l of lessons) {
       const label = `${TRACK_LABELS[track] || track}第 ${l.number} 課`;
       if (!String(l.id || "").trim())
         add(track, l.id || "", label, "課程 id 空白（發布會被擋下）");
+      else if (!ID_RE.test(l.id))
+        add(track, l.id, label,
+          `課程 id 格式不正確：${l.id}（限英數字開頭，僅英數字、-、_，發布會被擋下）`);
       else if (seen.has(l.id))
         add(track, l.id, label,
           `課程 id 重複：${l.id}（發布會被擋下，且會混淆學員進度對應）`);
       seen.add(l.id);
+      if (seenNumbers.has(l.number))
+        add(track, l.id || "", label,
+          `課號重複：第 ${l.number} 課（同主線課號需唯一，否則學員與幹部都分不清是哪一課）`);
+      seenNumbers.add(l.number);
     }
   };
   idIssues("programming", content.programming.lessons);
@@ -60,11 +77,13 @@ export function courseCompletenessIssues(content: CourseContent): CourseIssue[] 
   for (const l of content.programming.lessons) {
     const label = `${TRACK_LABELS.programming}第 ${l.number} 課`;
     const push = (m: string) => add("programming", l.id, label, m);
+    if (!content.programming.stages.some((st) => st.id === l.stageId))
+      push(`所屬階段不存在：${l.stageId || "（空白）"}（發布會被擋下）`);
     if (!l.title?.trim()) push("標題空白");
     if (!l.summary?.trim()) push("摘要空白");
     if (!(l.content || []).some((p) => p.trim())) push("課文空白");
     if (!l.quiz || l.quiz.length === 0) push("尚無題庫");
-    quizIssues(l.quiz, push);
+    quizIssues(l.quiz, push, "answerIndex");
     const isSim = !l.judgeProblemIds || l.judgeProblemIds.length === 0;
     if (isSim && !l.starter?.trim()) push("模擬課缺 starter 範例程式");
     if (isSim && !l.task?.goal?.trim()) push("模擬課缺驗收條件（goal）");
@@ -79,7 +98,7 @@ export function courseCompletenessIssues(content: CourseContent): CourseIssue[] 
       if (!(l.content || []).some((p) => p.trim())) push("課文空白");
       if (l.acceptance === "quiz" && (!l.quiz || l.quiz.length === 0))
         push("驗收方式為題庫但尚無題目");
-      quizIssues(l.quiz, push);
+      quizIssues(l.quiz, push, "answer");
     }
   }
 

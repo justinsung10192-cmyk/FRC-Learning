@@ -110,6 +110,19 @@ check("完整性清單列出重複/空白課程 id 且可定位",
   dupIssues.some((i) => i.track === "machining" &&
     /課程 id 空白/.test(i.message)),
   dupIssues.map((i) => i.label + i.message).join("；"));
+const badQuiz = JSON.parse(JSON.stringify(seed));
+badQuiz.programming.lessons[0].quiz[0].answerIndex = 99;
+badQuiz.tracks.fusion[0].quiz[0].answer = -1;
+badQuiz.programming.lessons[1].number = badQuiz.programming.lessons[0].number;
+badQuiz.tracks.machining[0].id = "加工 課!";
+badQuiz.programming.lessons[2].stageId = "no-such-stage";
+const badQuizIssues = courseCompletenessIssues(badQuiz);
+check("完整性清單列出正解索引/課號重複/id 格式/stageId 問題",
+  badQuizIssues.filter((i) => /正解索引超出選項範圍/.test(i.message)).length === 2 &&
+  badQuizIssues.some((i) => /課號重複/.test(i.message)) &&
+  badQuizIssues.some((i) => i.track === "machining" && /id 格式不正確/.test(i.message)) &&
+  badQuizIssues.some((i) => /所屬階段不存在/.test(i.message)),
+  badQuizIssues.map((i) => i.label + i.message).join("；"));
 // 草稿與已發布差異摘要：相同零差異、改欄位逐課列出、移除課程有警告。
 const { courseDiffSummary } = await import("../src/lib/course-checklist.ts");
 check("差異摘要相同內容零差異",
