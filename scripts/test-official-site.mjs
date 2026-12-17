@@ -117,8 +117,14 @@ check("noscript 說明需啟用 JavaScript 且隱藏載入備援",
 check("noscript 只給公開連結（IG/FB/隱私權，無登入或個資）",
   indexHtml.includes("https://www.instagram.com/kskgfrc_7526/") &&
   indexHtml.includes("https://www.facebook.com/FRC7526") &&
-  indexHtml.includes('href="/privacy.html"') &&
+  indexHtml.includes('href="/privacy"') &&
+  !indexHtml.includes('href="/privacy.html"') &&
   !indexHtml.slice(indexHtml.indexOf("<noscript>")).includes("/account"));
+check("LegalPage 隱私連結指最終 URL /privacy（避開 Pages 308）",
+  readFileSync(join(root, "src/pages/public/LegalPage.tsx"), "utf8")
+    .includes('href="/privacy"') &&
+  !readFileSync(join(root, "src/pages/public/LegalPage.tsx"), "utf8")
+    .includes('href="/privacy.html"'));
 check("shell 備援支援暗色（prefers-color-scheme）",
   indexHtml.includes("@media (prefers-color-scheme: dark)") &&
   indexHtml.includes(".shell-fallback"));

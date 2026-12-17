@@ -51,7 +51,7 @@ export default function LegalPage() {
             {" · "}
             <Link to="/game" className="font-bold text-primary underline-offset-4 hover:underline">機器人遊戲</Link>
             {" · "}
-            <a href="/privacy.html" className="font-bold text-primary underline-offset-4 hover:underline">隱私權政策（靜態版）</a>
+            <a href="/privacy" className="font-bold text-primary underline-offset-4 hover:underline">隱私權政策（靜態版）</a>
           </p>
         </footer>
       </main>
