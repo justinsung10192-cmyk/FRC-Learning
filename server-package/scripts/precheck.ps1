@@ -30,7 +30,7 @@ if (-not $WorkerUrl) {
         }
     }
 }
-if (-not $WorkerUrl) { $WorkerUrl = 'https://frc-learning-api.justinsung1019-2.workers.dev' }
+if (-not $WorkerUrl) { $WorkerUrl = 'https://frc-learning-api.frcteam7526.workers.dev' }
 $WorkerUrl = $WorkerUrl.TrimEnd('/')
 $workerHost = ([Uri]$WorkerUrl).Host
 

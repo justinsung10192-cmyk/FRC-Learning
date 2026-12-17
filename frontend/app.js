@@ -9,7 +9,7 @@
 import { STAGES, LESSONS, getLesson } from "./curriculum.js";
 import { createSimulation, SIMULATION_META, flywheelSettlesNearTarget } from "./simulations.js";
 
-const API_BASE = "https://frc-learning-api.justinsung1019-2.workers.dev"; // 後端 Workers 網址
+const API_BASE = "https://frc-learning-api.frcteam7526.workers.dev"; // 後端 Workers 網址
 const LS = {
   profile: "frc.profile",
   profiles: "frc.profiles",

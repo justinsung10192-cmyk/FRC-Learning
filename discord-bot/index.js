@@ -24,7 +24,7 @@ const execFileAsync = promisify(execFile);
 
 const API_BASE_URL = (
   process.env.API_BASE_URL ||
-  "https://frc-learning-api.justinsung1019-2.workers.dev"
+  "https://frc-learning-api.frcteam7526.workers.dev"
 ).replace(/\/+$/, "");
 const BOT_SECRET = process.env.BOT_SECRET;
 const ANNOUNCEMENT_CHANNEL_ID = process.env.ANNOUNCEMENT_CHANNEL_ID;

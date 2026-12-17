@@ -109,7 +109,7 @@
 
 | 目標 | 用途 |
 |---|---|
-| `frc-learning-api.justinsung1019-2.workers.dev`（或自訂網域後的 Worker 網址） | heartbeat / 領工作 / 回結果 |
+| `frc-learning-api.frcteam7526.workers.dev`（或自訂網域後的 Worker 網址） | heartbeat / 領工作 / 回結果 |
 | Cloudflare tunnel（cloudflared 連 `region1/region2.v2.argotunnel.com` UDP/TCP 7844、`*.trycloudflare.com`） | 檔案服務對外 |
 | `smtp.gmail.com:587` | 寄信（沒開寄信或改用寄信 API 可不通） |
 | `api.brevo.com` / `api.resend.com`（443） | HTTPS 寄信 API 備援（有設定 mailApi 才需要） |
@@ -118,7 +118,7 @@
 
 排查順序：
 
-1. 狀態頁 heartbeat 失敗、log 出現 poll 失敗：先在瀏覽器開 `https://frc-learning-api.justinsung1019-2.workers.dev` 看能不能連（能開任何回應都算通）。
+1. 狀態頁 heartbeat 失敗、log 出現 poll 失敗：先在瀏覽器開 `https://frc-learning-api.frcteam7526.workers.dev` 看能不能連（能開任何回應都算通）。
 2. Tunnel 網址一直出不來、狀態頁顯示佇列模式：多半是學校防火牆擋 cloudflared 的 7844。程式預設 `tunnel.protocol: "auto"`：先 QUIC（UDP 7844），連續失敗自動改 `--protocol http2`（TCP）；TCP 7844 也不通時就走佇列模式（判題/寄信正常、影片上傳停用），heartbeat 照常送 `tunnelUrl=null`。請學校網管放行這台電腦對外 TCP/UDP 7844 與 443；或改用有線網路測試是否為 Wi-Fi 政策問題；也可評估 Tailscale Funnel 備援（見「十二」）。
 3. 寄信失敗但其他正常：587 被擋很常見。請網管放行 `smtp.gmail.com:587`，或設定 `mailApi`（Brevo/Resend，走 HTTPS 443，見「三」），SMTP 失敗會自動改走 API。
 4. 學校網路若需要 proxy 才能上網：預檢會偵測代理跡象。目前程式（Node/cloudflared）預設直連、不自動走系統 proxy，SSL 檢查代理也可能讓 TLS 失敗；請網管給這台電腦直連（NAT）放行並排除 SSL 檢查，或換一台能直連的電腦/網路。
@@ -233,7 +233,7 @@
 該程式只主動連出（outbound），不開任何入站 port、不需固定 IP，
 本機服務只監聽 127.0.0.1。申請放行以下對外連線：
 
-1. TCP 443：frc-learning-api.justinsung1019-2.workers.dev（教學網站 Worker，
+1. TCP 443：frc-learning-api.frcteam7526.workers.dev（教學網站 Worker，
    領判題/寄信工作）；api.brevo.com / api.resend.com（寄信 API 備援，二選一）；
    Cloudflare edge（tunnel 備援）。
 2. TCP/UDP 7844：region1.v2.argotunnel.com、region2.v2.argotunnel.com

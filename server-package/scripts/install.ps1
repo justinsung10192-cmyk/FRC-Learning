@@ -257,7 +257,7 @@ try {
 
     $config = [ordered]@{
         secret     = $secret
-        workerUrl  = 'https://frc-learning-api.justinsung1019-2.workers.dev'
+        workerUrl  = 'https://frc-learning-api.frcteam7526.workers.dev'
         domain     = $domain
         allowedOrigins = @()
         driveDownloadBaseUrl = 'https://drive.google.com'

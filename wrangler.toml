@@ -5,5 +5,5 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "frc-learning-db"
-database_id = "c2968d2c-dd0c-4a39-8ae3-de7d7c4678e2"
+database_id = "78503ad0-a7ed-4441-ac37-2aa913c1f9f3"
 migrations_dir = "migrations"

@@ -188,7 +188,7 @@ check(bannedFound.length === 0, bannedFound.length === 0
 // 迴歸檢查（2026-12-11 事故）：正式建置的 JS bundle 必須含有正式 Worker
 // 網址，否則前端會打相對路徑、被 SPA fallback 回傳 index.html，整個 API
 // 靜默失效。需先 npm run build 再跑本驗證。
-const WORKER_HOST = "frc-learning-api.justinsung1019-2.workers.dev";
+const WORKER_HOST = "frc-learning-api.frcteam7526.workers.dev";
 let bundleOk = false;
 let bundleNote = "";
 try {

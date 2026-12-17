@@ -30,7 +30,7 @@
     "token": "",
     "tailscalePath": ""
   },
-  "workerUrl": "https://frc-learning-api.justinsung1019-2.workers.dev",
+  "workerUrl": "https://frc-learning-api.frcteam7526.workers.dev",
   "transcode": {
     "enabled": true,
     "maxHeight": 720,

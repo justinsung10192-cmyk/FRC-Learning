@@ -124,7 +124,7 @@ Variables and Secrets → 新增 secret `JUDGE0_KEYS`，值為 JSON 陣列：
 幹部/管理員登入後呼叫（不回金鑰）：
 
 ```text
-GET https://frc-learning-api.justinsung1019-2.workers.dev/api/oj/judge-health
+GET https://frc-learning-api.frcteam7526.workers.dev/api/oj/judge-health
 Authorization: Bearer <登入 token>
 ```
 

@@ -48,7 +48,7 @@ export const FILE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export const DEFAULT_CONFIG = {
   secret: '',
-  workerUrl: 'https://frc-learning-api.justinsung1019-2.workers.dev',
+  workerUrl: 'https://frc-learning-api.frcteam7526.workers.dev',
   port: 8787,
   storageDir: '',
   quotaBytes: 10 * 1024 * 1024 * 1024,

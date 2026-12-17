@@ -9,7 +9,7 @@
 // 不再導向 Account 不認得的 ?mode=upgrade（2026-12-14 修功能死路）。
 
 const RAW_BASE = import.meta.env.VITE_API_BASE as string | undefined;
-export const API_BASE = (RAW_BASE ?? "").trim() || "https://frc-learning-api.justinsung1019-2.workers.dev";
+export const API_BASE = (RAW_BASE ?? "").trim() || "https://frc-learning-api.frcteam7526.workers.dev";
 
 export const TOKEN_KEY = "frc.token";
 export function getToken(): string | null {

@@ -83,7 +83,7 @@ console.log("\n== 頭像 alt / index.html ==");
 check("AppHeader AvatarImage 有 alt（裝飾性，選單 aria-label 已標示）",
   read("src/components/layout/AppHeader.tsx").includes('<AvatarImage src={profile?.avatar_url ?? undefined} alt="" />'));
 const html = read("index.html");
-check("API preconnect 保留", html.includes('rel="preconnect" href="https://frc-learning-api.justinsung1019-2.workers.dev"'));
+check("API preconnect 保留", html.includes('rel="preconnect" href="https://frc-learning-api.frcteam7526.workers.dev"'));
 check("無假 preload（hero 無真圖、og 圖非 LCP）", !/rel="preload"[^>]*as="image"/.test(html));
 
 console.log(`\n結果：${passed} 通過、${failed} 失敗`);
