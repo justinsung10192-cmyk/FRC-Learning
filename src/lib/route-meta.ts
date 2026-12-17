@@ -71,6 +71,22 @@ export function titleForPath(pathname: string): string {
   return `找不到這個頁面${PLATFORM_SUFFIX}`;
 }
 
+/**
+ * 搜尋引擎索引政策（2026-12-17）：只有官網首頁、遊戲、法律文件是
+ * 公開內容（與 robots.txt / sitemap 的白名單一致）；其餘路由不是需
+ * 登入（教學/隊務/後台）、轉址（/login、/register、/oj），就是帶
+ * token 的證書分享頁（/certificate/:token，本人同意公開給拿到連結的
+ * 人看，不代表同意被搜尋引擎索引姓名）。robots.txt 的 Disallow 只擋
+ * 爬取、擋不了外部連結造成的 URL 索引，故 SPA 換頁時同步寫入
+ * meta robots，渲染型爬蟲讀得到 noindex。未知路徑（404）亦 noindex。
+ */
+const INDEXABLE_PATHS = new Set(["/", "/game", "/legal"]);
+
+export function robotsForPath(pathname: string): string {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return INDEXABLE_PATHS.has(path) ? "index,follow" : "noindex,nofollow";
+}
+
 export type ScrollDecision =
   | { kind: "none" }
   | { kind: "top" }

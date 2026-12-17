@@ -3,6 +3,7 @@ import { useLocation, useNavigationType } from "react-router-dom";
 import {
   DETAIL_TITLE_EVENT,
   getDetailTitle,
+  robotsForPath,
   scrollDecision,
   titleForPath,
 } from "@/lib/route-meta";
@@ -37,6 +38,19 @@ export default function RouteEffects() {
     // 官網首頁標題可由 CMS SEO 覆寫（OfficialSite 自己的 effect），
     // 這裡先設預設值，避免從平台頁返回時殘留平台標題。
     document.title = title;
+
+    // 索引政策隨路由切換（公開頁 index、登入/證書 token 頁 noindex，
+    // 見 route-meta robotsForPath）；首次載入也要寫，直達證書連結的
+    // 渲染型爬蟲才讀得到。index.html 不放靜態 meta，避免擋到官網首頁。
+    let robotsMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="robots"]',
+    );
+    if (!robotsMeta) {
+      robotsMeta = document.createElement("meta");
+      robotsMeta.name = "robots";
+      document.head.appendChild(robotsMeta);
+    }
+    robotsMeta.content = robotsForPath(location.pathname);
 
     const decision = scrollDecision({
       prevPathname: prevPathname.current,

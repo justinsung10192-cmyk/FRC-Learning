@@ -8,6 +8,7 @@
 // 本測試會以 App.tsx 路由清單核對，漏同步就失敗。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { robotsForPath } from "../src/lib/route-meta.ts";
 
 let passed = 0, failed = 0;
 function check(name, ok, detail = "") {
@@ -60,6 +61,28 @@ check("sitemap 不含需登入頁面",
 check("sitemap url 標籤成對",
   (sitemap.match(/<url>/g) || []).length === (sitemap.match(/<\/url>/g) || []).length
     && (sitemap.match(/<url>/g) || []).length === locs.length);
+
+// meta robots（2026-12-17）：robots.txt Disallow 只擋爬取、擋不了外部
+// 連結造成的 URL 索引；SPA 須隨路由寫 meta。公開白名單 index，其餘
+// （需登入、轉址、證書 token 頁、未知路徑）一律 noindex,nofollow。
+const sample = (p) =>
+  p.replace(":track", "fusion").replace(/:[^/]+/g, "sample-id");
+for (const p of routes) {
+  const path = sample(p);
+  const want = PUBLIC.includes(path) ? "index,follow" : "noindex,nofollow";
+  check(`meta robots ${p} = ${want}`, robotsForPath(path) === want,
+    robotsForPath(path));
+}
+check("證書 token 頁 noindex（姓名不進搜尋索引）",
+  robotsForPath("/certificate/abc123") === "noindex,nofollow");
+check("公開頁尾斜線仍 index", robotsForPath("/game/") === "index,follow");
+check("未知路徑 noindex", robotsForPath("/nope") === "noindex,nofollow");
+const routeEffects = read("src/components/RouteEffects.tsx");
+check("RouteEffects 隨路由寫入 meta robots",
+  routeEffects.includes("robotsForPath(location.pathname)")
+  && routeEffects.includes('meta[name="robots"]'));
+check("index.html 無靜態 noindex（不擋官網首頁）",
+  !read("index.html").includes('name="robots"'));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
