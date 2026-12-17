@@ -627,6 +627,8 @@ export default function TrackLessonPage() {
                     AI 生成示範影片
                   </span>
                 </figcaption>
+                {/* width/height＋aspect-video 先保留 16:9 高度：preload="none"
+                    時 poster 未載入前播放器不塌陷，6 支影片不造成版面跳動（CLS）。 */}
                 <video
                   aria-label={video.title}
                   controls
@@ -634,7 +636,9 @@ export default function TrackLessonPage() {
                   playsInline
                   poster={video.poster}
                   src={video.src}
-                  className="h-auto w-full max-w-full rounded-xl border bg-black"
+                  width={854}
+                  height={480}
+                  className="aspect-video h-auto w-full max-w-full rounded-xl border bg-black"
                 />
                 <p className="text-xs text-muted-foreground">
                   本影片為 AI 生成示範，畫面與實際設備可能有差異；實際操作以幹部指導與隊內設備規定為準。

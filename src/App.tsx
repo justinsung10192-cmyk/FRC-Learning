@@ -8,14 +8,16 @@ import RouteEffects from "@/components/RouteEffects";
 import OfflineBanner from "@/components/OfflineBanner";
 import OfficialSite from "./pages/public/OfficialSite";
 import LegalNotice from "@/components/LegalNotice";
-import LegalPage from "./pages/public/LegalPage";
-import Account from "./pages/Account";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
 import { routeLoaders } from "@/lib/route-preload";
 
-// Bundle 切分（2026-12-14）：公開官網「/」與「/account」留在首包，
+// Bundle 切分（2026-12-14）：公開官網「/」留在首包，
 // 登入區頁面（含隊務版面 AppLayout）全部 React.lazy，登入後才下載，
 // 官網訪客不用先下載教學/判題/白板/管理後台的程式碼。
+// 2026-12-17：「/account」與「/legal」改 lazy——兩頁連同其表單元件
+// （公開檔案編輯器、Select/Switch 等）原本全進首包，官網訪客與直達
+// /learn 的學員都得先下載；改 lazy 後首包只剩官網與全站外殼，
+// 進該兩頁時才載入（Suspense 顯示「頁面載入中…」）。
 // 所有 lazy 路由都經 withChunkRecovery 包裝（2026-12-16）：舊分頁
 // 遇到新部署、chunk 檔名已換版而 import 失敗時，自動重新載入一次
 // 取得新版（60 秒守門防迴圈，見 lib/chunk-recovery.ts）。
@@ -58,6 +60,8 @@ const Notifications = lazyRoute(routeLoaders["/notifications"]);
 const SeasonTools = lazyRoute(routeLoaders["/season-tools"]);
 const LearningHub = lazyRoute(routeLoaders["/learning-hub"]);
 const PublicCertificate = lazyRoute(() => import("./pages/public/PublicCertificate"));
+const Account = lazyRoute(routeLoaders["/account"]);
+const LegalPage = lazyRoute(() => import("./pages/public/LegalPage"));
 
 function PageLoading() {
   return (

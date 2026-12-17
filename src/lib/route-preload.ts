@@ -22,9 +22,11 @@ export type RouteLoader = () => Promise<{ default: ComponentType<any> }>;
 const trackIndexLoader: RouteLoader = () => import("@/pages/learn/TrackIndex");
 
 // 可預載路由登記表（鍵為正規化後路徑，不含 hash/query）。
-// /account 與 /（官網）在首包內，不需要預載；課程詳情是動態路徑，
-// 不在此登記（由主線入口頁預載其共用 chunk 即可）。
+// /（官網）在首包內，不需要預載；/account 2026-12-17 起改 lazy 並
+// 登記於此，側欄帳號連結 hover/focus/touch 時可先預載。課程詳情是
+// 動態路徑，不在此登記（由主線入口頁預載其共用 chunk 即可）。
 export const routeLoaders: Record<string, RouteLoader> = {
+  "/account": () => import("@/pages/Account"),
   "/dashboard": () => import("@/pages/Index"),
   "/announcements": () => import("@/pages/Announcements"),
   "/notifications": () => import("@/pages/Notifications"),

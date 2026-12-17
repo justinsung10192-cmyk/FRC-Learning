@@ -84,5 +84,12 @@ for (const [p, tag] of imgs) {
   check(`${p} img 有 decoding`, tag.includes('decoding="async"'));
 }
 
+console.log("\n== 課程影片 CLS：preload=none 先保留 16:9 高度 ==");
+check("TrackLessonPage 影片 width/height 854x480",
+  track.includes("width={854}") && track.includes("height={480}"));
+check("TrackLessonPage 影片 aspect-video 保留高度",
+  track.includes('className="aspect-video h-auto w-full max-w-full rounded-xl border bg-black"'));
+check("TrackLessonPage 影片維持 preload=none", track.includes('preload="none"'));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

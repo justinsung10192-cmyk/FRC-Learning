@@ -30,11 +30,16 @@ export default defineConfig(() => ({
           if (!id.includes("node_modules")) return undefined;
           if (/[\\/]react-dom[\\/]/.test(id)) return "vendor-react-dom";
           if (/[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
-          if (id.includes("@radix-ui")) return "vendor-ui";
+          // Radix 與其餘函式庫不強制併包（2026-12-17）：舊版全併成
+          // vendor-ui/vendor-misc，首包只要用到 Tooltip/sonner 就得下載
+          // 整包（連僅後台用的 dialog/select 等）。交給 bundler 依 lazy
+          // 路由邊界自然拆分後，首包 gzip 259kB→224kB（-13.6%），
+          // 各頁只載自己用到的函式庫。逐套件手動拆分實測反而增加
+          // 請求數且收益更小，故不用。
           if (id.includes("lucide-react")) return "vendor-icons";
           // Three.js 只給官網遊戲用，獨立 chunk 隨遊戲 lazy 載入，不拖慢全站
           if (/[\\/]three[\\/]/.test(id)) return "vendor-three";
-          return "vendor-misc";
+          return undefined;
         },
       },
     },
