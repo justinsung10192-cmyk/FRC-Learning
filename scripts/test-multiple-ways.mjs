@@ -27,6 +27,7 @@ const exempt = new Set(["hero", "visitor"]);
 const unlinked = [...new Set(sectionIds)].filter((id) => !linked.has(id) && !exempt.has(id));
 check(`官網 section 皆有導覽/頁尾錨點（未連結：${unlinked.join(",") || "無"}）`, unlinked.length === 0);
 check("頁尾補 culture/platform 錨點", official.includes('href="#culture"') && official.includes('href="#platform"'));
+check("頁尾補 game 錨點（機器人遊戲區塊）", official.includes('href="#game"'));
 check("頁尾 news/photos 錨點與區塊同條件顯示",
   official.includes('href="#news"') && official.includes('href="#photos"')
   && official.includes("(cms.news || []).some") && official.includes("(cms.photos || []).some"));

@@ -4,7 +4,9 @@
 // - 已正確：多數 toast/setError 為中文且帶下一步；LoadError 有重試
 //   按鈕與「不是沒有資料」說明；EmptyState 普遍有下一步指引。
 // - 真缺口（本輪修）：LoadError 訊息自帶句號時出現「。。」；AI 除錯
-//   裸「API 回應 401」；github.ts/drive-upload.ts 裸 HTTP/內部術語無
+//   裸「API 回應 401」；github.ts/file-upload.ts（原 drive-upload，
+//   Drive 移除後改校內伺服器分段上傳，準備階段網路失敗英文訊息
+//   換中文文案、後端中文原因保留）裸 HTTP/內部術語無
 //   下一步；harness 預設指令英文錯誤；LessonPage「寫入後端」術語。
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";

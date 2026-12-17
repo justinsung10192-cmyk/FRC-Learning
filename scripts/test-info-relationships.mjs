@@ -116,6 +116,9 @@ const unlabelled = [];
 for (const [f, t] of srcOf) {
   const r = rel(f);
   if (r.startsWith("components/ui/") || r === "components/page-header.tsx") continue;
+  // PasswordInput 為包裝元件：內部 Input 的 id/aria-label 由呼叫端
+  // 透傳（...props），靜態掃描看不到；下方另驗每個呼叫端皆有標籤。
+  if (r === "components/password-input.tsx") continue;
   for (const name of ["input", "select", "textarea", "Input", "Textarea", "SelectTrigger"]) {
     for (const [pos, tag] of tagsOf(t, name)) {
       if (tag.includes('type="hidden"') || tag.includes('className="hidden"')) continue;
@@ -132,6 +135,17 @@ for (const [f, t] of srcOf) {
   }
 }
 check("所有表單控制有程式化標籤", unlabelled.length === 0, unlabelled.join(", "));
+// PasswordInput 呼叫端：須有 aria-label，或 id 且同檔有對應 Label htmlFor。
+const pwUnlabelled = [];
+for (const [f, t] of srcOf) {
+  for (const [, tag] of tagsOf(t, "PasswordInput")) {
+    if (tag.includes("aria-label")) continue;
+    const idm = tag.match(/\bid="([^"]+)"/);
+    if (idm && t.includes(`htmlFor="${idm[1]}"`)) continue;
+    pwUnlabelled.push(rel(f));
+  }
+}
+check("PasswordInput 呼叫端皆有程式化標籤", pwUnlabelled.length === 0, pwUnlabelled.join(", "));
 // 標題階層：同檔靜態 h 序列不跳級（OfficialSite 的 h2 在 SectionHeading 元件內，
 // 靜態序列誤報，排除並另驗元件為 h2）。CardTitle 依 as 屬性計入層級
 // （預設 h3、as="p" 非標題不計），否則 h2→CardTitle(h3)→h4 會誤報跳級。

@@ -2205,6 +2205,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {(cms.photos || []).some((ph) => ph?.photoData) && (
                 <li><a href="#photos" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{pick(cms.texts?.photosTitle, lang) || L(lang, "照片牆", "Gallery")}</a></li>
               )}
+              <li><a href="#game" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "機器人試開遊戲", "Robot Game")}</a></li>
               <li><a href="#platform" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "隊員教學與隊務平台", "Member Platform")}</a></li>
             </ul>
           </nav>

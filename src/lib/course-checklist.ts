@@ -191,10 +191,17 @@ export interface CourseSearchHit {
   matchedIn: string;
 }
 
+// 與全站搜尋（page-header normalizeSearchText）同一規則：NFKC 全形
+// 轉半形（「ＷＰＩＬｉｂ」「７５２６」也搜得到）＋小寫＋壓縮空白。
+// 本檔為純 lib，不 import 含 React 元件的 page-header，故在此複刻規則；
+// test-search-normalize-guard 守衛兩邊皆含 NFKC。
+const normalizeSearch = (text: string) =>
+  text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
 export function searchCourseLessons(
   content: CourseContent, query: string, limit = 30,
 ): CourseSearchHit[] {
-  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = normalizeSearch(query).split(" ").filter(Boolean);
   if (!tokens.length) return [];
   const hits: CourseSearchHit[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -208,11 +215,11 @@ export function searchCourseLessons(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (q: any) => q?.question || "").join("\n")],
       ];
-      const haystack = fields.map(([, v]) => v).join("\n").toLowerCase();
+      const haystack = normalizeSearch(fields.map(([, v]) => v).join("\n"));
       if (!tokens.every((t) => haystack.includes(t))) continue;
       const matchedIn = fields
         .filter(([, v]) => tokens.some(
-          (t) => v.toLowerCase().includes(t)))
+          (t) => normalizeSearch(v).includes(t)))
         .map(([name]) => name).join("、");
       hits.push({ track, lessonId: l.id,
         label: `${TRACK_LABELS[track] || track}第 ${l.number} 課`,

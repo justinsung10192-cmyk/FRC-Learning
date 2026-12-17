@@ -49,7 +49,6 @@ const offline = read("src/components/OfflineBanner.tsx");
 check("離線橫幅監聽 online/offline", offline.includes('"online"') && offline.includes('"offline"'));
 check("離線橫幅 role=alert", offline.includes('role="alert"'));
 for (const file of [
-  "src/pages/learn/LessonPage.tsx",
   "src/pages/AiDebug.tsx",
   "src/pages/learn/LearnAssignments.tsx",
 ]) {
@@ -57,6 +56,16 @@ for (const file of [
   check(`${file} 程式區關自動大寫/修正`,
     src.includes('autoCapitalize="off"') && src.includes('autoCorrect="off"'));
 }
+// LessonPage 程式區已改用共用 CodeEditor（2026-12-17），屬性在元件內；
+// 驗 LessonPage 確實接 CodeEditor 且元件 textarea 關自動大寫/修正，
+// 不再要求 LessonPage 檔案本身含該字串。
+const lessonPage = read("src/pages/learn/LessonPage.tsx");
+const codeEditor = read("src/components/code-editor.tsx");
+check("LessonPage 程式區經共用 CodeEditor 關自動大寫/修正",
+  lessonPage.includes("<CodeEditor") &&
+  codeEditor.includes('autoCapitalize="off"') &&
+  codeEditor.includes('autoCorrect="off"') &&
+  codeEditor.includes("spellCheck={false}"));
 
 console.log(`\n結果：${passed} 通過、${failed} 失敗`);
 if (failed > 0) process.exit(1);

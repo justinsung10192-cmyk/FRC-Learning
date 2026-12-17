@@ -220,6 +220,12 @@ export function startFileUpload(
       if (message.includes("離線") || message.includes("尚未設定")) {
         throw new FileUploadError("not-configured", "校內伺服器目前離線，上傳暫時不可用，請稍後再試。");
       }
+      // 準備階段（建立上傳工作階段）網路失敗時瀏覽器只給英文
+      // 「Failed to fetch」等訊息，換成中文＋下一步；後端回的中文
+      // 具體原因（權限/容量等）原樣保留，不被泛用文案蓋掉。
+      if (!/[\u4e00-\u9fff]/.test(message)) {
+        throw new FileUploadError("network", "上傳準備失敗，請檢查網路後重新上傳。");
+      }
       throw err;
     }
     if (cancelled) throw new FileUploadError("cancelled", "已取消上傳");
