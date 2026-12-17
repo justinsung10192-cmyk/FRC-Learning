@@ -65,6 +65,16 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
   { group: "隊務", feature: "站內公告發佈／編輯／置頂／下架", guest: "—", student: "—", officer: "✓", admin: "✓", note: "發佈可勾選同步 Discord／推播；下架後學員不可見" },
   { group: "隊務", feature: "站內公告永久刪除", guest: "—", student: "—", officer: "—", admin: "✓", note: "幹部請用下架" },
   { group: "隊務", feature: "站內訊息匣（自己的通知）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "簽核結果／作業截止／公告／推播同步；只能讀自己的" },
+  // ---- 賽季工具組 ----
+  { group: "賽季工具組", feature: "賽季工具：偵查紀錄新增（自己的）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "隊內記錄，非官方成績；未登入不可見" },
+  { group: "賽季工具組", feature: "賽季工具：偵查紀錄編輯／刪除", guest: "—", student: "自己的", officer: "全部", admin: "全部", note: "幹部刪他人紀錄留審計" },
+  { group: "賽季工具組", feature: "賽季工具：偵查統計排名／選聯盟試算", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "純前端推估，非官方成績" },
+  { group: "賽季工具組", feature: "賽季工具：賽程表（讀）", guest: "—", student: "✓", officer: "✓", admin: "✓" },
+  { group: "賽季工具組", feature: "賽季工具：賽程建立／編輯／刪除", guest: "—", student: "—", officer: "✓", admin: "✓", note: "刪除留審計" },
+  { group: "賽季工具組", feature: "賽季工具：對手資料庫查詢", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "成績標示官方／模擬與來源" },
+  { group: "賽季工具組", feature: "賽季工具：對手資料建檔／編輯／刪除", guest: "—", student: "—", officer: "✓", admin: "✓", note: "幹部手動建檔，公開資料僅標示來源連結；刪除留審計" },
+  { group: "賽季工具組", feature: "賽季工具：檢錄清單打勾／備註", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "簽核完成後鎖定；標準以當季手冊為準" },
+  { group: "賽季工具組", feature: "賽季工具：檢錄簽核完成／重置新一輪", guest: "—", student: "—", officer: "✓", admin: "✓", note: "全部打勾才能簽核；留審計" },
   // ---- 管理 ----
   { group: "管理", feature: "教學管理頁（總覽／出作業／批改／簽核／權限總覽）", guest: "—", student: "—", officer: "✓", admin: "✓" },
   { group: "管理", feature: "成員名單（姓名／角色／統計）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "幹部看不到 email／學號" },

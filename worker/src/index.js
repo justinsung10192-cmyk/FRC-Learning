@@ -2245,6 +2245,435 @@ async function geminiDocPatch(env, caller, instruction, filePart, textPart) {
   return { patch: parsed.patch, notes: Array.isArray(parsed.notes) ? parsed.notes.slice(0, 20) : [] };
 }
 
+// ---- 賽季工具組（2026-12-17）：偵查／賽程／對手資料庫／檢錄清單 ----
+// 權限：全域閘門已擋未登入；本模組再逐端點判定——
+// 偵查紀錄成員可新增、只能改/刪自己，幹部/管理員可改/刪全部；
+// 賽程與對手資料庫幹部建檔編輯、成員唯讀；檢錄成員可打勾備註，
+// 幹部簽核完成/重置新一輪。資料為隊內記錄，不公開、不含個資欄位。
+const INSPECTION_DEFAULT_ITEMS = [
+  ["size-weight", "尺寸重量", "機器人尺寸符合當季手冊上限（長×寬×高）"],
+  ["weight", "尺寸重量", "重量符合當季手冊上限（含電池/bumpers 依手冊定義）"],
+  ["bumpers", "Bumpers", "Bumpers 尺寸、高度、覆蓋範圍與固定方式符合手冊"],
+  ["bumper-color", "Bumpers", "紅/藍聯盟色 bumpers 備齊且可快速更換、隊號清楚"],
+  ["electrical-main", "電氣", "主開關（main breaker）位置可及、標示清楚"],
+  ["electrical-wiring", "電氣", "配線固定、無裸露/破損、保險絲與線徑符合手冊"],
+  ["battery", "電氣", "電池固定牢靠、端子絕緣、備用電池充電狀態確認"],
+  ["radio", "電氣", "Radio/通訊設備固定與供電正常、隊號設定正確"],
+  ["pneumatic-pressure", "氣動", "氣壓不超過手冊上限、洩壓閥與壓力錶可讀"],
+  ["pneumatic-leak", "氣動", "氣管/接頭無漏氣、固定牢靠"],
+  ["safety-edges", "安全", "無尖銳邊角、突出物符合手冊安全規定"],
+  ["safety-estop", "安全", "緊急停止/停用方式確認，隊員知道如何停機"],
+  ["docs-bom", "文件備品", "BOM（物料清單）/成本文件依手冊備妥"],
+  ["spares", "文件備品", "備品清單確認（電池、馬達、控制器、保險絲、工具）"],
+];
+
+function seasonNum(v, min, max) {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+function seasonTeam(v) {
+  const n = seasonNum(v, 1, 99999);
+  return n !== null && Number.isInteger(n) ? n : null;
+}
+function seasonStr(v, max) {
+  return typeof v === "string" && v.length <= max ? v.trim() : null;
+}
+
+async function handleSeasonTools(request, env, path, url) {
+  if (!path.startsWith("/api/season/")) return null;
+  const { caller, error } = await requireCaller(request, env);
+  if (error) return error;
+  const moderator = caller.role === "admin" || (await isOfficer(env, caller.id));
+  const now = () => new Date().toISOString();
+  const body = (request.method === "POST" || request.method === "PUT")
+    ? await readJson(request) : null;
+  if ((request.method === "POST" || request.method === "PUT") && !isJsonObject(body)) {
+    return errorResponse("缺少內容，請檢查後再試。", 400, request);
+  }
+
+  // ---- 偵查紀錄 ----
+  const scoutRow = (r) => ({
+    id: r.id, eventName: r.event_name, matchLabel: r.match_label,
+    teamNumber: r.team_number, allianceColor: r.alliance_color,
+    autoScore: r.auto_score, teleopScore: r.teleop_score,
+    endgameScore: r.endgame_score,
+    totalScore: r.auto_score + r.teleop_score + r.endgame_score,
+    defenseRating: r.defense_rating, breakdown: r.breakdown === 1,
+    breakdownNote: r.breakdown_note, notes: r.notes,
+    createdBy: r.created_by, createdByName: r.created_by_name,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  const parseScout = (b, base) => {
+    const eventName = b.eventName !== undefined ? seasonStr(b.eventName, 120) : base?.event_name;
+    const matchLabel = b.matchLabel !== undefined ? seasonStr(b.matchLabel, 60) : base?.match_label;
+    const teamNumber = b.teamNumber !== undefined ? seasonTeam(b.teamNumber) : base?.team_number;
+    const allianceColor = b.allianceColor !== undefined ? b.allianceColor : base?.alliance_color;
+    const autoScore = b.autoScore !== undefined ? seasonNum(b.autoScore, 0, 10000) : base?.auto_score;
+    const teleopScore = b.teleopScore !== undefined ? seasonNum(b.teleopScore, 0, 10000) : base?.teleop_score;
+    const endgameScore = b.endgameScore !== undefined ? seasonNum(b.endgameScore, 0, 10000) : base?.endgame_score;
+    const defenseRating = b.defenseRating !== undefined ? seasonNum(b.defenseRating, 0, 5) : base?.defense_rating;
+    const breakdownNote = b.breakdownNote !== undefined ? seasonStr(b.breakdownNote, 500) : base?.breakdown_note;
+    const notes = b.notes !== undefined ? seasonStr(b.notes, 2000) : base?.notes;
+    if (eventName == null || matchLabel == null || teamNumber == null
+      || !["red", "blue"].includes(allianceColor)
+      || autoScore == null || teleopScore == null || endgameScore == null
+      || defenseRating == null || !Number.isInteger(defenseRating)
+      || breakdownNote == null || notes == null
+      || (b.breakdown !== undefined && typeof b.breakdown !== "boolean")) return null;
+    return {
+      eventName, matchLabel, teamNumber, allianceColor, autoScore, teleopScore,
+      endgameScore, defenseRating, breakdownNote, notes,
+      breakdown: b.breakdown !== undefined ? (b.breakdown ? 1 : 0) : (base?.breakdown ?? 0),
+    };
+  };
+
+  if (request.method === "GET" && path === "/api/season/scout") {
+    const event = (url.searchParams.get("event") || "").slice(0, 120);
+    const team = seasonTeam(url.searchParams.get("team"));
+    let sql = "SELECT * FROM scout_records WHERE 1=1";
+    const binds = [];
+    if (event) { sql += " AND event_name = ?"; binds.push(event); }
+    if (team) { sql += " AND team_number = ?"; binds.push(team); }
+    sql += " ORDER BY created_at DESC LIMIT 2000";
+    const rows = await env.DB.prepare(sql).bind(...binds).all();
+    const events = await env.DB.prepare(
+      "SELECT DISTINCT event_name FROM scout_records WHERE event_name != '' ORDER BY event_name").all();
+    return jsonResponse({ ok: true, records: rows.results.map(scoutRow),
+      events: events.results.map((r) => r.event_name) }, 200, request);
+  }
+  if (request.method === "GET" && path === "/api/season/scout/stats") {
+    const event = (url.searchParams.get("event") || "").slice(0, 120);
+    const rows = event
+      ? await env.DB.prepare("SELECT * FROM scout_records WHERE event_name = ?").bind(event).all()
+      : await env.DB.prepare("SELECT * FROM scout_records").all();
+    const byTeam = new Map();
+    for (const r of rows.results) {
+      const total = r.auto_score + r.teleop_score + r.endgame_score;
+      let s = byTeam.get(r.team_number);
+      if (!s) {
+        s = { teamNumber: r.team_number, matches: 0, auto: 0, teleop: 0,
+          endgame: 0, total: 0, maxTotal: 0, breakdowns: 0, defense: 0 };
+        byTeam.set(r.team_number, s);
+      }
+      s.matches += 1; s.auto += r.auto_score; s.teleop += r.teleop_score;
+      s.endgame += r.endgame_score; s.total += total;
+      s.maxTotal = Math.max(s.maxTotal, total);
+      s.breakdowns += r.breakdown; s.defense += r.defense_rating;
+    }
+    const round1 = (n) => Math.round(n * 10) / 10;
+    const stats = [...byTeam.values()].map((s) => ({
+      teamNumber: s.teamNumber, matches: s.matches,
+      avgAuto: round1(s.auto / s.matches), avgTeleop: round1(s.teleop / s.matches),
+      avgEndgame: round1(s.endgame / s.matches), avgTotal: round1(s.total / s.matches),
+      maxTotal: s.maxTotal, breakdownRate: round1((s.breakdowns / s.matches) * 100),
+      avgDefense: round1(s.defense / s.matches),
+    })).sort((a, b) => b.avgTotal - a.avgTotal || b.maxTotal - a.maxTotal);
+    return jsonResponse({ ok: true, stats }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/season/scout") {
+    const v = parseScout(body, null);
+    if (!v || !v.eventName || !v.matchLabel) {
+      return errorResponse("偵查紀錄格式不正確：賽事、場次、隊號與得分必填。", 400, request);
+    }
+    const id = newId(); const ts = now();
+    await env.DB.prepare(
+      `INSERT INTO scout_records (id, event_name, match_label, team_number, alliance_color,
+        auto_score, teleop_score, endgame_score, defense_rating, breakdown,
+        breakdown_note, notes, created_by, created_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, v.eventName, v.matchLabel, v.teamNumber, v.allianceColor, v.autoScore,
+      v.teleopScore, v.endgameScore, v.defenseRating, v.breakdown, v.breakdownNote,
+      v.notes, caller.id, caller.name || "", ts, ts).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+  const scoutMatch = path.match(/^\/api\/season\/scout\/([^/]+)$/);
+  if (scoutMatch && (request.method === "PUT" || request.method === "DELETE")) {
+    const row = await env.DB.prepare("SELECT * FROM scout_records WHERE id = ?")
+      .bind(scoutMatch[1]).first();
+    if (!row) return errorResponse("找不到這筆偵查紀錄。", 404, request);
+    if (!moderator && row.created_by !== caller.id) {
+      return errorResponse("只能修改或刪除自己建立的偵查紀錄；幹部可處理全部。", 403, request);
+    }
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM scout_records WHERE id = ?").bind(row.id).run();
+      if (moderator && row.created_by !== caller.id) {
+        await auditLog(env, caller, "season.scout_delete", "scout_record", row.id,
+          { teamNumber: row.team_number, eventName: row.event_name });
+      }
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const v = parseScout(body, row);
+    if (!v || !v.eventName || !v.matchLabel) {
+      return errorResponse("偵查紀錄格式不正確：賽事、場次、隊號與得分必填。", 400, request);
+    }
+    await env.DB.prepare(
+      `UPDATE scout_records SET event_name=?, match_label=?, team_number=?, alliance_color=?,
+        auto_score=?, teleop_score=?, endgame_score=?, defense_rating=?, breakdown=?,
+        breakdown_note=?, notes=?, updated_at=? WHERE id=?`
+    ).bind(v.eventName, v.matchLabel, v.teamNumber, v.allianceColor, v.autoScore,
+      v.teleopScore, v.endgameScore, v.defenseRating, v.breakdown, v.breakdownNote,
+      v.notes, now(), row.id).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 賽程表（幹部建、成員看）----
+  const schedRow = (r) => ({
+    id: r.id, eventName: r.event_name, matchLabel: r.match_label,
+    scheduledAt: r.scheduled_at,
+    red: [r.red1, r.red2, r.red3], blue: [r.blue1, r.blue2, r.blue3],
+    notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  const parseSchedule = (b, base) => {
+    const eventName = b.eventName !== undefined ? seasonStr(b.eventName, 120) : base?.event_name;
+    const matchLabel = b.matchLabel !== undefined ? seasonStr(b.matchLabel, 60) : base?.match_label;
+    const scheduledAt = b.scheduledAt !== undefined ? seasonStr(b.scheduledAt, 64) : base?.scheduled_at;
+    const notes = b.notes !== undefined ? seasonStr(b.notes, 1000) : base?.notes;
+    const teams = (v, fallback) => {
+      if (v === undefined) return fallback;
+      if (!Array.isArray(v) || v.length > 3) return null;
+      const out = [null, null, null];
+      for (let i = 0; i < v.length; i++) {
+        if (v[i] === null || v[i] === "") continue;
+        const t = seasonTeam(v[i]);
+        if (t === null) return null;
+        out[i] = t;
+      }
+      return out;
+    };
+    const red = teams(b.red, base ? [base.red1, base.red2, base.red3] : [null, null, null]);
+    const blue = teams(b.blue, base ? [base.blue1, base.blue2, base.blue3] : [null, null, null]);
+    if (eventName == null || matchLabel == null || scheduledAt == null
+      || notes == null || !red || !blue) return null;
+    return { eventName, matchLabel, scheduledAt, notes, red, blue };
+  };
+  if (request.method === "GET" && path === "/api/season/schedule") {
+    const event = (url.searchParams.get("event") || "").slice(0, 120);
+    const rows = event
+      ? await env.DB.prepare("SELECT * FROM match_schedule WHERE event_name = ? ORDER BY scheduled_at, match_label LIMIT 1000").bind(event).all()
+      : await env.DB.prepare("SELECT * FROM match_schedule ORDER BY scheduled_at, match_label LIMIT 1000").all();
+    return jsonResponse({ ok: true, schedule: rows.results.map(schedRow) }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/season/schedule") {
+    if (!moderator) return errorResponse("只有管理者或幹部可以建立賽程。", 403, request);
+    const v = parseSchedule(body, null);
+    if (!v || !v.eventName || !v.matchLabel) {
+      return errorResponse("賽程格式不正確：賽事與場次必填，隊號需為數字。", 400, request);
+    }
+    const id = newId(); const ts = now();
+    await env.DB.prepare(
+      `INSERT INTO match_schedule (id, event_name, match_label, scheduled_at,
+        red1, red2, red3, blue1, blue2, blue3, notes, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, v.eventName, v.matchLabel, v.scheduledAt, ...v.red, ...v.blue,
+      v.notes, caller.id, ts, ts).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+  const schedMatch = path.match(/^\/api\/season\/schedule\/([^/]+)$/);
+  if (schedMatch && (request.method === "PUT" || request.method === "DELETE")) {
+    if (!moderator) return errorResponse("只有管理者或幹部可以修改賽程。", 403, request);
+    const row = await env.DB.prepare("SELECT * FROM match_schedule WHERE id = ?")
+      .bind(schedMatch[1]).first();
+    if (!row) return errorResponse("找不到這筆賽程。", 404, request);
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM match_schedule WHERE id = ?").bind(row.id).run();
+      await auditLog(env, caller, "season.schedule_delete", "match_schedule", row.id,
+        { eventName: row.event_name, matchLabel: row.match_label });
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const v = parseSchedule(body, row);
+    if (!v || !v.eventName || !v.matchLabel) {
+      return errorResponse("賽程格式不正確：賽事與場次必填，隊號需為數字。", 400, request);
+    }
+    await env.DB.prepare(
+      `UPDATE match_schedule SET event_name=?, match_label=?, scheduled_at=?,
+        red1=?, red2=?, red3=?, blue1=?, blue2=?, blue3=?, notes=?, updated_at=? WHERE id=?`
+    ).bind(v.eventName, v.matchLabel, v.scheduledAt, ...v.red, ...v.blue,
+      v.notes, now(), row.id).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 對手資料庫（幹部建檔、學員可查；手動建檔＋來源標示，不爬取）----
+  const oppRow = (r) => ({
+    id: r.id, teamNumber: r.team_number, year: r.year, teamName: r.team_name,
+    robotName: r.robot_name, specs: r.specs, abilities: r.abilities,
+    eventResults: r.event_results, resultType: r.result_type,
+    sourceLabel: r.source_label, sourceUrl: r.source_url, notes: r.notes,
+    createdByName: r.created_by_name, createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  const parseOpponent = (b, base) => {
+    const teamNumber = b.teamNumber !== undefined ? seasonTeam(b.teamNumber) : base?.team_number;
+    const year = b.year !== undefined ? seasonNum(b.year, 1992, 2100) : base?.year;
+    const resultType = b.resultType !== undefined ? b.resultType : base?.result_type;
+    const fields = {};
+    for (const [key, col, max] of [["teamName", "team_name", 200], ["robotName", "robot_name", 200],
+      ["specs", "specs", 4000], ["abilities", "abilities", 4000],
+      ["eventResults", "event_results", 4000], ["sourceLabel", "source_label", 200],
+      ["sourceUrl", "source_url", 600], ["notes", "notes", 4000]]) {
+      fields[key] = b[key] !== undefined ? seasonStr(b[key], max) : base?.[col];
+      if (fields[key] == null) return null;
+    }
+    if (teamNumber == null || year == null || !Number.isInteger(year)
+      || !["official", "simulated"].includes(resultType)) return null;
+    if (fields.sourceUrl && !/^https:\/\//.test(fields.sourceUrl)) return null;
+    return { teamNumber, year, resultType, ...fields };
+  };
+  if (request.method === "GET" && path === "/api/season/opponents") {
+    const team = seasonTeam(url.searchParams.get("team"));
+    const year = seasonNum(url.searchParams.get("year"), 1992, 2100);
+    let sql = "SELECT * FROM opponent_teams WHERE 1=1";
+    const binds = [];
+    if (team) { sql += " AND team_number = ?"; binds.push(team); }
+    if (year) { sql += " AND year = ?"; binds.push(year); }
+    sql += " ORDER BY team_number ASC, year DESC, updated_at DESC LIMIT 2000";
+    const rows = await env.DB.prepare(sql).bind(...binds).all();
+    return jsonResponse({ ok: true, opponents: rows.results.map(oppRow) }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/season/opponents") {
+    if (!moderator) return errorResponse("只有管理者或幹部可以新增對手資料。", 403, request);
+    const v = parseOpponent(body, null);
+    if (!v) return errorResponse("對手資料格式不正確：隊號、年份必填，來源連結需為 https。", 400, request);
+    const id = newId(); const ts = now();
+    await env.DB.prepare(
+      `INSERT INTO opponent_teams (id, team_number, year, team_name, robot_name, specs,
+        abilities, event_results, result_type, source_label, source_url, notes,
+        created_by, created_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, v.teamNumber, v.year, v.teamName, v.robotName, v.specs, v.abilities,
+      v.eventResults, v.resultType, v.sourceLabel, v.sourceUrl, v.notes,
+      caller.id, caller.name || "", ts, ts).run();
+    return jsonResponse({ ok: true, id }, 201, request);
+  }
+  const oppMatch = path.match(/^\/api\/season\/opponents\/([^/]+)$/);
+  if (oppMatch && (request.method === "PUT" || request.method === "DELETE")) {
+    if (!moderator) return errorResponse("只有管理者或幹部可以修改對手資料。", 403, request);
+    const row = await env.DB.prepare("SELECT * FROM opponent_teams WHERE id = ?")
+      .bind(oppMatch[1]).first();
+    if (!row) return errorResponse("找不到這筆對手資料。", 404, request);
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM opponent_teams WHERE id = ?").bind(row.id).run();
+      await auditLog(env, caller, "season.opponent_delete", "opponent_team", row.id,
+        { teamNumber: row.team_number, year: row.year });
+      return jsonResponse({ ok: true }, 200, request);
+    }
+    const v = parseOpponent(body, row);
+    if (!v) return errorResponse("對手資料格式不正確：隊號、年份必填，來源連結需為 https。", 400, request);
+    await env.DB.prepare(
+      `UPDATE opponent_teams SET team_number=?, year=?, team_name=?, robot_name=?, specs=?,
+        abilities=?, event_results=?, result_type=?, source_label=?, source_url=?, notes=?,
+        updated_at=? WHERE id=?`
+    ).bind(v.teamNumber, v.year, v.teamName, v.robotName, v.specs, v.abilities,
+      v.eventResults, v.resultType, v.sourceLabel, v.sourceUrl, v.notes, now(), row.id).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+
+  // ---- 檢錄清單（成員打勾備註；幹部簽核完成/重置新一輪）----
+  const createRound = async (title) => {
+    const id = newId(); const ts = now();
+    await env.DB.prepare(
+      `INSERT INTO inspection_rounds (id, title, status, created_by, created_by_name, created_at)
+       VALUES (?, ?, 'open', ?, ?, ?)`
+    ).bind(id, title, caller.id, caller.name || "", ts).run();
+    for (let i = 0; i < INSPECTION_DEFAULT_ITEMS.length; i++) {
+      const [key, category, label] = INSPECTION_DEFAULT_ITEMS[i];
+      await env.DB.prepare(
+        `INSERT INTO inspection_items (id, round_id, item_key, category, label, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).bind(newId(), id, key, category, label, i).run();
+    }
+    return id;
+  };
+  const roundPayload = async (round) => {
+    const items = await env.DB.prepare(
+      "SELECT * FROM inspection_items WHERE round_id = ? ORDER BY sort_order")
+      .bind(round.id).all();
+    return {
+      id: round.id, title: round.title, status: round.status,
+      createdByName: round.created_by_name, createdAt: round.created_at,
+      completedByName: round.completed_by_name, completedAt: round.completed_at,
+      items: items.results.map((i) => ({
+        id: i.id, itemKey: i.item_key, category: i.category, label: i.label,
+        checked: i.checked === 1, note: i.note,
+        checkedByName: i.checked_by_name, checkedAt: i.checked_at,
+      })),
+    };
+  };
+  if (request.method === "GET" && path === "/api/season/inspection") {
+    let round = await env.DB.prepare(
+      "SELECT * FROM inspection_rounds ORDER BY created_at DESC LIMIT 1").first();
+    if (!round) {
+      // 首次使用自動建立第一輪（預設項目），成員到場即可打勾。
+      await createRound("檢錄清單");
+      round = await env.DB.prepare(
+        "SELECT * FROM inspection_rounds ORDER BY created_at DESC LIMIT 1").first();
+    }
+    const history = await env.DB.prepare(
+      "SELECT id, title, status, created_at, completed_by_name, completed_at FROM inspection_rounds ORDER BY created_at DESC LIMIT 20").all();
+    return jsonResponse({ ok: true, round: await roundPayload(round),
+      history: history.results.map((h) => ({
+        id: h.id, title: h.title, status: h.status, createdAt: h.created_at,
+        completedByName: h.completed_by_name, completedAt: h.completed_at,
+      })) }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/season/inspection/rounds") {
+    if (!moderator) return errorResponse("只有管理者或幹部可以重置檢錄清單（開新一輪）。", 403, request);
+    const title = body.title !== undefined ? seasonStr(body.title, 120) : "檢錄清單";
+    if (!title) return errorResponse("檢錄清單標題格式不正確。", 400, request);
+    const id = await createRound(title);
+    await auditLog(env, caller, "season.inspection_new_round", "inspection_round", id, { title });
+    const round = await env.DB.prepare("SELECT * FROM inspection_rounds WHERE id = ?").bind(id).first();
+    return jsonResponse({ ok: true, round: await roundPayload(round) }, 201, request);
+  }
+  const itemMatch = path.match(/^\/api\/season\/inspection\/items\/([^/]+)$/);
+  if (itemMatch && request.method === "PUT") {
+    const item = await env.DB.prepare("SELECT * FROM inspection_items WHERE id = ?")
+      .bind(itemMatch[1]).first();
+    if (!item) return errorResponse("找不到這個檢錄項目。", 404, request);
+    const round = await env.DB.prepare("SELECT * FROM inspection_rounds WHERE id = ?")
+      .bind(item.round_id).first();
+    if (round && round.status === "completed") {
+      return errorResponse("這一輪已簽核完成；如需修改請幹部開新一輪。", 409, request);
+    }
+    if (body.checked !== undefined && typeof body.checked !== "boolean") {
+      return errorResponse("打勾狀態格式不正確。", 400, request);
+    }
+    const note = body.note !== undefined ? seasonStr(body.note, 1000) : item.note;
+    if (note == null) return errorResponse("備註過長（最多 1000 字）。", 400, request);
+    const checked = body.checked !== undefined ? (body.checked ? 1 : 0) : item.checked;
+    await env.DB.prepare(
+      `UPDATE inspection_items SET checked=?, note=?, checked_by=?, checked_by_name=?, checked_at=?
+       WHERE id=?`
+    ).bind(checked, note,
+      checked ? caller.id : null, checked ? (caller.name || "") : "",
+      checked ? now() : null, item.id).run();
+    return jsonResponse({ ok: true }, 200, request);
+  }
+  const completeMatch = path.match(/^\/api\/season\/inspection\/rounds\/([^/]+)\/complete$/);
+  if (completeMatch && request.method === "POST") {
+    if (!moderator) return errorResponse("只有管理者或幹部可以簽核完成檢錄。", 403, request);
+    const round = await env.DB.prepare("SELECT * FROM inspection_rounds WHERE id = ?")
+      .bind(completeMatch[1]).first();
+    if (!round) return errorResponse("找不到這一輪檢錄。", 404, request);
+    if (round.status === "completed") return errorResponse("這一輪已簽核完成。", 409, request);
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM inspection_items WHERE round_id = ? AND checked = 0")
+      .bind(round.id).first();
+    if (remaining && remaining.n > 0) {
+      return errorResponse(`還有 ${remaining.n} 項未打勾，全部完成後才能簽核。`, 409, request);
+    }
+    await env.DB.prepare(
+      `UPDATE inspection_rounds SET status='completed', completed_by=?,
+        completed_by_name=?, completed_at=? WHERE id=?`
+    ).bind(caller.id, caller.name || "", now(), round.id).run();
+    await auditLog(env, caller, "season.inspection_complete", "inspection_round", round.id,
+      { title: round.title });
+    const updated = await env.DB.prepare("SELECT * FROM inspection_rounds WHERE id = ?")
+      .bind(round.id).first();
+    return jsonResponse({ ok: true, round: await roundPayload(updated) }, 200, request);
+  }
+
+  return errorResponse("找不到這個功能路徑，請重新整理後再試。", 404, request);
+}
+
 async function handleFetch(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -2577,6 +3006,11 @@ async function handleFetch(request, env) {
   if (!publicPaths.includes(path)) {
     const { error } = await requireCaller(request, env);
     if (error) return error;
+  }
+
+  // ---- 賽季工具組（偵查／賽程／對手資料庫／檢錄）----
+  if (path.startsWith("/api/season/")) {
+    return await handleSeasonTools(request, env, path, url);
   }
 
 

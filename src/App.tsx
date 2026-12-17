@@ -54,6 +54,7 @@ const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
 const GamePage = lazyRoute(() => import("./pages/public/GamePage"));
 const Announcements = lazyRoute(routeLoaders["/announcements"]);
 const Notifications = lazyRoute(routeLoaders["/notifications"]);
+const SeasonTools = lazyRoute(routeLoaders["/season-tools"]);
 
 function PageLoading() {
   return (
@@ -115,6 +116,7 @@ const App = () => (
                 <Route path="/whiteboards" element={<Whiteboards />} />
                 <Route path="/brainstorming" element={<Brainstorming />} />
                 <Route path="/assignments" element={<Assignments />} />
+                <Route path="/season-tools" element={<SeasonTools />} />
                 {/* 簽核審核/技能主線總覽限 moderator（admin/officer），頁面內檢查 canModerate，
                     後端 requireModerator 再驗一次；不放在 adminOnly 底下，幹部才進得來。 */}
                 <Route path="/admin/tracks" element={<TracksAdminPage />} />

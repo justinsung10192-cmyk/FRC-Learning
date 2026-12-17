@@ -106,6 +106,7 @@ const NAV_ITEMS: NavNode[] = [
       { title: "集思廣益", to: "/brainstorming", icon: Lightbulb },
       { title: "作業", to: "/assignments", icon: ClipboardList },
       { title: "白板", to: "/whiteboards", icon: StickyNote },
+      { title: "賽季工具組", to: "/season-tools", icon: ClipboardCheck },
     ],
   },
   { title: "個人資料與密碼", to: "/account", icon: UserRound },
