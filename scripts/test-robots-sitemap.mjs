@@ -52,11 +52,11 @@ check("sitemap 含官網首頁", locs.includes("https://frc-learning.pages.dev/"
 check("sitemap 含公開遊戲頁 /game",
   locs.includes("https://frc-learning.pages.dev/game"));
 check("sitemap 含法律文件頁 /legal", locs.includes("https://frc-learning.pages.dev/legal"));
-check("sitemap 含隱私頁", locs.includes("https://frc-learning.pages.dev/privacy.html"));
+check("sitemap 含隱私頁", locs.includes("https://frc-learning.pages.dev/privacy"));
 check("sitemap 不含需登入頁面",
   locs.every((u) => {
     const path = new URL(u).pathname;
-    return PUBLIC.includes(path) || path === "/privacy.html";
+    return PUBLIC.includes(path) || path === "/privacy";
   }), locs.join(", "));
 check("sitemap url 標籤成對",
   (sitemap.match(/<url>/g) || []).length === (sitemap.match(/<\/url>/g) || []).length
@@ -105,8 +105,8 @@ check("sitemap 公開 loc 與 canonical 一致",
 // 隱私靜態頁不經 SPA 路由，canonical 寫死在檔案裡，須與 sitemap loc 一致
 check("privacy.html canonical 與 sitemap loc 一致",
   read("public/privacy.html").includes(
-    '<link rel="canonical" href="https://frc-learning.pages.dev/privacy.html" />')
-  && locs.includes("https://frc-learning.pages.dev/privacy.html"));
+    '<link rel="canonical" href="https://frc-learning.pages.dev/privacy" />')
+  && locs.includes("https://frc-learning.pages.dev/privacy"));
 check("RouteEffects 隨路由寫入 canonical 與 og:url",
   routeEffects.includes("canonicalForPath(location.pathname)")
   && routeEffects.includes('link[rel="canonical"]')

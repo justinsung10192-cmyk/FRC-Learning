@@ -55,7 +55,7 @@ check("404 提供首頁/隊員平台/加入我們三出口",
 // sitemap 為公開頁的額外定位方式
 const sitemap = read("public/sitemap.xml");
 check("sitemap 含官網首頁與隱私頁", sitemap.includes("https://frc-learning.pages.dev/</loc>")
-  && sitemap.includes("privacy.html"));
+  && sitemap.includes("https://frc-learning.pages.dev/privacy</loc>"));
 
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

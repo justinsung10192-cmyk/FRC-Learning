@@ -137,7 +137,7 @@ check("privacy.html theme-color 與 index.html 一致",
 check("privacy.html 有 OG 分享預覽（title/description/url 指自己）",
   privacyHtml.includes('property="og:title"') &&
   privacyHtml.includes('property="og:description"') &&
-  privacyHtml.includes('property="og:url" content="https://frc-learning.pages.dev/privacy.html"'));
+  privacyHtml.includes('property="og:url" content="https://frc-learning.pages.dev/privacy"'));
 check("privacy.html 連結有 focus-visible 外框",
   privacyHtml.includes("a:focus-visible"));
 // 金鑰制後已無「核准通知」推播：Discord 公告推播指 /dashboard；

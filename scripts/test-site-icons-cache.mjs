@@ -65,7 +65,7 @@ for (const p of ["/videos/*", "/favicon.ico", "/apple-touch-icon.png", "/icon-19
   check("_headers " + p + " 一週快取+SWR",
     ruleFor(p).includes("Cache-Control: public, max-age=604800, stale-while-revalidate=86400"));
 }
-for (const p of ["/privacy.html", "/robots.txt", "/sitemap.xml"]) {
+for (const p of ["/privacy.html", "/privacy", "/robots.txt", "/sitemap.xml"]) {
   check("_headers " + p + " 一小時快取+SWR",
     ruleFor(p).includes("Cache-Control: public, max-age=3600, stale-while-revalidate=86400"));
 }

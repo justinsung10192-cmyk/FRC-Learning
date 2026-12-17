@@ -41,6 +41,10 @@
 /privacy.html
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
+# Pages 把 /privacy.html 308 到 /privacy，最終 URL 也要同一條快取規則
+/privacy
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
 /robots.txt
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
