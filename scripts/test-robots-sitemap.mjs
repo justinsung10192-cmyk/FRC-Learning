@@ -102,6 +102,11 @@ check("未知路徑無 canonical", canonicalForPath("/nope") === null);
 check("sitemap 公開 loc 與 canonical 一致",
   locs.filter((u) => PUBLIC.includes(new URL(u).pathname))
     .every((u) => canonicalForPath(new URL(u).pathname) === u));
+// 隱私靜態頁不經 SPA 路由，canonical 寫死在檔案裡，須與 sitemap loc 一致
+check("privacy.html canonical 與 sitemap loc 一致",
+  read("public/privacy.html").includes(
+    '<link rel="canonical" href="https://frc-learning.pages.dev/privacy.html" />')
+  && locs.includes("https://frc-learning.pages.dev/privacy.html"));
 check("RouteEffects 隨路由寫入 canonical 與 og:url",
   routeEffects.includes("canonicalForPath(location.pathname)")
   && routeEffects.includes('link[rel="canonical"]')

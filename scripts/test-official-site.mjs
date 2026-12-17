@@ -122,6 +122,24 @@ check("noscript 只給公開連結（IG/FB/隱私權，無登入或個資）",
 check("shell 備援支援暗色（prefers-color-scheme）",
   indexHtml.includes("@media (prefers-color-scheme: dark)") &&
   indexHtml.includes(".shell-fallback"));
+// 隱私靜態頁（2026-12-17）：不經 SPA，須自己宣告暗色/theme-color/OG，
+// 否則暗色使用者看到白底、分享預覽無標題（原本全缺）。
+const privacyHtml = readFileSync(join(root, "public/privacy.html"), "utf8");
+check("privacy.html 支援暗色（color-scheme + prefers-color-scheme）",
+  privacyHtml.includes('name="color-scheme" content="light dark"') &&
+  privacyHtml.includes("color-scheme: light dark") &&
+  privacyHtml.includes("@media (prefers-color-scheme: dark)") &&
+  privacyHtml.includes("background: #0b1220"));
+check("privacy.html theme-color 與 index.html 一致",
+  privacyHtml.includes('media="(prefers-color-scheme: light)" content="#6696ff"') &&
+  privacyHtml.includes('media="(prefers-color-scheme: dark)" content="#0b1220"') &&
+  indexHtml.includes('content="#6696ff"') && indexHtml.includes('content="#0b1220"'));
+check("privacy.html 有 OG 分享預覽（title/description/url 指自己）",
+  privacyHtml.includes('property="og:title"') &&
+  privacyHtml.includes('property="og:description"') &&
+  privacyHtml.includes('property="og:url" content="https://frc-learning.pages.dev/privacy.html"'));
+check("privacy.html 連結有 focus-visible 外框",
+  privacyHtml.includes("a:focus-visible"));
 // 金鑰制後已無「核准通知」推播：Discord 公告推播指 /dashboard；
 // 管理者手動推播未指定連結時預設 "/"（官網首頁），屬預期行為。
 check("公告推播連結指 /dashboard（手動推播預設官網首頁）",
