@@ -21,7 +21,9 @@ import {
   schoolServerConfigured,
 } from "./school-server.js";
 
-const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
+// frc-learning-team.pages.dev 為 2026-12-17 帳號搬移期間的暫時驗證站，
+// 名稱切換完成後移除。
+const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev", "https://frc-learning-team.pages.dev"];
 
 function isAllowedOrigin(origin) {
   if (!origin) return false;
