@@ -78,8 +78,11 @@ check("齒輪嚙合模擬器 reduced 時預設暫停自動旋轉",
     .includes("useState(() => !prefersReducedMotion())"));
 check("全站無寫死 behavior: \"smooth\"（經 lib/motion helper）",
   all.every(([, s]) => !s.includes('behavior: "smooth"') && !s.includes("behavior: 'smooth'")));
-check("影片不自動播放（controls + preload none）",
-  all.every(([, s]) => !s.includes("autoPlay")));
+// 遊戲玩法影片在使用者選完模式後出現（自選情境、靜音、可跳過），
+  // 但減少動態使用者不得自動播放：autoPlay 必須經 prefersReducedMotion 閘門。
+  check("影片自動播放僅限非減少動態（autoPlay 經 prefersReducedMotion 閘門）",
+    all.every(([, s]) => !/(?<![\w!{])autoPlay(?![={])/.test(s.replace(/autoPlay=\{!prefersReducedMotion\(\)\}/g, "")))
+    && all.some(([, s]) => s.includes("autoPlay={!prefersReducedMotion()}")));
 
 console.log("\n== 正常使用者不受影響 ==");
 check("一般使用者維持 smooth 捲動與官網動畫定義",

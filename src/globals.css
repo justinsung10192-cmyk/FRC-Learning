@@ -580,7 +580,7 @@
      （官網按鈕/卡片、作業圖片、白板卡片、首頁列、色票、箭頭圖示）；
      不用全域 transform:none，避免破壞置中/Radix 定位等版面 transform。 */
   .hover\:scale-105:hover, .hover\:scale-110:hover,
-  .hover\:scale-\[1\.03\]:hover,
+  .hover\:scale-\[1\.02\]:hover, .hover\:scale-\[1\.03\]:hover,
   .hover\:-translate-y-0\.5:hover, .hover\:-translate-y-1:hover,
   .hover\:translate-x-1:hover,
   .group:hover .group-hover\:translate-x-1 { transform: none !important; }

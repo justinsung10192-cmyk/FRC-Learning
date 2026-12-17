@@ -132,7 +132,8 @@ check("AttendanceReport 趨勢列 flex-wrap + 條 min-w-[6rem]（320px 不溢出
   && att.includes('className="h-4 min-w-[6rem] flex-1 overflow-hidden'));
 check("AttendanceReport 捲動只包表格（搜尋/排序控制項不跟著橫捲）",
   att.includes('<section className="rounded-2xl border p-4">')
-  && att.includes('<div className="overflow-x-auto">\n            <table className="w-full min-w-[640px]'));
+  && att.indexOf('id="report-search"') < att.indexOf('aria-label="個人出席率表（可左右捲動）"')
+  && att.includes('<div className="overflow-x-auto" tabIndex={0} role="region" aria-label="個人出席率表（可左右捲動）">\n            <table className="w-full min-w-[640px]'));
 const cms = byPath["src/pages/admin/SiteContentAdmin.tsx"];
 check("CMS 側邊預覽 overflow-auto（電腦版 1100×0.4 窄容器可橫捲不裁切）",
   cms.includes('className="h-[70vh] scroll-pt-20 overflow-auto rounded-2xl border')

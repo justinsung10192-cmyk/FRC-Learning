@@ -45,7 +45,13 @@ function walk(dir) {
   });
 }
 const writers = walk("src").filter((f) => /documentElement\.lang\s*=/.test(read(f)));
-check("documentElement.lang 寫入僅 OfficialSite", writers.length === 1 && writers[0].endsWith("OfficialSite.tsx"), writers.join(","));
+// 雙語頁面僅官網與遊戲頁兩處可寫入，且都必須 cleanup 還原 zh-Hant-TW。
+  const game = read("src/pages/public/GamePage.tsx");
+  check("documentElement.lang 寫入僅 OfficialSite 與 GamePage（皆 cleanup 還原）",
+    writers.length === 2 && writers.some((w) => w.endsWith("OfficialSite.tsx"))
+    && writers.some((w) => w.endsWith("GamePage.tsx"))
+    && /return \(\) => \{ document\.documentElement\.lang = "zh-Hant-TW"; \};/.test(game),
+    writers.join(","));
 
 console.log(`\n${passed}/${passed + failed} 通過`);
 process.exit(failed ? 1 : 0);

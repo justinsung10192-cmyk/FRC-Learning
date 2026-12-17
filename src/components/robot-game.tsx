@@ -4,6 +4,7 @@
 // 本遊戲為試玩簡化版：比賽時間縮短、三打三、計分依公開規則概念（Fuel 1 分、爬塔分級）。
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { setGameActive } from "@/lib/chunk-recovery";
+import { prefersReducedMotion } from "@/lib/motion";
 import { NewWindowHint } from "@/components/external-link";
 import { buttonGroupFocusKeyDown, radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import * as THREE from "three";
@@ -1530,10 +1531,10 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
           <div className="absolute inset-0 flex items-center justify-center bg-slate-950/60 p-4">
             <div className="max-w-md rounded-3xl bg-white p-6 text-center text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white">
               <p className="text-4xl" aria-hidden>{hud.blue >= hud.red ? "🎉" : "💪"}</p>
-              <h3 className="mt-2 text-2xl font-black">
+              <h2 className="mt-2 text-2xl font-black">
                 {hud.blue > hud.red ? L(lang, "藍隊獲勝！", "Blue wins!")
                   : hud.blue === hud.red ? L(lang, "平手！", "It's a tie!")
-                  : L(lang, "紅隊獲勝，你們拚得很精彩！", "Red wins — what a fight!")}</h3>
+                  : L(lang, "紅隊獲勝，你們拚得很精彩！", "Red wins — what a fight!")}</h2>
               <p className="mt-1 font-bold">🔵 {hud.blue} : {hud.red} 🔴</p>
               <p className="mt-3 rounded-2xl bg-amber-100 px-4 py-2 font-black text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{award}</p>
               <p className="mt-3 text-sm leading-relaxed">
@@ -1576,12 +1577,12 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
             onPointerDown={() => { joyRef.current.shoot = true; }}
             onPointerUp={() => { joyRef.current.shoot = false; }}
             onPointerLeave={() => { joyRef.current.shoot = false; }}>A <span aria-hidden="true">🏀</span></button>
-          <button type="button" className="h-14 w-20 touch-none rounded-full bg-sky-600 text-xs font-black text-white shadow-lg active:scale-95"
+          <button type="button" className="min-h-14 w-20 touch-none rounded-full bg-sky-600 text-xs font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "按鈕 B 傳回：射回聯盟區（按住連傳）", "Button B Pass: pass back to alliance zone (hold)")}
             onPointerDown={() => { joyRef.current.pass = true; }}
             onPointerUp={() => { joyRef.current.pass = false; }}
             onPointerLeave={() => { joyRef.current.pass = false; }}>B <span aria-hidden="true">📤</span> {L(lang, "傳回", "Pass")}</button>
-          <button type="button" className="h-14 w-20 touch-none rounded-full bg-violet-600 text-xs font-black text-white shadow-lg active:scale-95"
+          <button type="button" className="min-h-14 w-20 touch-none rounded-full bg-violet-600 text-xs font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "按鈕 X 爬塔", "Button X climb")}
             onPointerDown={() => { joyRef.current.climb = true; }}
             onPointerUp={() => { joyRef.current.climb = false; }}
@@ -1608,12 +1609,12 @@ function IntroMovie({ lang, onClose, videoSrc = "/videos/robot-game-intro.mp4",
       aria-label={L(lang, "玩法說明影片", "How-to-play video")}>
       <div className="w-full max-w-2xl overflow-hidden rounded-3xl bg-slate-950 text-white shadow-2xl">
         <div className="flex items-center justify-between px-4 py-3">
-          <h3 className="font-black">🎬 {L(lang, "玩法簡介影片（約 45 秒）", "How to play (about 45s)")}</h3>
+          <h2 className="font-black">🎬 {L(lang, "玩法簡介影片（約 45 秒）", "How to play (about 45s)")}</h2>
           <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-slate-950">
             📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
         </div>
         <video ref={videoRef} className="aspect-video w-full bg-black" controls playsInline
-          autoPlay muted={muted} preload="metadata"
+          autoPlay={!prefersReducedMotion()} muted={muted} preload="metadata"
           poster={videoPoster}
           src={videoSrc}
           aria-label={L(lang, "機器人遊戲玩法說明影片：組裝、方塊程式、三打三比賽", "Robot game how-to video: build, block code, 3v3 match")}>
@@ -2461,7 +2462,7 @@ function PaintPanel({ lang, paint, setPaint }: {
   return (
     <div className={`rounded-3xl border-2 p-4 ${done && !paint.skipped
       ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
-      <h3 className="font-black">🎨 {L(lang, "車身彩繪：讓你的機器人獨一無二", "Body paint: make your robot one of a kind")}</h3>
+      <h2 className="font-black">🎨 {L(lang, "車身彩繪：讓你的機器人獨一無二", "Body paint: make your robot one of a kind")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {L(lang, "選車身主色、側板副色、圖案和隊號，左邊 3D 預覽馬上變色，比賽時你的機器人就穿這套彩繪上場！全部自己選、沒有預設。",
           "Pick body color, panel color, pattern, and team number — the 3D preview updates instantly and your robot wears it in the match! Nothing is pre-selected.")}</p>
@@ -2551,7 +2552,7 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
   return (
     <div className="grid content-start gap-4">
       <div className="rounded-3xl border bg-card p-4">
-        <h3 className="font-black">🏭 {L(lang, "加工坊：不選部件，全部自己做！", "Workshop: no picking — make everything yourself!")}</h3>
+        <h2 className="font-black">🏭 {L(lang, "加工坊：不選部件，全部自己做！", "Workshop: no picking — make everything yourself!")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {L(lang, "固定做四輪全向底盤、大吸球、自動砲塔和高吊掛，全部在 3D 加工坊操作真的機具：雷射切割機拖切割頭、帶鋸機推板材過鋸片、CNC 銑床拖主軸繞圓、斜切鋸對準刻度壓下鋸片；組裝在 3D 空間拖曳零件拼合。做完四個組裝成車，再彩繪車身！品質真的影響比賽性能。",
             "Build the omni chassis, big intake, auto turret, and high climber in a 3D workshop: drag the laser head, push plate through the bandsaw, orbit the CNC spindle, chop with the miter saw, then drag parts together in 3D and paint the body! Quality really affects match performance.")}</p>
@@ -2596,7 +2597,7 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
           value={work[stage]} onDone={onStageDone} />
       </fieldset>
       <div className={`rounded-3xl border-2 p-4 ${allDone ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
-        <h3 className="font-black">🚗 {L(lang, "最後組裝：把四個部件裝成一台車", "Final assembly: mount all four parts into one robot")}</h3>
+        <h2 className="font-black">🚗 {L(lang, "最後組裝：把四個部件裝成一台車", "Final assembly: mount all four parts into one robot")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {allDone
             ? L(lang, "四個部件都加工好了！點下面的部件，一件一件裝上車，左邊 3D 預覽會長出你的機器人。",
@@ -2743,13 +2744,13 @@ function ScratchEditor({ lang, scratch, setScratch }: {
       className={`relative flex cursor-grab items-center gap-1 px-4 py-2.5 font-black shadow active:cursor-grabbing ${blockClass(b.kind)} ${hat ? "rounded-t-[1.3rem] rounded-b-xl" : "rounded-xl"}`}>
       <span className="flex-1">{label}</span>
       <button type="button" aria-label={L(lang, "上移積木", "Move block up")}
-        className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+        className="min-h-11 min-w-11 rounded-full bg-black/20 font-black"
         onClick={(e) => { e.stopPropagation(); moveBlock(target, b.uid, -1); }}>↑</button>
       <button type="button" aria-label={L(lang, "下移積木", "Move block down")}
-        className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+        className="min-h-11 min-w-11 rounded-full bg-black/20 font-black"
         onClick={(e) => { e.stopPropagation(); moveBlock(target, b.uid, 1); }}>↓</button>
       <button type="button" aria-label={L(lang, "移除積木", "Remove block")}
-        className="min-h-9 min-w-9 rounded-full bg-black/20 font-black"
+        className="min-h-11 min-w-11 rounded-full bg-black/20 font-black"
         onClick={(e) => { e.stopPropagation(); removeBlock(target, b.uid); }}>✕</button>
     </div>
   );
@@ -3364,7 +3365,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       ) : (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <div className="rounded-3xl border bg-card p-5">
-            <h3 className="text-lg font-black">🤖 {L(lang, "自動階段程式（比賽一開始，機器人自己動）", "Autonomous program (robot drives itself first)")}</h3>
+            <h2 className="text-lg font-black">🤖 {L(lang, "自動階段程式（比賽一開始，機器人自己動）", "Autonomous program (robot drives itself first)")}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {L(lang, `點下面的積木加進程式，要選滿 ${AUTO_STEPS_REQUIRED} 個步驟（可以重複選同一項）。順序就是機器人做的順序！目前 ${program.auto.length}/${AUTO_STEPS_REQUIRED}`,
                 `Tap blocks to build your program — pick ${AUTO_STEPS_REQUIRED} steps (repeats allowed). The robot follows your order! Now ${program.auto.length}/${AUTO_STEPS_REQUIRED}`)}</p>
@@ -3401,7 +3402,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
           </div>
           <div className="grid content-start gap-4">
             <div className="rounded-3xl border bg-card p-5">
-              <h3 className="text-lg font-black">🕹️ {L(lang, "遙控小幫手（你開車時程式幫你）", "Driver helpers (code helps while you drive)")}</h3>
+              <h2 className="text-lg font-black">🕹️ {L(lang, "遙控小幫手（你開車時程式幫你）", "Driver helpers (code helps while you drive)")}</h2>
               <div className="mt-3 grid gap-2">
                 {([
                   ["autoAim", "🎯 自動瞄準", "🎯 Auto-aim", "射球更準", "Shots are more accurate"],

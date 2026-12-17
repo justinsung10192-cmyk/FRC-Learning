@@ -108,6 +108,8 @@ const classifiedFirst = new Set([
   "pages/admin/AdminExtras.tsx", "pages/admin/SiteContentAdmin.tsx",
   "pages/admin/TracksAdmin.tsx", "pages/learn/LearnIndex.tsx",
   "pages/learn/LessonPage.tsx", "pages/public/OfficialSite.tsx", "pages/AiDebug.tsx",
+  "components/LegalNotice.tsx", // LegalDocumentBody h3 在彈窗標題/LegalPage h2 之下
+  "components/robot-game.tsx", // 嵌入 GamePage h1 之下，區段標題 h2
 ]);
 const badFirst = [];
 for (const [f, t] of srcOf) {

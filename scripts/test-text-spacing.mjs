@@ -72,7 +72,7 @@ check("SidebarGroupLabel/MenuSubButton/MenuBadge/Input 皆 min-h（非固定 h-�
 check("AppHeader/官網 header min-h-16+py-2（按鈕換行時 header 長高不重疊）",
   byPath["src/components/layout/AppHeader.tsx"].includes("flex min-h-16 print:hidden items-center")
   && byPath["src/pages/public/OfficialSite.tsx"].includes(
-    "mx-auto flex min-h-16 w-full max-w-6xl items-center gap-2 px-3 py-2"));
+    "mx-auto flex min-h-16 w-full max-w-6xl items-center gap-2 py-2 sm:gap-3 pl-[max(0.75rem,env(safe-area-inset-left))]"));
 check("官網桌機導覽列 min-w-0+overflow-x-auto（nowrap 標籤字距變寬時列內捲動、不推擠按鈕）",
   byPath["src/pages/public/OfficialSite.tsx"].includes(
     'className="relative ml-1 hidden min-w-0 items-center gap-0.5 overflow-x-auto xl:flex px-1 py-1"'));
