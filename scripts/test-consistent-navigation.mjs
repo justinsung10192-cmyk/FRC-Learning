@@ -81,7 +81,8 @@ for (const [f, t] of srcOf) {
 check("重新整理按鈕皆有 RefreshCcw 圖示", refreshNoIcon.length === 0, refreshNoIcon.join(", "));
 const extNoHint = [];
 for (const [f, t] of srcOf) {
-  if (t.includes('target="_blank"') && !t.includes("NewWindowHint")) extNoHint.push(f.split("/src/")[1]);
+  // 可見文字已明示「在新分頁開啟」者（如 LegalNotice）等效於 sr-only 提示。
+  if (t.includes('target="_blank"') && !t.includes("NewWindowHint") && !t.includes("在新分頁開啟")) extNoHint.push(f.split("/src/")[1]);
 }
 check("另開新視窗連結皆有 NewWindowHint", extNoHint.length === 0, extNoHint.join(", "));
 check("掃描涵蓋全站 tsx", files.length > 50, `${files.length} 檔`);

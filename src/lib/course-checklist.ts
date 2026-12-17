@@ -38,6 +38,25 @@ export function courseCompletenessIssues(content: CourseContent): CourseIssue[] 
     label: string, message: string) =>
     issues.push({ track, lessonId, label, message });
 
+  // 課程 id 是學員進度/作答的對應鍵：空白或同主線重複時 Worker
+  // 發布會擋下，先在清單即時指出是哪一課，避免發布才逐項猜。
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const idIssues = (track: CourseIssue["track"], lessons: any[]) => {
+    const seen = new Set<string>();
+    for (const l of lessons) {
+      const label = `${TRACK_LABELS[track] || track}第 ${l.number} 課`;
+      if (!String(l.id || "").trim())
+        add(track, l.id || "", label, "課程 id 空白（發布會被擋下）");
+      else if (seen.has(l.id))
+        add(track, l.id, label,
+          `課程 id 重複：${l.id}（發布會被擋下，且會混淆學員進度對應）`);
+      seen.add(l.id);
+    }
+  };
+  idIssues("programming", content.programming.lessons);
+  for (const track of Object.keys(content.tracks) as TrackId[])
+    idIssues(track, content.tracks[track]);
+
   for (const l of content.programming.lessons) {
     const label = `${TRACK_LABELS.programming}第 ${l.number} 課`;
     const push = (m: string) => add("programming", l.id, label, m);
@@ -74,4 +93,118 @@ export function courseCompletenessIssues(content: CourseContent): CourseIssue[] 
     }
   }
   return issues;
+}
+
+// ---- 草稿與已發布差異摘要（2026-12-17）----
+// 發布前讓幹部一覽「這次到底改了哪幾課、哪些欄位」，避免誤發
+// 整份舊草稿覆蓋已發布內容。只比對、不改資料；點擊可跳到該課。
+export interface CourseDiffEntry {
+  track: "programming" | TrackId;
+  lessonId: string;
+  label: string;
+  message: string;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  title: "標題", summary: "摘要", content: "課文", quiz: "題庫",
+  starter: "starter 範例程式", task: "驗收任務", taskIntro: "任務說明",
+  judgeProblemIds: "判題題目", judgeHints: "判題提示", number: "課號",
+  stage: "階段", acceptance: "驗收方式", sim: "模擬設定",
+  resources: "資源連結", signoff: "簽核設定",
+};
+
+/** 比對目前編輯內容與已發布版（無已發布版時呼叫端傳種子），
+ * 逐課列出變更欄位；新增/移除課程與整體欄位也列出。 */
+export function courseDiffSummary(
+  current: CourseContent, baseline: CourseContent,
+): CourseDiffEntry[] {
+  const entries: CourseDiffEntry[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const diffLessons = (track: CourseDiffEntry["track"], cur: any[], base: any[]) => {
+    const baseById = new Map(base.map((l) => [l.id, l]));
+    const curIds = new Set(cur.map((l) => l.id));
+    for (const l of cur) {
+      const label = `${TRACK_LABELS[track] || track}第 ${l.number} 課`;
+      const old = baseById.get(l.id);
+      if (!old) {
+        entries.push({ track, lessonId: l.id, label, message: "新增課程" });
+        continue;
+      }
+      const keys = new Set([...Object.keys(old), ...Object.keys(l)]);
+      const changed = [...keys]
+        .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(l[k]))
+        .map((k) => FIELD_LABELS[k] || k);
+      if (changed.length)
+        entries.push({ track, lessonId: l.id, label,
+          message: `變更：${changed.join("、")}` });
+    }
+    for (const l of base) {
+      if (!curIds.has(l.id))
+        entries.push({ track, lessonId: "",
+          label: `${TRACK_LABELS[track] || track}第 ${l.number} 課`,
+          message: "已移除（發布後學員看不到此課，進度紀錄保留）" });
+    }
+  };
+  diffLessons("programming", current.programming.lessons,
+    baseline.programming.lessons);
+  for (const track of Object.keys(current.tracks) as TrackId[])
+    diffLessons(track, current.tracks[track], baseline.tracks[track] || []);
+  const topChanged = (["label", "alphaNotice", "subsystems",
+    "exportAssembly"] as const)
+    .filter((k) => JSON.stringify(current[k]) !== JSON.stringify(baseline[k]))
+    .map((k) => ({ label: "版本標籤", alphaNotice: "alpha 說明",
+      subsystems: "部件註冊表", exportAssembly: "匯出組裝設定" }[k]));
+  if (topChanged.length)
+    entries.push({ track: "programming", lessonId: "", label: "整體",
+      message: `變更：${topChanged.join("、")}` });
+  return entries;
+}
+
+// ---- 跨主線課程搜尋（2026-12-17）----
+// 後台課程多（六主線 70+ 課），幹部找課不必逐主線翻下拉選單：
+// 以標題/摘要/課文/題目/id 搜尋，多關鍵字需同時符合（AND），
+// 結果點擊跳到該課。只搜目前編輯內容，不改資料。
+export interface CourseSearchHit {
+  track: "programming" | TrackId;
+  lessonId: string;
+  label: string;
+  title: string;
+  matchedIn: string;
+}
+
+export function searchCourseLessons(
+  content: CourseContent, query: string, limit = 30,
+): CourseSearchHit[] {
+  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  const hits: CourseSearchHit[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scan = (track: CourseSearchHit["track"], lessons: any[]) => {
+    for (const l of lessons) {
+      const fields: [string, string][] = [
+        ["標題", l.title || ""], ["摘要", l.summary || ""],
+        ["課程 id", l.id || ""], ["課號", `第 ${l.number} 課`],
+        ["課文", (l.content || []).join("\n")],
+        ["題目", (l.quiz || []).map(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (q: any) => q?.question || "").join("\n")],
+      ];
+      const haystack = fields.map(([, v]) => v).join("\n").toLowerCase();
+      if (!tokens.every((t) => haystack.includes(t))) continue;
+      const matchedIn = fields
+        .filter(([, v]) => tokens.some(
+          (t) => v.toLowerCase().includes(t)))
+        .map(([name]) => name).join("、");
+      hits.push({ track, lessonId: l.id,
+        label: `${TRACK_LABELS[track] || track}第 ${l.number} 課`,
+        title: l.title || "", matchedIn });
+      if (hits.length >= limit) return;
+    }
+  };
+  scan("programming", content.programming.lessons);
+  for (const track of Object.keys(content.tracks) as TrackId[]) {
+    if (hits.length >= limit) break;
+    scan(track, content.tracks[track]);
+  }
+  return hits;
 }

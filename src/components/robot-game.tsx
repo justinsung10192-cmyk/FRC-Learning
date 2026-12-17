@@ -4,6 +4,7 @@
 // 本遊戲為試玩簡化版：比賽時間縮短、三打三、計分依公開規則概念（Fuel 1 分、爬塔分級）。
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { setGameActive } from "@/lib/chunk-recovery";
+import { NewWindowHint } from "@/components/external-link";
 import { buttonGroupFocusKeyDown, radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import * as THREE from "three";
 
@@ -3452,7 +3453,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
             {" "}
             <a href="https://www.firstinspires.org/about/press-room/first-robotics-competition-launches-2026-season-rebuilt-presented-by-haas"
               target="_blank" rel="noopener noreferrer" className="font-black text-blue-800 underline dark:text-sky-300">
-              {L(lang, "FIRST 官方 2026 賽季公布 ↗", "Official FIRST 2026 announcement ↗")}</a>
+              {L(lang, "FIRST 官方 2026 賽季公布 ↗", "Official FIRST 2026 announcement ↗")}<NewWindowHint en={lang === "en"} /></a>
           </p>
         </div>
       )}

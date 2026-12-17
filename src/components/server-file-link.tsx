@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { apiPost } from "@/lib/api";
+import { NewWindowHint } from "@/components/external-link";
 
 // 校內伺服器檔案參照（srv:<fileId>）需向後端換時效簽名連結才能開啟；
 // 舊 Drive 連結/id 唯讀保留（待遷移），直接開原連結。
@@ -68,7 +69,7 @@ export function ServerFileLink({
       : `https://drive.google.com/file/d/${encodeURIComponent(fileRef)}/view`;
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
-        {children || fileName || fileRef}
+        {children || fileName || fileRef}<NewWindowHint />
       </a>
     );
   }
@@ -84,7 +85,7 @@ export function ServerFileLink({
             .catch(() => setError("校內伺服器目前離線，檔案暫時無法開啟，請稍後再試。"));
         }}
       >
-        {children || fileName || "開啟檔案"}
+        {children || fileName || "開啟檔案"}<NewWindowHint />
       </button>
       {error && <span role="alert" className="block text-xs text-destructive">{error}</span>}
     </>

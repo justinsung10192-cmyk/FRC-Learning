@@ -18,7 +18,7 @@ import { CodeEditor } from "@/components/code-editor";
 import { DateTime } from "@/components/date-time";
 import { parseJsonInput } from "@/lib/json-input";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
-import { courseCompletenessIssues } from "@/lib/course-checklist";
+import { courseCompletenessIssues, courseDiffSummary, searchCourseLessons } from "@/lib/course-checklist";
 import { useProfile } from "@/context/ProfileContext";
 
 type Edition = "2026" | "2027";
@@ -112,6 +112,7 @@ export default function CourseContentAdmin() {
   const [engineText, setEngineText] = useState("");
   const [track, setTrack] = useState<TrackKey>("programming");
   const [lessonId, setLessonId] = useState("");
+  const [lessonQuery, setLessonQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [validation, setValidation] = useState<string[]>([]);
@@ -252,6 +253,17 @@ export default function CourseContentAdmin() {
     () => (content && content.edition === edition
       ? courseCompletenessIssues(content) : []),
     [content, edition]);
+  // 草稿與已發布差異摘要：發布前一覽改了哪幾課（無已發布版比種子）。
+  const diffEntries = useMemo(
+    () => (content && content.edition === edition && data?.edition === edition
+      ? courseDiffSummary(content,
+          data.published || pristineSeedCourseContent(edition)) : []),
+    [content, edition, data]);
+  // 跨主線課程搜尋：找課不必逐主線翻下拉選單，點擊跳到該課。
+  const searchHits = useMemo(
+    () => (content && content.edition === edition
+      ? searchCourseLessons(content, lessonQuery) : []),
+    [content, edition, lessonQuery]);
   // 未儲存時關分頁/重整先提醒（與官網編輯器一致）。
   // hook 必須在下方 early return 之前呼叫。
   useUnsavedWarning(courseDirty);
@@ -405,6 +417,35 @@ export default function CourseContentAdmin() {
 
       <section aria-label="課程編輯" className="rounded-2xl border p-4 space-y-4">
         <h2 className="font-bold">課程編輯（{edition} 版）</h2>
+        <div>
+          <label className="block text-sm">搜尋課程（跨六主線，標題／摘要／課文／題目／id，多關鍵字以空白分隔）
+            <input type="search" className="mt-1 w-full rounded-lg border p-2"
+              value={lessonQuery} placeholder="例如：吊掛、PID、machining"
+              onChange={(e) => setLessonQuery(e.target.value)} />
+          </label>
+          {lessonQuery.trim() && (
+            <div aria-live="polite" className="mt-2 text-sm">
+              {searchHits.length === 0
+                ? <p className="text-slate-500">找不到符合「{lessonQuery.trim()}」的課程。</p>
+                : (
+                  <>
+                    <p className="text-slate-500">找到 {searchHits.length} 課{searchHits.length >= 30 ? "（僅顯示前 30 課，請加關鍵字縮小範圍）" : ""}，點擊跳到該課：</p>
+                    <ul className="mt-1 space-y-1">
+                      {searchHits.map((h) => (
+                        <li key={`${h.track}:${h.lessonId}`}>
+                          <button type="button" className="text-left underline"
+                            onClick={() => { setTrack(h.track); setLessonId(h.lessonId); }}>
+                            {h.label}：{h.title}
+                          </button>
+                          <span className="text-slate-500">（符合：{h.matchedIn}）</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="編輯主線" onKeyDown={radioGroupKeyDown}>
           {(Object.keys(TRACK_LABELS) as TrackKey[]).map((t, tIdx, arr) => (
             <button key={t} type="button" role="radio" aria-checked={track === t}
@@ -545,6 +586,31 @@ export default function CourseContentAdmin() {
             </ul>
           )}
         </div>
+        <div aria-label="與已發布版差異摘要"
+          className="rounded-lg bg-sky-50 p-3 text-sm text-sky-950 dark:bg-sky-500/10 dark:text-sky-100">
+          <p className="font-medium">
+            {diffEntries.length
+              ? `與${data.published ? "已發布版" : "程式碼種子"}差異：${diffEntries.length} 處（點項目跳到該課檢查；發布後學員看到這些變更）`
+              : `與${data.published ? "已發布版" : "程式碼種子"}相同，尚無待發布變更`}
+          </p>
+          {diffEntries.length > 0 && (
+            <ul className="mt-1 space-y-0.5">
+              {diffEntries.slice(0, 30).map((d, i) => (
+                <li key={i}>
+                  {d.lessonId ? (
+                    <button type="button" className="min-h-11 text-left underline"
+                      onClick={() => { setTrack(d.track); setLessonId(d.lessonId); }}>
+                      {d.label}：{d.message}
+                    </button>
+                  ) : <span>{d.label}：{d.message}</span>}
+                </li>
+              ))}
+              {diffEntries.length > 30 && (
+                <li>…另有 {diffEntries.length - 30} 處</li>
+              )}
+            </ul>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || !courseDirty}
             className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm disabled:opacity-50"
@@ -558,7 +624,7 @@ export default function CourseContentAdmin() {
           <button type="button" disabled={busy}
             className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
             onClick={() => void run(async () => {
-              if (!window.confirm(`發布 ${edition} 版課程內容？學員重新整理後看到新版。${
+              if (!window.confirm(`發布 ${edition} 版課程內容？學員重新整理後看到新版（與已發布版差異 ${diffEntries.length} 處，見上方摘要）。${
                 completenessIssues.length
                   ? `\n注意：完整性檢查尚有 ${completenessIssues.length} 項待補（見上方清單），確定仍要發布？`
                   : ""}`)) return;

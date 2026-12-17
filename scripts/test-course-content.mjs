@@ -100,6 +100,50 @@ check("完整性清單列出缺 starter/題庫/摘要且可定位課程",
   incompleteIssues.some((i) => /尚無題庫/.test(i.message)) &&
   incompleteIssues.some((i) => i.track === "fusion" && /摘要空白/.test(i.message)),
   incompleteIssues.map((i) => i.label + i.message).join("；"));
+const dupId = JSON.parse(JSON.stringify(seed));
+dupId.programming.lessons[1].id = dupId.programming.lessons[0].id;
+dupId.tracks.machining[0].id = "";
+const dupIssues = courseCompletenessIssues(dupId);
+check("完整性清單列出重複/空白課程 id 且可定位",
+  dupIssues.some((i) => /課程 id 重複/.test(i.message) &&
+    i.lessonId === seed.programming.lessons[0].id) &&
+  dupIssues.some((i) => i.track === "machining" &&
+    /課程 id 空白/.test(i.message)),
+  dupIssues.map((i) => i.label + i.message).join("；"));
+// 草稿與已發布差異摘要：相同零差異、改欄位逐課列出、移除課程有警告。
+const { courseDiffSummary } = await import("../src/lib/course-checklist.ts");
+check("差異摘要相同內容零差異",
+  courseDiffSummary(seed, JSON.parse(JSON.stringify(seed))).length === 0);
+const diffed = JSON.parse(JSON.stringify(seed));
+diffed.programming.lessons[0].title = "修訂標題";
+diffed.tracks.machining[0].quiz = [];
+diffed.label = "修訂版";
+const diffEntries = courseDiffSummary(diffed, seed);
+check("差異摘要逐課列出變更欄位且可定位",
+  diffEntries.some((d) => d.track === "programming" &&
+    d.lessonId === seed.programming.lessons[0].id && /標題/.test(d.message)) &&
+  diffEntries.some((d) => d.track === "machining" && /題庫/.test(d.message)) &&
+  diffEntries.some((d) => d.label === "整體" && /版本標籤/.test(d.message)),
+  diffEntries.map((d) => d.label + d.message).join("；"));
+const removed = JSON.parse(JSON.stringify(seed));
+removed.tracks.outreach.pop();
+check("差異摘要列出移除課程並註明進度保留",
+  courseDiffSummary(removed, seed).some((d) =>
+    /已移除/.test(d.message) && /進度紀錄保留/.test(d.message)));
+// 跨主線課程搜尋：空白零結果、標題/id 可定位、多關鍵字 AND、無符合零結果。
+const { searchCourseLessons } = await import("../src/lib/course-checklist.ts");
+check("課程搜尋空白關鍵字零結果", searchCourseLessons(seed, "  ").length === 0);
+const firstLesson = seed.programming.lessons[0];
+check("課程搜尋以 id 定位且標示符合欄位",
+  searchCourseLessons(seed, firstLesson.id).some((h) =>
+    h.track === "programming" && h.lessonId === firstLesson.id &&
+    /課程 id/.test(h.matchedIn)));
+check("課程搜尋多關鍵字需同時符合",
+  searchCourseLessons(seed, `${firstLesson.id} 不存在的關鍵字xyz`).length === 0 &&
+  searchCourseLessons(seed, firstLesson.title.split(/\s+/)[0]).length >= 1);
+check("課程搜尋無符合零結果且上限生效",
+  searchCourseLessons(seed, "不存在的關鍵字xyz").length === 0 &&
+  searchCourseLessons(seed, "課", 5).length <= 5);
 
 // ---- 引擎設定驗證 ----
 const engine = buildSeedEngineConfig("2026");

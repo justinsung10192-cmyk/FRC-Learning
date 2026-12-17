@@ -1050,7 +1050,7 @@ export default function Assignments() {
               onClick={() => { if (!zoomImage) return; if (zoomImage.startsWith("srv:")) { void signFileRef(zoomImage).then((u) => window.open(u, "_blank", "noopener,noreferrer")).catch(() => toast.error("校內伺服器離線，暫時無法開啟")); } else window.open(legacyImageLink(zoomImage), "_blank", "noopener,noreferrer"); }}
             >
               <ExternalLink className="mr-2 h-4 w-4" />
-              開啟原圖
+              開啟原圖<NewWindowHint />
             </Button>
             <Button type="button" onClick={() => { if (!zoomImage) return; void (zoomImage.startsWith("srv:") ? signFileRef(zoomImage).then(copyImageUrl).catch(() => toast.error("校內伺服器離線，暫時無法取得連結")) : copyImageUrl(legacyImageLink(zoomImage))); }}>
               <Copy className="mr-2 h-4 w-4" />

@@ -67,18 +67,20 @@ check("CMS 動態 href 連結皆經 extProps",
   anchors.filter((a) => a.file.endsWith("OfficialSite.tsx") && a.href &&
     !/^#/.test(a.href) && !a.href.includes("mailto:") && !a.href.startsWith("/") && !a.blank)
     .every((a) => a.extProps));
-for (const f of ["src/pages/Assignments.tsx", "src/pages/Courses.tsx",
-                 "src/pages/admin/TracksAdmin.tsx", "src/pages/learn/SignoffForm.tsx"]) {
-  const s = read(f);
+// 全站通用（2026-12-17 擴大）：凡有 target="_blank" 或 window.open 另開
+// 新視窗的檔案，NewWindowHint 數須 >= 另開入口數（_blank 數 + 含
+// window.open 的行數；同按鈕多分支共用一個提示）。先前只查 5 檔，
+// robot-game/server-file-link 的缺提示因此漏檢。
+for (const [f, s] of all) {
   const nBlank = (s.match(/target="_blank"/g) || []).length;
-  const nHint = (s.match(/<NewWindowHint/g) || []).length;
-  check(`${f.split("/").pop()} 每個 _blank 皆有 NewWindowHint`, nHint >= nBlank,
-    `_blank ${nBlank}、hint ${nHint}`);
+  const nOpen = s.split("\n").filter((l) => l.includes("window.open(")).length;
+  if (nBlank + nOpen === 0) continue;
+  // 可見文字已明示「在新分頁開啟」者（如 LegalNotice）等效於 sr-only 提示。
+  const nHint = (s.match(/<NewWindowHint/g) || []).length +
+    (s.match(/在新分頁開啟/g) || []).length;
+  check(`${f.split("/").pop()} 每個另開入口皆有 NewWindowHint`, nHint >= nBlank + nOpen,
+    `_blank ${nBlank}、window.open 行 ${nOpen}、hint ${nHint}`);
 }
-check("OfficialSite 手寫 _blank 皆有 NewWindowHint",
-  (official.match(/target="_blank"/g) || []).length <=
-  (official.match(/<NewWindowHint/g) || []).length,
-  `_blank ${(official.match(/target="_blank"/g) || []).length}、hint ${(official.match(/<NewWindowHint/g) || []).length}`);
 
 console.log("\n== 巢狀互動與 Link 混用 ==");
 let nested = 0;
@@ -91,8 +93,13 @@ check("連結內無巢狀 button/Button", nested === 0, `${nested} 處`);
 const linkTags = all.flatMap(([, s]) => [...s.matchAll(/<(?:Link|NavLink)\s[^>]*?>/gs)].map((m) => m[0]));
 check("Link 不指向外部網址", linkTags.every((t) => !/to=(?:"https?:|\{`https?:)/.test(t)),
   `${linkTags.length} 個 Link`);
-check("Link 不帶 target（站內導航不另開分頁）",
-  linkTags.every((t) => !t.includes("target=")));
+// 例外：LegalNotice「在新分頁開啟完整文件」刻意另開分頁（彈窗內看完整
+// 法律文件不離開目前頁），文字已明示新分頁且帶 rel；其餘 Link 不帶 target。
+const legal = read("src/components/LegalNotice.tsx");
+check("Link 不帶 target（LegalNotice 明示新分頁者除外）",
+  linkTags.filter((t) => t.includes("target=")).length === 1 &&
+  legal.includes('target="_blank" rel="noopener noreferrer"') &&
+  legal.includes("在新分頁開啟完整文件"));
 check("無「點此/按此」無意義連結文字",
   all.every(([, s]) => !/>\s*(點此|按此|click here)\s*</i.test(s)));
 check("window.open 皆帶 noopener,noreferrer",
