@@ -105,6 +105,23 @@ check("官網不帶隊務側欄（無 AppLayout/AppSidebar）",
 check("SEO title/OG 為官方站定位",
   indexHtml.includes("FRC Team 7526｜Welcome to Team 官方網站") &&
   indexHtml.includes('property="og:title"'));
+// Shell 備援（2026-12-17）：JS 載入前 #root 不再空白、停用 JS 有說明與
+// 公開連結（原本全站白畫面）。備援不得含需登入/個資內容。
+check("shell 載入備援存在（role=status + 重新整理提示）",
+  indexHtml.includes('class="shell-fallback" role="status"') &&
+  indexHtml.includes("若長時間停在這個畫面"));
+check("noscript 說明需啟用 JavaScript 且隱藏載入備援",
+  indexHtml.includes("<noscript>") &&
+  indexHtml.includes("需要啟用 JavaScript") &&
+  indexHtml.includes("#root { display: none; }"));
+check("noscript 只給公開連結（IG/FB/隱私權，無登入或個資）",
+  indexHtml.includes("https://www.instagram.com/kskgfrc_7526/") &&
+  indexHtml.includes("https://www.facebook.com/FRC7526") &&
+  indexHtml.includes('href="/privacy.html"') &&
+  !indexHtml.slice(indexHtml.indexOf("<noscript>")).includes("/account"));
+check("shell 備援支援暗色（prefers-color-scheme）",
+  indexHtml.includes("@media (prefers-color-scheme: dark)") &&
+  indexHtml.includes(".shell-fallback"));
 // 金鑰制後已無「核准通知」推播：Discord 公告推播指 /dashboard；
 // 管理者手動推播未指定連結時預設 "/"（官網首頁），屬預期行為。
 check("公告推播連結指 /dashboard（手動推播預設官網首頁）",

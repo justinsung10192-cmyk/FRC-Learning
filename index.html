@@ -45,10 +45,52 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="canonical" href="https://frc-learning.pages.dev/" />
     <title>FRC Team 7526｜Welcome to Team 官方網站</title>
+    <!-- JS 載入前/停用時的 shell 備援樣式（CSP style-src 已允許 inline）：
+         原本 #root 為空，慢網路或停用 JS 時全站白畫面、無任何說明。
+         React 首次 render 會取代 #root 內容，備援自動消失。 -->
+    <style>
+      .shell-fallback {
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        padding: 1.5rem;
+        text-align: center;
+        font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+        color: #0f172a;
+        background: #ffffff;
+      }
+      .shell-fallback p { margin: 0; line-height: 1.7; }
+      .shell-fallback .shell-title { font-size: 1.25rem; font-weight: 700; }
+      .shell-fallback a { color: #2563eb; }
+      @media (prefers-color-scheme: dark) {
+        .shell-fallback { color: #f1f5f9; background: #0b1220; }
+        .shell-fallback a { color: #93c5fd; }
+      }
+    </style>
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="shell-fallback" role="status">
+        <p class="shell-title">FRC Team 7526｜Welcome to Team</p>
+        <p>載入中…若長時間停在這個畫面，請確認網路後重新整理。</p>
+      </div>
+    </div>
+    <noscript>
+      <style>#root { display: none; }</style>
+      <div class="shell-fallback">
+        <p class="shell-title">FRC Team 7526｜Welcome to Team</p>
+        <p>本站需要啟用 JavaScript 才能使用官網、教學與隊務平台，請在瀏覽器設定中開啟 JavaScript 後重新整理。</p>
+        <p>
+          <a href="https://www.instagram.com/kskgfrc_7526/">Instagram</a>・
+          <a href="https://www.facebook.com/FRC7526">Facebook</a>・
+          <a href="/privacy.html">隱私權說明</a>
+        </p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
