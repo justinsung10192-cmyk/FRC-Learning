@@ -34,6 +34,7 @@ import {
 import { explainBehaviorFailure, exportReadiness, scoreQuiz } from "../../lib/teaching";
 import { nextRadioIndex, QUIZ_KEYBOARD_HINT, radioTabIndex } from "../../lib/quiz-keyboard";
 import { drawQuiz, redrawQuiz, wrongAnswerHint, type DrawnQuestion } from "../../lib/quiz-bank";
+import { recordWrongQuestions } from "../../lib/learning-plus-api";
 import {
   AiDebugLink,
   ErrorExplanationBox,
@@ -83,6 +84,8 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
   const quiz = drawnQuiz;
   // 進度儲存：測驗選擇存帳號，離開再回來接著做（不必一次完成）。
   const [draftBaseline, setDraftBaseline] = useState<string | null>(null);
+  // 錯題本防重複：同一組題目只收集一次（成績儲存失敗重送不重複計錯）。
+  const wrongRecordedRef = useRef<string>("");
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [restoredNote, setRestoredNote] = useState("");
 
@@ -161,6 +164,19 @@ function QuizSection({ lesson, profileId }: { lesson: Lesson; profileId: string 
     );
     setSubmittedScore(s);
     setSubmitted(true);
+    // 錯題本自動收集（答錯題目依間隔排複習；失敗不擋測驗流程）。
+    if (profileId) {
+      const signature = JSON.stringify(quiz.map((q) => q.question)) + JSON.stringify(answers);
+      if (wrongRecordedRef.current !== signature) {
+        wrongRecordedRef.current = signature;
+        void recordWrongQuestions({
+          track: "programming", lessonId: lesson.id, lessonTitle: lesson.title,
+          drawn: quiz, answers,
+        }).then((ok) => {
+          if (!ok) wrongRecordedRef.current = "";
+        });
+      }
+    }
     setSaveFailed(false);
     setError("");
     setNotice("");

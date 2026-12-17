@@ -16,8 +16,8 @@ const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 
 console.log("\n== 本輪修正接線 ==");
 const cert = read("src/components/certificate-card.tsx");
-check("證書卡錯誤 role=alert（兩處）", (cert.match(/\{error && <p role="alert"/g) || []).length === 2);
-check("證書卡通知 role=status（兩處）", (cert.match(/\{notice && <p role="status"/g) || []).length === 2);
+check("證書卡錯誤 role=alert（三處，含分享控制）", (cert.match(/\{error && <p role="alert"/g) || []).length === 3);
+check("證書卡通知 role=status（三處，含分享控制）", (cert.match(/\{notice && <p role="status"/g) || []).length === 3);
 const judge = read("src/components/judge-help.tsx");
 check("判題說明錯誤 role=alert", judge.includes('{error && <p role="alert"'));
 check("判題結果摘要 role=status（只播報判定與通過數，不整面板）",

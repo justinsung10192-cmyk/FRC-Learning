@@ -43,6 +43,7 @@ export const routeLoaders: Record<string, RouteLoader> = {
   "/brainstorming": () => import("@/pages/Brainstorming"),
   "/assignments": () => import("@/pages/Assignments"),
   "/season-tools": () => import("@/pages/SeasonTools"),
+  "/learning-hub": () => import("@/pages/LearningHub"),
   "/admin/tracks": () => import("@/pages/admin/TracksAdmin"),
   "/admin/teaching": () => import("@/pages/admin/TeachingAdmin"),
   "/admin/public-profiles": () => import("@/pages/admin/PublicProfilesAdmin"),

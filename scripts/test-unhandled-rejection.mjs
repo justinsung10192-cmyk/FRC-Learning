@@ -40,8 +40,8 @@ check("clipboard helper 失敗退回 execCommand 並回傳 boolean",
 check("clipboard helper 無裸 writeText().then",
   !/clipboard\.writeText\([^)]*\)\.then\(/.test(helper));
 const copyCallers = all.filter(([f, s]) => f !== "src/lib/clipboard.ts" && s.includes("copyText("));
-check("copyText 呼叫端恰為已盤點兩處",
-  copyCallers.map(([f]) => f).sort().join() === "src/pages/AdminAccounts.tsx,src/pages/Assignments.tsx",
+check("copyText 呼叫端恰為已盤點三處",
+  copyCallers.map(([f]) => f).sort().join() === "src/components/certificate-card.tsx,src/pages/AdminAccounts.tsx,src/pages/Assignments.tsx",
   copyCallers.map(([f]) => f).join(", "));
 for (const [f, s] of copyCallers) {
   check(`${f} 複製失敗有提示`, s.includes("複製失敗") && s.includes("await copyText("));

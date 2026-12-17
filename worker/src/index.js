@@ -20,6 +20,7 @@ import {
   handleServerHeartbeat, handleServerPoll, handleServerResult, listLegacyDriveRefs,
   schoolServerConfigured,
 } from "./school-server.js";
+import { handleLearningRoutes } from "./learning-plus.js";
 
 const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
 
@@ -2997,6 +2998,19 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
+  // ---- 學習強化（錯題本／程式碼審查／證書分享，2026-12-17）----
+  // 公開證書連結免登入（僅本人開啟公開才回姓名）；其餘 /api/learning/*
+  // 由模組內逐一 requireCaller 與幹部檢查，故在全域閘門前分派。
+  if (path.startsWith("/api/learning/") || path.startsWith("/api/public/certificate/")) {
+    return await handleLearningRoutes(request, env, path, url, {
+      jsonResponse, errorResponse, readJson, requireCaller, isOfficer,
+      auditLog, notifyProfiles, pushToProfiles, newId, parseJsonText,
+      sha256Hex,
+      getActiveCourse: (e) => getActiveCourse(e, parseJsonText),
+      robotLessonIds: ROBOT_LESSON_IDS, trackLessonIds: TRACK_LESSON_IDS,
+    });
+  }
+
   // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
   // 有效 session token；舊帳號（未驗證/未設密碼）回 403 upgrade_required。
   const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key", "/api/server/heartbeat", "/api/server/poll", "/api/server/result",
@@ -3703,12 +3717,15 @@ async function handleFetch(request, env) {
       ["idea_comments", "profile_id"], ["discussion_comments", "profile_id"],
       ["whiteboards", "owner_id"], ["notifications", "profile_id"],
       ["officer_ai_settings", "profile_id"], ["public_profiles", "profile_id"],
+      ["quiz_wrong_items", "profile_id"], ["certificate_shares", "profile_id"],
+      ["code_reviews", "profile_id"],
     ];
     const nullifyRows = [
       ["meetings", "created_by"], ["courses", "created_by"],
       ["assignments", "created_by"], ["team_assignments", "created_by"],
       ["ideas", "author_id"], ["discussion_threads", "author_id"],
       ["signoff_submissions", "reviewer_id"], ["announcements", "author_id"],
+      ["code_reviews", "author_id"],
     ];
     for (const [table, column] of deleteRows) {
       if (existingTables.has(table)) {
@@ -6205,6 +6222,10 @@ async function handleFetch(request, env) {
       discussion_comments: "SELECT * FROM discussion_comments ORDER BY created_at ASC",
       whiteboards: "SELECT id, title, board_type, event_tag, owner_id, is_public_view, created_at, updated_at FROM whiteboards ORDER BY updated_at ASC",
       settings: "SELECT key, value, updated_at FROM settings",
+      quiz_wrong_items: "SELECT id, profile_id, track, lesson_id, lesson_title, question, wrong_count, correct_streak, review_level, last_wrong_at, next_review_at, mastered_at, created_at, updated_at FROM quiz_wrong_items ORDER BY created_at ASC",
+      code_reviews: "SELECT id, profile_id, lesson_id, author_id, author_name, author_role, parent_id, body, created_at, updated_at FROM code_reviews ORDER BY created_at ASC",
+      // 證書分享不匯出 token（分享能力連結視同密鑰）。
+      certificate_shares: "SELECT id, profile_id, track, is_public, created_at, updated_at FROM certificate_shares ORDER BY created_at ASC",
       audit_logs: "SELECT * FROM audit_logs ORDER BY created_at ASC",
     };
     if (format !== "json" && format !== "csv") {
@@ -6275,6 +6296,7 @@ async function handleFetch(request, env) {
         "auth_rate", "push_subscriptions（推播金鑰）",
         "app_settings 敏感值（admin_code、team_join_key、discord_*）",
         "whiteboards.scene_data（僅匯出中繼資料）",
+        "certificate_shares.token（證書分享連結）",
       ],
       tables,
     }, 200, request);

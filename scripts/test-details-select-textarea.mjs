@@ -38,8 +38,8 @@ const all = tsxFiles("src").map((f) => [f, read(f)]);
 
 console.log("\n== details/summary（原生語意）==");
 const detailsFiles = all.filter(([, s]) => s.includes("<details"));
-check("全站 details 共 4 處（LessonPage 除錯面板、judge-help 提示、AiDebug 範例、sim-code-panel 待決策孤兒碼）",
-  detailsFiles.reduce((n, [, s]) => n + tagsOf(s, "details").length, 0) === 4,
+check("全站 details 共 5 處（LessonPage 除錯面板、judge-help 提示、AiDebug 範例、LearningHub 批改快照、sim-code-panel 待決策孤兒碼）",
+  detailsFiles.reduce((n, [, s]) => n + tagsOf(s, "details").length, 0) === 5,
   detailsFiles.map(([f]) => f).join(", "));
 check("summary 皆為 details 第一個子元素",
   detailsFiles.every(([, s]) => /<details[^>]*>\s*<summary/.test(s)));

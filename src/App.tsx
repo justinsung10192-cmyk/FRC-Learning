@@ -55,6 +55,8 @@ const GamePage = lazyRoute(() => import("./pages/public/GamePage"));
 const Announcements = lazyRoute(routeLoaders["/announcements"]);
 const Notifications = lazyRoute(routeLoaders["/notifications"]);
 const SeasonTools = lazyRoute(routeLoaders["/season-tools"]);
+const LearningHub = lazyRoute(routeLoaders["/learning-hub"]);
+const PublicCertificate = lazyRoute(() => import("./pages/public/PublicCertificate"));
 
 function PageLoading() {
   return (
@@ -86,6 +88,8 @@ const App = () => (
             {/* 機器人遊戲獨立介面（公開、免登入、不帶官網導覽列） */}
             <Route path="/game" element={<GamePage />} />
             <Route path="/legal" element={<LegalPage />} />
+            {/* 公開證書連結（本人同意公開才顯示姓名，免登入） */}
+            <Route path="/certificate/:token" element={<PublicCertificate />} />
             <Route path="/account" element={<Account />} />
             <Route path="/login" element={<Navigate to="/account" replace />} />
             <Route path="/register" element={<Navigate to="/account?mode=register" replace />} />
@@ -117,6 +121,7 @@ const App = () => (
                 <Route path="/brainstorming" element={<Brainstorming />} />
                 <Route path="/assignments" element={<Assignments />} />
                 <Route path="/season-tools" element={<SeasonTools />} />
+                <Route path="/learning-hub" element={<LearningHub />} />
                 {/* 簽核審核/技能主線總覽限 moderator（admin/officer），頁面內檢查 canModerate，
                     後端 requireModerator 再驗一次；不放在 adminOnly 底下，幹部才進得來。 */}
                 <Route path="/admin/tracks" element={<TracksAdminPage />} />

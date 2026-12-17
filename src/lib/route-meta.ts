@@ -36,6 +36,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/brainstorming": `集思廣益${PLATFORM_SUFFIX}`,
   "/assignments": `作業${PLATFORM_SUFFIX}`,
   "/season-tools": `賽季工具組${PLATFORM_SUFFIX}`,
+  "/learning-hub": `學習強化（錯題本／程式碼審查／成就證書）${PLATFORM_SUFFIX}`,
   "/admin": `帳號管理${PLATFORM_SUFFIX}`,
   "/admin/tracks": `主線簽核與總覽${PLATFORM_SUFFIX}`,
   "/admin/teaching": `教學管理${PLATFORM_SUFFIX}`,
@@ -63,6 +64,7 @@ export function titleForPath(pathname: string): string {
     };
     return `${trackLabel[trackMatch[1]]}課程${PLATFORM_SUFFIX}`;
   }
+  if (/^\/certificate\/[^/]+$/.test(path)) return "完成證書｜FRC Team 7526";
   if (/^\/oj\/[^/]+$/.test(path)) return `技能主線入口${PLATFORM_SUFFIX}`;
   if (/^\/learn\/[^/]+$/.test(path)) return `程式主線課程${PLATFORM_SUFFIX}`;
   return `找不到這個頁面${PLATFORM_SUFFIX}`;

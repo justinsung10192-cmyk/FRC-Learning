@@ -75,6 +75,14 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
   { group: "賽季工具組", feature: "賽季工具：對手資料建檔／編輯／刪除", guest: "—", student: "—", officer: "✓", admin: "✓", note: "幹部手動建檔，公開資料僅標示來源連結；刪除留審計" },
   { group: "賽季工具組", feature: "賽季工具：檢錄清單打勾／備註", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "簽核完成後鎖定；標準以當季手冊為準" },
   { group: "賽季工具組", feature: "賽季工具：檢錄簽核完成／重置新一輪", guest: "—", student: "—", officer: "✓", admin: "✓", note: "全部打勾才能簽核；留審計" },
+  // ---- 學習強化 ----
+  { group: "學習強化", feature: "學習強化：錯題本（自己的，含複習/移除）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "測驗答錯自動收集；列表不含正解，複習答對才給詳解" },
+  { group: "學習強化", feature: "學習強化：程式碼審查（看自己收到的＋回覆）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "學員只能看自己程式的審查" },
+  { group: "學習強化", feature: "學習強化：程式碼審查批改（對學員程式留言）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "不可批改自己的程式；留言通知學員" },
+  { group: "學習強化", feature: "學習強化：審查留言編輯／刪除", guest: "—", student: "自己的", officer: "自己的", admin: "全部", note: "管理員刪除留審計" },
+  { group: "學習強化", feature: "學習強化：成就徽章進度與六主線證書（自己的）", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "證書可下載 PNG/PDF" },
+  { group: "學習強化", feature: "學習強化：證書公開分享連結設定", guest: "—", student: "✓", officer: "✓", admin: "✓", note: "預設不公開；本人同意才公開姓名與完成資訊，可關閉/重產連結" },
+  { group: "學習強化", feature: "學習強化：公開證書連結（讀）", guest: "本人開啟公開時", student: "✓", officer: "✓", admin: "✓", note: "未公開/已關閉一律 404，不含 email/學號" },
   // ---- 管理 ----
   { group: "管理", feature: "教學管理頁（總覽／出作業／批改／簽核／權限總覽）", guest: "—", student: "—", officer: "✓", admin: "✓" },
   { group: "管理", feature: "成員名單（姓名／角色／統計）", guest: "—", student: "—", officer: "✓", admin: "✓", note: "幹部看不到 email／學號" },

@@ -27,6 +27,7 @@ import {
   HeartHandshake,
   ListTodo,
   BookOpenCheck,
+  Brain,
   ContactRound,
   LayoutTemplate,
   BookOpenText,
@@ -93,6 +94,7 @@ const NAV_ITEMS: NavNode[] = [
       { title: "公關行政主線", to: "/learn/outreach", icon: HeartHandshake },
       { title: "課程作業", to: "/learn/assignments", icon: ListTodo },
       { title: "AI 除錯", to: "/ai", icon: Sparkles },
+      { title: "學習強化（錯題／審查／成就）", to: "/learning-hub", icon: Brain },
     ],
   },
   {

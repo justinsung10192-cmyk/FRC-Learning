@@ -92,9 +92,9 @@ const lesson = read("src/pages/learn/LessonPage.tsx");
 check("LessonPage 判題 submitError role=\"alert\"（與同檔其他錯誤一致）",
   lesson.includes('{submitError && <p role="alert" className="mt-2 text-sm text-red-600">{submitError}</p>}'));
 const cert = read("src/components/certificate-card.tsx");
-check("證書卡兩處 error role=\"alert\"、兩處 notice role=\"status\"",
-  (cert.match(/\{error && <p role="alert"/g) || []).length === 2
-  && (cert.match(/\{notice && <p role="status"/g) || []).length === 2);
+check("證書卡三處 error role=\"alert\"、三處 notice role=\"status\"（含分享控制）",
+  (cert.match(/\{error && <p role="alert"/g) || []).length === 3
+  && (cert.match(/\{notice && <p role="status"/g) || []).length === 3);
 const judge = read("src/components/judge-help.tsx");
 check("參考解載入 error role=\"alert\"",
   judge.includes('{error && <p role="alert" className="mt-2 text-red-600">{error}</p>}'));

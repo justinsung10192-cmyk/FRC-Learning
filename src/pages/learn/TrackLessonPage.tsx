@@ -51,6 +51,7 @@ import {
   wrongAnswerHint,
   type DrawnQuestion,
 } from "@/lib/quiz-bank";
+import { recordWrongQuestions } from "@/lib/learning-plus-api";
 
 export default function TrackLessonPage() {
   const { profile } = useProfile();
@@ -313,6 +314,11 @@ export default function TrackLessonPage() {
     if (drawnQuiz.length === 0 || unansweredQuizCount > 0 || quizResult) return;
     const result = gradeQuiz(drawnQuiz, quizAnswers, { requireAll: requireAllQuiz });
     setQuizResult(result);
+    // 錯題本自動收集（答錯題目依間隔排複習；失敗不擋測驗流程）。
+    void recordWrongQuestions({
+      track, lessonId: lesson.id, lessonTitle: lesson.title,
+      drawn: drawnQuiz, answers: quizAnswers,
+    });
     if (lesson.acceptance === "quiz" && !result.passed) {
       recordAttempt({ acceptance: "quiz", quizScorePct: result.scorePct });
     }

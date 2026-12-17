@@ -7,6 +7,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchCertificate, type CertificateData } from "@/lib/features-api";
+import {
+  fetchCertificateStatuses,
+  regenerateCertificateShare,
+  setCertificateShare,
+  type CertificateStatus,
+  type LearningTrack,
+} from "@/lib/learning-plus-api";
+import { copyText } from "@/lib/clipboard";
+import { buildCertificatePdf } from "@/lib/certificate-pdf";
+export { buildCertificatePdf };
 import { useProfile } from "@/context/ProfileContext";
 import { getTrackLessons } from "@/lib/track-courses";
 import {
@@ -27,16 +37,16 @@ export interface CertificateLines {
   sublineEn: string;
 }
 
-const DEFAULT_CERT_LINES: CertificateLines = {
+export const PROGRAMMING_CERT_LINES: CertificateLines = {
   headline: "完成實戰主線全部 24 課",
   sublineZh: "組裝一台打 2020 Infinite Recharge 的機器人程式",
-  sublineEn: "Completed all 20 lessons of the Robot Build Course",
+  sublineEn: "Completed all 24 lessons of the Robot Build Course",
 };
 
 /** 在 canvas 上繪製證書（花俏但正式：深藍底、漸層框、徽章圓、姓名大字）。 */
 export function drawCertificate(
   canvas: HTMLCanvasElement, name: string, completedDateLabel: string,
-  lines: CertificateLines = DEFAULT_CERT_LINES,
+  lines: CertificateLines = PROGRAMMING_CERT_LINES,
 ): void {
   canvas.width = CERT_WIDTH;
   canvas.height = CERT_HEIGHT;
@@ -143,6 +153,152 @@ function dateLabel(iso: string | null): string {
   });
 }
 
+
+async function downloadCanvasPdf(
+  canvas: HTMLCanvasElement | null, filename: string,
+): Promise<boolean> {
+  if (!canvas) return false;
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) return false;
+  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  const pdf = buildCertificatePdf(jpeg, canvas.width, canvas.height);
+  const url = URL.createObjectURL(
+    new Blob([pdf.buffer as ArrayBuffer], { type: "application/pdf" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+// 證書分享狀態快取：排行榜/成就頁同時掛六張證書卡，共用一次請求。
+let certStatusCache: Promise<CertificateStatus[]> | null = null;
+function fetchCertStatusesCached(): Promise<CertificateStatus[]> {
+  if (!certStatusCache) {
+    certStatusCache = fetchCertificateStatuses().catch((err) => {
+      certStatusCache = null;
+      throw err;
+    });
+  }
+  return certStatusCache;
+}
+
+/**
+ * 證書公開分享連結：預設不公開（僅本人看得到證書）；本人勾選同意後才
+ * 開啟公開連結（顯示姓名、主線與完成日期，不含 email/學號），可隨時
+ * 關閉或重新產生連結使舊連結失效。
+ */
+export function CertificateShareControls({ track }: { track: LearningTrack }) {
+  const [status, setStatus] = useState<CertificateStatus | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCertStatusesCached()
+      .then((list) => {
+        if (!cancelled) setStatus(list.find((c) => c.track === track) || null);
+      })
+      .catch(() => { /* 分享狀態讀不到不擋證書下載 */ });
+    return () => { cancelled = true; };
+  }, [track]);
+
+  if (!status?.eligible) return null;
+  const shareUrl = status.share.path
+    ? `${window.location.origin}${status.share.path}` : "";
+
+  const apply = async (fn: () => Promise<{ isPublic: boolean; path: string }>,
+    okNotice: string) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const r = await fn();
+      certStatusCache = null;
+      setStatus({ ...status, share: { isPublic: r.isPublic, path: r.path } });
+      setNotice(okNotice);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "操作失敗，請稍後再試。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 rounded-xl border border-dashed p-3">
+      <p className="text-sm font-medium">證書分享連結</p>
+      {status.share.isPublic ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            已公開：拿到連結的人可看到你的姓名、完成主線與完成日期（不含 email／學號）。
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              readOnly
+              value={shareUrl}
+              aria-label="證書公開分享連結"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base md:text-sm"
+              onFocus={(e) => e.target.select()}
+            />
+            <button type="button" disabled={busy}
+              onClick={() => void (async () => {
+                const ok = await copyText(shareUrl);
+                setNotice(ok ? "分享連結已複製。" : "複製失敗，請長按連結手動複製。");
+              })()}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+              複製連結
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy}
+              onClick={() => void apply(
+                () => setCertificateShare(track, false, false),
+                "已關閉公開，連結立即失效。")}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+              關閉公開
+            </button>
+            <button type="button" disabled={busy}
+              onClick={() => void apply(
+                () => regenerateCertificateShare(track),
+                "已重新產生連結，舊連結失效。")}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+              重新產生連結
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">
+            目前僅本人可見。開啟公開分享後，拿到連結的人可看到你的姓名、完成主線與完成日期（不含 email／學號），可隨時關閉。
+          </p>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+              className="h-5 w-5 shrink-0"
+            />
+            我同意公開這張證書的姓名與完成資訊
+          </label>
+          <button type="button" disabled={busy || !consent}
+            onClick={() => void apply(
+              () => setCertificateShare(track, true, consent),
+              "已開啟公開分享連結。")}
+            className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
+            開啟公開分享連結
+          </button>
+        </>
+      )}
+      {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    </div>
+  );
+}
+
 export function CertificateCard({ headingLevel = 2 }: { headingLevel?: 2 | 3 } = {}) {
   const Heading = headingLevel === 3 ? "h3" : "h2";
   const [data, setData] = useState<CertificateData | null>(null);
@@ -244,15 +400,22 @@ export function CertificateCard({ headingLevel = 2 }: { headingLevel?: 2 | 3 } =
             <button type="button" onClick={share} className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
               分享證書
             </button>
+            <button type="button"
+              onClick={() => void downloadCanvasPdf(canvasRef.current, "frc7526-certificate.pdf")
+                .then((ok) => setNotice(ok ? "證書 PDF 已下載（可列印）。" : "PDF 產生失敗，請改下載 PNG。"))}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium">
+              下載 PDF（列印）
+            </button>
           </div>
           {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+          <CertificateShareControls track="programming" />
         </>
       )}
     </section>
   );
 }
 
-const TRACK_CERT_LINES: Record<TrackId, (total: number) => CertificateLines> = {
+export const TRACK_CERT_LINES: Record<TrackId, (total: number) => CertificateLines> = {
   fusion: (total) => ({
     headline: `完成繪圖主線全部 ${total} 課`,
     sublineZh: "Fusion 草圖、建模、組裝干涉與工程圖輸出",
@@ -260,7 +423,7 @@ const TRACK_CERT_LINES: Record<TrackId, (total: number) => CertificateLines> = {
   }),
   machining: (total) => ({
     headline: `完成加工主線全部 ${total} 課`,
-    sublineZh: "安全、量測、鑽孔攻牙、車銑加工與品質檢查",
+    sublineZh: "安全、度量衡、量測工具、材料與成形原理、公差管理（原理）",
     sublineEn: "Completed the Machining Track",
   }),
   electrical: (total) => ({
@@ -427,8 +590,17 @@ export function TrackCertificateCard({ track, headingLevel = 2 }: { track: Track
             >
               分享證書
             </button>
+            <button
+              type="button"
+              onClick={() => void downloadCanvasPdf(canvasRef.current, `frc7526-${track}-certificate.pdf`)
+                .then((ok) => setNotice(ok ? "證書 PDF 已下載（可列印）。" : "PDF 產生失敗，請改下載 PNG。"))}
+              className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium"
+            >
+              下載 PDF（列印）
+            </button>
           </div>
           {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+          <CertificateShareControls track={track} />
         </>
       )}
     </section>
