@@ -10,6 +10,7 @@ import { ROBOT_TASKS } from "./robot-sim.ts";
 import { TRACK_LESSONS } from "./track-courses.ts";
 import type { TrackId, TrackLesson } from "./track-model.ts";
 import { build2027CourseContent } from "./course-2027.ts";
+import { legacyLessonToMarkdown } from "./lesson-markdown.ts";
 
 export interface SubsystemVariant {
   id: string;
@@ -176,6 +177,7 @@ export function buildSeedCourseContent(edition: "2026" | "2027" = "2026"): Cours
     const task = ROBOT_TASKS[lesson.id];
     return {
       ...lesson,
+      bodyMarkdown: lesson.bodyMarkdown ?? legacyLessonToMarkdown(lesson),
       starter: HARNESS_STARTERS[lesson.id],
       task: task
         ? { goal: task.goal, apiDoc: task.apiDoc, hint: task.hint, timeoutSec: task.timeoutSec }
@@ -196,11 +198,11 @@ export function buildSeedCourseContent(edition: "2026" | "2027" = "2026"): Cours
       lessons,
     },
     tracks: {
-      fusion: TRACK_LESSONS.fusion.map((l) => ({ ...l })),
-      machining: TRACK_LESSONS.machining.map((l) => ({ ...l })),
-      electrical: TRACK_LESSONS.electrical.map((l) => ({ ...l })),
-      competition: TRACK_LESSONS.competition.map((l) => ({ ...l })),
-      outreach: TRACK_LESSONS.outreach.map((l) => ({ ...l })),
+      fusion: TRACK_LESSONS.fusion.map((l) => ({ ...l, bodyMarkdown: l.bodyMarkdown ?? legacyLessonToMarkdown(l) })),
+      machining: TRACK_LESSONS.machining.map((l) => ({ ...l, bodyMarkdown: l.bodyMarkdown ?? legacyLessonToMarkdown(l) })),
+      electrical: TRACK_LESSONS.electrical.map((l) => ({ ...l, bodyMarkdown: l.bodyMarkdown ?? legacyLessonToMarkdown(l) })),
+      competition: TRACK_LESSONS.competition.map((l) => ({ ...l, bodyMarkdown: l.bodyMarkdown ?? legacyLessonToMarkdown(l) })),
+      outreach: TRACK_LESSONS.outreach.map((l) => ({ ...l, bodyMarkdown: l.bodyMarkdown ?? legacyLessonToMarkdown(l) })),
     },
     subsystems: seedSubsystems(),
     exportAssembly: {

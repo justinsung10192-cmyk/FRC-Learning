@@ -41,6 +41,8 @@ export interface TrackLesson {
   title: string;
   summary: string;
   content: string[];
+  /** Markdown 課文（2026-12-17 新增；有值時渲染 Markdown，無值沿用舊版面） */
+  bodyMarkdown?: string;
   task: string;
   acceptance: AcceptanceKind;
   quiz?: TrackQuizQuestion[];

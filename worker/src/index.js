@@ -3,7 +3,7 @@
 // 帳號：Email 驗證碼註冊 + 密碼登入（PBKDF2），opaque session token（Bearer）鑑權；
 // 第一個建立的帳號固定為初始管理者。舊免密碼帳號登入時強制走驗證碼更新流程。
 // 寄信可插拔：設定 RESEND_API_KEY + EMAIL_FROM 後自動寄碼；未設定時管理者在管理頁看碼轉交。
-// CORS 只允許正式前端網域（https://frc-learning.pages.dev 及其 Pages 預覽子網域）呼叫，
+// CORS 只允許正式前端網域（https://frc7526.com、www、舊 pages.dev 及其預覽子網域）呼叫，
 // 其他來源的瀏覽器請求會被擋下；不帶 Origin 的請求（例如 curl）不受影響。
 // 所有寫入端點都會驗證欄位型別、長度與數值範圍；不存在的帳號／作業／繳交一律回 404，
 // 不會寫入孤兒資料；未預期的資料庫錯誤一律回通用 500，不洩漏內部錯誤細節。
@@ -23,7 +23,7 @@ import {
 import { handleLearningRoutes } from "./learning-plus.js";
 import { handleLegacyRoutes } from "./legacy.js";
 
-const ALLOWED_ORIGINS = ["https://frc-learning.pages.dev"];
+const ALLOWED_ORIGINS = ["https://frc7526.com", "https://www.frc7526.com", "https://frc-learning.pages.dev"];
 
 function isAllowedOrigin(origin) {
   if (!origin) return false;
@@ -772,6 +772,15 @@ async function isCourseReferencedFile(env, fileId) {
   try {
     const row = await env.DB.prepare(
       "SELECT id FROM courses WHERE drive_file_id = ? LIMIT 1").bind(`srv:${fileId}`).first();
+    if (row) return true;
+  } catch { /* 繼續查課程內容引用 */ }
+  // 課程 Markdown 內嵌圖片/影片（srv: 參照）：被任一已發布課程版本
+  // 引用即視為課程共享，登入學員可取得簽名網址；草稿不算（幹部/擁有者
+  // 本來就有權限預覽）。
+  try {
+    const row = await env.DB.prepare(
+      "SELECT id FROM course_content_versions WHERE status = 'published' AND content_json LIKE ? LIMIT 1")
+      .bind(`%srv:${fileId}%`).first();
     return !!row;
   } catch { return false; }
 }
@@ -1101,7 +1110,7 @@ async function postDiscordAnnouncement(env, { title, body, url }) {
   if (url && url !== "/") {
     lines.push(/^https?:\/\//i.test(url)
       ? url
-      : `https://frc-learning.pages.dev${url.startsWith("/") ? url : `/${url}`}`);
+      : `https://frc7526.com${url.startsWith("/") ? url : `/${url}`}`);
   }
   return postDiscordMessage(env, env.ANNOUNCEMENT_CHANNEL_ID, lines.join("\n"), "公告同步");
 }

@@ -20,6 +20,9 @@ import { parseJsonInput } from "@/lib/json-input";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
 import { courseCompletenessIssues, courseDiffSummary, searchCourseLessons } from "@/lib/course-checklist";
 import { useProfile } from "@/context/ProfileContext";
+import { MarkdownEditor } from "@/components/markdown-editor";
+import { LessonMarkdownView } from "@/components/lesson-markdown-view";
+import { lessonMarkdown, hasBodyMarkdown } from "@/lib/lesson-markdown";
 
 type Edition = "2026" | "2027";
 type TrackKey = "programming" | TrackId;
@@ -475,8 +478,8 @@ export default function CourseContentAdmin() {
           </select>
         </label>
         {lesson && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-3">
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="space-y-3 lg:col-span-2">
               <label className="block text-sm">標題
                 <input className="mt-1 w-full rounded-lg border p-2" value={lesson.title}
                   onChange={(e) => patchLesson({ title: e.target.value })} />
@@ -485,13 +488,25 @@ export default function CourseContentAdmin() {
                 <textarea className="mt-1 w-full rounded-lg border p-2" rows={2} value={lesson.summary}
                   onChange={(e) => patchLesson({ summary: e.target.value })} />
               </label>
-              <label className="block text-sm">課文（段落以空行分隔）
-                <textarea className="mt-1 w-full rounded-lg border p-2" rows={8}
-                  value={(lesson.content || []).join("\n\n")}
-                  onChange={(e) => patchLesson({
-                    content: e.target.value.split(/\n\s*\n/).filter((x) => x.trim()),
-                  })} />
-              </label>
+              <div className="block text-sm">
+                <span className="font-medium">課文（Markdown）</span>
+                {!hasBodyMarkdown(lesson) && (
+                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                    舊格式已自動轉換，編輯後發布即完成遷移
+                  </span>
+                )}
+                <div className="mt-1">
+                  <MarkdownEditor
+                    label="Markdown 課文"
+                    value={lessonMarkdown(lesson)}
+                    onChange={(v) => patchLesson({
+                      bodyMarkdown: v,
+                      // 同步純文字段落供搜尋/完整性檢查（舊欄位保留可回復）
+                      content: v.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).slice(0, 100),
+                    })}
+                  />
+                </div>
+              </div>
               {track === "programming" ? (
                 <>
                   <label className="block text-sm">驗收任務說明
@@ -547,9 +562,7 @@ export default function CourseContentAdmin() {
               <p className="text-xs font-medium text-slate-500">預覽（未發布）</p>
               <h3 className="text-lg font-bold">第 {lesson.number} 課：{lesson.title}</h3>
               <p className="text-sm text-slate-600">{lesson.summary}</p>
-              {(lesson.content || []).map((p: string, i: number) => (
-                <p key={i} className="text-sm">{p}</p>
-              ))}
+              <LessonMarkdownView source={lessonMarkdown(lesson)} />
               <p className="text-sm text-slate-600">
                 題庫 {(lesson.quiz || []).length} 題
                 {track === "programming" && lesson.judgeProblemIds?.length

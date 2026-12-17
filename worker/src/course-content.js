@@ -114,6 +114,8 @@ export function validateCourseContent(c, edition) {
     if (!isStr(l.title, 200) || !l.title.trim()) return `課 ${l.id} 標題不可空白`;
     if (!isStr(l.summary, 2000)) return `課 ${l.id} 摘要太長`;
     if (!isStrArr(l.content, 100, 20000)) return `課 ${l.id} 課文格式不正確`;
+    if (l.bodyMarkdown !== undefined && !isStr(l.bodyMarkdown, 200000))
+      return `課 ${l.id} Markdown 課文太長`;
     if (l.details !== undefined) {
       if (!Array.isArray(l.details) || l.details.length > 40) return `課 ${l.id} details 太多`;
       for (const d of l.details) {
@@ -167,6 +169,8 @@ export function validateCourseContent(c, edition) {
       if (!isStr(l.title, 200) || !l.title.trim()) return `${track} 課 ${l.id} 標題不可空白`;
       if (!isStr(l.summary, 2000)) return `${track} 課 ${l.id} 摘要太長`;
       if (!isStrArr(l.content, 100, 20000)) return `${track} 課 ${l.id} 課文格式不正確`;
+      if (l.bodyMarkdown !== undefined && !isStr(l.bodyMarkdown, 200000))
+        return `${track} 課 ${l.id} Markdown 課文太長`;
       if (l.task !== undefined && !isStr(l.task, 8000)) return `${track} 課 ${l.id} 任務太長`;
       if (!["quiz", "sim", "geometry", "signoff"].includes(l.acceptance))
         return `${track} 課 ${l.id} acceptance 必須是 quiz/sim/geometry/signoff`;

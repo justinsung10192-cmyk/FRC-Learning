@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useCourseState } from "@/components/course-content-provider";
+import { LessonMarkdownView } from "@/components/lesson-markdown-view";
+import { lessonMarkdown } from "@/lib/lesson-markdown";
 import { getTrackLesson, getTrackLessons } from "@/lib/track-courses";
 import {
   ACCEPTANCE_LABEL,
@@ -612,11 +614,7 @@ export default function TrackLessonPage() {
 
       <section className="space-y-3 rounded-2xl border p-4">
         <h2 className="text-lg font-bold">課程內容</h2>
-        {lesson.content.map((paragraph, i) => (
-          <p key={i} className="whitespace-pre-wrap text-sm leading-6">
-            {paragraph}
-          </p>
-        ))}
+        <LessonMarkdownView source={lessonMarkdown(lesson)} />
         {lesson.videos && lesson.videos.length > 0 && (
           <div className="space-y-4 pt-2">
             {lesson.videos.map((video) => (

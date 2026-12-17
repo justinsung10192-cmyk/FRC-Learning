@@ -41,6 +41,9 @@ export interface Lesson {
   summary: string;
   content: string[];
   details: LessonDetail[];
+  /** Markdown 課文（2026-12-17 新增；有值時學員端渲染 Markdown，
+      無值沿用 content/details 舊版面，課程 ID 與進度不變） */
+  bodyMarkdown?: string;
   quiz: QuizQuestion[];
   /** 本課驗收任務說明（判題或模擬） */
   taskIntro: string;

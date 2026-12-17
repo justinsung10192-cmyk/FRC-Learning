@@ -7,6 +7,8 @@
 // 進頁載入自己的 robot-code 還原程式與通過徽章（舊 calculate 版不還原）。
 // 課 20 可匯出完整 WPILib 專案 zip。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LessonMarkdownView } from "@/components/lesson-markdown-view";
+import { lessonMarkdown } from "@/lib/lesson-markdown";
 import { Link, useParams } from "react-router-dom";
 import { getLesson, getStage, LESSONS, type Lesson } from "../../data/robot-course";
 import { ROBOT_TASKS, type RobotTask } from "../../lib/robot-sim";
@@ -53,15 +55,6 @@ import { useCourseState } from "../../components/course-content-provider";
 import { CodeEditor } from "../../components/code-editor";
 import { SaveProgressBar } from "../../components/save-progress";
 import { fetchLessonDraft } from "../../lib/lesson-draft";
-
-const DETAIL_KINDS: Record<string, string> = {
-  concept: "概念",
-  why: "為什麼這樣設計",
-  steps: "步驟拆解",
-  table: "對照表",
-  mistake: "常見錯誤",
-  tip: "小提醒",
-};
 
 // 程式編輯器共用元件在 components/code-editor（Ctrl+Z 復原/重做＋按鈕）。
 
@@ -1715,70 +1708,9 @@ export default function LessonPage() {
         </div>
       )}
 
-      <section className="space-y-3 rounded-2xl border p-4">
-        {lesson.content.map((p, i) => (
-          <p key={i} className="text-sm leading-relaxed">
-            {p}
-          </p>
-        ))}
+      <section className="rounded-2xl border p-4">
+        <LessonMarkdownView source={lessonMarkdown(lesson)} />
       </section>
-
-      {lesson.details.length > 0 && (
-        <section className="space-y-3">
-          {lesson.details.map((d, i) => (
-            <div key={i} className="rounded-2xl border p-4">
-              <h2 className="font-bold">
-                <span className="mr-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
-                  {DETAIL_KINDS[d.kind] || d.kind}
-                </span>
-                {d.title}
-              </h2>
-              {d.body && <p className="mt-2 text-sm leading-relaxed">{d.body}</p>}
-              {d.items && d.items.length > 0 &&
-                (d.kind === "steps" ? (
-                  <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
-                    {d.items.map((it, j) => (
-                      <li key={j}>{it}</li>
-                    ))}
-                  </ol>
-                ) : (
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-                    {d.items.map((it, j) => (
-                      <li key={j}>{it}</li>
-                    ))}
-                  </ul>
-                ))}
-              {d.headers && d.rows && (
-                <div className="mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label={`${d.title}資料表（可左右捲動）`}>
-                  <table className="w-full border-collapse text-sm">
-                    <caption className="sr-only">{d.title}資料表</caption>
-                    <thead>
-                      <tr>
-                        {d.headers.map((h, j) => (
-                          <th key={j} scope="col" className="border px-2 py-1 text-left">
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {d.rows.map((row, j) => (
-                        <tr key={j}>
-                          {row.map((cell, k) => (
-                            <td key={k} className="border px-2 py-1">
-                              {cell}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
 
       {isJudgeLesson ? (
         <JudgeSection
