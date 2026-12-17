@@ -401,6 +401,23 @@ icacls $cfg
 6. **定期更新**：Windows Update 與防毒定義保持自動更新，挑非上課時段重開機（重開後登入專用帳號確認狀態頁 heartbeat 恢復）；本程式的 runtime（Node/JDK/cloudflared/ffmpeg）隨新版安裝包更新，用 `update.ps1` 覆蓋，不要自己亂換版本。每月瞄一次狀態頁與 `logs\` 有無異常（大量失敗請求、未知 tunnel 網址變更）。
 7. **實體與磁碟**：電腦放可上鎖的空間、機殼/螢幕上鎖；能開 BitLocker 就開（硬碟被拆走也讀不到密鑰與檔案），復原金鑰交資訊組/隊伍保管，不要貼在機身上。
 
+### 學校無法做網路隔離時：主機防火牆隔離腳本（替代方案）
+
+若資訊組無法提供獨立 VLAN/訪客網段，可用安裝包附的 `firewall-isolation.ps1` 在這台電腦本機做隔離，效果接近但不等於真正的網段隔離（規則只管伺服器程序，管不到其他程式與系統服務；能做 VLAN 時仍優先 VLAN）。
+
+用法（以系統管理員身分開 PowerShell，在安裝資料夾執行）：
+
+```powershell
+.\firewall-isolation.ps1 -WhatIf          # 只看將套用的規則，不執行
+.\firewall-isolation.ps1                  # 顯示規則清單，確認後套用
+.\firewall-isolation.ps1 -AllowMail587    # 寄信走 Gmail SMTP 時加開 587
+.\firewall-isolation.ps1 -Remove          # 還原：移除全部 FRC7526- 規則
+```
+
+腳本做的事：規則只綁伺服器程序（`runtime` 內的 node/cloudflared/ffmpeg 與 JDK java），不改 Windows 防火牆系統預設、不影響其他程式；伺服器程序入站全擋（狀態頁 127.0.0.1 不受影響）；出站不得連向私有網段 10/8、172.16/12、192.168/16 與 IPv6 ULA，但自動偵測保留預設閘道與 DNS 伺服器避免斷網（偵測不到或特殊網路可用 `-Gateway`/`-DnsServer` 手動指定）；出站連接埠只允許 DNS 53 與 HTTPS 443（cloudflared 另允許 tunnel 7844，`-AllowMail587` 再開寄信 587）。所有規則名稱以 `FRC7526-` 開頭，重跑會先清舊規則再重建。
+
+注意：本腳本**不封鎖遠端桌面（RDP）/WinRM** 等系統服務，平常靠 RDP 維護這台電腦不會被弄斷；要不要關 RDP 依上方第 3 點與資訊組政策決定。套用後立刻確認狀態頁 heartbeat 與檔案上傳/下載正常；網路異常就執行 `-Remove` 還原。解除安裝（`uninstall.ps1`）不會自動移除防火牆規則，退役這台電腦前請先跑 `-Remove`。
+
 ### secret 保管與外洩處置
 
 - 保管：密鑰只存在三個地方——這台的 `config.json`、Cloudflare 的 Secret、隊伍密碼管理器（交接用）。不要貼到聊天、截圖、公開 repo、雲端文件；一次性設定碼貼到 Cloudflare 後清掉剪貼簿。備份 zip 內含整份 config，等同密鑰本體，存放位置與權限比照 config，不要上傳公開空間。

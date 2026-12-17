@@ -81,7 +81,7 @@ if (Test-Path $Dist) { Remove-Item $Dist -Recurse -Force }
 New-Item -ItemType Directory -Force -Path "$Dist\runtime\node", "$Dist\runtime\jdk" | Out-Null
 Copy-Item app, scripts, docs $Dist -Recurse
 Copy-Item 'README-安裝說明.md', 'config.example.json' $Dist
-Copy-Item scripts\install.ps1, scripts\start.cmd, scripts\stop.ps1, scripts\uninstall.ps1, scripts\backup.ps1, scripts\update.ps1, scripts\precheck.ps1, scripts\precheck.cmd, scripts\watchdog.ps1 $Dist
+Copy-Item scripts\install.ps1, scripts\start.cmd, scripts\stop.ps1, scripts\uninstall.ps1, scripts\backup.ps1, scripts\update.ps1, scripts\precheck.ps1, scripts\precheck.cmd, scripts\watchdog.ps1, scripts\firewall-isolation.ps1 $Dist
 
 # 解壓並去掉 zip 內最上層資料夾
 function Expand-StripTop($zip, $dest) {

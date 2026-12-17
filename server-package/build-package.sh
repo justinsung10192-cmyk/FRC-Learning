@@ -82,7 +82,7 @@ rm -rf "$DIST"
 mkdir -p "$DIST/runtime/node" "$DIST/runtime/jdk"
 cp -R app scripts docs "$DIST/"
 cp README-安裝說明.md config.example.json "$DIST/"
-cp scripts/install.ps1 scripts/start.cmd scripts/stop.ps1 scripts/uninstall.ps1 scripts/backup.ps1 scripts/update.ps1 scripts/precheck.ps1 scripts/precheck.cmd scripts/watchdog.ps1 "$DIST/"
+cp scripts/install.ps1 scripts/start.cmd scripts/stop.ps1 scripts/uninstall.ps1 scripts/backup.ps1 scripts/update.ps1 scripts/precheck.ps1 scripts/precheck.cmd scripts/watchdog.ps1 scripts/firewall-isolation.ps1 "$DIST/"
 
 python3 - "$CACHE/$NODE_ZIP" "$DIST/runtime/node" "$CACHE/$JDK_ZIP" "$DIST/runtime/jdk" <<'PY'
 import sys, zipfile, pathlib
