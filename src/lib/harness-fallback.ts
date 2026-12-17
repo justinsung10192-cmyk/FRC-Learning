@@ -886,7 +886,7 @@ export function translateHarnessError(message: string): string {
 // 注意：createStudentRuntime 內部不可引用外部變數、不可用 TS 型別語法，
 // 因為瀏覽器端以 Function.toString() 把它送進 Blob Worker 執行；
 // Node 測試則直接呼叫同一函式（in-process），兩邊行為一致。
-function createStudentRuntime(): any {
+function createStudentRuntime(studentFactory?: any): any {
   var world = {
     timeSec: 0,
     dashboard: {},
@@ -1816,7 +1816,11 @@ function createStudentRuntime(): any {
         formatString,
       ];
       while (paramValues.length < paramNames.length) paramValues.push(undefined);
-      var factory = new Function(paramNames.join(","), js);
+      // 學員程式一律以 studentFactory 傳入：瀏覽器端嵌入 Worker 原始碼
+      // （CSP script-src 'self' 無 unsafe-eval，禁用動態程式碼執行），
+      // Node in-process 測試在主模組組 factory 後傳入。
+      if (!studentFactory) throw new Error("程式執行環境未就緒，請重新執行驗收。");
+      var factory = studentFactory;
       var exported = factory.apply(null, paramValues);
       instance = new exported.StudentClass();
       return snapshot();
@@ -1831,28 +1835,67 @@ function createStudentRuntime(): any {
   };
 }
 
-export const HARNESS_FALLBACK_WORKER_SOURCE =
-  '"use strict";\n' +
-  "var __post = self.postMessage.bind(self);\n" +
-  // 中和 Worker 全域的網路/逃逸入口（學員程式另有白名單與參數遮蔽）。
-  "['fetch','importScripts','XMLHttpRequest','WebSocket','Worker'].forEach(function(k){" +
-  "try{Object.defineProperty(self,k,{value:undefined,writable:true,configurable:true});}catch(e){}" +
-  "});\n" +
-  "var __createRuntime = " + createStudentRuntime.toString() + ";\n" +
-  "var __runtime = null;\n" +
-  "self.onmessage = function(e) {\n" +
-  "  var msg = e.data || {};\n" +
-  "  try {\n" +
-  "    if (msg.type === 'init') {\n" +
-  "      __runtime = __createRuntime();\n" +
-  "      __post({ type: 'ready', snapshot: __runtime.init(msg.js, msg.world) });\n" +
-  "    } else if (msg.type === 'tick') {\n" +
-  "      __post({ type: 'output', id: msg.id, snapshot: __runtime.tick(msg.world) });\n" +
-  "    }\n" +
-  "  } catch (err) {\n" +
-  "    __post({ type: 'error', id: msg.id, message: err && err.message ? String(err.message) : String(err) });\n" +
-  "  }\n" +
-  "};\n";
+// 學員 factory 參數名（沙箱遮蔽清單）：必須與 createStudentRuntime 內
+// paramNames 逐一同序，scripts/test-harness-fallback.mjs 會比對兩份清單。
+export const HARNESS_STUDENT_PARAM_NAMES = [
+  "SparkMax", "SparkMaxConfig", "SparkBaseConfig", "ResetMode", "PersistMode",
+  "MotorType", "SparkLowLevel", "DifferentialDrive",
+  "XboxController", "CommandXboxController", "DigitalInput", "Encoder",
+  "ADIS16470_IMU", "Timer", "SmartDashboard", "MathUtil",
+  "PIDController", "NetworkTableInstance", "NetworkTable",
+  "NetworkTableEntry", "SubsystemBase", "Command", "Commands",
+  "CommandScheduler", "Trigger", "ColorSensorV3", "I2C", "Color",
+  "CANPort", "Selectable",
+  "Math", "System", "String", "Double",
+  "Integer", "Long", "Float", "Boolean", "Character",
+  "RuntimeException", "IllegalArgumentException",
+  "IllegalStateException", "Exception", "Throwable",
+  "__logLine", "__logPrint", "__logPrintf", "__format",
+  "window", "document", "fetch", "globalThis", "self", "postMessage",
+  "importScripts", "XMLHttpRequest", "WebSocket", "Worker", "location",
+  "navigator", "localStorage", "sessionStorage", "alert", "prompt",
+  "require", "process", "setTimeout", "setInterval", "console",
+  "Reflect", "Proxy", "JSON", "Promise", "Symbol",
+];
+
+/**
+ * 組 Worker 原始碼：轉譯後的學員 JS 直接嵌入成 factory 函式本體，
+ * 以 Blob URL 載入（CSP worker-src blob: 允許），全程不使用 eval /
+ * new Function，因此全站 CSP 維持 script-src 'self'、不需 unsafe-eval。
+ * 學員程式仍被參數遮蔽＋白名單＋Worker 全域中和三層限制。
+ * 代價：學員 JS 語法錯誤會讓整個 Worker 解析失敗（onerror），
+ * 無法取得引擎行號訊息，改以中文編譯錯誤提示（見 WorkerAdapter）。
+ */
+export function buildHarnessFallbackWorkerSource(studentJs: string): string {
+  return (
+    '"use strict";\n' +
+    "var __post = self.postMessage.bind(self);\n" +
+    // 中和 Worker 全域的網路/逃逸入口（學員程式另有白名單與參數遮蔽）。
+    "['fetch','importScripts','XMLHttpRequest','WebSocket','Worker'].forEach(function(k){" +
+    "try{Object.defineProperty(self,k,{value:undefined,writable:true,configurable:true});}catch(e){}" +
+    "});\n" +
+    "var __studentFactory = function(" +
+    HARNESS_STUDENT_PARAM_NAMES.join(",") +
+    ") {\n" +
+    studentJs +
+    "\n};\n" +
+    "var __createRuntime = " + createStudentRuntime.toString() + ";\n" +
+    "var __runtime = null;\n" +
+    "self.onmessage = function(e) {\n" +
+    "  var msg = e.data || {};\n" +
+    "  try {\n" +
+    "    if (msg.type === 'init') {\n" +
+    "      __runtime = __createRuntime(__studentFactory);\n" +
+    "      __post({ type: 'ready', snapshot: __runtime.init(null, msg.world) });\n" +
+    "    } else if (msg.type === 'tick') {\n" +
+    "      __post({ type: 'output', id: msg.id, snapshot: __runtime.tick(msg.world) });\n" +
+    "    }\n" +
+    "  } catch (err) {\n" +
+    "    __post({ type: 'error', id: msg.id, message: err && err.message ? String(err.message) : String(err) });\n" +
+    "  }\n" +
+    "};\n"
+  );
+}
 
 // ---------- 情境映射：裝置 shim <-> robot-sim sensors/outputs ----------
 
@@ -2691,7 +2734,7 @@ async function runWithAdapter(
 }
 
 class WorkerAdapter implements RuntimeAdapter {
-  private worker: Worker;
+  private worker: Worker | null = null;
   private seq = 0;
   private pending = new Map<
     number,
@@ -2701,17 +2744,12 @@ class WorkerAdapter implements RuntimeAdapter {
     resolve: (v: RuntimeSnapshot) => void;
     reject: (e: Error) => void;
   } | null = null;
-  private blobUrl: string;
+  private blobUrl: string | null = null;
   private signal?: AbortSignal;
   private onAbort: () => void;
 
   constructor(signal?: AbortSignal) {
     this.signal = signal;
-    const blob = new Blob([HARNESS_FALLBACK_WORKER_SOURCE], {
-      type: "text/javascript",
-    });
-    this.blobUrl = URL.createObjectURL(blob);
-    this.worker = new Worker(this.blobUrl);
     this.onAbort = () => {
       const err = abortError();
       if (this.initWaiter) this.initWaiter.reject(err);
@@ -2723,7 +2761,18 @@ class WorkerAdapter implements RuntimeAdapter {
       if (signal.aborted) this.onAbort();
       else signal.addEventListener("abort", this.onAbort, { once: true });
     }
-    this.worker.onmessage = (e: MessageEvent) => {
+  }
+
+  // 學員 JS 嵌入 Worker 原始碼（免 eval，見 buildHarnessFallbackWorkerSource），
+  // 因此 Worker 在 init 拿到轉譯結果後才建立。
+  private startWorker(js: string): Worker {
+    const blob = new Blob([buildHarnessFallbackWorkerSource(js)], {
+      type: "text/javascript",
+    });
+    this.blobUrl = URL.createObjectURL(blob);
+    const worker = new Worker(this.blobUrl);
+    this.worker = worker;
+    worker.onmessage = (e: MessageEvent) => {
       const msg = e.data || {};
       if (msg.type === "ready" && this.initWaiter) {
         this.initWaiter.resolve(msg.snapshot);
@@ -2748,12 +2797,19 @@ class WorkerAdapter implements RuntimeAdapter {
         }
       }
     };
-    this.worker.onerror = () => {
-      const err = new Error("程式執行環境錯誤，已停止。");
+    worker.onerror = () => {
+      // init 前 onerror 多半是學員 JS 語法錯誤導致 Worker 解析失敗
+      // （嵌入式原始碼拿不到引擎行號），給中文編譯錯誤提示。
+      const err = new Error(
+        this.initWaiter
+          ? "程式編譯錯誤：語法不正確，請檢查括號、分號與寫法是否符合 starter 形狀。"
+          : "程式執行環境錯誤，已停止。",
+      );
       if (this.initWaiter) this.initWaiter.reject(err);
       this.pending.forEach((p) => p.reject(err));
       this.pending.clear();
     };
+    return worker;
   }
 
   init(js: string, world: WorldState): Promise<RuntimeSnapshot> {
@@ -2771,7 +2827,7 @@ class WorkerAdapter implements RuntimeAdapter {
         resolve: (v) => { clearTimeout(timer); resolve(v); },
         reject: (e) => { clearTimeout(timer); reject(e); },
       };
-      this.worker.postMessage({ type: "init", js, world });
+      this.startWorker(js).postMessage({ type: "init", world });
     });
   }
 
@@ -2792,13 +2848,14 @@ class WorkerAdapter implements RuntimeAdapter {
         resolve: (v) => { clearTimeout(timer); resolve(v); },
         reject: (e) => { clearTimeout(timer); reject(e); },
       });
+      if (!this.worker) { reject(new Error("程式尚未初始化，請重新執行驗收。")); return; }
       this.worker.postMessage({ type: "tick", id, world });
     });
   }
 
   terminate(): void {
-    try { this.worker.terminate(); } catch { /* 已終止 */ }
-    try { URL.revokeObjectURL(this.blobUrl); } catch { /* 已釋放 */ }
+    try { this.worker?.terminate(); } catch { /* 已終止 */ }
+    try { if (this.blobUrl) URL.revokeObjectURL(this.blobUrl); } catch { /* 已釋放 */ }
     if (this.signal) this.signal.removeEventListener("abort", this.onAbort);
   }
 }
@@ -2834,10 +2891,18 @@ export async function runHarnessFallbackInProcess(
   code: string,
   options?: { reason?: string; config?: EngineConfig },
 ): Promise<SimRunResult> {
-  const runtime = createStudentRuntime();
+  let runtime: ReturnType<typeof createStudentRuntime> | null = null;
   const adapter: RuntimeAdapter = {
-    init: async (js, world) => runtime.init(js, world),
-    tick: async (world) => runtime.tick(world),
+    init: async (js, world) => {
+      // Node 無 CSP，測試在此組 factory；瀏覽器端走嵌入式 Worker 原始碼。
+      const factory = new Function(HARNESS_STUDENT_PARAM_NAMES.join(","), js);
+      runtime = createStudentRuntime(factory);
+      return runtime.init(null, world);
+    },
+    tick: async (world) => {
+      if (!runtime) throw new Error("程式尚未初始化，請重新執行驗收。");
+      return runtime.tick(world);
+    },
     terminate: () => {},
   };
   return runWithAdapter(task, code, adapter, options?.reason, options?.config);

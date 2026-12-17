@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { ROBOT_TASKS, ROBOT_TASK_ORDER } from "../src/lib/robot-sim.ts";
 import {
-  HARNESS_FALLBACK_WORKER_SOURCE,
+  buildHarnessFallbackWorkerSource,
+  HARNESS_STUDENT_PARAM_NAMES,
   runHarnessFallbackInProcess,
   transpileHarnessJava,
 } from "../src/lib/harness-fallback.ts";
@@ -153,13 +154,25 @@ console.log("\n== Worker 來源隔離執行（node:worker_threads 模擬瀏覽�
       configurable: true,
     });
   `;
-  const worker = new Worker(prelude + HARNESS_FALLBACK_WORKER_SOURCE, {
+  const code = readFileSync(
+    join(root, "server/harness/tests/wpilib-2/reference.java"), "utf8");
+  const { js } = transpileHarnessJava(code);
+  const workerSource = buildHarnessFallbackWorkerSource(js);
+  check("Worker 原始碼不使用 eval/new Function（CSP script-src 'self' 相容）",
+    !/new Function|\beval\s*\(/.test(workerSource));
+  {
+    // 參數遮蔽清單兩份必須同序：builder 匯出清單 vs runtime 內 paramNames。
+    const srcText = readFileSync(join(root, "src/lib/harness-fallback.ts"), "utf8");
+    const m = srcText.match(/var paramNames = \[([\s\S]*?)\];/);
+    const runtimeNames = [...m[1].matchAll(/"([A-Za-z_$][\w$]*)"/g)].map((x) => x[1]);
+    check("學員 factory 參數清單 builder/runtime 同序一致",
+      runtimeNames.join(",") === HARNESS_STUDENT_PARAM_NAMES.join(","),
+      runtimeNames.length + " vs " + HARNESS_STUDENT_PARAM_NAMES.length);
+  }
+  const worker = new Worker(prelude + workerSource, {
     eval: true,
   });
   try {
-    const code = readFileSync(
-      join(root, "server/harness/tests/wpilib-2/reference.java"), "utf8");
-    const { js } = transpileHarnessJava(code);
     const world = {
       timeSec: 0,
       dashboard: { TargetDistance: 3 },
@@ -181,7 +194,7 @@ console.log("\n== Worker 來源隔離執行（node:worker_threads 模擬瀏覽�
       worker.on("message", onMessage);
       worker.postMessage(msg);
     });
-    const ready = await reply({ type: "init", js, world });
+    const ready = await reply({ type: "init", world });
     const output = await reply({ type: "tick", id: 1, world });
     check("Worker init/tick 協定與馬達輸出",
       ready.type === "ready" && output.type === "output" &&

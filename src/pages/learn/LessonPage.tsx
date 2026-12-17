@@ -748,6 +748,7 @@ function JudgeSection({
 
 const FALLBACK_REASON_TEXT: Record<string, string> = {
   not_configured: "伺服器未設定",
+  server_offline: "校內伺服器離線",
   rate_limited: "伺服器限流（5 秒一次），等幾秒再送出可走伺服器真編譯",
   unreachable: "伺服器連不上",
   server_error: "伺服器回應錯誤",

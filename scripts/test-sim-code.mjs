@@ -6,7 +6,7 @@ import { Worker } from "node:worker_threads";
 import { ROBOT_TASKS, ROBOT_TASK_ORDER, ROBOT_TICK_SEC } from "../src/lib/robot-sim.ts";
 import {
   SIM_CODE_TASKS,
-  SIM_CODE_WORKER_SOURCE,
+  buildSimCodeWorkerSource,
   transpileStudentJava
 } from "../src/lib/sim-code.ts";
 
@@ -82,7 +82,9 @@ console.log("\n== Worker 隔離與無限迴圈中斷 ==");
 {
   // 網路/逃逸入口中和（比照 harness-fallback）：先綁定 postMessage 再清全域，
   // 學員程式即使繞過白名單也拿不到 fetch/importScripts 等入口。
-  const src = SIM_CODE_WORKER_SOURCE;
+  const src = buildSimCodeWorkerSource("return { calculate: function(){ return 0; }, snapshot: function(){ return {}; } };");
+  check("Worker 原始碼不使用 eval/new Function（CSP 相容）",
+    !/new Function|\beval\s*\(/.test(src));
   check("Worker 先綁定 postMessage 再中和網路全域",
     src.indexOf("self.postMessage.bind(self)") >= 0 &&
     src.indexOf("self.postMessage.bind(self)") < src.indexOf("Object.defineProperty(self, k"));
@@ -99,14 +101,16 @@ async function workerRoundTrip(js, inputs, timeoutMs) {
     globalThis.postMessage = (m) => parentPort.postMessage(m);
     parentPort.on("message", (m) => { if (globalThis.onmessage) globalThis.onmessage({ data: m }); });
   `;
-  const worker = new Worker(shim + SIM_CODE_WORKER_SOURCE, { eval: true });
+  const worker = new Worker(shim + buildSimCodeWorkerSource(js), { eval: true });
   const waitFor = (pred) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
     const onMsg = (m) => { if (pred(m)) { clearTimeout(timer); worker.off("message", onMsg); resolve(m); } };
     worker.on("message", onMsg);
+    // 嵌入式原始碼語法錯誤 -> worker error 事件（瀏覽器走 onerror）
+    worker.once("error", (err) => { clearTimeout(timer); resolve({ type: "error", message: String(err && err.message ? err.message : err) }); });
   });
   try {
-    worker.postMessage({ type: "init", js });
+    worker.postMessage({ type: "init" });
     const ready = await waitFor((m) => m.type === "ready" || m.type === "error");
     if (ready.type === "error") return { error: ready.message };
     worker.postMessage({ type: "tick", id: 1, inputs });

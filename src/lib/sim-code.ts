@@ -91,7 +91,7 @@ function checkCommonMistakes(clean: string): void {
   }
 }
 
-// Java 子集 → JS。回傳可交給 Worker 以 new Function 執行的 factory 原始碼。
+// Java 子集 → JS。回傳 factory 本體原始碼，嵌入 Blob Worker 執行（免 eval）。
 // 任何不合規都丟出中文錯誤訊息，指出問題。
 export function transpileStudentJava(source: string): TranspiledStudentCode {
   if (!source || !source.trim()) throw new Error("程式是空的，請先寫 calculate 方法。");
@@ -160,20 +160,27 @@ export function transpileStudentJava(source: string): TranspiledStudentCode {
 
 // Worker 原始碼（Blob URL 載入）：學員程式只在 Worker 裡執行，
 // 無限迴圈時主執行緒逾時 terminate，頁面不會凍結。
-export const SIM_CODE_WORKER_SOURCE = `
+// 轉譯後 JS 直接嵌入 Worker 原始碼成 factory 本體，不用 eval /
+// new Function，因此全站 CSP 維持 script-src 'self'、不需 unsafe-eval
+// （CSP worker-src blob: 允許 Blob Worker）。學員 JS 語法錯誤會讓
+// Worker 解析失敗走 onerror，改以中文編譯錯誤提示（無引擎行號）。
+export function buildSimCodeWorkerSource(studentJs: string): string {
+  return `
 "use strict";
 const __post = self.postMessage.bind(self);
 // 中和 Worker 全域的網路/逃逸入口（學員程式另有白名單檢查；比照 harness-fallback）。
 ["fetch", "importScripts", "XMLHttpRequest", "WebSocket", "Worker", "EventSource"].forEach(function (k) {
   try { Object.defineProperty(self, k, { value: undefined, writable: true, configurable: true }); } catch (e) {}
 });
+const __studentFactory = function () {
+${studentJs}
+};
 let student = null;
 self.onmessage = function (e) {
   const msg = e.data || {};
   try {
     if (msg.type === "init") {
-      const factory = new Function(msg.js);
-      student = factory();
+      student = __studentFactory();
       __post({ type: "ready" });
     } else if (msg.type === "tick") {
       if (!student) throw new Error("程式尚未初始化，請重新執行。");
@@ -199,6 +206,7 @@ self.onmessage = function (e) {
   }
 };
 `;
+}
 
 export interface StudentTickOutput {
   value: number;
@@ -215,7 +223,7 @@ export class StudentCodeRunner {
   private dead = false;
 
   constructor(js: string) {
-    const blob = new Blob([SIM_CODE_WORKER_SOURCE], { type: "text/javascript" });
+    const blob = new Blob([buildSimCodeWorkerSource(js)], { type: "text/javascript" });
     this.blobUrl = URL.createObjectURL(blob);
     this.worker = new Worker(this.blobUrl);
     this.worker.onmessage = (e: MessageEvent) => {
@@ -244,15 +252,16 @@ export class StudentCodeRunner {
       }
     };
     this.worker.onerror = () => {
-      const err = new Error("程式執行環境錯誤，已停止。");
+      const err = new Error(
+        this.initWaiter
+          ? "程式編譯錯誤：語法不正確，請檢查括號、分號與寫法。"
+          : "程式執行環境錯誤，已停止。",
+      );
       if (this.initWaiter) { this.initWaiter.reject(err); this.initWaiter = null; }
       this.pending.forEach((p) => p.reject(err));
       this.pending.clear();
     };
-    this.js = js;
   }
-
-  private js: string;
 
   async init(timeoutMs = 1000): Promise<void> {
     await new Promise<void>((resolve, reject) => {
@@ -264,7 +273,7 @@ export class StudentCodeRunner {
         resolve: () => { clearTimeout(timer); resolve(); },
         reject: (e) => { clearTimeout(timer); reject(e); }
       };
-      this.worker.postMessage({ type: "init", js: this.js });
+      this.worker.postMessage({ type: "init" });
     });
   }
 

@@ -4927,7 +4927,14 @@ async function handleFetch(request, env) {
       return jsonResponse({ ...schoolSim.result, mode: "server" }, 200, request);
     }
     if (!env.SIM_SERVER_URL || !env.SIM_SERVER_SECRET) {
-      return jsonResponse({ ok: false, mode: "fallback", reason: "not_configured" }, 200, request);
+      // 校內伺服器已設定 secret 但離線/未上線時標示 server_offline，
+      // 不要誤報「伺服器未設定」；secret 未設才是 not_configured。
+      // 伺服器在線但工作逾時/失敗則是 server_error。
+      const state = await readServerState(env).catch(() => null);
+      const reason = state && state.configured
+        ? (state.online ? "server_error" : "server_offline")
+        : "not_configured";
+      return jsonResponse({ ok: false, mode: "fallback", reason }, 200, request);
     }
     try {
       const base = String(env.SIM_SERVER_URL).replace(/\/+$/, "");
