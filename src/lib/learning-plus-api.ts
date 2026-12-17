@@ -3,6 +3,7 @@
 // 學員僅自己、幹部全部；證書分享預設不公開，本人同意才公開姓名。
 import { apiDelete, apiGet, apiPost, apiPut, API_BASE } from "./api";
 import { fetchWithTimeout, PUBLIC_READ_TIMEOUT_MS } from "./fetch-timeout.ts";
+import { getSiteUnlockToken } from "./site-lock";
 
 export type LearningTrack =
   | "programming" | "fusion" | "machining"
@@ -259,7 +260,7 @@ export async function fetchPublicCertificate(
   try {
     const res = await fetchWithTimeout(
       `${API_BASE.replace(/\/+$/, "")}/api/public/certificate/${encodeURIComponent(token)}`,
-      {},
+      { headers: getSiteUnlockToken() ? { "X-Site-Unlock": getSiteUnlockToken() as string } : {} },
       PUBLIC_READ_TIMEOUT_MS,
     );
     if (!res.ok) return null;

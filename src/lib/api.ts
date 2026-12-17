@@ -75,6 +75,12 @@ async function handleResponse<T>(res: Response, path: string): Promise<T> {
   const body = (data ?? {}) as { ok?: boolean; error?: string; message?: string };
   if (!res.ok || body.ok === false) {
     const code = body.error && /^[a-z_]+$/.test(body.error) ? body.error : null;
+    // 全站門鎖已開啟且本機解鎖失效：清 token 並通知門鎖畫面接手
+    // （SiteLockGate 監聽 frc:site-locked 事件重新顯示密碼頁）。
+    if (code === "site_locked") {
+      try { localStorage.removeItem("frc.siteUnlock"); } catch { /* ignore */ }
+      window.dispatchEvent(new Event("frc:site-locked"));
+    }
     handleAuthFailure(path, res.status, code);
     throw new ApiError(body.message || body.error || `請求失敗（HTTP ${res.status}），請稍後再試`, res.status, code, data);
   }
@@ -88,6 +94,11 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   };
   const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
+  // 全站門鎖解鎖 token（見 lib/site-lock.ts；key 字串須一致）。
+  try {
+    const unlock = localStorage.getItem("frc.siteUnlock");
+    if (unlock) headers["X-Site-Unlock"] = unlock;
+  } catch { /* ignore */ }
   // 逾時保護（2026-12-14）：斷線/伺服器無回應時不要讓畫面無限轉圈，
   // 也把瀏覽器英文 TypeError 換成中文可行動訊息。OJ 判題最長約 30 秒，
   // 故上限放寬至 60 秒。

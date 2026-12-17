@@ -217,6 +217,52 @@ export default function AdminAccounts() {
     }
   }
 
+  // 全站門鎖：開啟時全站（含官網/遊戲/教學/隊伍平台）先輸入門鎖密碼才可進入；
+  // 關閉與改密碼僅管理員。開啟後既有解鎖失效，所有人（含自己）需重新輸入密碼。
+  const [siteLockEnabled, setSiteLockEnabled] = useState<boolean | null>(null);
+  const [siteLockPassword, setSiteLockPassword] = useState("");
+  const [siteLockBusy, setSiteLockBusy] = useState(false);
+  const loadSiteLock = useCallback(async () => {
+    try {
+      const res = await apiGet<{ enabled: boolean }>("/api/admin/site-lock");
+      setSiteLockEnabled(res.enabled);
+    } catch {
+      setSiteLockEnabled(null);
+    }
+  }, []);
+  useEffect(() => {
+    if (profile?.role === "admin") void loadSiteLock();
+  }, [loadSiteLock, profile?.role]);
+  async function toggleSiteLock(enabled: boolean) {
+    if (siteLockBusy) return;
+    setSiteLockBusy(true);
+    try {
+      const res = await apiPost<{ enabled: boolean }>("/api/admin/site-lock", { enabled });
+      setSiteLockEnabled(res.enabled);
+      toast.success(res.enabled
+        ? "全站門鎖已開啟：所有人需輸入門鎖密碼才能進入（你下次重新整理也要輸入）"
+        : "全站門鎖已關閉，網站恢復公開");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "門鎖切換失敗，請稍後再試");
+    } finally {
+      setSiteLockBusy(false);
+    }
+  }
+  async function saveSiteLockPassword(e: FormEvent) {
+    e.preventDefault();
+    if (siteLockBusy || siteLockPassword.length < 8) return;
+    setSiteLockBusy(true);
+    try {
+      await apiPost("/api/admin/site-lock", { password: siteLockPassword });
+      setSiteLockPassword("");
+      toast.success("門鎖密碼已更新，既有解鎖已失效");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "更新門鎖密碼失敗，請稍後再試");
+    } finally {
+      setSiteLockBusy(false);
+    }
+  }
+
   const bannedCount = users.filter((u) => u.banned_until).length;
   const adminCount = users.filter((u) => u.role === "admin").length;
   const filteredUsers = useMemo(() => users
@@ -664,6 +710,69 @@ export default function AdminAccounts() {
             />
             <Button type="submit" aria-busy={teamKeyBusy} variant="outline" disabled={teamKeyBusy || customKey.trim().length < 10} className="rounded-xl">
               {teamKeyBusy ? "處理中…" : "改用自訂金鑰"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl">
+        <CardHeader>
+          <CardTitle as="h2">全站門鎖</CardTitle>
+          <CardDescription>
+            開啟後整個網站（含官網、遊戲、教學、隊伍平台）先輸入門鎖密碼才可進入，
+            搜尋引擎也看不到內容；校內伺服器與 Discord 同步不受影響。
+            關閉門鎖只能由管理員在此操作（開啟期間需先輸入門鎖密碼進入、再以管理員登入）。
+            目前狀態：{siteLockEnabled === null ? "讀取中…" : siteLockEnabled ? "已開啟（全封）" : "關閉（公開）"}。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {siteLockEnabled ? (
+              <Button
+                type="button"
+                aria-busy={siteLockBusy}
+                disabled={siteLockBusy}
+                className="min-h-11 rounded-xl"
+                onClick={() => void toggleSiteLock(false)}
+              >
+                {siteLockBusy ? "處理中…" : "關閉門鎖（恢復公開）"}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="destructive"
+                aria-busy={siteLockBusy}
+                disabled={siteLockBusy || siteLockEnabled === null}
+                className="min-h-11 rounded-xl"
+                onClick={() => void toggleSiteLock(true)}
+              >
+                {siteLockBusy ? "處理中…" : "開啟門鎖（全封）"}
+              </Button>
+            )}
+          </div>
+          <form onSubmit={saveSiteLockPassword} className="flex flex-col gap-3 sm:flex-row">
+            <PasswordInput
+              toggleLabel="新的門鎖密碼"
+              wrapperClassName="flex-1"
+              aria-label="新的門鎖密碼"
+              autoComplete="new-password"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
+              placeholder="設定新的門鎖密碼（至少 8 個字）"
+              value={siteLockPassword}
+              onChange={(e) => setSiteLockPassword(normalizeFullWidthAscii(e.target.value))}
+              className="flex-1 rounded-xl"
+            />
+            <Button
+              type="submit"
+              aria-busy={siteLockBusy}
+              variant="outline"
+              disabled={siteLockBusy || siteLockPassword.length < 8}
+              className="rounded-xl"
+            >
+              {siteLockBusy ? "處理中…" : "更新門鎖密碼"}
             </Button>
           </form>
         </CardContent>

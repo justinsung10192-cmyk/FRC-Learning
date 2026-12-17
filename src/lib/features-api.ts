@@ -3,6 +3,7 @@
 // POST 限 admin；attendance-report 限 admin/officer。
 import { apiGet, apiPost, API_BASE } from "./api";
 import { fetchWithTimeout, PUBLIC_READ_TIMEOUT_MS } from "./fetch-timeout.ts";
+import { getSiteUnlockToken } from "./site-lock";
 
 export interface BadgeDef { id: string; label: string; icon: string; description: string }
 
@@ -78,7 +79,7 @@ export async function fetchSeasonTeamEvents(): Promise<SeasonTeamEvent[]> {
   try {
     const res = await fetchWithTimeout(
       `${API_BASE.replace(/\/+$/, "")}/api/season-calendar`,
-      {},
+      { headers: getSiteUnlockToken() ? { "X-Site-Unlock": getSiteUnlockToken() as string } : {} },
       PUBLIC_READ_TIMEOUT_MS,
     );
     if (!res.ok) return [];

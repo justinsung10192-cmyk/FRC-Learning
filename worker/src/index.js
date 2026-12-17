@@ -41,7 +41,8 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret, X-Site-Unlock",
+    "Access-Control-Allow-Credentials": "true",
     "Vary": "Origin",
     "Content-Type": "application/json",
     // API 回應含個資/進度，一律不快取；nosniff/frame 保護避免被當文件嵌入。
@@ -709,6 +710,114 @@ async function teamKeyMatches(env, supplied) {
   return timingSafeEqual(a, b);
 }
 
+
+// ---- 全站門鎖（2026-12-17 使用者核准：全封，含隊伍平台）----
+// 開啟時所有 API（含公開官網資料、證書、招募）一律先通過門鎖；
+// 前端啟動時查 /api/site-lock/status，未解鎖只顯示密碼頁、不渲染任何內容。
+// 放行（機器對機器，擋了會斷線）：校內伺服器 heartbeat/poll/result（HMAC 簽章）、
+// Discord bot 錄音上傳 bot-ingest（X-Bot-Secret）；另放行 health 與門鎖本身端點。
+// Discord 公告同步走 cron 主動拉取、無入站 webhook，不受影響。
+// 密碼只存 PBKDF2 雜湊+鹽（app_settings，migration 0027 種入預設密碼雜湊，
+// 預設關閉上線）；解鎖 token 為 HMAC 簽名（效期 24 小時），版本號遞增即全失效。
+// 錯誤嘗試以 auth_rate 限流（每 IP 鎖定升級 + 每小時視窗上限，學校 NAT 門檻放寬）。
+const SITE_LOCK_TTL_MS = 24 * 60 * 60 * 1000;
+const SITE_LOCK_ALLOWLIST = new Set([
+  "/api/health",
+  "/api/site-lock/status",
+  "/api/site-lock/unlock",
+  "/api/server/heartbeat",
+  "/api/server/poll",
+  "/api/server/result",
+  "/api/bot-ingest",
+]);
+
+async function siteLockState(env) {
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT key, value FROM app_settings WHERE key IN ('site_lock_enabled','site_lock_password_hash','site_lock_password_salt','site_lock_version')"
+    ).all();
+    const m = Object.fromEntries((rows.results || []).map((r) => [r.key, r.value]));
+    return {
+      enabled: m.site_lock_enabled === "1",
+      passwordHash: m.site_lock_password_hash || null,
+      passwordSalt: m.site_lock_password_salt || null,
+      version: Number.parseInt(m.site_lock_version || "1", 10) || 1,
+    };
+  } catch {
+    // app_settings 尚未 migration 的舊測試 DB：視為未啟用，不擋站。
+    return { enabled: false, passwordHash: null, passwordSalt: null, version: 1 };
+  }
+}
+
+async function siteLockSigningKey(env, state) {
+  // 簽名金鑰由既有 secret 衍生；無 secret 時退回密碼雜湊（改密碼即失效）。
+  const material = codeEncryptionSecret(env) || state.passwordHash || "frc-site-lock";
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode("frc-site-lock-sign:" + material));
+  return crypto.subtle.importKey("raw", digest, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+async function issueSiteUnlockToken(env, state) {
+  const payload = b64urlEncode(new TextEncoder().encode(JSON.stringify({
+    v: state.version,
+    exp: Date.now() + SITE_LOCK_TTL_MS,
+  })));
+  const key = await siteLockSigningKey(env, state);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return `${payload}.${b64urlEncode(new Uint8Array(sig))}`;
+}
+
+function siteUnlockTokenFromRequest(request) {
+  const header = request.headers.get("X-Site-Unlock");
+  if (header) return header.trim();
+  const cookie = request.headers.get("Cookie") || "";
+  const m = cookie.match(/(?:^|;\s*)frc_site_unlock=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+async function siteUnlockValid(request, env, state) {
+  const token = siteUnlockTokenFromRequest(request);
+  if (!token || typeof token !== "string" || token.length > 512) return false;
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const payload = token.slice(0, dot);
+  const sigB64 = token.slice(dot + 1);
+  let parsed;
+  try {
+    const json = new TextDecoder().decode(
+      b64decode(payload.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (payload.length % 4)) % 4)));
+    parsed = JSON.parse(json);
+  } catch { return false; }
+  if (!parsed || parsed.v !== state.version || !(parsed.exp > Date.now())) return false;
+  try {
+    const key = await siteLockSigningKey(env, state);
+    const sig = b64decode(sigB64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (sigB64.length % 4)) % 4));
+    return await crypto.subtle.verify("HMAC", key, sig, new TextEncoder().encode(payload));
+  } catch { return false; }
+}
+
+function siteLockedResponse(request) {
+  const res = jsonResponse(
+    { ok: false, error: "site_locked", message: "網站目前關閉中，請輸入門鎖密碼。" }, 503, request);
+  res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  res.headers.set("Retry-After", "3600");
+  return res;
+}
+
+// 門鎖閘門：回傳 Response 表示擋下；回傳 null 表示放行。
+async function siteLockGate(request, env, path) {
+  if (SITE_LOCK_ALLOWLIST.has(path)) return null;
+  const state = await siteLockState(env);
+  if (!state.enabled) return null;
+  if (await siteUnlockValid(request, env, state)) return null;
+  return siteLockedResponse(request);
+}
+
+async function setSiteLockSetting(env, key, value) {
+  await env.DB.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+  ).bind(key, value, new Date().toISOString()).run();
+}
 
 // ---- 校內伺服器檔案儲存（取代 Google Drive，2026-12-17 使用者指示徹底移除） ----
 // 新上傳一律校內伺服器（tunnel 直連分段上傳）；伺服器離線明確回 503，不退回 Drive。
@@ -2795,6 +2904,100 @@ async function handleFetch(request, env) {
   if (!env.DB) {
     return errorResponse("伺服器尚未完成設定，請稍後再試；若持續發生請聯絡管理者。", 500, request);
   }
+
+  // ---- 全站門鎖端點（狀態/解鎖放行；管理端點在閘門後，開啟時須先解鎖）----
+  if (request.method === "GET" && path === "/api/site-lock/status") {
+    const state = await siteLockState(env);
+    const unlocked = !state.enabled || (await siteUnlockValid(request, env, state));
+    const res = jsonResponse({ ok: true, locked: state.enabled, unlocked }, 200, request);
+    if (state.enabled) res.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return res;
+  }
+  if (request.method === "POST" && path === "/api/site-lock/unlock") {
+    const state = await siteLockState(env);
+    if (!state.enabled) return jsonResponse({ ok: true, locked: false, unlocked: true }, 200, request);
+    const ipKey = (await ipRateKey(request)) || "ip:unknown";
+    if (isLocked(await authRateRow(env, ipKey, "site_lock"))) {
+      return errorResponse("密碼錯誤次數過多，請稍後再試。", 429, request);
+    }
+    if ((await windowRateCount(env, ipKey, "site_lock_ip", 3600_000)) >= 60) {
+      return errorResponse("嘗試次數過多，請稍後再試。", 429, request);
+    }
+    const body = await readJson(request);
+    const supplied = body && typeof body.password === "string" ? body.password : "";
+    const ok = supplied.length > 0 && supplied.length <= 200 && state.passwordHash
+      ? await verifyPassword(supplied, state.passwordHash, state.passwordSalt)
+      : false;
+    if (!ok) {
+      await recordAuthFailure(env, ipKey, "site_lock");
+      await bumpWindowRate(env, ipKey, "site_lock_ip", 3600_000);
+      return jsonResponse({ ok: false, error: "invalid_site_password", message: "門鎖密碼不正確。" }, 403, request);
+    }
+    await clearAuthFailures(env, ipKey, "site_lock");
+    const token = await issueSiteUnlockToken(env, state);
+    const res = jsonResponse(
+      { ok: true, locked: true, unlocked: true, unlockToken: token, expiresInSec: SITE_LOCK_TTL_MS / 1000 },
+      200, request);
+    // 簽名 cookie（Worker 網域）+ 回傳 token 供前端以 X-Site-Unlock header 攜帶
+    // （前端在 frc7526.com、API 在 workers.dev，跨網域 cookie 不保證送達）。
+    res.headers.append("Set-Cookie",
+      `frc_site_unlock=${encodeURIComponent(token)}; Path=/; Max-Age=${SITE_LOCK_TTL_MS / 1000}; HttpOnly; Secure; SameSite=None`);
+    return res;
+  }
+
+  // 全站門鎖閘門（全封）：除放行清單外，開啟時未解鎖一律 503 + noindex。
+  {
+    const blocked = await siteLockGate(request, env, path);
+    if (blocked) return blocked;
+  }
+
+  // 門鎖管理（僅管理員；門鎖開啟時已由上方閘門要求先解鎖，
+  // 故關閉流程 = 輸入門鎖密碼進入 → 管理員登入 → 在此關閉）。
+  if (request.method === "GET" && path === "/api/admin/site-lock") {
+    const { error } = await requireAdmin(request, env);
+    if (error) return error;
+    const state = await siteLockState(env);
+    return jsonResponse(
+      { ok: true, enabled: state.enabled, hasPassword: !!state.passwordHash }, 200, request);
+  }
+  if (request.method === "POST" && path === "/api/admin/site-lock") {
+    const { caller, error } = await requireAdmin(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!isJsonObject(body) || (body.enabled === undefined && body.password === undefined)) {
+      return errorResponse("請提供 enabled（開關）或 password（新密碼）。", 400, request);
+    }
+    if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
+      return errorResponse("enabled 必須是 true 或 false。", 400, request);
+    }
+    if (body.password !== undefined &&
+        (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 200)) {
+      return errorResponse("門鎖密碼至少需要 8 個字（最多 200 字）。", 400, request);
+    }
+    const state = await siteLockState(env);
+    if (body.enabled === true && !state.passwordHash && body.password === undefined) {
+      return errorResponse("尚未設定門鎖密碼，請先設定密碼再開啟。", 400, request);
+    }
+    if (body.password !== undefined) {
+      const { passwordHash, passwordSalt } = await hashPassword(body.password);
+      await setSiteLockSetting(env, "site_lock_password_hash", passwordHash);
+      await setSiteLockSetting(env, "site_lock_password_salt", passwordSalt);
+    }
+    if (body.enabled !== undefined) {
+      await setSiteLockSetting(env, "site_lock_enabled", body.enabled ? "1" : "0");
+    }
+    // 版本遞增：既有解鎖 token 全失效（改密碼後舊密碼解的鎖不算數；
+    // 重新開啟時所有人需重新輸入）。
+    await setSiteLockSetting(env, "site_lock_version", String(state.version + 1));
+    await auditLog(env, caller, "site_lock.update", "site_lock", null, {
+      enabled: body.enabled === undefined ? state.enabled : body.enabled,
+      passwordChanged: body.password !== undefined,
+    });
+    const next = await siteLockState(env);
+    return jsonResponse(
+      { ok: true, enabled: next.enabled, hasPassword: !!next.passwordHash }, 200, request);
+  }
+
   // ---- 登入系統 ----
   if (request.method === "GET" && path === "/api/auth/status") {
     return jsonResponse({ ok: true, emailConfigured: emailConfigured(env), emailCodeEnabled: await emailCodeEnabled(env) }, 200, request);

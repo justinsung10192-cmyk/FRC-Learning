@@ -3,6 +3,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import SiteLockGate from "@/components/SiteLockGate";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import RouteEffects from "@/components/RouteEffects";
 import OfflineBanner from "@/components/OfflineBanner";
@@ -81,6 +82,8 @@ function PageLoading() {
 //   另加 adminOnly，學員／幹部導回 /dashboard。後端 API 同步驗證 token。
 const App = () => (
   <ErrorBoundary>
+    {/* 全站門鎖：開啟時未解鎖只顯示密碼頁（官網/遊戲/教學/隊伍平台全封） */}
+    <SiteLockGate>
     <TooltipProvider>
       <Sonner />
       <OfflineBanner />
@@ -147,6 +150,7 @@ const App = () => (
         </Suspense>
       </BrowserRouter>
     </TooltipProvider>
+    </SiteLockGate>
   </ErrorBoundary>
 );
 
