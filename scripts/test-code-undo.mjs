@@ -94,7 +94,12 @@ check("Alt+Ctrl+Z 不攔截", !isUndoShortcut({ key: "z", ctrlKey: true, altKey:
 
 // UI 接線：各編輯區都用共用 CodeEditor（含復原/重做按鈕與提示）
 const editor = readFileSync(new URL("../src/components/code-editor.tsx", import.meta.url), "utf8");
-check("編輯器有復原/重做按鈕", editor.includes("↩ 復原") && editor.includes("↪ 重做"));
+// 按鈕箭頭為 aria-hidden 裝飾 span、可見文字與 aria-label 分開（label-in-name）
+check("編輯器有復原/重做按鈕",
+  editor.includes('<span aria-hidden="true">↩</span> 復原')
+  && editor.includes('<span aria-hidden="true">↪</span> 重做')
+  && editor.includes("aria-label={`復原（${label}）`}")
+  && editor.includes("aria-label={`重做（${label}）`}"));
 check("編輯器有快捷鍵提示", editor.includes("UNDO_SHORTCUT_HINT"));
 for (const [name, path] of [
   ["程式主線課程", "../src/pages/learn/LessonPage.tsx"],

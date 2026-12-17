@@ -1,5 +1,8 @@
 package frc.robot.subsystems;
+import com.revrobotics.PersistMode;
+import com.revrobotics.ResetMode;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.drive.DifferentialDrive;
@@ -18,7 +21,11 @@ public class RobotProgram extends SubsystemBase {
       NetworkTableInstance.getDefault().getTable("limelight");
   private double lastTargetRpm = 3200;
 
-  public RobotProgram() { rightMotor.setInverted(true); }
+  public RobotProgram() {
+    SparkMaxConfig rightConfig = new SparkMaxConfig();
+    rightConfig.inverted(true);
+    rightMotor.configure(rightConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+  }
 
   @Override
   public void periodic() {

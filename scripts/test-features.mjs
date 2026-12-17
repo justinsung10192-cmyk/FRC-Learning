@@ -311,6 +311,13 @@ console.log("\n== 前端靜態檢查 ==");
     cert.includes("toBlob") && cert.includes("navigator"));
   check("LearnIndex 有證書入口", read("src/pages/learn/LearnIndex.tsx").includes("CertificateCard"));
   check("排行榜頁可切換單項排行", read("src/pages/Leaderboard.tsx").includes("SORT_TABS"));
+  const lbPage = read("src/pages/Leaderboard.tsx");
+  check("排行榜前三名獎牌旁有數字名次＋sr-only 第 N 名（不只靠 emoji）",
+    lbPage.includes("MEDALS[rank - 1]") && lbPage.includes("第 {rank} 名"));
+  check("我的徽章已獲得/尚未獲得有文字（不只靠透明度與 ✓）",
+    lbPage.includes('earned ? "已獲得" : "尚未獲得"'));
+  check("表格徽章說明不只放 title（sr-only 同步）",
+    lbPage.includes('<span className="sr-only">：{def.description}</span>'));
   const season = read("src/lib/season.ts");
   check("官方日期含 FIRST 來源與 2027 Kickoff",
     season.includes("firstinspires.org/programs/calendar") && season.includes("2027-01-09T12:00:00-05:00"));

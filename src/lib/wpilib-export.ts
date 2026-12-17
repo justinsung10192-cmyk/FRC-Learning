@@ -34,18 +34,32 @@
 // 誠實說明：匯出專案的骨架與代表程式已用真 WPILib 2026.2.2 + REVLib 2026.0.5
 // jar 以 javac 驗證可編譯（見 server/compat/COMPATIBILITY.md），但上實機前
 // 仍必須依 README-實機調整.md 調整 CAN ID、馬達型號、感測器接線、陀螺儀、
-// Limelight 名稱等。zip 內不含 Gradle wrapper（gradlew 二進位），需用
-// WPILib VS Code 開啟或先產生 wrapper，步驟寫在 README。
+// Limelight 名稱等。zip 內含官方 Gradle wrapper（8.14.3，Apache-2.0），
+// 下載解壓後用 WPILib VS Code 開啟即可 Build，或 ./gradlew build。
 
 import {
   transformJavaTo2027, WPILIB_2027_ALPHA_NOTICE, WPILIB_2027_SOURCES,
 } from "./course-2027.ts";
+import {
+  GRADLEW, GRADLEW_BAT, GRADLE_WRAPPER_JAR_BASE64, GRADLE_WRAPPER_PROPERTIES,
+} from "./gradle-wrapper.ts";
 
 export type ExportEdition = "2026" | "2027";
 
 export interface WpilibProjectFile {
   path: string;
   content: string;
+  /** 二進位檔（gradle-wrapper.jar）；有值時 content 忽略。 */
+  bytes?: Uint8Array;
+  /** zip 內標記 Unix 執行權限（gradlew）。 */
+  executable?: boolean;
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 /** 課 6–24 的 lessonId 順序（同 server/SPEC.md），決定同名類別取捨先後。 */
@@ -239,6 +253,11 @@ function constantsJava(): string {
     "  public static final int INTAKE_CAN_ID = 3;",
     "  public static final int INDEXER_CAN_ID = 4;",
     "  public static final int FLYWHEEL_CAN_ID = 5;",
+    "  public static final int ROUTER_CAN_ID = 6; // 控制盤轉盤（課 21）",
+    "  public static final int LEFT_WINCH_CAN_ID = 7; // 吊掛左絞盤（課 22）",
+    "  public static final int RIGHT_WINCH_CAN_ID = 8; // 吊掛右絞盤（課 22）",
+    "  public static final int TURRET_CAN_ID = 9; // 旋轉砲塔（課 24）",
+    "  public static final int CLIMBER_ARM_CAN_ID = 10; // 吊掛手臂（課 22）",
     "",
     "  // DIO 通道（roboRIO；各課假設可能重疊，實機須分配不重複通道）",
     "  public static final int ENCODER_CHANNEL_A = 0;",
@@ -367,8 +386,11 @@ function skeletonSubsystem(className: string): string {
     return [
       "package frc.robot.subsystems;",
       "",
+      "import com.revrobotics.PersistMode;",
+      "import com.revrobotics.ResetMode;",
       "import com.revrobotics.spark.SparkLowLevel.MotorType;",
       "import com.revrobotics.spark.SparkMax;",
+      "import com.revrobotics.spark.config.SparkMaxConfig;",
       "import edu.wpi.first.wpilibj.ADIS16470_IMU;",
       "import edu.wpi.first.wpilibj.Encoder;",
       "import edu.wpi.first.wpilibj.drive.DifferentialDrive;",
@@ -386,9 +408,16 @@ function skeletonSubsystem(className: string): string {
       "",
       "  public DriveSubsystem() {",
       "    // DifferentialDrive 不會自動反轉右側；依實際接線確認是否需要反轉。",
-      "    // REVLib 2026 建議改用 SparkMaxConfig.inverted(true) + configure()，",
-      "    // setInverted 仍可編譯但已標記 deprecated。",
-      "    rightMotor.setInverted(true);",
+      "    // REVLib 2026 寫法：SparkMaxConfig 設定 + configure() 套用。",
+      "    // TODO（實機）：smartCurrentLimit 依機構負載調整（底盤常見 40A 起跳）。",
+      "    SparkMaxConfig rightConfig = new SparkMaxConfig();",
+      "    rightConfig.inverted(true).smartCurrentLimit(40);",
+      "    rightMotor.configure(rightConfig,",
+      "        ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);",
+      "    SparkMaxConfig leftConfig = new SparkMaxConfig();",
+      "    leftConfig.smartCurrentLimit(40);",
+      "    leftMotor.configure(leftConfig,",
+      "        ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);",
       "    encoder.setDistancePerPulse(0.001); // TODO（實機）：依輪徑/齒比計算",
       "  }",
       "",
@@ -556,7 +585,7 @@ function buildGradle(): string {
     "    roborioRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.roborio)",
     "    nativeDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.desktop)",
     "    nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)",
-    "    simulationDebug wpi.java.enableSimulation() ? wpi.sim.enableDebug() : wpi.sim.enableRelease()",
+    "    simulationDebug wpi.sim.enableDebug()",
     "    simulationRelease wpi.sim.enableRelease()",
     "}",
     "",
@@ -766,6 +795,32 @@ const REVLIB_VENDORDEP_JSON = `{
 }
 `;
 
+// WPILibNewCommands vendordep：command-based 框架（SubsystemBase/Commands/
+// CommandXboxController）在 WPILib 2026 是獨立 vendordep，不含在
+// wpi.java.deps.wpilib() 內，缺了 compileJava 會找不到 wpilibj2 套件。
+// 版本與 GradleRIO 2026.2.1 對應的 WPILib 2026.2.1 一致。
+const WPILIB_NEW_COMMANDS_VENDORDEP_JSON = `{
+    "fileName": "WPILibNewCommands.json",
+    "name": "WPILibNewCommands",
+    "version": "2026.2.1",
+    "frcYear": "2026",
+    "uuid": "9d5f4a2e-6b1c-4e8a-9f3d-2c7a5b8e1d40",
+    "mavenUrls": [
+        "https://frcmaven.wpi.edu/artifactory/release/"
+    ],
+    "jsonUrl": "https://frcmaven.wpi.edu/artifactory/vendordeps-release/edu/wpi/first/wpilibNewCommands/WPILibNewCommands.json",
+    "javaDependencies": [
+        {
+            "groupId": "edu.wpi.first.wpilibNewCommands",
+            "artifactId": "wpilibNewCommands-java",
+            "version": "2026.2.1"
+        }
+    ],
+    "jniDependencies": [],
+    "cppDependencies": []
+}
+`;
+
 function readmeRealRobot(
   studentName: string | null,
   included: StudentUnit[],
@@ -845,9 +900,9 @@ function readmeRealRobot(
     "  `kBrushless`；CIM/Mini CIM 等有刷馬達必須改 `kBrushed`，寫錯會損壞馬達。",
     "- 若底盤是 TalonFX/Kraken（CTRE），需改用 Phoenix 6 vendordep 與",
     "  `TalonFX` 類別，SparkMax 程式不能直接套用。",
-    "- 右側底盤反轉：`DifferentialDrive` 不會自動反轉右側。骨架用",
-    "  `rightMotor.setInverted(true)`（REVLib 2026 已標 deprecated，建議改",
-    "  `SparkMaxConfig` 的 `inverted(true)` + `configure(...)`）；依實際齒輪箱",
+    "- 右側底盤反轉：`DifferentialDrive` 不會自動反轉右側。課程與骨架用",
+    "  REVLib 2026 寫法 `SparkMaxConfig.inverted(true)` + `configure(...)`",
+    "  （舊 `setInverted` 已 deprecated，不要再用）；依實際齒輪箱",
     "  方向確認，架高機器人低速測試前進方向是否正確。",
     "- 設定電流限制（`smartCurrentLimit`）與 idle mode（煞車/滑行），",
     "  避免跳閘與機構下垂；數值依機構負載調整，不要照抄範例。",
@@ -888,13 +943,51 @@ function readmeRealRobot(
     "- `SmartDashboard.getNumber(key, default)` 第二參數是預設值必填；",
     "  課程情境注入的 TargetRpm/TargetDistance 等，實機改由儀表板或常數提供。",
     "",
+    "## 5.5 課程情境注入值（實機不存在，必須換掉）",
+    "",
+    "課程判題用 SmartDashboard 注入教學捷徑值，**真機器人上沒有這些來源**，",
+    "程式讀到的會是預設值（通常 0），行為會不對。匯出後逐一搜尋並換成",
+    "真感測或狀態機：",
+    "",
+    "- `BallDistance`（課 11）：球距。實機改用 Limelight/相機估距或",
+    "  進球感測器狀態機（有球/無球），不要假設知道球的精確距離。",
+    "- `HeadingError`、`Distance`、`WaypointIndex`、`Phase`（課 18–20）：",
+    "  整合比賽的路徑狀態。實機改用陀螺儀角度 + 編碼器距離自己算誤差，",
+    "  階段狀態機自己維護（WPILib Odometry 是進階選項）。",
+    "- `BallsStored`（課 18–20）：實機用進球/輸送感測器計數維護。",
+    "- `TargetRpm`、`TargetDistance`：目標值，實機改常數或儀表板手動給，",
+    "  預設值已寫在程式裡可直接編譯運作，數值依實機校準。",
+    "",
+    "搜尋方式：在 VS Code 全專案搜尋 `getNumber(\"`，逐一確認每個 key",
+    "的來源在實機上存在；不存在的就依上面換掉或改常數。",
+    "",
+    "## 5.6 接線核對對應課程（配電與氣動主線）",
+    "",
+    "接線與配電的完整教學在「配電與氣動」主線 8 堂，實機核對時對照：",
+    "",
+    "| 核對項目 | 對應課程 |",
+    "|---|---|",
+    "| 電源路徑、主斷路器、電氣安全、短路防範 | 配電 1 控制系統全圖與電氣安全 |",
+    "| 分支斷路器額定、線徑、配電表 | 配電 2 電源分配、斷路器與線徑 |",
+    "| 壓接端子、Powerpole、線束整理與應力釋放 | 配電 3 壓接、連接器與線束整理 |",
+    "| CAN 拓撲、CAN ID 規劃、終端電阻（120Ω 兩端） | 配電 4 CAN 拓撲、ID 與終端電阻 |",
+    "| 編碼器/光電感測器介面、接地與雜訊、DIO 通道 | 配電 5 感測器訊號與介面 |",
+    "| 氣動安全、壓力系統（有氣動機構才需要） | 配電 6 氣動安全與壓力系統 |",
+    "| 電磁閥、氣缸迴路（有氣動機構才需要） | 配電 7 氣動迴路、電磁閥與氣缸力 |",
+    "| 上電前檢錄自查、故障排除流程 | 配電 8 配電故障排除與檢錄自查 |",
+    "",
+    "本專案 CAN ID 與課程一致：左底盤 1、右底盤 2、intake 3、indexer 4、",
+    "flywheel 5、轉盤 6、吊掛絞盤 7/8、砲塔 9、吊掛手臂 10（見 Constants）。",
+    "DIO 通道各課假設有重疊（編碼器 0/1、球感測 0/1/2），實機必須重新",
+    "分配不重複通道並同步改程式——分配方法見配電 5。",
+    "",
     "## 6. 建置與部署到 roboRIO（概要）",
     "",
     "1. 安裝 WPILib 2026 VS Code（含 JDK 17 與 GradleRIO 工具鏈）。",
-    "2. 本 zip 不含 Gradle wrapper（`gradlew`）：用 WPILib VS Code 開啟此資料夾，",
-    "   或在已安裝 Gradle 的環境執行 `gradle wrapper` 產生 wrapper 後再建置。",
-    "   （或先用 WPILib 範本建立空專案，再把本專案的 `src/`、`vendordeps/`、",
-    "   `build.gradle` 覆蓋過去。）",
+    "2. 本 zip 已含官方 Gradle wrapper（8.14.3）：用 WPILib VS Code 開啟",
+    "   此資料夾即可，或在終端機執行 `./gradlew build`（Windows 用",
+    "   `gradlew.bat build`）。首次建置需連網下載 Gradle 與 WPILib/REVLib",
+    "   依賴，之後有快取可離線建置。",
     "3. 確認 `.wpilib/wpilib_preferences.json` 的 `teamNumber` 為 7526",
     "   （或你的隊號），roboRIO 已刷 2026 映像檔且網路可達",
     "   （USB 或隊伍 Wi-Fi，`roboRIO-7526-FRC.local`）。",
@@ -945,6 +1038,21 @@ export function buildWpilibProjectFiles(
     { path: ".gitignore", content: gitignore() },
     { path: ".wpilib/wpilib_preferences.json", content: wpilibPreferences() },
     { path: "vendordeps/REVLib.json", content: REVLIB_VENDORDEP_JSON },
+    {
+      path: "vendordeps/WPILibNewCommands.json",
+      content: WPILIB_NEW_COMMANDS_VENDORDEP_JSON,
+    },
+    { path: "gradlew", content: GRADLEW, executable: true },
+    { path: "gradlew.bat", content: GRADLEW_BAT },
+    {
+      path: "gradle/wrapper/gradle-wrapper.jar",
+      content: "",
+      bytes: base64ToBytes(GRADLE_WRAPPER_JAR_BASE64),
+    },
+    {
+      path: "gradle/wrapper/gradle-wrapper.properties",
+      content: GRADLE_WRAPPER_PROPERTIES,
+    },
     { path: "src/main/deploy/.gitkeep", content: "" },
   ];
 
@@ -1158,7 +1266,7 @@ export function buildZipBytes(files: WpilibProjectFile[]): Uint8Array {
 
   for (const file of files) {
     const nameBytes = encoder.encode(file.path.replace(/^\/+/, ""));
-    const data = encoder.encode(file.content);
+    const data = file.bytes ?? encoder.encode(file.content);
     const crc = crc32(data);
 
     const local = new DataView(new ArrayBuffer(30));
@@ -1177,7 +1285,8 @@ export function buildZipBytes(files: WpilibProjectFile[]): Uint8Array {
 
     const dir = new DataView(new ArrayBuffer(46));
     dir.setUint32(0, 0x02014b50, true); // central directory signature
-    dir.setUint16(4, 20, true); // version made by
+    dir.setUint16(4, (3 << 8) | 20, true); // version made by: Unix
+    if (file.executable) dir.setUint32(38, 0o100755 << 16, true); // external attrs
     dir.setUint16(6, 20, true); // version needed
     dir.setUint16(8, 0x0800, true);
     dir.setUint16(10, 0, true);

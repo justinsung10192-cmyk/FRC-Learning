@@ -6,7 +6,10 @@ package frc.robot.subsystems;
 //      輪徑 0.1524 m（6 吋）、齒輪比 8.45（馬達轉 8.45 圈輪子轉 1 圈）。
 //      輪子一圈走 Math.PI * 0.1524 公尺。
 // 輸出：leftMotor.set(power) / rightMotor.set(power)（正值向前，有慣性滑行）。
+import com.revrobotics.PersistMode;
+import com.revrobotics.ResetMode;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.drive.DifferentialDrive;
@@ -22,8 +25,10 @@ public class DriveSubsystem extends SubsystemBase {
 
   public DriveSubsystem() {
     // DifferentialDrive 不會自動反轉右側：右側齒輪箱鏡像安裝，必須反轉右馬達
-    // （setInverted 在 REVLib 2026 已 deprecated 但可編譯；真機建議改用 SparkMaxConfig.inverted(true)）
-    rightMotor.setInverted(true);
+    // （REVLib 2026 寫法：SparkMaxConfig.inverted(true) + configure()）
+    SparkMaxConfig rightConfig = new SparkMaxConfig();
+    rightConfig.inverted(true);
+    rightMotor.configure(rightConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
   }
 
   @Override

@@ -20,6 +20,7 @@ export const COURSE_TRACK_IDS = ["fusion", "machining", "electrical", "competiti
 // 別名目標必須落在這裡，改壞的設定在發布前就被擋下。
 export const ENGINE_KNOWN_CLASSES = [
   "SparkMax", "SparkLowLevel", "MotorType", "DifferentialDrive",
+  "SparkMaxConfig", "SparkBaseConfig", "ResetMode", "PersistMode",
   "XboxController", "CommandXboxController", "DigitalInput", "Encoder",
   "ADIS16470_IMU", "SmartDashboard", "NetworkTable", "NetworkTableEntry",
   "NetworkTableInstance", "PIDController", "MathUtil", "Timer",
@@ -32,6 +33,7 @@ export const ENGINE_KNOWN_CLASSES = [
 export const ENGINE_KNOWN_METHODS = [
   "set", "setVoltage", "get", "getEncoder", "getVelocity", "getPosition",
   "setPosition", "setInverted", "getInverted", "stopMotor", "disable",
+  "configure", "inverted", "smartCurrentLimit", "idleMode",
   "arcadeDrive", "tankDrive", "curvatureDrive", "setDeadband", "setMaxOutput",
   "getLeftX", "getLeftY", "getRightX", "getRightY", "getAButton", "getBButton",
   "getDistance", "getRate", "getRaw", "setDistancePerPulse", "reset",

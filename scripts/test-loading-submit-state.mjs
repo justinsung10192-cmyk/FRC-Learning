@@ -128,9 +128,15 @@ check("官網非首屏圖 lazy", (official.match(/loading="lazy"/g) || []).lengt
 // 2026-12-16 修訂：使用者主動開啟的圖片預覽可用 fetchPriority=high
 // （Assignments 兩處、Courses 課程預覽對話框一處），
 // 官網首屏仍不得硬加（首屏無真圖、logo 為 CMS 資料）。
+// 2026-12-17：校內伺服器圖片元件 ServerFileImage 亦同，僅 eager（放大檢視）
+// 時 high、預設 lazy；逐處驗閘門，不得無條件 high。
+const serverFileLink = read("src/components/server-file-link.tsx");
 check("fetchPriority 僅限圖片預覽、官網首屏無硬加",
   !official.includes("fetchPriority")
-  && all.filter(([, s]) => s.includes("fetchPriority")).every(([f]) => f.endsWith("Assignments.tsx") || f.endsWith("Courses.tsx")));
+  && serverFileLink.includes('...(eager ? { fetchPriority: "high" as const } : {})')
+  && serverFileLink.includes('loading={eager ? "eager" : "lazy"}')
+  && all.filter(([, s]) => s.includes("fetchPriority")).every(([f]) =>
+    f.endsWith("Assignments.tsx") || f.endsWith("Courses.tsx") || f.endsWith("server-file-link.tsx")));
 
 console.log("\n== 文案/驗證未動（抽查）==");
 check("登入驗證文案不變", read("src/pages/Account.tsx").includes('throw new Error("請輸入姓名")'));

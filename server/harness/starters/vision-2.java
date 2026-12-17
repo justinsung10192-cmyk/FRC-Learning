@@ -6,7 +6,10 @@ package frc.robot.subsystems;
 //      drive.arcadeDrive(0, zRotation, false) 瞄準（z 正向左，tx 正給負）；
 //      flywheelMotor.setVoltage(v)；indexerMotor >0.3 送球。
 // 光線干擾 tv 會閃斷：tv=0 時 tx/ty 不可信，禁止射球。
+import com.revrobotics.PersistMode;
+import com.revrobotics.ResetMode;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.drive.DifferentialDrive;
@@ -25,7 +28,9 @@ public class RobotProgram extends SubsystemBase {
       NetworkTableInstance.getDefault().getTable("limelight");
 
   public RobotProgram() {
-    rightMotor.setInverted(true);
+    SparkMaxConfig rightConfig = new SparkMaxConfig();
+    rightConfig.inverted(true);
+    rightMotor.configure(rightConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
   }
 
   @Override

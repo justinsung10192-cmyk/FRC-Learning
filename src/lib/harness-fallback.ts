@@ -13,7 +13,8 @@
 // - XboxController.getLeftY() 上推為負、getRightX() 右推為正；
 //   A 鈕 = 吸球鈕、B 鈕 = 射球鈕（git-2/ir-4）。
 // - DifferentialDrive.arcadeDrive(x, z)：z 正值逆時針（向左）；
-//   不自動反轉右側，右馬達須 setInverted(true)，否則物理右輪反向。
+//   不自動反轉右側，右馬達須以 SparkMaxConfig.inverted(true)+configure() 反轉
+//   （舊 setInverted(true) 仍相容），否則物理右輪反向。
 // - ADIS16470_IMU.getAngle() 逆時針為正、正規化 -180..180
 //   （sensors-3 起始 170 度、目標 -170 度）。
 // - Limelight tx 正值目標在右邊；Dashboard HeadingError 正值目標在左邊
@@ -101,7 +102,8 @@ const BANNED_IDENTIFIERS = new Set([
 
 const PRIMITIVE_TYPES = ["double", "float", "int", "long", "short", "byte", "boolean", "char", "var"];
 const DEVICE_TYPES = [
-  "SparkMax", "DifferentialDrive", "XboxController", "CommandXboxController",
+  "SparkMax", "SparkMaxConfig", "SparkBaseConfig", "ResetMode", "PersistMode",
+  "DifferentialDrive", "XboxController", "CommandXboxController",
   "DigitalInput", "Encoder", "ADIS16470_IMU", "Timer", "PIDController",
   "NetworkTable", "NetworkTableEntry", "NetworkTableInstance", "Trigger",
   "Command", "SubsystemBase", "MotorType", "String",
@@ -127,6 +129,10 @@ const ALLOWED_PROPERTIES = new Set([
   "getPositionConversionFactor", "getVelocityConversionFactor",
   "getDeviceId", "getMotorType", "getAppliedOutput", "getBusVoltage",
   "setInverted", "getInverted", "stopMotor", "disable", "kBrushless",
+  // REVLib 2026 SparkMaxConfig 寫法
+  "configure", "inverted", "smartCurrentLimit", "idleMode", "IdleMode",
+  "kResetSafeParameters", "kNoResetSafeParameters", "kPersistParameters",
+  "kNoPersistParameters", "kBrake", "kCoast",
   "kBrushed", "MotorType",
   // 2027 alpha：setThrottle / ALL_CAPS 常數 / CANPort / Selectable
   "setThrottle", "BRUSHLESS", "BRUSHED", "CAN_S0", "CAN_S1", "CAN_S2",
@@ -1249,6 +1255,18 @@ function createStudentRuntime(): any {
     getPositionConversionFactor() { return this.posFactor; }
     getVelocityConversionFactor() { return this.velFactor; }
   }
+  var ResetMode = { kResetSafeParameters: "kResetSafeParameters",
+    kNoResetSafeParameters: "kNoResetSafeParameters" };
+  var PersistMode = { kPersistParameters: "kPersistParameters",
+    kNoPersistParameters: "kNoPersistParameters" };
+  class SparkMaxConfig {
+    constructor() { this.invertedValue = undefined; }
+    inverted(v) { this.invertedValue = Boolean(v); return this; }
+    smartCurrentLimit() { return this; }
+    idleMode() { return this; }
+  }
+  SparkMaxConfig.IdleMode = { kBrake: "kBrake", kCoast: "kCoast" };
+  var SparkBaseConfig = SparkMaxConfig;
   class SparkMax {
     constructor(a, b, c) {
       // 2026: (canId, type)；2027 alpha: (CANPort, canId, type)
@@ -1279,6 +1297,12 @@ function createStudentRuntime(): any {
     }
     getAppliedOutput() { return this.get(); }
     getBusVoltage() { return 12; }
+    configure(config) {
+      if (config && config.invertedValue !== undefined) {
+        motorState(this.canId).inverted = Boolean(config.invertedValue);
+      }
+      return "kOk";
+    }
     setInverted(inverted) { motorState(this.canId).inverted = Boolean(inverted); }
     getInverted() { return motorState(this.canId).inverted; }
     stopMotor() { this.set(0); }
@@ -1754,7 +1778,8 @@ function createStudentRuntime(): any {
     init: function (js, worldState) {
       applyWorld(worldState);
       var paramNames = [
-        "SparkMax", "MotorType", "SparkLowLevel", "DifferentialDrive",
+        "SparkMax", "SparkMaxConfig", "SparkBaseConfig", "ResetMode", "PersistMode",
+        "MotorType", "SparkLowLevel", "DifferentialDrive",
         "XboxController", "CommandXboxController", "DigitalInput", "Encoder",
         "ADIS16470_IMU", "Timer", "SmartDashboard", "MathUtil",
         "PIDController", "NetworkTableInstance", "NetworkTable",
@@ -1774,7 +1799,8 @@ function createStudentRuntime(): any {
         "Reflect", "Proxy", "JSON", "Promise", "Symbol",
       ];
       var paramValues = [
-        SparkMax, MotorType, SparkLowLevel, DifferentialDrive,
+        SparkMax, SparkMaxConfig, SparkBaseConfig, ResetMode, PersistMode,
+        MotorType, SparkLowLevel, DifferentialDrive,
         XboxController, CommandXboxController, DigitalInput, Encoder,
         ADIS16470_IMU, Timer, SmartDashboard, MathUtil,
         PIDController, NetworkTableInstance, NetworkTable,

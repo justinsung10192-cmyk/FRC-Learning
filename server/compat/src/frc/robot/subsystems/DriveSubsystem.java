@@ -1,8 +1,11 @@
 package frc.robot.subsystems;
 
+import com.revrobotics.PersistMode;
 import com.revrobotics.RelativeEncoder;
+import com.revrobotics.ResetMode;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.controller.PIDController;
 import edu.wpi.first.wpilibj.ADIS16470_IMU;
@@ -28,9 +31,11 @@ public class DriveSubsystem extends SubsystemBase {
   private final PIDController turnPid = new PIDController(0.02, 0.0, 0.001);
 
   public DriveSubsystem() {
-    // 真機：DifferentialDrive 不會自動反轉右側，右馬達需 setInverted(true)
+    // 真機：DifferentialDrive 不會自動反轉右側，右馬達需以 SparkMaxConfig.inverted(true) 反轉
     // （依實際接線/齒輪箱方向確認；harness 若自動反轉會與真機行為不一致）。
-    rightMotor.setInverted(true);
+    SparkMaxConfig rightConfig = new SparkMaxConfig();
+    rightConfig.inverted(true).smartCurrentLimit(40);
+    rightMotor.configure(rightConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
     encoder.setDistancePerPulse(0.001); // 實機依輪徑/齒比/編碼器解析度計算
     turnPid.enableContinuousInput(-180.0, 180.0);
     turnPid.setTolerance(2.0);

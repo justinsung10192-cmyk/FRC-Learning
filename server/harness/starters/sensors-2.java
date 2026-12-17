@@ -5,7 +5,10 @@ package frc.robot.subsystems;
 // 純 P 會有約 0.1m 穩態誤差，必須用 I 項消除；D 項（用速度）抑制過衝。
 // API：encoder.getDistance() 位置 m、encoder.getRate() 速度 m/s；
 //      也可用 edu.wpi.first.math.controller.PIDController。periodic 每 20ms 呼叫一次。
+import com.revrobotics.PersistMode;
+import com.revrobotics.ResetMode;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.drive.DifferentialDrive;
@@ -23,8 +26,10 @@ public class DriveSubsystem extends SubsystemBase {
 
   public DriveSubsystem() {
     // DifferentialDrive 不會自動反轉右側：右側齒輪箱鏡像安裝，必須反轉右馬達
-    // （setInverted 在 REVLib 2026 已 deprecated 但可編譯；真機建議改用 SparkMaxConfig.inverted(true)）
-    rightMotor.setInverted(true);
+    // （REVLib 2026 寫法：SparkMaxConfig.inverted(true) + configure()）
+    SparkMaxConfig rightConfig = new SparkMaxConfig();
+    rightConfig.inverted(true);
+    rightMotor.configure(rightConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
     encoder.setDistancePerPulse(Math.PI * 0.1524 / (2048 * 8.45));
   }
 

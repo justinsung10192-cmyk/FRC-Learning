@@ -452,7 +452,7 @@ export function exportReadiness(
     complete: missing.length === 0,
     hardwareReminders: [
       "CAN ID：把程式裡的馬達/感測器 ID 改成實機接線的 ID，不要照抄範例值。",
-      "馬達型號與反轉：確認馬達控制器型號（REV/CTRE）與左右側是否需要 setInverted。",
+      "馬達型號與反轉：確認馬達控制器型號（REV/CTRE）與左右側是否需要以 SparkMaxConfig.inverted 反轉。",
       "感測器：編碼器每轉 ticks、齒輪比、輪徑、陀螺儀型號與 Limelight 名稱要換成實機值。",
       "先架高機器人離地測試方向與輸出，再落地；PID/前饋增益上實機要重新調，不要直接全速跑。",
     ],

@@ -5,7 +5,10 @@ package frc.robot.subsystems;
 // drive.arcadeDrive(0, zRotation, false)：zRotation 正值逆時針（向左轉），1 約 120 度/秒，有慣性。
 // 關鍵：誤差 = 目標 - 目前角度 可能算出 -340 度，但最短路徑其實是逆時針 20 度；
 //       誤差要先正規化到 -180~180。總轉角超過 60 度（繞遠路）直接失敗。
+import com.revrobotics.PersistMode;
+import com.revrobotics.ResetMode;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.drive.DifferentialDrive;
@@ -21,8 +24,10 @@ public class DriveSubsystem extends SubsystemBase {
 
   public DriveSubsystem() {
     // DifferentialDrive 不會自動反轉右側：右側齒輪箱鏡像安裝，必須反轉右馬達
-    // （setInverted 在 REVLib 2026 已 deprecated 但可編譯；真機建議改用 SparkMaxConfig.inverted(true)）
-    rightMotor.setInverted(true);
+    // （REVLib 2026 寫法：SparkMaxConfig.inverted(true) + configure()）
+    SparkMaxConfig rightConfig = new SparkMaxConfig();
+    rightConfig.inverted(true);
+    rightMotor.configure(rightConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
   }
 
   @Override

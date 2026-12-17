@@ -72,7 +72,8 @@ export default function Leaderboard() {
         return def ? (
           <span key={id} title={`${def.label}：${def.description}`}
             className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
-            {def.icon} {def.label}
+            <span aria-hidden>{def.icon}</span> {def.label}
+            <span className="sr-only">：{def.description}</span>
           </span>
         ) : null;
       })}
@@ -143,7 +144,11 @@ export default function Leaderboard() {
                     : i + 1;
                   return (
                   <tr key={`${e.name}-${i}`} className={e.isMe ? "bg-blue-50 font-medium dark:bg-blue-950" : ""}>
-                    <td className="border px-2 py-1">{MEDALS[rank - 1] || rank}</td>
+                    <td className="border px-2 py-1">
+                      {MEDALS[rank - 1]
+                        ? <><span aria-hidden>{MEDALS[rank - 1]}</span> {rank}<span className="sr-only">（第 {rank} 名）</span></>
+                        : rank}
+                    </td>
                     <td className="border px-2 py-1">{e.name}{e.isMe ? "（你）" : ""}</td>
                     <td className="border px-2 py-1">{e.score}</td>
                     <td className="border px-2 py-1">{e.completedLessons} / {e.totalLessons}</td>
@@ -174,7 +179,11 @@ export default function Leaderboard() {
                 return (
                   <div key={def.id}
                     className={`rounded-xl border p-3 ${earned ? "border-amber-300 bg-amber-50 dark:bg-amber-950" : "opacity-55"}`}>
-                    <p className="font-bold">{def.icon} {def.label}{earned ? " ✓" : ""}</p>
+                    <p className="font-bold">
+                      <span aria-hidden>{def.icon}</span> {def.label}
+                      {earned ? <span aria-hidden> ✓</span> : null}
+                      <span className="sr-only">（{earned ? "已獲得" : "尚未獲得"}）</span>
+                    </p>
                     <p className="mt-1 text-xs text-muted-foreground">{def.description}</p>
                   </div>
                 );

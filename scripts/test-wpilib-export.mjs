@@ -33,6 +33,10 @@ const REQUIRED_PATHS = [
   ".gitignore",
   ".wpilib/wpilib_preferences.json",
   "vendordeps/REVLib.json",
+  "gradlew",
+  "gradlew.bat",
+  "gradle/wrapper/gradle-wrapper.jar",
+  "gradle/wrapper/gradle-wrapper.properties",
   "src/main/java/frc/robot/Main.java",
   "src/main/java/frc/robot/Robot.java",
   "src/main/java/frc/robot/RobotContainer.java",
@@ -197,8 +201,17 @@ function parseZip(bytes) {
   check("UTF-8 flag 已設定", entries.every((e) => (e.flags & 0x0800) !== 0));
   check("store-only（method 0）", entries.every((e) => e.method === 0));
   const map = byPath(files);
+  const bytesMap = new Map(files.map((f) => [f.path, f.bytes]));
   check("每檔內容逐字一致且 CRC 正確",
-    entries.every((e) => e.text === map.get(e.name) && crc32(e.data) === e.crc));
+    entries.every((e) => {
+      const raw = bytesMap.get(e.name);
+      const same = raw
+        ? e.data.length === raw.length && e.data.every((b, i) => b === raw[i])
+        : e.text === map.get(e.name);
+      return same && crc32(e.data) === e.crc;
+    }));
+  check("gradlew 在 zip 標記執行權限",
+    files.find((f) => f.path === "gradlew")?.executable === true);
   check("crc32 已知值（\"123456789\" = 0xCBF43926）",
     crc32(new TextEncoder().encode("123456789")) === 0xcbf43926);
   const empty = parseZip(buildZipBytes([]));
