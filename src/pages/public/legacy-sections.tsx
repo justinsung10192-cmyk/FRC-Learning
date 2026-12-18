@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bot, GraduationCap, HeartHandshake, Send, Trophy } from "lucide-react";
 import {
   countView, fetchLegacyPublic, submitRecruit,
-  RECRUIT_GROUPS, SPONSOR_TIERS,
+  RECRUIT_GROUPS,
   type LegacyPublic, type RecruitGroup,
 } from "@/lib/legacy-api";
 import { Button } from "@/components/ui/button";
@@ -166,8 +166,8 @@ export function LegacySection({ lang }: { lang: Lang }) {
   );
 }
 
-/** 贊助感謝等級說明 + 後台維護的贊助商資料（沿用既有感謝牆，此為補充）。
- *  等級僅為感謝呈現分類，不對應金額、不承諾回饋。 */
+/** 感謝方式說明 + 後台維護的贊助商資料（沿用既有感謝牆，此為補充）。
+ *  2026-12-18 重寫：拿掉空泛分級，改列具體致謝方式；不對應金額、不承諾回饋。 */
 export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countEnabled?: boolean }) {
   const data = useLegacyPublic();
   const ref = useRef<HTMLDivElement>(null);
@@ -186,61 +186,59 @@ export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countE
     return () => io.disconnect();
   }, [countEnabled]);
   const sponsors = data?.sponsors ?? [];
-  const tierDesc: Record<string, [string, string]> = {
-    "special-thanks": [
-      "長期陪伴隊伍成長的夥伴，我們以最深的感謝列名致意。",
-      "Partners who have stood by the team for the long term, listed with our deepest gratitude."],
-    partner: [
-      "與隊伍合作交流、共同推動 STEM 教育的夥伴。",
-      "Partners who collaborate with us to advance STEM education."],
-    supporter: [
-      "每一份支持都讓學生走得更遠，我們同樣心懷感謝。",
-      "Every contribution helps our students go further — we are equally grateful."],
-  };
+  const ways: [string, string, string, string][] = [
+    ["感謝牆列名", "Thank-you wall listing",
+     "支持的廠商與單位會列在上方感謝牆，附上標誌（經同意後刊登）。",
+     "Supporting companies and organizations are listed on the wall above, with logos shown with permission."],
+    ["感謝狀與捐款證明", "Certificates & receipts",
+     "捐款可由學校開立捐款證明，我們也會致贈感謝狀表達謝意。",
+     "Donation receipts can be issued through the school, and we present a certificate of gratitude."],
+    ["賽季成果回報", "Season report",
+     "賽季結束後，我們會整理機器人成果與參賽紀錄回報給支持我們的夥伴。",
+     "After the season, we share a report of our robot and competition results with our supporters."],
+    ["邀請參訪交流", "Visits & exchange",
+     "歡迎夥伴來校參訪、看學生實作，也邀請您到賽場為隊伍加油。",
+     "Partners are welcome to visit the school, watch students build, and cheer for the team at events."],
+  ];
   return (
     <div ref={ref} className="mt-10">
       <h3 className="flex items-center gap-2 text-xl font-black">
         <HeartHandshake className="h-5 w-5 text-blue-700 dark:text-sky-300" aria-hidden />
-        {L(lang, "感謝的呈現方式", "How We Say Thank You")}
+        {L(lang, "我們如何表達感謝", "How We Say Thank You")}
       </h3>
       <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">
         {L(lang,
-          "我們以感謝牆列名、感謝狀（捐款證明由學校開立）等方式表達謝意。以下分類僅為感謝呈現的分組，不依金額分級、也不構成任何回饋承諾；實際致謝方式依學校規定與雙方聯繫確認。",
-          "We express gratitude through our thank-you wall and certificates (donation receipts are issued through the school). The groupings below are only for presentation — they are not based on amounts and promise no benefits in return.")}
+          "不論經費、物資或技術指導，每一份支持我們都用同樣的心意感謝，不依金額分級。實際致謝方式會依學校規定，並與您聯繫確認。",
+          "Whether funding, materials, or technical guidance, we thank every supporter the same way — there are no amount-based tiers. Details follow school regulations and are confirmed with you directly.")}
       </p>
-      <div className="mt-6 grid gap-6 md:grid-cols-3">
-        {SPONSOR_TIERS.map((tier) => {
-          const members = sponsors.filter((s) => s.tier === tier.key);
-          return (
-            <article key={tier.key} className="official-card h-full rounded-3xl border bg-card p-7">
-              <h4 className="text-lg font-black">{L(lang, tier.zh, tier.en)}</h4>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {L(lang, tierDesc[tier.key][0], tierDesc[tier.key][1])}
-              </p>
-              {members.length > 0 && (
-                <ul className="mt-4 space-y-3">
-                  {members.map((s) => (
-                    <li key={s.id} className="flex flex-col items-start gap-1.5">
-                      {s.logoUrl && (
-                        <img src={s.logoUrl} alt="" loading="lazy" decoding="async"
-                          className="h-10 w-36 max-w-full object-contain object-left" />
-                      )}
-                      <span className="break-words font-black tracking-tight">
-                        {lang === "en" && s.nameEn ? s.nameEn : s.name}
-                      </span>
-                      {(s.yearsLabel || s.year) && (
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          {s.yearsLabel || s.year}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </article>
-          );
-        })}
+      <div className="mt-6 grid gap-6 sm:grid-cols-2">
+        {ways.map(([zh, en, dzh, den]) => (
+          <article key={zh} className="official-card h-full rounded-3xl border bg-card p-7">
+            <h4 className="text-lg font-black">{L(lang, zh, en)}</h4>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{L(lang, dzh, den)}</p>
+          </article>
+        ))}
       </div>
+      {sponsors.length > 0 && (
+        <ul className="mt-6 flex flex-wrap gap-3">
+          {sponsors.map((s) => (
+            <li key={s.id} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
+              {s.logoUrl && (
+                <img src={s.logoUrl} alt="" loading="lazy" decoding="async"
+                  className="h-12 w-40 max-w-full object-contain" />
+              )}
+              <span className="break-words text-center">
+                {lang === "en" && s.nameEn ? s.nameEn : s.name}
+              </span>
+              {(s.yearsLabel || s.year) && (
+                <span className="text-xs font-semibold text-muted-foreground">
+                  {s.yearsLabel || s.year}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

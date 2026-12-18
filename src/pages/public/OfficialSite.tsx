@@ -486,10 +486,10 @@ function content(lang: Lang) {
         desc: L(lang, "材料、零件、加工資源或技術指導，都是隊伍非常需要的支持形式。",
           "Materials, parts, machining resources, or technical mentorship are all forms of support we deeply value."),
         points: [L(lang, "材料與零件", "Materials & parts"), L(lang, "加工資源", "Machining access"), L(lang, "工具與設備", "Tools & equipment"), L(lang, "技術指導", "Technical mentorship")] },
-      { title: L(lang, "陪伴與指導", "Mentorship & Company"),
-        desc: L(lang, "業界經驗分享、參訪交流或長期陪伴隊伍成長，都是對學生最珍貴的支持。",
-          "Sharing industry experience, visits, and long-term mentorship are among the most valuable support for our students."),
-        points: [L(lang, "經驗分享", "Experience sharing"), L(lang, "參訪交流", "Visits & exchange"), L(lang, "長期陪伴", "Long-term mentorship")] },
+      { title: L(lang, "導師與技術諮詢", "Mentors & Technical Advice"),
+        desc: L(lang, "歡迎工程師、技師與各領域前輩擔任導師：賽季前幫忙看設計、加工或配電的問題，或安排一次工廠／公司參訪，讓學生知道課本外的工作現場長什麼樣。時間與形式都可以配合您，一次一小時的諮詢也很有幫助。",
+          "Engineers, technicians, and professionals are welcome as mentors: review our design, machining, or wiring before the season, or host a factory or company visit so students see real workplaces. Timing and format are flexible — even a one-hour consultation helps."),
+        points: [L(lang, "設計／加工／配電諮詢", "Design, machining & wiring advice"), L(lang, "工廠與公司參訪", "Factory & company visits"), L(lang, "賽季期間技術支援", "Technical support during the season"), L(lang, "生涯與升學經驗分享", "Career & study-path sharing")] },
     ],
     sponsorReturnTitle: L(lang, "我們的感謝", "Our Gratitude"),
     sponsorReturns: [
@@ -501,13 +501,10 @@ function content(lang: Lang) {
     sponsorTierNote: L(lang, "不論金額或形式，支持學生隊伍的心意都一樣珍貴。想了解更多，歡迎與我們聯繫。",
       "Whatever the amount or form, supporting a student team means the world to us. Contact us to learn more."),
     sponsorNeedsTitle: L(lang, "物資需求清單", "Material Needs"),
-    sponsorNeeds: [
-      L(lang, "鋁材、螺絲與結構材料", "Aluminum, fasteners & structural materials"),
-      L(lang, "馬達、感測器與電子零件", "Motors, sensors & electronics"),
-      L(lang, "加工與切割資源", "Machining & cutting access"),
-      L(lang, "手工具、卡尺與刀具", "Hand tools, calipers & cutting tools"),
-      L(lang, "參賽運輸支援", "Competition transport support"),
-    ],
+    sponsorNeeds: DEFAULT_SITE_CONTENT.lists.sponsorNeeds.map((n) => ({
+      title: pick(n.title, lang), desc: pick(n.desc, lang),
+      points: (n.points || []).map((x) => pick(x, lang)).filter(Boolean),
+    })),
     sponsorUseTitle: L(lang, "經費用途", "How Funds Are Used"),
     sponsorUses: [
       L(lang, "競賽報名費", "Competition entry"),
@@ -617,9 +614,9 @@ function SectionHeading({ eyebrow, title, desc }: { eyebrow: string; title: stri
   );
 }
 
-function Watermark({ text, className = "" }: { text: string; className?: string }) {
+function Watermark({ text, className = "", small = false }: { text: string; className?: string; small?: boolean }) {
   return (
-    <div aria-hidden className={`official-watermark pointer-events-none absolute select-none whitespace-nowrap text-[7rem] font-black leading-none tracking-tighter sm:text-[10rem] ${className}`}>
+    <div aria-hidden className={`official-watermark pointer-events-none absolute select-none whitespace-nowrap font-black leading-none tracking-tighter ${small ? "text-[3.25rem] sm:text-[4.5rem]" : "text-[7rem] sm:text-[10rem]"} ${className}`}>
       {text}
     </div>
   );
@@ -1228,7 +1225,13 @@ export default function OfficialSite({ previewContent, previewLang }: {
       if (items.length) t.sponsorWays = items;
     }
     if (titles(lists.sponsorReturns).length) t.sponsorReturns = titles(lists.sponsorReturns);
-    if (titles(lists.sponsorNeeds).length) t.sponsorNeeds = titles(lists.sponsorNeeds);
+    if (lists.sponsorNeeds?.length) {
+      const items = lists.sponsorNeeds.map((x) => ({
+        title: pick(x.title, lang), desc: pick(x.desc, lang),
+        points: (x.points || []).map((pt) => pick(pt, lang)).filter(Boolean),
+      })).filter((x) => x.title);
+      if (items.length) t.sponsorNeeds = items;
+    }
     if (titles(lists.sponsorUses).length) t.sponsorUses = titles(lists.sponsorUses);
     if (lists.joinSteps?.length) {
       const items = lists.joinSteps.map((x) => ({
@@ -1272,8 +1275,6 @@ export default function OfficialSite({ previewContent, previewLang }: {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const p = max > 0 ? Math.min(1, window.scrollY / max) : 0;
       if (progressRef.current) progressRef.current.style.transform = `scaleX(${p})`;
-      if (rootRef.current && !reducedMotion())
-        rootRef.current.style.setProperty("--sy", String(window.scrollY));
       // 手機底部 CTA：捲過首屏才出現，不跟 Hero 按鈕重複搶注意力。
       const show = window.scrollY > 560;
       setShowMobileCta((prev) => (prev === show ? prev : show));
@@ -1773,25 +1774,25 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
         {/* Seasons + tiered records + robot evolution */}
         <section id="seasons" className="relative scroll-mt-20 overflow-hidden py-20 sm:py-24">
-          <Watermark text={T("watermarkSeasons", "SEASONS", "SEASONS")} className="-top-4 right-0 text-slate-900/[0.04] dark:text-white/[0.04]" />
+          <Watermark text={T("watermarkSeasons", "SEASONS", "SEASONS")} small className="right-0 top-2 text-slate-900/[0.03] dark:text-white/[0.03]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow={T("eyebrowSeasons", "Seasons", "Seasons")} title={t.seasonsTitle} desc={t.seasonsDesc} />
             <Reveal className="mx-auto mt-12 max-w-4xl" block="seasons.timeline">
               <div className="relative -mt-1 overflow-x-auto pb-2 pt-1 [-webkit-overflow-scrolling:touch]">
-                <div className="relative min-w-[30rem] px-1 sm:min-w-0">
-                  <div aria-hidden className="absolute left-0 right-0 top-5 h-1 rounded bg-border" />
-                  <div aria-hidden className="absolute left-0 top-5 h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500"
-                    style={{ width: "100%", transform: `scaleX(${t.seasons.length > 1 ? safeSeasonIdx / (t.seasons.length - 1) : 0})` }} />
+                <div className="relative w-full px-0.5">
+                  <div aria-hidden className="absolute left-[7%] right-[7%] top-[1.125rem] h-1 rounded bg-border sm:top-5" />
+                  <div aria-hidden className="absolute left-[7%] top-[1.125rem] h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500 sm:top-5"
+                    style={{ width: "86%", transform: `scaleX(${t.seasons.length > 1 ? safeSeasonIdx / (t.seasons.length - 1) : 0})` }} />
                   <div className="relative flex justify-between" role="radiogroup" aria-label={t.seasonsTitle} onKeyDown={radioGroupKeyDown}>
                     {t.seasons.map((seasonItem, i) => (
                       <button key={`${seasonItem.year}-${i}`} type="button" onClick={() => setSeasonIdx(i)}
                         role="radio" aria-checked={i === safeSeasonIdx} tabIndex={i === safeSeasonIdx ? 0 : -1}
                         aria-label={`${seasonItem.year} ${seasonItem.title}`.trim()}
-                        className="group flex min-h-11 min-w-11 flex-col items-center gap-2 px-1">
-                        <span aria-hidden className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all ${i === safeSeasonIdx ? "scale-110 border-transparent bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/40" : i < safeSeasonIdx ? "border-blue-700/50 bg-blue-700/10 text-blue-800 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>
+                        className="group flex min-h-11 min-w-0 flex-1 flex-col items-center gap-2 px-0.5">
+                        <span aria-hidden className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border-2 transition-all sm:h-11 sm:w-11 ${i === safeSeasonIdx ? "scale-110 border-transparent bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/40" : i < safeSeasonIdx ? "border-blue-700/50 bg-blue-50 text-blue-800 dark:bg-slate-900 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>
                           <Trophy className="h-5 w-5" />
                         </span>
-                        <span className={`font-mono text-sm font-black ${i === safeSeasonIdx ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>{seasonItem.year}</span>
+                        <span className={`font-mono text-xs font-black sm:text-sm ${i === safeSeasonIdx ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>{seasonItem.year}</span>
                       </button>
                     ))}
                   </div>
@@ -1852,22 +1853,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </Reveal>
             </div>
 
-            <Reveal className="mx-auto mt-10 max-w-5xl" dir="up" block="seasons.robot">
-              <div className="rounded-3xl border bg-muted/40 p-7 sm:p-8">
-                <h3 className="flex items-center gap-2 text-lg font-black">
-                  <Bot className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.robotTitle}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t.robotDesc}</p>
-                <ol className="mt-5 grid gap-4 sm:grid-cols-2">
-                  {t.robotSteps.map((s, i) => (
-                    <li key={`${s.year}-${i}`} className="rounded-2xl border bg-card p-5">
-                      <p className="font-mono font-black text-blue-800 dark:text-sky-200">{s.year}</p>
-                      <p className="mt-1.5 leading-relaxed text-muted-foreground">{s.text}</p>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </Reveal>
+            {/* 機構演進區塊已依使用者指示移除（2026-12-18），資料保留未刪 */}
           </div>
         </section>
 
@@ -1941,9 +1927,31 @@ export default function OfficialSite({ previewContent, previewLang }: {
                   <h3 className="flex items-center gap-2 font-black">
                     <Package className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorNeedsTitle}
                   </h3>
-                  <ul className="mt-4 flex flex-wrap gap-2">
-                    {t.sponsorNeeds.map((n, i) => <li key={`${n}-${i}`} className={chip}>{n}</li>)}
-                  </ul>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {L(lang, "點選分類，展開查看詳細品項清單。", "Tap a category to see the detailed item list.")}
+                  </p>
+                  <div className="mt-3 space-y-2">
+                    {t.sponsorNeeds.map((n, i) => (
+                      <details key={`${n.title}-${i}`} className="group rounded-2xl border bg-muted/40 open:bg-muted/60">
+                        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-bold marker:hidden [&::-webkit-details-marker]:hidden">
+                          <span className="break-words">{n.title}</span>
+                          <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-blue-700 transition-transform group-open:rotate-180 dark:text-sky-300" />
+                        </summary>
+                        <div className="px-4 pb-4">
+                          {n.desc && <p className="text-sm leading-relaxed text-muted-foreground">{n.desc}</p>}
+                          {n.points.length > 0 && (
+                            <ul className="mt-2.5 space-y-1.5">
+                              {n.points.map((pt, j) => (
+                                <li key={`${pt}-${j}`} className="flex items-start gap-2 text-sm leading-relaxed">
+                                  <Sparkles aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{pt}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
                 </div>
               </Reveal>
               <Reveal dir="right" delay={220}>
@@ -1966,7 +1974,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <h3 className="text-xl font-black tracking-tight">{t.sponsorWallTitle}</h3>
               <p className="mx-auto mt-2 max-w-2xl leading-relaxed text-muted-foreground">{t.sponsorWallNote}</p>
               <ul className="mt-6 flex flex-wrap justify-center gap-3">
-                {(sponsorWall.length ? sponsorWall : t.sponsorNames.map((name) => ({ name, logoData: null }))).map((sp, i) => (
+                {(sponsorWall.length ? sponsorWall : DEFAULT_SITE_CONTENT.sponsors).map((sp, i) => (
                   <li key={`${sp.name}-${i}`} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
                     {sp.logoData && (
                       <img src={sp.logoData} alt={sp.name ? "" : L(lang, "贊助單位標誌", "Sponsor logo")} loading="lazy" decoding="async"

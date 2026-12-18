@@ -56,7 +56,8 @@ export const BLOCK_CATALOG: BlockDef[] = [
   { id: "teams.skill", label: "組別介紹・技能樹", parent: "teams", editorTab: "teams" },
   { id: "seasons.timeline", label: "賽季歷程・年份時間軸", parent: "seasons", editorTab: "seasons" },
   { id: "seasons.records", label: "賽季歷程・官方/模擬紀錄", parent: "seasons", editorTab: "seasons" },
-  { id: "seasons.robot", label: "賽季歷程・機構演進", parent: "seasons", editorTab: "seasons" },
+  // 「機構演進」區塊已依使用者指示移除（2026-12-18）：不再列入區塊目錄，
+  // 既有 robotSteps/robotTitle 資料保留在內容 JSON 中，未刪除。
   { id: "outreach.cards", label: "推廣活動・卡片", parent: "outreach", editorTab: "outreach" },
   { id: "sponsors.ways", label: "贊助我們・支持方式", parent: "sponsors", editorTab: "sponsors" },
   { id: "sponsors.returns", label: "贊助我們・感謝/需求/用途", parent: "sponsors", editorTab: "sponsors" },
@@ -418,7 +419,7 @@ export const LIST_FIELDS: ListFieldCfg[] = [
   { key: "robotSteps", label: "機構演進節點", group: "賽季歷程與成績", tag: "年份", desc: "節點說明" },
   { key: "sponsorWays", label: "贊助支持方式卡片", group: "贊助我們", title: "卡片標題", desc: "卡片說明", points: "卡片要點（一行一項）" },
   { key: "sponsorReturns", label: "我們的感謝條列", group: "贊助我們", title: "條列文字" },
-  { key: "sponsorNeeds", label: "物資需求清單", group: "贊助我們", title: "需求項目" },
+  { key: "sponsorNeeds", label: "物資需求清單（點開看詳細品項）", group: "贊助我們", title: "需求分類", desc: "分類說明", points: "詳細品項（一行一項，含規格與用途）" },
   { key: "sponsorUses", label: "經費用途清單", group: "贊助我們", title: "用途項目" },
   { key: "joinSteps", label: "加入流程步驟", group: "加入我們", tag: "步驟編號", title: "步驟標題", desc: "步驟說明" },
   { key: "joinRhythm", label: "培訓節奏卡片", group: "加入我們", title: "卡片標題", desc: "卡片說明" },
@@ -645,7 +646,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     sponsorWays: [
       { title: bi("經費支持", "Financial Support"), desc: bi("協助隊伍負擔競賽報名、機器人材料與加工、參賽交通等費用，讓賽季計畫順利推進。", "Help cover competition entry, robot materials and machining, and travel so our season plan moves forward."), points: [bi("競賽報名費", "Competition entry fees"), bi("材料與加工", "Materials & machining"), bi("參賽交通", "Travel"), bi("推廣活動", "Outreach")], tag: bi(""), href: "" },
       { title: bi("物資與技術", "Materials & Expertise"), desc: bi("材料、零件、加工資源或技術指導，都是隊伍非常需要的支持形式。", "Materials, parts, machining resources, or technical mentorship are all forms of support we deeply value."), points: [bi("材料與零件", "Materials & parts"), bi("加工資源", "Machining access"), bi("工具與設備", "Tools & equipment"), bi("技術指導", "Technical mentorship")], tag: bi(""), href: "" },
-      { title: bi("陪伴與指導", "Mentorship & Company"), desc: bi("業界經驗分享、參訪交流或長期陪伴隊伍成長，都是對學生最珍貴的支持。", "Sharing industry experience, visits, and long-term mentorship are among the most valuable support for our students."), points: [bi("經驗分享", "Experience sharing"), bi("參訪交流", "Visits & exchange"), bi("長期陪伴", "Long-term mentorship")], tag: bi(""), href: "" },
+      { title: bi("導師與技術諮詢", "Mentors & Technical Advice"), desc: bi("歡迎工程師、技師與各領域前輩擔任導師：賽季前幫忙看設計、加工或配電的問題，或安排一次工廠／公司參訪，讓學生知道課本外的工作現場長什麼樣。時間與形式都可以配合您，一次一小時的諮詢也很有幫助。", "Engineers, technicians, and professionals are welcome as mentors: review our design, machining, or wiring before the season, or host a factory or company visit so students see real workplaces. Timing and format are flexible — even a one-hour consultation helps."), points: [bi("設計／加工／配電諮詢", "Design, machining & wiring advice"), bi("工廠與公司參訪", "Factory & company visits"), bi("賽季期間技術支援", "Technical support during the season"), bi("生涯與升學經驗分享", "Career & study-path sharing")], tag: bi(""), href: "" },
     ],
     joinSteps: [
       { tag: bi("01", ""), title: bi("私訊詢問", "Message Us"), desc: bi("透過 IG @kskgfrc_7526、FB「FRC Team7526」私訊，或寫信到 frc7526@gmail.com，告訴我們你的學校與有興趣的組別。", "Message @kskgfrc_7526 on Instagram, or email frc7526@gmail.com with your school and the group you are interested in."), href: "", points: [] },
@@ -679,11 +680,58 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       { tag: bi(""), title: bi("歡迎與我們保持聯繫，看見學生一步步成長", "Stay in touch and watch our students grow, step by step"), desc: bi(""), href: "", points: [] },
     ],
     sponsorNeeds: [
-      { tag: bi(""), title: bi("鋁材、螺絲與結構材料", "Aluminum, fasteners & structural materials"), desc: bi(""), href: "", points: [] },
-      { tag: bi(""), title: bi("馬達、感測器與電子零件", "Motors, sensors & electronics"), desc: bi(""), href: "", points: [] },
-      { tag: bi(""), title: bi("加工與切割資源", "Machining & cutting access"), desc: bi(""), href: "", points: [] },
-      { tag: bi(""), title: bi("手工具、卡尺與刀具", "Hand tools, calipers & cutting tools"), desc: bi(""), href: "", points: [] },
-      { tag: bi(""), title: bi("參賽運輸支援", "Competition transport support"), desc: bi(""), href: "", points: [] },
+      { tag: bi(""), title: bi("鋁材、螺絲與結構材料", "Aluminum, fasteners & structural materials"),
+        desc: bi("機器人骨架與機構的主要材料，賽季建置期用量最大。", "The main materials for the robot frame and mechanisms; usage peaks during build season."),
+        href: "", points: [
+          bi("鋁擠型 2020／3030／4040（車架與機構骨架）", "Aluminum extrusion 2020/3030/4040 (frame & structure)"),
+          bi("鋁板 2–5 mm（側板、安裝板，雷射／水刀切割用）", "Aluminum plate 2–5 mm (side & mounting plates)"),
+          bi("鋁方管 25×25、50×25 mm（底盤與支撐）", "Aluminum tube 25×25, 50×25 mm (chassis & supports)"),
+          bi("螺絲螺帽 M3／M4／M5／M6（含防鬆螺帽、墊片）", "Screws & nuts M3/M4/M5/M6 (with lock nuts & washers)"),
+          bi("鉚釘與拉釘槍耗材", "Rivets and rivet-gun consumables"),
+          bi("壓克力板／PC 板 3–5 mm（護板、電子安裝板）", "Acrylic / polycarbonate sheet 3–5 mm (guards & electronics boards)"),
+          bi("束線帶、魔鬼氈束帶（配線整理）", "Cable ties & hook-and-loop straps (wiring)"),
+        ] },
+      { tag: bi(""), title: bi("馬達、感測器與電子零件", "Motors, sensors & electronics"),
+        desc: bi("驅動與控制零件，規格需符合 FRC 合法零件規定，捐贈前請先與我們確認型號。", "Drive and control parts must meet FRC legality rules — please confirm models with us before donating."),
+        href: "", points: [
+          bi("FRC 合法馬達（如 NEO、Kraken、Falcon 系列）", "FRC-legal motors (e.g. NEO, Kraken, Falcon)"),
+          bi("馬達控制器（Spark MAX、Talon FX 等）", "Motor controllers (Spark MAX, Talon FX, etc.)"),
+          bi("編碼器與陀螺儀（定位與自動模式）", "Encoders & gyros (positioning & autonomous)"),
+          bi("限位開關、光電／距離感測器", "Limit switches, photoelectric & distance sensors"),
+          bi("12V FRC 電池與充電器", "12V FRC batteries & chargers"),
+          bi("配電線材 10–22 AWG、Anderson／XT60 接頭", "Wire 10–22 AWG, Anderson / XT60 connectors"),
+          bi("氣動元件：電磁閥、氣缸、調壓閥、氣管與快插接頭", "Pneumatics: solenoid valves, cylinders, regulators, tubing & fittings"),
+        ] },
+      { tag: bi(""), title: bi("加工與切割資源", "Machining & cutting access"),
+        desc: bi("校內加工量能有限，賽季期間外部加工支援能大幅縮短建置時間。", "Our in-school machining capacity is limited; outside machining support shortens build time a lot."),
+        href: "", points: [
+          bi("雷射切割（鋁板、壓克力板下料）", "Laser cutting (aluminum & acrylic sheet)"),
+          bi("CNC 銑床加工（精密零件、齒輪箱側板）", "CNC milling (precision parts, gearbox plates)"),
+          bi("車床加工（軸類零件、襯套）", "Lathe work (shafts & bushings)"),
+          bi("水刀切割（厚鋁板、不規則外形）", "Waterjet cutting (thick plate, complex profiles)"),
+          bi("焊接（鋁焊／氬焊，車架補強）", "Welding (aluminum / TIG, frame reinforcement)"),
+          bi("3D 列印材料 PLA／PETG／尼龍線材", "3D printing filament: PLA / PETG / nylon"),
+        ] },
+      { tag: bi(""), title: bi("手工具、卡尺與刀具", "Hand tools, calipers & cutting tools"),
+        desc: bi("日常組裝與賽場維修（Pit）必備，損耗快、需要備品。", "Essential for daily assembly and pit repairs; these wear out and need spares."),
+        href: "", points: [
+          bi("內六角扳手組、套筒組、棘輪扳手", "Hex key sets, socket sets, ratchet wrenches"),
+          bi("游標卡尺／數位卡尺 150–200 mm", "Vernier / digital calipers 150–200 mm"),
+          bi("電動起子與鑽頭組、攻牙工具 M3–M6", "Electric drivers, drill bits, taps M3–M6"),
+          bi("斜口鉗、尖嘴鉗、壓接鉗（端子壓接）", "Side cutters, needle-nose & crimping pliers"),
+          bi("鋸片、銼刀、砂紙等耗材", "Saw blades, files, sandpaper and other consumables"),
+          bi("萬用電表、電池檢測器", "Multimeters & battery testers"),
+          bi("護目鏡、工作手套等安全裝備", "Safety gear: goggles & work gloves"),
+        ] },
+      { tag: bi(""), title: bi("參賽運輸支援", "Competition transport support"),
+        desc: bi("機器人與工具箱體積大，參賽移動需要貨車或大型車輛協助。", "The robot and toolboxes are bulky; moving them to events needs a truck or large vehicle."),
+        href: "", points: [
+          bi("機器人運輸（貨車／廂型車，含固定綁帶）", "Robot transport (truck / van with tie-downs)"),
+          bi("工具箱與備品運輸", "Toolbox & spare-parts transport"),
+          bi("隊員參賽交通（遊覽車／包車）", "Team travel (charter bus)"),
+          bi("參賽住宿支援或優惠", "Competition lodging support or discounts"),
+          bi("大型木箱／運輸箱材料（合板、角材、腳輪）", "Crate materials (plywood, lumber, casters)"),
+        ] },
     ],
     sponsorUses: [
       { tag: bi(""), title: bi("競賽報名費", "Competition entry"), desc: bi(""), href: "", points: [] },
@@ -757,10 +805,12 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       desc: bi("規劃把機器人課程與體驗活動帶往資源較少的學校與社區，讓 STEM 教育走得更遠（計畫中，細節確認後公布）。", "We are planning to bring robotics courses to schools and communities with fewer resources (in planning; details to be announced).") },
   ],
   sponsors: [
+    // 標誌來源見 docs/sponsor-logo-sources.md；無官方圖檔者維持文字，
+    // 取得授權圖檔後由幹部在後台「贊助夥伴牆」上傳更換。
     { name: "KGHS 雄女校友會", logoData: null },
     { name: "LIDA SPECIAL STEEL", logoData: null },
-    { name: "JONNESWAY", logoData: null },
-    { name: "高雄市政府青年局", logoData: null },
+    { name: "JONNESWAY", logoData: "/sponsors/jonnesway.png" },
+    { name: "高雄市政府青年局", logoData: "/sponsors/youth-bureau-kaohsiung.png" },
   ],
   faqs: [
     { q: bi("沒有基礎可以加入嗎？", "Can I join with no experience?"),
@@ -823,7 +873,6 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     ...base, ...c,
     texts: { ...base.texts, ...obj<Record<string, Bi>>(c.texts) },
     nav: arr(c.nav, base.nav).length ? arr(c.nav, base.nav) : base.nav,
-    lists: { ...base.lists, ...obj<Record<string, ListItem[]>>(c.lists) },
     hero: { ...hero, buttons: arr(hero.buttons, base.hero.buttons) },
     countdown: { ...base.countdown, ...obj<SiteCountdown>(c.countdown) },
     contact: { ...base.contact, ...obj<SiteContent["contact"]>(c.contact) },
@@ -868,7 +917,29 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     })),
     seasons: arr(c.seasons, base.seasons),
     outreach: arr(c.outreach, base.outreach),
-    sponsors: arr(c.sponsors, base.sponsors),
+    // 2026-12-18 使用者回報修正的舊內容升級：已發布內容若仍是舊預設文案
+    // （幹部未自訂），自動換新文案/補詳細清單/補官方 logo；幹部自訂過的
+    // 內容（文字不同、已有 points、已上傳 logo）一律不動。
+    lists: (() => {
+      const lists = { ...base.lists, ...obj<Record<string, ListItem[]>>(c.lists) };
+      if (Array.isArray(lists.sponsorWays)) {
+        lists.sponsorWays = lists.sponsorWays.map((w) =>
+          w?.title?.zh === "陪伴與指導" && (w?.desc?.zh || "").startsWith("業界經驗分享")
+            ? base.lists.sponsorWays[2] : w);
+      }
+      if (Array.isArray(lists.sponsorNeeds)) {
+        lists.sponsorNeeds = lists.sponsorNeeds.map((n) => {
+          const d = base.lists.sponsorNeeds.find((x) => x.title.zh === n?.title?.zh);
+          return d && !(n.points || []).length ? { ...n, desc: n.desc?.zh ? n.desc : d.desc, points: d.points } : n;
+        });
+      }
+      return lists;
+    })(),
+    sponsors: arr<SponsorItem>(c.sponsors, base.sponsors).map((s) => {
+      if (s?.logoData) return s;
+      const d = base.sponsors.find((x) => x.name === s?.name);
+      return d?.logoData ? { ...s, logoData: d.logoData } : s;
+    }),
     faqs: arr(c.faqs, base.faqs),
     news: arr(c.news, base.news),
     photos: arr(c.photos, base.photos),
