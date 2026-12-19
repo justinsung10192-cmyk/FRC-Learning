@@ -142,7 +142,7 @@ check("無紀錄時刪除按鈕停用", game.includes("disabled={!hasSimpleRecor
 
 
 check("Scratch多條程式：每頂帽子一條、可很多條", game.includes("遙控程式")
-  && game.includes("scriptCount") && game.includes("目前 ${scriptCount} 條程式"));
+  && game.includes("scriptCount") && game.includes("${scriptCount} 條程式"));
 check("Scratch如果分支：那麼/否則包住動作", game.includes("ifBlock: true") && game.includes("那麼就做：")
   && game.includes("否則就做：") && game.includes("結束如果") && game.includes("elseChildren"));
 check("Scratch多個如果並存且各自判斷執行", game.includes("多個如果各自判斷")
@@ -202,6 +202,20 @@ check("乾淨HUD：分數/品質只短暫顯示",
   game.includes("scoreFlash") && game.includes("2600"));
 check("乾淨HUD：比賽單一比分膠囊",
   game.includes("比賽 HUD：頂部中央單一比分膠囊"));
+
+check("刪除提示 toast 自動消失可點掉",
+  game.includes('setTimeout(() => setDeleteNote(""), 3000)') && game.includes('onClick={() => setDeleteNote("")}'));
+check("iOS 音效解鎖：手勢無聲 buffer＋resume 後才排音",
+  game.includes("createBuffer(1, 1, c.sampleRate)") && game.includes("whenRunning")
+  && game.includes("onTouchEndCapture") && game.includes('ctx.state !== "running"'));
+check("Scratch 任務列精簡＋分類欄完整顯示",
+  game.includes("Scratch 任務列精簡") && game.includes("grid-cols-[64px_190px"));
+
+check("離開遊戲停音樂釋放 AudioContext",
+  game.includes("gameAudio.stop()") && game.includes('window.addEventListener("pagehide", stop)')
+  && game.includes("c.close()"));
+check("機器人碰撞分離迭代求解不穿模",
+  game.includes("resolveRobotCollisions") && game.includes("機器人碰撞分離"));
 
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

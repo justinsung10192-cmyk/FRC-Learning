@@ -8,6 +8,7 @@ import { prefersReducedMotion } from "@/lib/motion";
 import { NewWindowHint } from "@/components/external-link";
 import { buttonGroupFocusKeyDown, radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 import * as THREE from "three";
+import { resolveRobotCollisions } from "@/lib/robot-collision";
 
 type Lang = "zh" | "en";
 const L = (lang: Lang, zh: string, en: string) => (lang === "zh" ? zh : en);
@@ -22,9 +23,9 @@ function loadAudioSettings(): AudioSettings {
     const raw = localStorage.getItem(AUDIO_KEY);
     if (raw) { const d = JSON.parse(raw); return {
       sfx: d.sfx !== false, music: d.music !== false,
-      volume: Math.min(1, Math.max(0, Number(d.volume ?? 0.7))) }; }
+      volume: Math.min(1, Math.max(0, Number(d.volume ?? 0.85))) }; }
   } catch { /* ignore */ }
-  return { sfx: true, music: true, volume: 0.7 };
+  return { sfx: true, music: true, volume: 0.85 };
 }
 const gameAudio = (() => {
   let ctx: AudioContext | null = null;
@@ -33,18 +34,23 @@ const gameAudio = (() => {
   let musicTimer: ReturnType<typeof setInterval> | null = null;
   let settings = loadAudioSettings();
   const ensure = () => {
-    if (ctx) { if (ctx.state === "suspended") void ctx.resume(); return ctx; }
+    if (ctx) { if (ctx.state !== "running") void ctx.resume().catch(() => {}); return ctx; }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = settings.volume;
     master.connect(ctx.destination);
-    musicGain = ctx.createGain(); musicGain.gain.value = 0.5; musicGain.connect(master);
+    musicGain = ctx.createGain(); musicGain.gain.value = 0.9; musicGain.connect(master);
     return ctx;
+  };
+  const whenRunning = (fn: (c: AudioContext) => void) => {
+    const c = ensure(); if (!c) return;
+    if (c.state === "running") fn(c);
+    else void c.resume().then(() => { if (c.state === "running") fn(c); }).catch(() => {});
   };
   const tone = (freq: number, dur: number, type: OscillatorType, vol: number,
     dest?: GainNode | null, slideTo?: number, delay = 0) => {
-    const c = ensure(); if (!c || !master) return;
+    whenRunning((c) => { if (!master) return;
     const t0 = c.currentTime + delay;
     const osc = c.createOscillator(); const g = c.createGain();
     osc.type = type; osc.frequency.setValueAtTime(freq, t0);
@@ -54,9 +60,10 @@ const gameAudio = (() => {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g); g.connect(dest ?? master);
     osc.start(t0); osc.stop(t0 + dur + 0.05);
+    });
   };
   const noise = (dur: number, vol: number, freq: number) => {
-    const c = ensure(); if (!c || !master) return;
+    whenRunning((c) => { if (!master) return;
     const len = Math.floor(c.sampleRate * dur);
     const buf = c.createBuffer(1, len, c.sampleRate);
     const data = buf.getChannelData(0);
@@ -65,6 +72,7 @@ const gameAudio = (() => {
     const filter = c.createBiquadFilter(); filter.type = "bandpass"; filter.frequency.value = freq;
     const g = c.createGain(); g.gain.value = vol;
     src.connect(filter); filter.connect(g); g.connect(master); src.start();
+    });
   };
   // 背景音樂：C 大調五聲音階琶音＋根音低音，程序生成循環（原創旋律）
   const MELODY = [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33,
@@ -72,22 +80,43 @@ const gameAudio = (() => {
   const BASS = [130.81, 196, 220, 196];
   let step = 0;
   const playStep = () => {
-    if (!settings.music) return;
-    tone(MELODY[step % MELODY.length], 0.42, "triangle", 0.11, musicGain);
-    if (step % 4 === 0) tone(BASS[(step / 4) % BASS.length], 1.1, "sine", 0.16, musicGain);
+    if (!settings.music || !ctx || ctx.state !== "running") return;
+    tone(MELODY[step % MELODY.length], 0.42, "triangle", 0.2, musicGain);
+    if (step % 4 === 0) tone(BASS[(step / 4) % BASS.length], 1.1, "sine", 0.24, musicGain);
     step++;
   };
   return {
     get settings() { return settings; },
-    unlock() { ensure(); if (settings.music && !musicTimer) { playStep(); musicTimer = setInterval(playStep, 430); } },
+    unlock() {
+      const c = ensure(); if (!c) return;
+      // iOS Safari：在手勢當下播一格無聲 buffer 並 resume，AudioContext 才真的解鎖
+      try {
+        const src = c.createBufferSource();
+        src.buffer = c.createBuffer(1, 1, c.sampleRate);
+        src.connect(c.destination); src.start(0);
+      } catch { /* ignore */ }
+      const startMusic = () => {
+        if (settings.music && !musicTimer && c.state === "running") {
+          playStep(); musicTimer = setInterval(playStep, 430);
+        }
+      };
+      if (c.state === "running") startMusic();
+      else void c.resume().then(startMusic).catch(() => {});
+    },
     apply(next: AudioSettings) {
       settings = next;
       try { localStorage.setItem(AUDIO_KEY, JSON.stringify(next)); } catch { /* ignore */ }
       if (master && ctx) master.gain.linearRampToValueAtTime(next.volume, ctx.currentTime + 0.1);
       if (next.music) this.unlock();
+      else if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
     },
-    click() { if (settings.sfx) tone(660, 0.07, "triangle", 0.12); },
-    cut() { if (settings.sfx) { noise(0.28, 0.16, 2600); tone(180, 0.25, "sawtooth", 0.05, null, 120); } },
+    stop() {
+      // 離開遊戲頁：停音樂計時器並釋放 AudioContext，回官網不殘留聲音
+      if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+      if (ctx) { const c = ctx; ctx = null; master = null; musicGain = null; void c.close().catch(() => {}); }
+    },
+    click() { if (settings.sfx) tone(660, 0.07, "triangle", 0.2); },
+    cut() { if (settings.sfx) { noise(0.28, 0.24, 2600); tone(180, 0.25, "sawtooth", 0.05, null, 120); } },
     snap() { if (settings.sfx) { tone(392, 0.1, "triangle", 0.18); tone(784, 0.16, "triangle", 0.18, null, undefined, 0.07); } },
     score() { if (settings.sfx) [659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.22, "triangle", 0.16, null, undefined, i * 0.09)); },
     error() { if (settings.sfx) tone(220, 0.2, "square", 0.07, null, 160); },
@@ -1462,16 +1491,21 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
             }
           }
         }
-        // 機器人互相推擠（容錯、不卡死；切換暫停期間不推擠）
-        if (phase !== "transition") for (let i = 0; i < bots.length; i++) for (let j = i + 1; j < bots.length; j++) {
-          const a = bots[i].g.position, b = bots[j].g.position;
-          const d = a.distanceTo(b);
-          if (d < 1.45 && d > 0.01) {
-            const push = b.clone().sub(a).normalize().multiplyScalar((1.45 - d) / 2);
-            a.sub(push); b.add(push);
-          }
+        // 機器人碰撞分離：迭代求解互推＋牆壁＋Hub/Tower 障礙，推擠滑開不穿模
+        // （爬塔中的車不被推；切換暫停期間不推擠）
+        if (phase !== "transition") {
+          const bodies = bots.map((bot) => ({
+            x: bot.g.position.x, z: bot.g.position.z, movable: bot.climbState === 0,
+          }));
+          resolveRobotCollisions(bodies, [...circleObstacles, ...postObstacles],
+            { halfW: W / 2, halfD: D / 2 });
+          bots.forEach((bot, i) => {
+            if (bot.climbState !== 0) return;
+            bot.g.position.x = bodies[i].x;
+            bot.g.position.z = bodies[i].z;
+            bot.g.position.y = groundHeight(bot.g.position.x, bot.g.position.z);
+          });
         }
-        if (phase !== "transition") for (const bot of bots) resolveCollisions(bot);
         // 飛行中的球（切換暫停期間球也停住，倒數結束再繼續）
         if (phase !== "transition") for (const b of balls) {
           if (b.state === "gone") {
@@ -3265,39 +3299,38 @@ function ScratchEditor({ lang, scratch, setScratch }: {
   const scriptCount = teleop.filter((b) => SCRATCH_DEFS[b.kind]?.trigger).length;
   let ifCount = 0; walkBlocks(teleop, (b) => { if (SCRATCH_DEFS[b.kind]?.ifBlock) ifCount++; });
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card pb-28 pt-[6.25rem]">
-      {/* Scratch 頂欄：只顯示未完成項，全部完成收成一徽章 */}
-      <div className="flex flex-wrap items-center gap-1.5 bg-sky-500 px-3 py-1.5 text-white">
-        <span className="font-black">🧩 Scratch</span>
-        <span className="flex flex-wrap gap-1" role="status">
-          {checklist.every(([, ok]) => ok)
-            ? <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-black">✅ {L(lang, "程式完成", "Program complete")}</span>
-            : checklist.filter(([, ok]) => !ok).map(([name]) => (
-              <span key={name} className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-black text-slate-950">⬜ {name}</span>
-            ))}
-        </span>
-        <span className="ml-auto hidden text-xs font-black min-[640px]:inline">{L(lang, `目前 ${scriptCount} 條程式、${ifCount} 個如果分支`,
-            `${scriptCount} script(s), ${ifCount} if-branch(es)`)}</span>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card pb-14 pt-12 min-[700px]:pt-14">
+      {/* Scratch 任務列精簡：進度＋下一個未完成項，不擠滿整列 */}
+      <div className="flex items-center gap-2 bg-sky-500 py-1 pl-3 pr-[11.5rem] text-white min-[700px]:pr-[13rem]">
+        <span className="hidden shrink-0 text-sm font-black min-[560px]:inline">🧩 Scratch</span>
+        <span className="shrink-0 rounded-full bg-white/25 px-2 py-0.5 text-xs font-black" role="status">
+          {checklist.filter(([, ok]) => ok).length}/{checklist.length}</span>
+        {checklist.every(([, ok]) => ok)
+          ? <span className="truncate rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-black">✅ {L(lang, "程式完成", "Program complete")}</span>
+          : <span className="min-w-0 truncate rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-black text-slate-950">
+              ⬜ {checklist.find(([, ok]) => !ok)?.[0]}</span>}
+        <span className="ml-auto hidden shrink-0 text-xs font-black min-[900px]:inline">{L(lang, `${scriptCount} 條程式、${ifCount} 個如果`,
+            `${scriptCount} script(s), ${ifCount} if(s)`)}</span>
       </div>
       {/* Scratch 式三欄：分類軌 / 積木盤 / 程式區 */}
-      <div className="grid min-h-0 flex-1 overflow-hidden grid-rows-[auto_auto_minmax(0,1fr)] min-[700px]:grid-cols-[76px_210px_minmax(0,1fr)] min-[700px]:grid-rows-none">
-        <div className="flex min-h-0 gap-1 overflow-x-auto border-b bg-slate-100 p-2 dark:bg-slate-800 min-[700px]:flex-col min-[700px]:overflow-visible min-[700px]:border-b-0 min-[700px]:border-r"
+      <div className="grid min-h-0 flex-1 overflow-hidden grid-rows-[auto_auto_minmax(0,1fr)] min-[700px]:grid-cols-[64px_190px_minmax(0,1fr)] min-[700px]:grid-rows-none">
+        <div className="flex min-h-0 gap-1 overflow-x-auto border-b bg-slate-100 p-1.5 dark:bg-slate-800 min-[700px]:flex-col min-[700px]:justify-start min-[700px]:overflow-y-auto min-[700px]:overflow-x-hidden min-[700px]:border-b-0 min-[700px]:border-r"
           role="radiogroup" onKeyDown={radioGroupKeyDown}
           aria-label={L(lang, "Scratch 積木分類", "Scratch block categories")}>
           {SCRATCH_CATEGORIES.map((cat, i) => (
             <button key={cat.id} type="button" onClick={() => setCategory(cat.id)}
               role="radio" aria-checked={category === cat.id}
               tabIndex={radioTabIndex(i, SCRATCH_CATEGORIES.findIndex((c) => c.id === category))}
-              className={`flex min-h-14 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-xs font-black min-[700px]:w-full ${category === cat.id
+              className={`flex min-h-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1 text-[11px] font-black leading-tight min-[700px]:w-full ${category === cat.id
                 ? "bg-white shadow ring-2 ring-sky-500 dark:bg-slate-950" : "hover:bg-white/70 dark:hover:bg-slate-900"}`}>
-              <span className={`h-6 w-6 rounded-full ${cat.color}`} aria-hidden />
+              <span className={`h-4 w-4 rounded-full ${cat.color}`} aria-hidden />
               {L(lang, cat.name[0], cat.name[1])}
             </button>
           ))}
         </div>
-        <div className="max-h-28 min-h-0 overflow-y-auto border-b bg-slate-50 p-2 dark:bg-slate-900 min-[700px]:max-h-none min-[700px]:border-b-0 min-[700px]:border-r min-[700px]:p-3"
+        <div className="max-h-24 min-h-0 overflow-y-auto border-b bg-slate-50 p-2 dark:bg-slate-900 min-[700px]:max-h-none min-[700px]:border-b-0 min-[700px]:border-r"
           aria-label={L(lang, "積木盤", "Block palette")}>
-          <p className="mb-3 font-black">
+          <p className="mb-2 text-sm font-black">
             <span className={`rounded-full px-3 py-1 ${selectedCat.color}`}>
               {L(lang, selectedCat.name[0], selectedCat.name[1])}</span></p>
           <div className="flex flex-wrap gap-2 min-[700px]:flex-col min-[700px]:items-start">
@@ -3317,10 +3350,10 @@ function ScratchEditor({ lang, scratch, setScratch }: {
             ))}
           </div>
         </div>
-        <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-3 pb-20 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-2.5 pb-16 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
           aria-label={L(lang, "Scratch 程式區", "Scratch script area")}>
           {/* 自動程式（一條） */}
-          <div className="min-h-40 shrink-0 rounded-2xl border-2 border-dashed bg-white/70 p-3 dark:bg-slate-900/70"
+          <div className="shrink-0 rounded-2xl border-2 border-dashed bg-white/70 p-2.5 dark:bg-slate-900/70"
             aria-label={L(lang, "🏁 當自動開始", "🏁 When autonomous starts")}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); dropOn("auto"); }}>
@@ -3454,6 +3487,12 @@ export default function RobotGame({ lang }: { lang: Lang }) {
   const [showDeleteRecords, setShowDeleteRecords] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<"simple" | "advanced" | "all" | null>(null);
   const [deleteNote, setDeleteNote] = useState("");
+  // toast 一律自動消失（3 秒），也可點掉，不殘留擋畫面
+  useEffect(() => {
+    if (!deleteNote) return;
+    const t = setTimeout(() => setDeleteNote(""), 3000);
+    return () => clearTimeout(t);
+  }, [deleteNote]);
   const hasSimpleRecord = Object.values(build).some((v) => v !== null)
     || program.auto.length > 0 || program.autoAim || program.rapid || program.autoClimb;
   const hasAdvancedRecord = WORKSHOP_PARTS.some((part) =>
@@ -3496,6 +3535,12 @@ export default function RobotGame({ lang }: { lang: Lang }) {
   }, [build, program, step, mode, workshop, mounted, scratch, paint, hasAnyRecord, saved?.mode]);
   // 遊戲進行中（已開始選/比賽中）禁止 chunk 自動重載中斷遊戲
   const gameStarted = mode !== null || step === 2 || program.auto.length > 0 || Object.values(build).some((v) => v !== null);
+  // 離開遊戲（路由切換/關頁）停音樂與音效；回來第一次點擊再依設定啟動
+  useEffect(() => {
+    const stop = () => gameAudio.stop();
+    window.addEventListener("pagehide", stop);
+    return () => { window.removeEventListener("pagehide", stop); gameAudio.stop(); };
+  }, []);
   useEffect(() => {
     setGameActive(gameStarted);
     return () => setGameActive(false);
@@ -3576,7 +3621,9 @@ export default function RobotGame({ lang }: { lang: Lang }) {
       onPointerDownCapture={(e) => {
         gameAudio.unlock();
         if ((e.target as HTMLElement).closest("button")) gameAudio.click();
-      }}>
+      }}
+      onTouchEndCapture={() => gameAudio.unlock()}
+      onClickCapture={() => gameAudio.unlock()}>
       {/* HUD 分區：頂部中央一步提示；右上音效/音樂/刪除小圖示（GamePage 角落圖示下方） */}
       <div className="pointer-events-none absolute inset-x-0 top-2 z-40 flex items-start justify-center px-[6.25rem] [&_button]:pointer-events-auto [&_input]:pointer-events-auto">
         <div className="min-w-0 max-w-full"><GuideHint text={guideText} /></div>
@@ -3590,7 +3637,9 @@ export default function RobotGame({ lang }: { lang: Lang }) {
           className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/55 text-base shadow backdrop-blur hover:bg-red-950/80">
           🗑️</button>
       </div>
-      {deleteNote && <p className="absolute left-1/2 top-16 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 font-black text-white shadow-lg" role="status">{deleteNote}</p>}
+      {deleteNote && <button type="button" onClick={() => setDeleteNote("")}
+        className="absolute left-1/2 top-16 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-black text-white shadow-lg" role="status">
+        {deleteNote} ✕</button>}
       {showDeleteRecords && (
         <div className="absolute inset-x-3 top-16 z-50 max-h-[70dvh] overflow-y-auto rounded-3xl border-2 border-red-300 bg-card p-4 shadow-2xl dark:border-red-800 sm:inset-x-auto sm:left-1/2 sm:w-[36rem] sm:max-w-[94vw] sm:-translate-x-1/2"
           role="group" aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}>
@@ -3663,7 +3712,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
       {/* 底部中央：階段進度小圓點＋當前階段名；左下換模式小鈕 */}
       <button type="button" onClick={() => setMode(null)}
         className="absolute bottom-2 left-2 z-40 flex min-h-9 items-center rounded-full bg-slate-950/55 px-2.5 text-xs font-black text-white shadow backdrop-blur hover:bg-slate-950/80">
-        {mode === "advanced" ? "🏭 " : "😊 "}{L(lang, "換模式", "Switch mode")}</button>
+        {mode === "advanced" ? "🏭" : "😊"}<span className="ml-1 hidden min-[640px]:inline">{L(lang, "換模式", "Switch mode")}</span></button>
       <ol className="absolute bottom-2 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-950/55 px-3 py-1.5 shadow backdrop-blur" aria-label={L(lang, "遊戲步驟", "Game steps")} onKeyDown={buttonGroupFocusKeyDown}>
         {steps.map((st, i) => {
           const locked = (i === 1 && !buildDone) || (i === 2 && !(buildDone && programDone));
@@ -3676,7 +3725,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
               className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${step === i
                 ? "bg-blue-500 text-white ring-2 ring-white/70" : "bg-white/25 text-white hover:bg-white/40"}`}>
               {locked ? "🔒" : i + 1}</button>
-            {step === i && <span className="whitespace-nowrap text-xs font-black text-white">{st}</span>}
+            {step === i && <span className="hidden whitespace-nowrap text-xs font-black text-white min-[560px]:inline">{st}</span>}
           </li>
           );
         })}
@@ -3767,11 +3816,11 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             {L(lang, "🧩 Scratch 程式拼好了！自動和遙控操作都會照你的積木執行。",
               "🧩 Scratch program complete! Auto and teleop will run exactly as your blocks say.")}</p>}
           <button type="button" disabled={!programDone} onClick={() => setStep(2)}
-            className="absolute bottom-12 right-2 z-40 min-h-11 rounded-full bg-blue-600 px-5 font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
-            {L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")}</button>
+            className="absolute bottom-12 right-2 z-40 min-h-11 max-w-[48vw] truncate rounded-full bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
+            {programDone ? L(lang, "上場比賽 🏟️", "Play the match 🏟️") : L(lang, "程式還沒拼好", "Program not ready")}</button>
           <button type="button" onClick={() => setStep(0)}
-            className="absolute bottom-12 left-2 z-40 min-h-11 rounded-full bg-slate-950/60 px-4 font-black text-white shadow backdrop-blur">
-            {L(lang, "← 回去加工坊", "← Back to the workshop")}</button>
+            className="absolute bottom-12 left-2 z-40 min-h-11 max-w-[42vw] truncate rounded-full bg-slate-950/60 px-4 text-sm font-black text-white shadow backdrop-blur">
+            {L(lang, "← 加工坊", "← Workshop")}</button>
         </div>
       ) : (
         <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-3 pb-16 pt-[6.25rem] lg:grid-cols-2">
