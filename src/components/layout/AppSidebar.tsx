@@ -230,9 +230,8 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <Link to="/dashboard" className="gap-3" onClick={closeOnMobile} {...preloadProps("/dashboard")}>
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <Bot className="h-5 w-5" />
-                </div>
+                <img src="/team-logo.png" alt="" width={32} height={32} decoding="async"
+                  className="h-8 w-8 shrink-0 rounded-full bg-white object-contain ring-1 ring-border" />
                 <div className="flex min-w-0 flex-col text-left">
                   <span className="truncate text-sm font-bold">{APP_NAME}</span>
                   <span className="truncate text-xs text-muted-foreground">

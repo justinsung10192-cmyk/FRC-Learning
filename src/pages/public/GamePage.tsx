@@ -114,6 +114,8 @@ export default function GamePage() {
           <Link to="/#game"
             className="min-h-11 rounded-full bg-white/10 px-4 py-2.5 font-black hover:bg-white/20">
             ← {L(lang, "返回官網", "Back to site")}</Link>
+          <img src="/team-logo.png" alt="" width={36} height={36} decoding="async"
+            className="h-9 w-9 shrink-0 rounded-full bg-white object-contain" />
           <h1 className="text-base font-black sm:text-lg">
             🎮 2026 REBUILT {L(lang, "機器人遊戲", "Robot Game")}</h1>
           <span className="hidden rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-slate-950 sm:inline">

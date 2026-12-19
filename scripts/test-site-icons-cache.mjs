@@ -41,17 +41,19 @@ for (const [p, want] of [
 
 // 頁面有宣告 icon（不再只靠瀏覽器慣例猜 /favicon.ico）
 const index = read("index.html");
-check("index.html 宣告 favicon.ico", index.includes('rel="icon" href="/favicon.ico"'));
-check("index.html 宣告 icon-192", index.includes('href="/icon-192.png"'));
-check("index.html 宣告 apple-touch-icon", index.includes('rel="apple-touch-icon" href="/apple-touch-icon.png"'));
+check("index.html 宣告 favicon.ico", index.includes('rel="icon" href="/favicon.ico?v=20261219"'));
+check("index.html 宣告 icon-192", index.includes('href="/icon-192.png?v=20261219"'));
+check("index.html 宣告 apple-touch-icon", index.includes('rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261219"'));
+check("index.html 宣告隊徽 team-logo", index.includes('href="/team-logo.png"'));
+check("JSON-LD Organization logo 為隊徽", index.includes('"logo":"https://frc7526.com/team-logo.png"'));
 const privacy = read("public/privacy.html");
 check("privacy.html 宣告 favicon 與 apple-touch-icon",
-  privacy.includes('rel="icon" href="/favicon.ico"') && privacy.includes('rel="apple-touch-icon"'));
+  privacy.includes('rel="icon" href="/favicon.ico?v=20261219"') && privacy.includes('rel="apple-touch-icon"'));
 
 // 推播 icon/badge 改用正確圖示（badge 須透明底白字，不用不透明圖）
 const sw = read("public/sw.js");
-check("sw.js 推播 icon 用 icon-192", sw.includes('icon: "/icon-192.png"'));
-check("sw.js 推播 badge 用 badge-96", sw.includes('badge: "/badge-96.png"'));
+check("sw.js 推播 icon 用 icon-192", sw.includes('icon: "/icon-192.png?v=20261219"'));
+check("sw.js 推播 badge 用 badge-96", sw.includes('badge: "/badge-96.png?v=20261219"'));
 check("sw.js 不再引用 favicon.ico", !sw.includes("favicon.ico"));
 
 // _headers：非雜湊靜態檔有快取，且原有安全標頭與 /assets、/sw.js 規則不變
@@ -84,12 +86,12 @@ if (manifest) {
   check("manifest name/short_name/start_url/scope 齊全",
     !!manifest.name && !!manifest.short_name && manifest.start_url === "/" && manifest.scope === "/");
   for (const icon of manifest.icons ?? []) {
-    const s = pngSize("public" + icon.src);
+    const s = pngSize("public" + icon.src.split("?")[0]);
     check("manifest 圖示 " + icon.src + " 存在且尺寸=" + icon.sizes,
       !!s && icon.sizes === s[0] + "x" + s[1], s ? s.join("x") : "非 PNG/不存在");
   }
   check("manifest 含 192 與 512 圖示（可安裝門檻）",
-    ["/icon-192.png", "/icon-512.png"].every((src) => (manifest.icons ?? []).some((i) => i.src === src)));
+    ["/icon-192.png", "/icon-512.png"].every((src) => (manifest.icons ?? []).some((i) => i.src.split("?")[0] === src)));
   const app = read("src/App.tsx");
   for (const sc of manifest.shortcuts ?? []) {
     check("manifest 捷徑 " + sc.url + " 為真實路由",

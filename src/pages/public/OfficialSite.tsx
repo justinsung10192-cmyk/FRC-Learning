@@ -1413,7 +1413,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3"
             aria-label={L(lang, "FRC Team 7526 首頁", "FRC Team 7526 home")}>
             {cms.logoData
-              ? <img src={cms.logoData} alt="" width={40} height={40} loading="eager" decoding="async" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
+              ? <img src={cms.logoData} alt="" width={40} height={40} loading="eager" decoding="async" className="h-10 w-10 shrink-0 rounded-full bg-white object-contain ring-1 ring-border" />
               : (
                 <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
                   <Bot className="h-6 w-6" />
@@ -2224,9 +2224,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
           <div>
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white">
-                <Bot className="h-6 w-6" />
-              </span>
+              <img src={cms.logoData || "/team-logo.png"} alt="" width={40} height={40} loading="lazy" decoding="async"
+                className="h-10 w-10 shrink-0 rounded-full bg-white object-contain" />
               <span className="leading-tight">
                 <span className="block font-black tracking-tight text-white">{T("footerBrandTitle", "FRC Team 7526", "FRC Team 7526")}</span>
                 <span className="block text-xs text-slate-400">{T("footerBrandSub", "Welcome to Team", "Welcome to Team")}</span>

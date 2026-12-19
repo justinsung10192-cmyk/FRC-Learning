@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""產生站台圖示（favicon / apple-touch / 推播 icon / badge）。
+"""由正式隊徽產生站台圖示（2026-12-19 使用者提供隊徽後改版）。
 
-背景：舊 public/favicon.ico 其實是建站工具預設的紫色「d」512x512 PNG
-（89,865 bytes）冒充 .ico，且 index.html 沒有任何 icon link。
-隊上尚無正式 logo 檔（CMS logoData 亦為 null），故以 og-image 既有
-視覺語言（深藍底 #0b1220、天藍字、藍/紫裝飾圓）產生暫代 7526 圖示；
-隊上提供正式 logo 後，改本腳本的繪圖部分重新產生即可。
+來源：docs/assets/team-logo-original.jpg（圓形 WELCOME TO TEAM 7526 徽章，
+592x592）。輸出：
+- public/team-logo.png        512，圓外透明（官網頁首/頁尾/登入/門鎖/遊戲、JSON-LD logo）
+- public/favicon.ico          真 ICO 16/32/48
+- public/icon-192.png / icon-512.png   PWA any（白底）
+- public/icon-maskable-512.png         PWA maskable（白底、徽章縮至安全區）
+- public/apple-touch-icon.png 180 不透明方形（釘選主畫面）
+- public/badge-96.png         推播 badge（徽章 alpha 形狀）
+- public/og-image.png         1200x630 分享/搜尋縮圖（深藍底＋隊徽＋隊名）
 
-用法：python3 scripts/gen-site-icons.py（需 Pillow 與 Noto Sans Black）
-輸出：public/favicon.ico（真 ICO，16/32/48）、public/apple-touch-icon.png
-（180，不透明方形）、public/icon-192.png、public/icon-512.png、
-public/badge-96.png（推播 badge 用白字透明底）。
+用法：python3 scripts/gen-site-icons.py（需 Pillow）
 """
 import os
 
@@ -18,78 +19,87 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PUBLIC = os.path.join(ROOT, "public")
-FONT = "/usr/share/fonts/truetype/noto/NotoSans-Black.ttf"
-
-NAVY = (11, 18, 32, 255)      # theme-color dark / og-image 底色
-SKY = (125, 211, 252, 255)    # og-image「FRC Team 7526」天藍
+SRC = os.path.join(ROOT, "docs", "assets", "team-logo-original.jpg")
+FONT_BLACK = "/usr/share/fonts/truetype/noto/NotoSans-Black.ttf"
+FONT_BOLD = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
+NAVY = (11, 18, 32, 255)
+SKY = (125, 211, 252, 255)
 WHITE = (255, 255, 255, 255)
-BLUE = (30, 64, 175, 255)     # og-image 右上裝飾圓
-PURPLE = (76, 29, 149, 255)   # og-image 左下裝飾圓
 
 
-def base(rounded=True):
-    """512x512 底圖；rounded=False 為 apple-touch 用的不透明方形。"""
-    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    if rounded:
-        d.rounded_rectangle([0, 0, 511, 511], radius=104, fill=NAVY)
-    else:
-        d.rectangle([0, 0, 511, 511], fill=NAVY)
-    deco = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(deco)
-    dd.ellipse([330, -190, 690, 170], fill=BLUE)
-    dd.ellipse([-220, 360, 140, 720], fill=PURPLE)
-    mask = Image.new("L", (512, 512), 0)
-    md = ImageDraw.Draw(mask)
-    if rounded:
-        md.rounded_rectangle([0, 0, 511, 511], radius=104, fill=255)
-    else:
-        md.rectangle([0, 0, 511, 511], fill=255)
-    alpha = Image.composite(deco.split()[3], Image.new("L", (512, 512), 0), mask)
-    im.paste(deco, (0, 0), alpha)
+def load_badge(size=1024):
+    """裁正方形徽章、圓外透明，放大至 size 以利縮小品質。"""
+    im = Image.open(SRC).convert("RGB")
+    # 去白邊：找非白像素 bbox，補小邊距後取正方形
+    gray = im.convert("L").point(lambda p: 255 if p < 235 else 0)
+    bbox = gray.getbbox()
+    if bbox:
+        pad = 4
+        x0 = max(0, bbox[0] - pad); y0 = max(0, bbox[1] - pad)
+        x1 = min(im.width, bbox[2] + pad); y1 = min(im.height, bbox[3] + pad)
+        side = max(x1 - x0, y1 - y0)
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        x0 = max(0, min(cx - side // 2, im.width - side))
+        y0 = max(0, min(cy - side // 2, im.height - side))
+        im = im.crop((x0, y0, x0 + side, y0 + side))
+    im = im.resize((size, size), Image.LANCZOS).convert("RGBA")
+    # 圓形遮罩（徽章本身即圓形，圓外設透明，邊緣抗鋸齒）
+    mask = Image.new("L", (size * 2, size * 2), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, size * 2 - 1, size * 2 - 1], fill=255)
+    im.putalpha(mask.resize((size, size), Image.LANCZOS))
     return im
 
 
-def center_text(draw, cy, text, size, fill):
-    font = ImageFont.truetype(FONT, size)
-    bb = draw.textbbox((0, 0), text, font=font)
-    draw.text(
-        ((512 - (bb[2] - bb[0])) / 2 - bb[0], cy - (bb[3] - bb[1]) / 2 - bb[1]),
-        text, font=font, fill=fill,
-    )
+def on_white(badge, size, scale=0.96):
+    """白底方形圖示，徽章佔 scale 比例置中。"""
+    canvas = Image.new("RGBA", (size, size), WHITE)
+    inner = int(size * scale)
+    b = badge.resize((inner, inner), Image.LANCZOS)
+    canvas.alpha_composite(b, ((size - inner) // 2, (size - inner) // 2))
+    return canvas
 
 
-def draw_7526(im):
-    """兩行 75/26：16px 分頁圖示下仍可讀（單行 7526 會糊成一團）。"""
+def og_image(badge):
+    im = Image.new("RGBA", (1200, 630), NAVY)
     d = ImageDraw.Draw(im)
-    center_text(d, 152, "75", 230, SKY)
-    center_text(d, 368, "26", 230, WHITE)
-    return im
+    d.ellipse([880, -260, 1420, 280], fill=(30, 64, 175, 255))
+    d.ellipse([-200, 420, 320, 940], fill=(76, 29, 149, 255))
+    b = badge.resize((500, 500), Image.LANCZOS)
+    im.alpha_composite(b, (70, 65))
+    x = 630
+    f1 = ImageFont.truetype(FONT_BLACK, 76)
+    f2 = ImageFont.truetype(FONT_BOLD, 44)
+    f3 = ImageFont.truetype(FONT_BOLD, 34)
+    d.text((x, 170), "FRC Team", font=f1, fill=WHITE)
+    d.text((x, 258), "7526", font=ImageFont.truetype(FONT_BLACK, 110), fill=SKY)
+    d.text((x, 392), "Welcome to Team", font=f2, fill=WHITE)
+    d.text((x, 452), "frc7526.com", font=f3, fill=(148, 163, 184, 255))
+    return im.convert("RGB")
+
+
+def save_png(im, name):
+    """量化至 256 色（徽章色票單純，視覺無損）大幅縮小檔案。"""
+    im.quantize(colors=256, method=Image.FASTOCTREE).save(
+        os.path.join(PUBLIC, name), optimize=True)
 
 
 def main():
-    icon = draw_7526(base(rounded=True))
-    icon.save(os.path.join(PUBLIC, "icon-512.png"), optimize=True)
-    icon.resize((192, 192), Image.LANCZOS).save(
-        os.path.join(PUBLIC, "icon-192.png"), optimize=True)
-    # 真 ICO（內含 16/32/48 PNG），取代舊的 512 PNG 冒充檔
-    icon.save(os.path.join(PUBLIC, "favicon.ico"),
-              sizes=[(16, 16), (32, 32), (48, 48)])
-    # apple-touch：iOS 自行裁圓角，須不透明方形
-    apple = draw_7526(base(rounded=False))
-    apple.resize((180, 180), Image.LANCZOS).convert("RGB").save(
-        os.path.join(PUBLIC, "apple-touch-icon.png"), optimize=True)
-    # 推播 badge：Android 只取 alpha 形狀，須白字透明底
-    badge = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    d = ImageDraw.Draw(badge)
-    center_text(d, 152, "75", 230, WHITE)
-    center_text(d, 368, "26", 230, WHITE)
-    badge.resize((96, 96), Image.LANCZOS).save(
-        os.path.join(PUBLIC, "badge-96.png"), optimize=True)
-    for name in ("favicon.ico", "apple-touch-icon.png", "icon-192.png",
-                 "icon-512.png", "badge-96.png"):
-        path = os.path.join(PUBLIC, name)
-        print(name, os.path.getsize(path), "bytes")
+    badge = load_badge()
+    save_png(badge.resize((512, 512), Image.LANCZOS), "team-logo.png")
+    save_png(on_white(badge, 512), "icon-512.png")
+    save_png(on_white(badge, 192), "icon-192.png")
+    # maskable：安全區為中央 80% 圓，徽章縮至 78% 避免裁切
+    save_png(on_white(badge, 512, scale=0.78), "icon-maskable-512.png")
+    save_png(on_white(badge, 180, scale=0.98).convert("RGB"), "apple-touch-icon.png")
+    save_png(badge.resize((96, 96), Image.LANCZOS), "badge-96.png")
+    # favicon：小尺寸徽章細節糊，仍用隊徽（品牌一致）；量化壓至 <20KB
+    fav = on_white(badge, 256, scale=1.0)
+    fav.save(os.path.join(PUBLIC, "favicon.ico"), sizes=[(16, 16), (32, 32), (48, 48)])
+    save_png(og_image(badge), "og-image.png")
+    for name in ("team-logo.png", "favicon.ico", "apple-touch-icon.png",
+                 "icon-192.png", "icon-512.png", "icon-maskable-512.png",
+                 "badge-96.png", "og-image.png"):
+        print(name, os.path.getsize(os.path.join(PUBLIC, name)), "bytes")
 
 
 if __name__ == "__main__":

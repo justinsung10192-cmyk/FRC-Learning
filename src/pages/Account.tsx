@@ -165,6 +165,8 @@ export default function Account() {
     <main id="main-content" tabIndex={-1} className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
+          <img src="/team-logo.png" alt="FRC Team 7526 隊徽" width={88} height={88} decoding="async"
+            className="mx-auto mb-3 h-[5.5rem] w-[5.5rem] rounded-full bg-white object-contain ring-1 ring-border" />
           <h1 className="text-2xl font-black tracking-tight">FRC 7526 隊務與技能主線教學</h1>
           <p className="mt-1 text-sm text-muted-foreground">隊務管理與 FRC 程式教學平台</p>
           <Link to="/" className="mt-2 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">← 回官方網站</Link>

@@ -17,8 +17,8 @@ self.addEventListener("push", (event) => {
   const title = data.title || "7526 線上基地";
   const options = {
     body: data.body || "",
-    icon: "/icon-192.png",
-    badge: "/badge-96.png",
+    icon: "/icon-192.png?v=20261219",
+    badge: "/badge-96.png?v=20261219",
     data: { url: data.url || "/" },
   };
 

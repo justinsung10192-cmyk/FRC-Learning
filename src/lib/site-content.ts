@@ -855,7 +855,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     ogDescription: "雄中 × 雄女聯隊的 FIRST Robotics Competition 隊伍。組別介紹、賽季成績、贊助與加入我們。",
     imageData: null,
   },
-  logoData: null,
+  // 正式隊徽（2026-12-19 使用者提供）；幹部後台上傳自訂 logo 時以自訂為準
+  logoData: "/team-logo.png",
   customSections: [],
 };
 
@@ -876,6 +877,8 @@ export function mergeSiteContent(c: Partial<SiteContent> | null | undefined): Si
     hero: { ...hero, buttons: arr(hero.buttons, base.hero.buttons) },
     countdown: { ...base.countdown, ...obj<SiteCountdown>(c.countdown) },
     contact: { ...base.contact, ...obj<SiteContent["contact"]>(c.contact) },
+    // 已發布內容 logoData 為 null（未上傳）時用正式隊徽，不退回暫代圖示
+    logoData: typeof c.logoData === "string" && c.logoData ? c.logoData : base.logoData,
     seo: { ...base.seo, ...obj<SiteContent["seo"]>(c.seo) },
     style: { ...base.style, ...obj<SiteStyle>(c.style) },
     animation: { ...base.animation, ...obj<SiteAnimation>(c.animation) },

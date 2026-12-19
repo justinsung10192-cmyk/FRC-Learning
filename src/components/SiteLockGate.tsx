@@ -84,7 +84,9 @@ export default function SiteLockGate({ children }: { children: ReactNode }) {
         </div>
       ) : (
         <form onSubmit={submit} className="flex w-full max-w-sm flex-col items-center gap-4 text-center">
-          <Lock aria-hidden="true" className="h-10 w-10 text-muted-foreground" />
+          <img src="/team-logo.png" alt="FRC Team 7526 隊徽" width={96} height={96} decoding="async"
+            className="h-24 w-24 rounded-full bg-white object-contain ring-1 ring-border" />
+          <Lock aria-hidden="true" className="h-6 w-6 text-muted-foreground" />
           <div>
             <h1 className="text-xl font-bold">網站目前關閉中</h1>
             <p className="mt-1 text-sm text-muted-foreground">請輸入門鎖密碼進入。</p>
