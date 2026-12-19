@@ -3028,6 +3028,22 @@ const CANONICAL_TITLES: Record<string, { title: string; summary: string }> = {
     title: "隊上格式約定與 String 方法",
     summary: "Conventional Commits 與分支命名格式、用 String 方法逐項檢查，並在 VS Code 模擬介面複習圖形操作，通過判題驗收。",
   },
+  "wpilib-3": {
+    title: "搖桿與 Arcade Drive",
+    summary: "讀搖桿輸入、修符號、加死區、做 Arcade 混控，讓駕駛員一支搖桿同時控制前進與轉向，通過路徑點驗收。",
+  },
+  "sensors-1": {
+    title: "編碼器",
+    summary: "把編碼器 ticks 換算成公尺（齒輪比與輪子周長），讓機器人知道自己走了多遠，精準開到定點。",
+  },
+  "sensors-3": {
+    title: "陀螺儀",
+    summary: "用陀螺儀量朝向角度、處理角度正規化走最短路，讓機器人精準轉到目標方向並穩住。",
+  },
+  "sensors-2": {
+    title: "PID 入門完整版",
+    summary: "把比例、積分、微分三項組起來並學調參流程，在斜坡上精準停在定點且不過衝——之後飛輪與瞄準都靠它。",
+  },
   "wpilib-2": {
     title: "馬達控制器",
     summary: "用 -1.0 到 1.0 的輸出驅動左右馬達，理解慣性與煞車距離，讓底盤直行 3 公尺停在定點。",

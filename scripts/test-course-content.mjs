@@ -27,7 +27,7 @@ function check(name, ok, detail = "") {
 
 // ---- 種子完整性 ----
 const seed = pristineSeedCourseContent("2026");
-check("種子程式主線 31 課（原 24 綜合課＋7 觀念課，階段 1）", seed.programming.lessons.length === 31);
+check("種子程式主線 32 課（原 24 綜合課＋8 觀念課，階段 1+2）", seed.programming.lessons.length === 32);
 check("種子五主線課數", ["fusion", "machining", "electrical", "competition", "outreach"]
   .map((t) => seed.tracks[t].length).join("/") === "10/9/8/8/6",
   ["fusion", "machining", "electrical", "competition", "outreach"]
@@ -275,7 +275,7 @@ r = await call("POST", "/api/admin/course/import", "admin1",
 check("管理員匯入種子並發布", r.status === 200 && r.data.id, JSON.stringify(r.data).slice(0, 120));
 r = await call("GET", "/api/course/content", "student1");
 check("學員讀到 D1 已發布內容",
-  r.data.source === "d1" && r.data.content.programming.lessons.length === 31 &&
+  r.data.source === "d1" && r.data.content.programming.lessons.length === 32 &&
   r.data.engineConfig.wpilibVersion === "2026");
 
 // 幹部改課文草稿→發布

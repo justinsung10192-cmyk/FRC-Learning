@@ -447,7 +447,7 @@ check("ir-4 參考解滿分 25（自動 3 中 + 手動 4 中）、流程完成",
 
 
 console.log("\n== 課程題目完整性（判題題庫 / 提示 / 測驗） ==");
-check("31 課齊全且編號連續（原 24 綜合課＋7 觀念課）", LESSONS.length === 31 &&
+check("32 課齊全且編號連續（原 24 綜合課＋8 觀念課）", LESSONS.length === 32 &&
   LESSONS.every((l, i) => l.number === i + 1));
 const problemIds = ROBOT_PROBLEMS.map((p) => p.id);
 check("階段一判題題 id 唯一", new Set(problemIds).size === problemIds.length,

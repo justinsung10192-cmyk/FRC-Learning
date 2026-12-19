@@ -1,4 +1,4 @@
-// 互動課 registry（2026-12-19 階段 1）：lessonId -> lazy 元件。
+// 互動課 registry（2026-12-19 階段 1+2）：lessonId -> lazy 元件。
 // 後續階段新增課只需在此登記，LessonPage 自動套用互動版課文區。
 import { lazy, type ComponentType } from "react";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
@@ -24,6 +24,11 @@ export const INTERACTIVE_LESSONS: Record<string, InteractiveComponent> = {
   "git-1": lazyLesson(() => import("./Git1Lesson")),
   "wpilib-2a": lazyLesson(() => import("./Wpilib2aLesson")),
   "wpilib-2": lazyLesson(() => import("./Wpilib2Lesson")),
+  "wpilib-3": lazyLesson(() => import("./Wpilib3Lesson")),
+  "sensors-1": lazyLesson(() => import("./Sensors1Lesson")),
+  "sensors-3": lazyLesson(() => import("./Sensors3Lesson")),
+  "sensors-2a": lazyLesson(() => import("./Sensors2aLesson")),
+  "sensors-2": lazyLesson(() => import("./Sensors2Lesson")),
 };
 
 export function getInteractiveLesson(lessonId: string): InteractiveComponent | null {
