@@ -43,8 +43,6 @@ const AdminAccounts = lazyRoute(routeLoaders["/admin"]);
 const NotFound = lazyRoute(() => import("./pages/NotFound"));
 const LearnIndex = lazyRoute(routeLoaders["/learn"]);
 const LessonPage = lazyRoute(() => import("./pages/learn/LessonPage"));
-// 課 6 互動改版樣板預覽（2026-12-19）：不取代正式課 6，進度/passed_code 不動。
-const Lesson6Preview = lazyRoute(() => import("./pages/learn/Lesson6Preview"));
 const LearnAssignments = lazyRoute(routeLoaders["/learn/assignments"]);
 const TrackIndex = lazyRoute(routeLoaders["/learn/fusion"]);
 const TrackLessonPage = lazyRoute(() => import("./pages/learn/TrackLessonPage"));
@@ -116,7 +114,7 @@ const App = () => (
                 <Route path="/learn/outreach" element={<TrackIndex track="outreach" />} />
                 <Route path="/learn/:track/:lessonId" element={<TrackLessonPage />} />
                 <Route path="/learn/:lessonId" element={<LessonPage />} />
-                <Route path="/learn-preview/wpilib-2" element={<Lesson6Preview />} />
+                <Route path="/learn-preview/wpilib-2" element={<Navigate to="/learn/wpilib-2" replace />} />
                 <Route path="/learn/assignments" element={<LearnAssignments />} />
                 <Route path="/ai" element={<AiDebug />} />
                 {/* 線上判題已移除（2026-12-16）：舊連結導回技能主線入口，

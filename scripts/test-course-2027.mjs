@@ -39,8 +39,8 @@ const seed2027 = pristineSeedCourseContent("2027");
 const engine2027 = buildSeedEngineConfig("2027");
 
 // ---- 2027 課程結構與 alpha 標示 ----
-check("2027 程式主線 24 課、同 id 對應進度",
-  seed2027.programming.lessons.length === 24 &&
+check("2027 程式主線 31 課、同 id 對應進度",
+  seed2027.programming.lessons.length === 31 &&
   seed2027.programming.lessons.map((l) => l.id).join(",") ===
     seed2026.programming.lessons.map((l) => l.id).join(","));
 check("2027 內容通過 Worker 驗證",
@@ -57,11 +57,11 @@ check("每課課文含 alpha 標示與官方來源對照表",
     l.details[0].body.includes("docs.wpilib.org")));
 const quiz2026 = seed2026.programming.lessons.reduce((n, l) => n + l.quiz.length, 0);
 const quiz2027 = seed2027.programming.lessons.reduce((n, l) => n + l.quiz.length, 0);
-check("2027 題庫每課新增 2 題", quiz2027 === quiz2026 + 48, `${quiz2026}→${quiz2027}`);
+check("2027 題庫綜合課每課新增 2 題（觀念課共用）", quiz2027 === quiz2026 + 48, `${quiz2026}→${quiz2027}`);
 check("2027 新增題答案位置分散",
   new Set(seed2027.programming.lessons.flatMap((l) =>
     l.quiz.slice(-2).map((q) => q.answerIndex))).size >= 3);
-const starters2027 = seed2027.programming.lessons.slice(5).map((l) => l.starter);
+const starters2027 = seed2027.programming.lessons.filter((l) => l.starter).map((l) => l.starter);
 check("2027 starter 全 org.wpilib/Telemetry/setThrottle/CANPort",
   starters2027.every((s) =>
     s.includes("org.wpilib") && s.includes("CANPort.CAN_S0") &&
@@ -74,9 +74,10 @@ check("陀螺儀課改 OnboardIMU（SPI IMU 移除）",
 const visionLesson = seed2027.programming.lessons.find((l) => l.id === "vision-2");
 check("視覺課標 LimelightLib 2",
   JSON.stringify(visionLesson).includes("LimelightLib 2"));
+const motor2026 = seed2026.programming.lessons.find((l) => l.id === "wpilib-2");
 check("2026 種子不受影響（仍 SmartDashboard/edu.wpi.first）",
-  seed2026.programming.lessons[5].starter.includes("SmartDashboard") &&
-  seed2026.programming.lessons[5].starter.includes("edu.wpi.first"));
+  motor2026.starter.includes("SmartDashboard") &&
+  motor2026.starter.includes("edu.wpi.first"));
 
 // ---- 2027 引擎設定與行為驗證 ----
 check("2027 引擎設定通過驗證", !validateEngineConfig(engine2027, "2027").error,
@@ -88,7 +89,7 @@ check("2027 引擎別名 Telemetry/setThrottle/OnboardIMU",
   engine2027.vendorVersions.limelightLib.includes("2"));
 
 // 參考解轉 2027 寫法後，19 課模擬全通過；錯誤解不通過。
-const simIds = seed2027.programming.lessons.slice(5).map((l) => l.id);
+const simIds = seed2027.programming.lessons.filter((l) => l.starter).map((l) => l.id);
 let refPass = 0;
 for (const id of simIds) {
   const refPath = join(root, `server/harness/tests/${id}/reference.java`);

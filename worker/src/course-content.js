@@ -378,6 +378,7 @@ export function checkEditionCompleteness(content, engine, edition) {
     const lessons = content.programming?.lessons || [];
     add("程式主線課數", lessons.length >= 24, `目前 ${lessons.length} 課（需 24 課含部件進階）`);
     const noStarter = lessons.filter((l) =>
+      l.kind !== "concept" &&
       (!l.judgeProblemIds || l.judgeProblemIds.length === 0) && !l.starter)
       .map((l) => l.id);
     add("模擬課 starter 齊全", noStarter.length === 0,
@@ -457,12 +458,12 @@ export function programmingLessonIdsFrom(content) {
   return ids.length ? ids : null;
 }
 
-/** 啟用版模擬課 id（無判題題目的程式課）。 */
+/** 啟用版模擬課 id（無判題題目且非觀念課的程式課）。 */
 export function simLessonIdsFrom(content) {
   if (!content || !content.programming || !Array.isArray(content.programming.lessons))
     return null;
   return content.programming.lessons
-    .filter((l) => !l.judgeProblemIds || l.judgeProblemIds.length === 0)
+    .filter((l) => l.kind !== "concept" && (!l.judgeProblemIds || l.judgeProblemIds.length === 0))
     .map((l) => l.id);
 }
 

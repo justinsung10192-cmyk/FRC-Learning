@@ -84,7 +84,8 @@ export function courseCompletenessIssues(content: CourseContent): CourseIssue[] 
     if (!(l.content || []).some((p) => p.trim())) push("課文空白");
     if (!l.quiz || l.quiz.length === 0) push("尚無題庫");
     quizIssues(l.quiz, push, "answerIndex");
-    const isSim = !l.judgeProblemIds || l.judgeProblemIds.length === 0;
+    const isSim =
+      l.kind !== "concept" && (!l.judgeProblemIds || l.judgeProblemIds.length === 0);
     if (isSim && !l.starter?.trim()) push("模擬課缺 starter 範例程式");
     if (isSim && !l.task?.goal?.trim()) push("模擬課缺驗收條件（goal）");
   }

@@ -632,3 +632,291 @@ export function MotorSliderPlayground() {
     </div>
   );
 }
+
+/* ---------- 課標頭（零基礎合約＋螺旋複習標示） ---------- */
+
+export interface SpiralReview {
+  /** 舊觀念名稱 */
+  concept: string;
+  /** 首次出現課 id（連回原課） */
+  fromLessonId: string;
+  fromLabel: string;
+  /** 本課以什麼更高層次重現 */
+  how: string;
+}
+
+export function LessonHeader({
+  prerequisites,
+  newConcepts,
+  terms,
+  outcome,
+  minutes,
+  spiral = [],
+  pretest,
+}: {
+  prerequisites: string[];
+  newConcepts: string[];
+  terms: { name: string; definition: string }[];
+  outcome: string;
+  minutes: string;
+  spiral?: SpiralReview[];
+  pretest?: ReactNode;
+}) {
+  return (
+    <LessonSection id="header" step="開始之前" title="這一課的地圖">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl bg-muted p-3">
+          <h3 className="font-bold">前置知識</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
+            {prerequisites.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-xl bg-muted p-3">
+          <h3 className="font-bold">本課新觀念（只有 {newConcepts.length} 個）</h3>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm">
+            {newConcepts.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ol>
+        </div>
+        <div className="rounded-xl bg-muted p-3">
+          <h3 className="font-bold">學完能做什麼</h3>
+          <p className="mt-1 text-sm">{outcome}</p>
+        </div>
+        <div className="rounded-xl bg-muted p-3">
+          <h3 className="font-bold">預估時間</h3>
+          <p className="mt-1 text-sm">{minutes}</p>
+        </div>
+      </div>
+      {spiral.length > 0 && (
+        <div className="rounded-xl border border-violet-500/40 bg-violet-500/5 p-3">
+          <h3 className="font-bold">🌀 本課螺旋複習（舊觀念、更高層次重現）</h3>
+          <ul className="mt-1 space-y-1 text-sm leading-relaxed">
+            {spiral.map((s) => (
+              <li key={s.concept}>
+                <strong>{s.concept}</strong>（首次出現：
+                <a href={`/learn/${s.fromLessonId}`} className="font-medium text-primary underline">
+                  {s.fromLabel}
+                </a>
+                ）→ 本課：{s.how}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {pretest}
+      <div>
+        <h3 className="font-bold">本課新術語（先看過，內文還會再解釋）</h3>
+        <ul className="mt-2 space-y-1 text-sm leading-relaxed">
+          {terms.map((t) => (
+            <li key={t.name}>
+              <strong>{t.name}</strong>：{t.definition}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </LessonSection>
+  );
+}
+
+/* ---------- 語法解剖表 ---------- */
+
+export function SyntaxTable({
+  rows,
+  errors = [],
+}: {
+  rows: { code: string; parts: string; role: string }[];
+  errors?: { message: string; meaning: string }[];
+}) {
+  return (
+    <LessonSection id="syntax" step="語法解剖" title="這一課出現的語法，逐部件拆給你看">
+      <div className="overflow-x-auto">
+        <table className="w-full table-fixed border-collapse text-[13px] sm:text-sm [&_td]:break-words">
+          <colgroup>
+            <col className="w-[36%]" />
+            <col className="w-[27%]" />
+            <col className="w-[37%]" />
+          </colgroup>
+          <thead>
+            <tr className="border-b text-left">
+              <th className="py-2 pr-3">寫法</th>
+              <th className="py-2 pr-3">部件</th>
+              <th className="py-2">角色</th>
+            </tr>
+          </thead>
+          <tbody className="[&_td]:border-b [&_td]:py-2 [&_td]:pr-3 [&_td]:align-top">
+            {rows.map((r) => (
+              <tr key={r.code}>
+                <td className="font-mono">{r.code}</td>
+                <td>{r.parts}</td>
+                <td>{r.role}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {errors.length > 0 && (
+        <div className="rounded-xl bg-muted p-3 text-sm leading-relaxed">
+          <p className="font-bold">編譯錯誤人話對照（這一課最常見）</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {errors.map((e) => (
+              <li key={e.message}>
+                <span className="font-mono">{e.message}</span>：{e.meaning}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </LessonSection>
+  );
+}
+
+/* ---------- 2027 alpha 分版提示 ---------- */
+
+export function EditionNote({
+  edition,
+  differences,
+}: {
+  edition: "2026" | "2027";
+  /** 本課 2026 vs 2027 差異（2027 版才顯示；無差異傳空陣列顯示共用說明） */
+  differences: string[];
+}) {
+  if (edition !== "2027") return null;
+  return (
+    <div className="rounded-2xl border-2 border-dashed border-sky-500/60 bg-sky-500/5 p-4 text-sm leading-relaxed">
+      <p className="font-bold">2027 版（WPILib 2027 alpha，以正式版為準）</p>
+      {differences.length > 0 ? (
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          {differences.map((d) => (
+            <li key={d}>{d}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1">
+          本課內容與 2026 版共用（Java 基礎／Git 操作不分版）；工具鏈差異只有
+          Java 25 與 Systemcore，觀念與判題門檻相同。
+        </p>
+      )}
+      <p className="mt-1 text-muted-foreground">
+        alpha 期間 API 名稱與套件位置仍可能變動，上實機前請對照 2027 正式版文件核對。
+      </p>
+    </div>
+  );
+}
+
+/* ---------- VS Code Source Control 模擬面板關卡 ----------
+   在仿 VS Code 面板上依序點正確按鈕完成任務；點錯點名迷思、不給下一步答案。
+   純前端判題，手機可點按。 */
+
+export interface VsCodeButton {
+  id: string;
+  label: string;
+  /** 按鈕所在區（面板分組顯示） */
+  zone: string;
+}
+
+export interface VsCodeStep {
+  instruction: string;
+  targetButtonId: string;
+  /** 點錯時依按鈕 id 給的迷思提示；未列者用 defaultWrong */
+  wrongByButton?: Record<string, string>;
+  defaultWrong: string;
+  doneText: string;
+}
+
+export function VsCodeSimChallenge({
+  intro,
+  files,
+  buttons,
+  steps,
+  successText,
+  onDone,
+}: {
+  intro: ReactNode;
+  /** 面板檔案清單（顯示用） */
+  files: { name: string; status: string }[];
+  buttons: VsCodeButton[];
+  steps: VsCodeStep[];
+  successText: string;
+  onDone?: () => void;
+}) {
+  const [stepIndex, setStepIndex] = useState(0);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [attempts, setAttempts] = useState(0);
+  const done = stepIndex >= steps.length;
+  const zones = useMemo(() => [...new Set(buttons.map((b) => b.zone))], [buttons]);
+
+  const click = (buttonId: string) => {
+    if (done) return;
+    const step = steps[stepIndex];
+    if (buttonId === step.targetButtonId) {
+      const next = stepIndex + 1;
+      setStepIndex(next);
+      setFeedback({
+        ok: true,
+        text: next >= steps.length ? successText : step.doneText,
+      });
+      if (next >= steps.length) onDone?.();
+    } else {
+      setAttempts((v) => v + 1);
+      setFeedback({
+        ok: false,
+        text: step.wrongByButton?.[buttonId] ?? step.defaultWrong,
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div>{intro}</div>
+      <div className="overflow-hidden rounded-xl border bg-slate-900 text-slate-100">
+        <div className="flex items-center gap-2 border-b border-slate-700 px-3 py-2 text-xs">
+          <span aria-hidden="true">⑂</span>
+          <span className="font-semibold tracking-wide">SOURCE CONTROL</span>
+          <span className="ml-auto text-slate-400">模擬 VS Code 面板</span>
+        </div>
+        <div className="space-y-1 px-3 py-2 font-mono text-[12px]">
+          {files.map((f) => (
+            <p key={f.name} className="flex flex-wrap gap-x-2">
+              <span className="break-all">{f.name}</span>
+              <span className="text-amber-300">{f.status}</span>
+            </p>
+          ))}
+        </div>
+        <div className="space-y-3 border-t border-slate-700 px-3 py-3">
+          {zones.map((zone) => (
+            <div key={zone}>
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+                {zone}
+              </p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {buttons
+                  .filter((b) => b.zone === zone)
+                  .map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      disabled={done}
+                      onClick={() => click(b.id)}
+                      className="min-h-11 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-left text-[13px] hover:border-sky-400 disabled:opacity-50"
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      {!done && (
+        <p className="rounded-xl bg-muted p-3 text-sm leading-relaxed" role="status">
+          任務（{stepIndex + 1}/{steps.length}）：{steps[stepIndex].instruction}
+          {attempts > 0 && <span className="text-muted-foreground">（已嘗試 {attempts} 次）</span>}
+        </p>
+      )}
+      <FeedbackBox feedback={feedback} />
+    </div>
+  );
+}

@@ -27,7 +27,7 @@ function check(name, ok, detail = "") {
 
 // ---- 種子完整性 ----
 const seed = pristineSeedCourseContent("2026");
-check("種子程式主線 24 課（主線 20＋部件進階 4）", seed.programming.lessons.length === 24);
+check("種子程式主線 31 課（原 24 綜合課＋7 觀念課，階段 1）", seed.programming.lessons.length === 31);
 check("種子五主線課數", ["fusion", "machining", "electrical", "competition", "outreach"]
   .map((t) => seed.tracks[t].length).join("/") === "10/9/8/8/6",
   ["fusion", "machining", "electrical", "competition", "outreach"]
@@ -35,10 +35,12 @@ check("種子五主線課數", ["fusion", "machining", "electrical", "competitio
 const quizTotal = seed.programming.lessons.reduce((n, l) => n + l.quiz.length, 0) +
   Object.values(seed.tracks).flat().reduce((n, l) => n + (l.quiz?.length || 0), 0);
 check("種子題庫總數 >= 570", quizTotal >= 570, String(quizTotal));
-check("課 6-24 皆有 starter 與 task 驗收定義",
-  seed.programming.lessons.slice(5).every((l) => l.starter && l.task?.goal));
+check("模擬綜合課皆有 starter 與 task 驗收定義（觀念課豁免）",
+  seed.programming.lessons
+    .filter((l) => l.kind !== "concept" && (!l.judgeProblemIds || l.judgeProblemIds.length === 0))
+    .every((l) => l.starter && l.task?.goal));
 check("階段一判題 id 與提示齊全",
-  seed.programming.lessons.slice(0, 5).every((l) =>
+  seed.programming.lessons.filter((l) => l.judgeProblemIds?.length).every((l) =>
     l.judgeProblemIds.length > 0 &&
     l.judgeProblemIds.every((id) => l.judgeHints[id])));
 const subsystemIds = seed.subsystems.map((s) => s.id);
@@ -90,13 +92,15 @@ check("2027 種子完整性清單零問題",
   courseCompletenessIssues(seed2027).slice(0, 3)
     .map((i) => i.label + i.message).join("；"));
 const incomplete = JSON.parse(JSON.stringify(seed));
-incomplete.programming.lessons[5].starter = "";
-incomplete.programming.lessons[5].quiz = [];
+const simIdx = incomplete.programming.lessons.findIndex(
+  (l) => l.kind !== "concept" && (!l.judgeProblemIds || l.judgeProblemIds.length === 0));
+incomplete.programming.lessons[simIdx].starter = "";
+incomplete.programming.lessons[simIdx].quiz = [];
 incomplete.tracks.fusion[0].summary = "";
 const incompleteIssues = courseCompletenessIssues(incomplete);
 check("完整性清單列出缺 starter/題庫/摘要且可定位課程",
   incompleteIssues.some((i) => /starter/.test(i.message) &&
-    i.lessonId === incomplete.programming.lessons[5].id) &&
+    i.lessonId === incomplete.programming.lessons[simIdx].id) &&
   incompleteIssues.some((i) => /尚無題庫/.test(i.message)) &&
   incompleteIssues.some((i) => i.track === "fusion" && /摘要空白/.test(i.message)),
   incompleteIssues.map((i) => i.label + i.message).join("；"));
@@ -271,7 +275,7 @@ r = await call("POST", "/api/admin/course/import", "admin1",
 check("管理員匯入種子並發布", r.status === 200 && r.data.id, JSON.stringify(r.data).slice(0, 120));
 r = await call("GET", "/api/course/content", "student1");
 check("學員讀到 D1 已發布內容",
-  r.data.source === "d1" && r.data.content.programming.lessons.length === 24 &&
+  r.data.source === "d1" && r.data.content.programming.lessons.length === 31 &&
   r.data.engineConfig.wpilibVersion === "2026");
 
 // 幹部改課文草稿→發布

@@ -6,6 +6,7 @@
 // 舊 exercises / simulation / annotatedExample 欄位不再提供。
 
 import { COMPONENT_LESSONS, COMPONENT_STAGE } from "./component-course.ts";
+import { CONCEPT_LESSONS } from "./concept-lessons.ts";
 
 export interface Stage {
   id: string;
@@ -57,6 +58,11 @@ export interface Lesson {
   task?: { goal: string; apiDoc: string[]; hint: string; timeoutSec: number };
   /** 所屬子系統 id（課程內容 subsystems 註冊表） */
   subsystem?: string;
+  /** 觀念課標記（2026-12-19 拆課）：小關卡全過即完成，
+      不走判題/模擬、不寫 passed_code、不進匯出組裝。 */
+  kind?: "concept";
+  /** 觀念課對應的綜合課 id（排在其之前） */
+  anchorId?: string;
 }
 
 export let STAGES: Stage[] = [
@@ -2975,15 +2981,102 @@ const RAW_LESSONS = [
   }
 ] as unknown as RawLesson[];
 
-export let LESSONS: Lesson[] = [...RAW_LESSONS, ...COMPONENT_LESSONS]
-  .map((lesson) => ({
+/**
+ * 種子課文快照（D1 覆蓋前擷取）：LessonPage 用它判斷 D1 已發布
+ * bodyMarkdown 是否經幹部編輯（與種子不同才顯示「幹部編輯版」頁籤，
+ * 幹部內容不被互動版破壞）。
+ */
+export const SEED_LESSON_BODIES: Record<
+  string,
+  { content: string[]; details: LessonDetail[]; bodyMarkdown?: string }
+> = Object.fromEntries(
+  [...RAW_LESSONS, ...COMPONENT_LESSONS].map((l) => [
+    l.id,
+    JSON.parse(
+      JSON.stringify({
+        content: l.content || [],
+        details: l.details || [],
+        bodyMarkdown: l.bodyMarkdown,
+      }),
+    ),
+  ]),
+);
+
+/**
+ * 互動改版階段 1（2026-12-19）：綜合課新課名/摘要（拆課後綜合課只做
+ * 整合＋驗收）。D1 舊標題由此覆蓋顯示；幹部編輯的課文 body 不受影響
+ * （仍可在「幹部編輯版」頁籤看到原文）。
+ */
+const CANONICAL_TITLES: Record<string, { title: string; summary: string }> = {
+  "java-1": {
+    title: "運算、輸入輸出",
+    summary: "用運算子與整數除法做單位換算，學會 Scanner 讀輸入與 printf 格式化輸出，通過判題驗收。",
+  },
+  "java-2": {
+    title: "迴圈",
+    summary: "用 for / while 重複執行、break/continue 控制流程，建立 periodic 每 20ms 判斷一次的心智模型，通過判題驗收。",
+  },
+  "java-3": {
+    title: "建構子與封裝",
+    summary: "寫完整類別：建構子設定初始狀態、private 欄位加 getter 封裝、this 分清屬性與參數，通過判題驗收。",
+  },
+  "java-4": {
+    title: "static、多載與傳參照",
+    summary: "寫工具方法：static 純計算、方法多載、基本型別傳值與物件傳參照，通過 clamp/混控/角度正規化判題。",
+  },
+  "git-1": {
+    title: "隊上格式約定與 String 方法",
+    summary: "Conventional Commits 與分支命名格式、用 String 方法逐項檢查，並在 VS Code 模擬介面複習圖形操作，通過判題驗收。",
+  },
+  "wpilib-2": {
+    title: "馬達控制器",
+    summary: "用 -1.0 到 1.0 的輸出驅動左右馬達，理解慣性與煞車距離，讓底盤直行 3 公尺停在定點。",
+  },
+};
+
+/**
+ * 把觀念課注入課程列表（排在對應綜合課之前）並依新課表順序重新編號。
+ * D1 已發布內容若已含觀念課（幹部由新種子發布），以 D1 版為準不重複；
+ * D1 沒有時補入前端種子觀念課，幹部編輯的綜合課內容原樣保留。
+ * 課號 number 恆等於列表索引+1（上下課導覽與既有邏輯的既有約定）。
+ */
+export function mergeConceptLessons(base: Lesson[]): Lesson[] {
+  const sorted = [...base].sort((a, b) => a.number - b.number);
+  const present = new Set(sorted.map((l) => l.id));
+  const out: Lesson[] = [];
+  for (const lesson of sorted) {
+    for (const concept of CONCEPT_LESSONS) {
+      if (concept.anchorId === lesson.id && !present.has(concept.id)) {
+        out.push({
+          ...concept,
+          number: 0,
+          judgeProblemIds: [],
+          judgeHints: {},
+        } as Lesson);
+        present.add(concept.id);
+      }
+    }
+    const canonical = CANONICAL_TITLES[lesson.id];
+    out.push(canonical ? { ...lesson, ...canonical } : lesson);
+  }
+  // 綜合課不在列表時（異常內容）仍補上觀念課，避免課消失。
+  for (const concept of CONCEPT_LESSONS) {
+    if (!present.has(concept.id)) {
+      out.push({ ...concept, number: 0, judgeProblemIds: [], judgeHints: {} } as Lesson);
+    }
+  }
+  return out.map((lesson, i) => ({ ...lesson, number: i + 1 }));
+}
+
+export let LESSONS: Lesson[] = mergeConceptLessons(
+  [...RAW_LESSONS, ...COMPONENT_LESSONS].map((lesson) => ({
     ...lesson,
     judgeProblemIds: JUDGE_PROBLEM_IDS[lesson.id] ?? lesson.judgeProblemIds ?? [],
     judgeHints: Object.fromEntries(
       (JUDGE_PROBLEM_IDS[lesson.id] ?? []).map((id) => [id, JUDGE_HINTS[id] ?? ""]),
     ),
-  }))
-  .sort((a, b) => a.number - b.number);
+  })) as Lesson[],
+);
 
 export function getLesson(id: string): Lesson | null {
   return LESSONS.find((lesson) => lesson.id === id) || null;
@@ -2997,9 +3090,9 @@ export function getStage(stageId: string): Stage | null {
   return STAGES.find((stage) => stage.id === stageId) || null;
 }
 
-/** 課 6-20 走模擬驗收，課 1-5 走判題。 */
+/** 綜合課走模擬驗收（無判題題目且非觀念課）；判題課與觀念課不走模擬。 */
 export function isSimulationLesson(lesson: Lesson): boolean {
-  return lesson.judgeProblemIds.length === 0;
+  return lesson.kind !== "concept" && lesson.judgeProblemIds.length === 0;
 }
 
 /**
@@ -3010,5 +3103,5 @@ export function isSimulationLesson(lesson: Lesson): boolean {
 export function setProgrammingContent(stages: Stage[], lessons: Lesson[]): void {
   if (Array.isArray(stages) && stages.length > 0) STAGES = stages;
   if (Array.isArray(lessons) && lessons.length > 0)
-    LESSONS = [...lessons].sort((a, b) => a.number - b.number);
+    LESSONS = mergeConceptLessons(lessons);
 }

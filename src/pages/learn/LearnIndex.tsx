@@ -8,6 +8,7 @@ import { useCourseState } from "../../components/course-content-provider";
 import { STAGES, LESSONS, getLesson, getLessonsByStage } from "../../data/robot-course";
 import { ROBOT_TASKS } from "../../lib/robot-sim";
 import { fetchMyRobotCode, type RobotCodeRecord } from "../../lib/robot-code-api";
+import { apiGet } from "../../lib/api";
 import { WPILIB_LESSON_ORDER } from "../../lib/wpilib-export";
 import { useProfile } from "../../context/ProfileContext";
 import { CertificateCard, TrackCertificateCard } from "../../components/certificate-card";
@@ -34,6 +35,8 @@ export default function LearnIndex() {
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [trackProgress, setTrackProgress] = useState<TrackProgressRow[]>([]);
+  // 觀念課完成（小關卡全過寫進度 API completed），與綜合課 passed 分開計。
+  const [conceptDoneIds, setConceptDoneIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -52,6 +55,16 @@ export default function LearnIndex() {
       .catch(() => {
         // 繪圖/加工進度讀不到時入口卡顯示 0，不擋程式主線總覽。
       });
+    apiGet(`/api/progress?profileId=${encodeURIComponent(profile.id)}`)
+      .then((data: unknown) => {
+        const rows =
+          (data as { progress?: Array<{ lesson_id: string; completed: number }> })
+            .progress || [];
+        setConceptDoneIds(
+          new Set(rows.filter((r) => r.completed === 1).map((r) => r.lesson_id)),
+        );
+      })
+      .catch(() => {});
     fetchMyRobotCode()
       .then((summary) => {
         if (cancelled) return;
@@ -69,15 +82,16 @@ export default function LearnIndex() {
     };
   }, [profile, reloadKey]);
 
-  const isPassed = (lessonId: string) => Boolean(byLesson[lessonId]?.passed);
+  const isPassed = (lessonId: string) =>
+    Boolean(byLesson[lessonId]?.passed) || conceptDoneIds.has(lessonId);
   const doneCount = LESSONS.filter((l) => isPassed(l.id)).length;
   const pct = Math.round((doneCount / LESSONS.length) * 100);
   const exportReadyCount = WPILIB_LESSON_ORDER.filter(
     (id) => byLesson[id]?.passedCode,
   ).length;
   const continueLesson =
-    (currentLessonId && getLesson(currentLessonId)) ||
     LESSONS.find((l) => !isPassed(l.id)) ||
+    (currentLessonId && getLesson(currentLessonId)) ||
     null;
 
   // 跨技能主線「繼續上次」：各主線挑續學候選，優先最近有活動且未通過者。
@@ -345,7 +359,7 @@ export default function LearnIndex() {
         <article className="space-y-2 rounded-2xl border p-4">
           <h2 className="text-lg font-bold">🤖 程式主線（實戰主線）</h2>
           <p className="text-sm text-muted-foreground">
-            6 個階段、24 堂課，一步步組裝一台打 2020 Infinite Recharge 的機器人程式，
+            6 個階段、{LESSONS.length} 堂課（含觀念課拆分），一步步組裝一台打 2020 Infinite Recharge 的機器人程式，
             最後匯出完整 WPILib 專案。
           </p>
           <p className="text-sm">
@@ -375,8 +389,8 @@ export default function LearnIndex() {
       <div id="programming-track">
         <h2 className="text-xl font-bold">程式主線：組裝你的機器人</h2>
         <p className="text-sm text-muted-foreground">
-          階段一判題驗收，課 6–24 寫程式控制模擬機器人通過驗收；通過的程式會累積起來，
-          隨時可在第 20–24 課積木式匯出 WPILib 專案 zip（未通過的課以骨架標示）。
+          觀念課小關卡全過即完成，綜合課以判題或模擬機器人行為驗收；通過的程式會累積起來，
+          隨時可在完整比賽課積木式匯出 WPILib 專案 zip（未通過的課以骨架標示）。
         </p>
       </div>
 
@@ -450,7 +464,7 @@ export default function LearnIndex() {
         <div className="rounded-xl border p-3 text-sm">
           <p className="font-medium">
             可匯出的機器人程式：已累積 {exportReadyCount} / {WPILIB_LESSON_ORDER.length} 課
-            （第 6–24 課模擬驗收通過的程式）
+            （模擬驗收綜合課通過的程式）
           </p>
           <p className="mt-1 text-muted-foreground">
             {exportReadyCount === WPILIB_LESSON_ORDER.length
@@ -461,7 +475,7 @@ export default function LearnIndex() {
             to="/learn/ir-4"
             className="mt-2 inline-block rounded-xl border px-4 py-2 text-sm font-medium"
           >
-            前往匯出 WPILib 專案（第 20–24 課）→
+            前往匯出 WPILib 專案 →
           </Link>
         </div>
         {continueLesson ? (
@@ -473,7 +487,7 @@ export default function LearnIndex() {
           </Link>
         ) : (
           <p className="text-sm font-medium text-green-700">
-            24 課全部完成！到第 20–24 課任一課匯出你的完整 WPILib 專案。
+            全部課程完成！匯出你的完整 WPILib 專案。
             <Link to="/learn/ir-4" className="ml-2 text-blue-600 underline">
               前往匯出
             </Link>
@@ -492,7 +506,7 @@ export default function LearnIndex() {
                 const record = byLesson[l.id];
                 const done = isPassed(l.id);
                 const isJudge = l.judgeProblemIds.length > 0;
-                const taskReady = isJudge || Boolean(ROBOT_TASKS[l.id]);
+                const taskReady = l.kind === "concept" || isJudge || Boolean(ROBOT_TASKS[l.id]);
                 return (
                   <div key={l.id} className="rounded-2xl border p-4">
                     <h3 className="font-bold">
@@ -509,10 +523,10 @@ export default function LearnIndex() {
                               : "bg-slate-100 text-slate-600"
                         }`}
                       >
-                        {done ? "已通過驗收" : record ? "嘗試中" : "未開始"}
+                        {done ? (l.kind === "concept" ? "已完成小關卡" : "已通過驗收") : record ? "嘗試中" : "未開始"}
                       </span>
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
-                        {isJudge ? `判題 ${l.judgeProblemIds.length} 題` : "模擬驗收"}
+                        {l.kind === "concept" ? "觀念課・小關卡" : isJudge ? `判題 ${l.judgeProblemIds.length} 題` : "模擬驗收"}
                       </span>
                       {!taskReady && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">

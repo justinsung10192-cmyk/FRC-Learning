@@ -6,11 +6,18 @@
 // 每次驗收嘗試 PUT /api/robot-code，通過再 POST /api/progress completed=true；
 // 進頁載入自己的 robot-code 還原程式與通過徽章（舊 calculate 版不還原）。
 // 課 20 可匯出完整 WPILib 專案 zip。
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { LessonMarkdownView } from "@/components/lesson-markdown-view";
-import { lessonMarkdown } from "@/lib/lesson-markdown";
+import { legacyLessonToMarkdown, lessonMarkdown } from "@/lib/lesson-markdown";
+import { getInteractiveLesson } from "./interactive/registry";
 import { Link, useParams } from "react-router-dom";
-import { getLesson, getStage, LESSONS, type Lesson } from "../../data/robot-course";
+import {
+  getLesson,
+  getStage,
+  LESSONS,
+  SEED_LESSON_BODIES,
+  type Lesson,
+} from "../../data/robot-course";
 import { ROBOT_TASKS, type RobotTask } from "../../lib/robot-sim";
 import { HARNESS_STARTERS } from "../../data/harness-starters";
 import {
@@ -1595,7 +1602,8 @@ function ExportSection({ profileId, studentName }: { profileId: string | null; s
 // ---------- 課程頁 ----------
 
 export default function LessonPage() {
-  useCourseState(); // D1 課程內容載入後重繪（種子先行、內容覆蓋）
+  const courseState = useCourseState(); // D1 課程內容載入後重繪（種子先行、內容覆蓋）
+  const edition = courseState.edition === "2027" ? "2027" : "2026";
   const { lessonId } = useParams<{ lessonId: string }>();
   const { profile } = useProfile();
   const lesson = lessonId ? getLesson(lessonId) : null;
@@ -1640,6 +1648,42 @@ export default function LessonPage() {
     reloadRecord();
   }, [reloadRecord]);
 
+  // 觀念課完成判定（2026-12-19 拆課）：小關卡全過寫進度 API
+  // （completed=true），不寫 robot_code、不影響 passed_code 與匯出。
+  const [conceptDone, setConceptDone] = useState(false);
+  const [bodyTab, setBodyTab] = useState<"interactive" | "officer">("interactive");
+  useEffect(() => {
+    setConceptDone(false);
+    setBodyTab("interactive");
+    if (!profile || !lesson || lesson.kind !== "concept") return;
+    let cancelled = false;
+    apiGet(`/api/progress?profileId=${encodeURIComponent(profile.id)}`)
+      .then((data: unknown) => {
+        if (cancelled) return;
+        const rows =
+          (data as { progress?: Array<{ lesson_id: string; completed: number }> })
+            .progress || [];
+        if (rows.some((r) => r.lesson_id === lesson.id && r.completed === 1))
+          setConceptDone(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id, lesson?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const handleConceptDone = useCallback(() => {
+    setConceptDone(true);
+    if (!profile || !lesson) return;
+    apiPost("/api/progress", {
+      lessonId: lesson.id,
+      profileId: profile.id,
+      completed: true,
+      quizScore: 100,
+    }).catch(() => {
+      // 進度寫入失敗不擋上課；下次完成小關卡會再寫。
+    });
+  }, [profile?.id, lesson?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!lesson) {
     return (
       <div className="mx-auto max-w-6xl space-y-4 p-4">
@@ -1654,7 +1698,18 @@ export default function LessonPage() {
   const stage = getStage(lesson.stageId);
   const task = ROBOT_TASKS[lesson.id] as RobotTask | undefined;
   const isJudgeLesson = lesson.judgeProblemIds.length > 0;
-  const passed = passedNow || Boolean(record?.passed);
+  const isConceptLesson = lesson.kind === "concept";
+  const InteractiveLesson = getInteractiveLesson(lesson.id);
+  // 幹部編輯版判定：D1 已發布課文與種子不同才顯示切換頁籤，
+  // 幹部內容不被互動版破壞；相同（或觀念課無種子課文）只顯示互動版。
+  const seedBody = SEED_LESSON_BODIES[lesson.id];
+  const officerEdited =
+    Boolean(InteractiveLesson) &&
+    Boolean(seedBody) &&
+    lessonMarkdown(lesson).trim() !== legacyLessonToMarkdown(seedBody).trim();
+  const passed = isConceptLesson
+    ? conceptDone
+    : passedNow || Boolean(record?.passed);
   const prev = LESSONS[lesson.number - 2];
   const next = LESSONS[lesson.number];
 
@@ -1671,7 +1726,7 @@ export default function LessonPage() {
         <p className="text-sm text-muted-foreground">{lesson.summary}</p>
         {passed && (
           <span className="mt-2 inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
-            已通過本課驗收
+            {isConceptLesson ? "已完成本課小關卡" : "已通過本課驗收"}
           </span>
         )}
       </div>
@@ -1683,11 +1738,13 @@ export default function LessonPage() {
         </p>
         <p>
           <span className="font-bold">驗收標準：</span>
-          {isJudgeLesson
-            ? `判題 ${lesson.judgeProblemIds.length} 題全部 AC（行為判定、測資全過才算）。`
-            : task
-              ? (lesson.task?.goal ?? task.goal)
-              : lesson.taskIntro}
+          {isConceptLesson
+            ? "互動小關卡全部完成即完成本課（不寫 passed_code，不影響匯出）。"
+            : isJudgeLesson
+              ? `判題 ${lesson.judgeProblemIds.length} 題全部 AC（行為判定、測資全過才算）。`
+              : task
+                ? (lesson.task?.goal ?? task.goal)
+                : lesson.taskIntro}
         </p>
         <p className="text-slate-600">
           {prev
@@ -1708,11 +1765,88 @@ export default function LessonPage() {
         </div>
       )}
 
-      <section className="rounded-2xl border p-4">
-        <LessonMarkdownView source={lessonMarkdown(lesson)} />
-      </section>
+      {InteractiveLesson ? (
+        <div className="space-y-3">
+          {officerEdited && (
+            <div
+              role="tablist"
+              aria-label="課文版本"
+              className="flex flex-wrap gap-2"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bodyTab === "interactive"}
+                onClick={() => setBodyTab("interactive")}
+                className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-medium ${
+                  bodyTab === "interactive" ? "border-primary bg-primary/10" : ""
+                }`}
+              >
+                互動版
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bodyTab === "officer"}
+                onClick={() => setBodyTab("officer")}
+                className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-medium ${
+                  bodyTab === "officer" ? "border-primary bg-primary/10" : ""
+                }`}
+              >
+                幹部編輯版
+              </button>
+              <span className="self-center text-xs text-muted-foreground">
+                幹部在後台編輯過的課文保留在「幹部編輯版」，不會被互動版覆蓋。
+              </span>
+            </div>
+          )}
+          {officerEdited && bodyTab === "officer" ? (
+            <section className="rounded-2xl border p-4">
+              <LessonMarkdownView source={lessonMarkdown(lesson)} />
+            </section>
+          ) : (
+            <Suspense
+              fallback={
+                <p role="status" className="rounded-2xl border p-4 text-sm">
+                  互動課文載入中…
+                </p>
+              }
+            >
+              <InteractiveLesson
+                key={lesson.id}
+                edition={edition}
+                onAllChallengesDone={
+                  isConceptLesson ? handleConceptDone : undefined
+                }
+              />
+            </Suspense>
+          )}
+        </div>
+      ) : (
+        <section className="rounded-2xl border p-4">
+          <LessonMarkdownView source={lessonMarkdown(lesson)} />
+        </section>
+      )}
 
-      {isJudgeLesson ? (
+      {isConceptLesson ? (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <h2 className="text-lg font-bold">本課完成方式</h2>
+          <p className="text-sm">
+            {lesson.taskIntro}
+            {conceptDone
+              ? " 你已完成全部小關卡，本課完成。"
+              : " 完成上方全部小關卡即完成本課，進度會記在你的帳號上。"}
+          </p>
+          {next && (
+            <Link
+              to={`/learn/${next.id}`}
+              className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+            >
+              前往下一課：第 {next.number} 課：{next.title} →
+            </Link>
+          )}
+        </section>
+      ) : isJudgeLesson ? (
         <JudgeSection
           lesson={lesson}
           profileId={profile?.id || null}
@@ -1737,7 +1871,7 @@ export default function LessonPage() {
         </section>
       )}
 
-      {lesson.number >= 20 && (
+      {WPILIB_LESSON_ORDER.indexOf(lesson.id) >= 15 && (
         <ExportSection profileId={profile?.id || null} studentName={profile?.name} />
       )}
 
