@@ -214,7 +214,9 @@ export async function handleServerPoll(env, body) {
   for (;;) {
     const now = new Date().toISOString();
     const row = await env.DB.prepare(
-      "SELECT id, type, payload_json FROM server_jobs WHERE status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1",
+      // meeting-record-start/stop 是給 Discord bot 的錄音指令（bot 以
+      // /api/bot-meeting/poll 領取），校內伺服器不領、也不標失敗。
+      "SELECT id, type, payload_json FROM server_jobs WHERE status = 'pending' AND expires_at > ? AND type NOT IN ('meeting-record-start', 'meeting-record-stop') ORDER BY created_at ASC LIMIT 1",
     ).bind(now).first();
     if (row) {
       const claim = await env.DB.prepare(

@@ -19,6 +19,7 @@ import { migrateDrive } from './lib/migrate.mjs';
 import { TranscodeQueue } from './lib/transcode.mjs';
 import { DiscordNotifier } from './lib/notify.mjs';
 import { checkForUpdate } from './lib/update.mjs';
+import { MeetingStore } from './lib/meetings.mjs';
 
 export { VERSION };
 
@@ -51,6 +52,7 @@ export function createApp(rawConfig = {}, opts = {}) {
       notifier.notify('transcode-failed', `影片轉檔失敗（${job.name}）：${e.message}。原檔保留，播放先用原檔。`);
     },
   });
+  const meetings = new MeetingStore(cfg, logger);
   const handleFiles = createFilesHandler(cfg, logger, {
     // 回傳排程狀態（queued/deferred_queue_full/rejected_queue_full…）給 complete 回應明確呈現
     onComplete: (fileId, meta) => transcode.enqueue(fileId, meta),
@@ -68,9 +70,9 @@ export function createApp(rawConfig = {}, opts = {}) {
     updateInfo: null,
   };
 
-  try { mkdirSync(join(cfg.storageDir, 'files'), { recursive: true }); } catch { /* 啟動時再報 */ }
+  try { mkdirSync(join(cfg.storageDir, 'files'), { recursive: true }); mkdirSync(join(cfg.storageDir, 'meetings'), { recursive: true }); } catch { /* 啟動時再報 */ }
 
-  const capabilities = () => ({ judge: true, sim: true, files: true, mail: mailConfigured(cfg) });
+  const capabilities = () => ({ judge: true, sim: true, files: true, mail: mailConfigured(cfg), meetings: true });
 
   async function workerPost(path, bodyObj, timeoutMs = 30000) {
     const rawBody = JSON.stringify(bodyObj);
@@ -160,6 +162,16 @@ export function createApp(rawConfig = {}, opts = {}) {
         // SMTP 失敗且有 mailApi 時自動改走 HTTPS 443 寄信 API（校園擋 587 的降級）
         result = await sendMailWithFallback(cfg, payload || {}, { logger });
         logger.info(`email job 完成 id=${id} recipients=${result.recipients} via=${result.via}`);
+      } else if (type === 'meeting-register') {
+        result = await meetings.register(payload || {});
+      } else if (type === 'meeting-delete') {
+        result = await meetings.deleteMeeting(payload?.meetingId, { fileRefs: payload?.fileRefs || [] });
+      } else if (type === 'meeting-sweep') {
+        result = await meetings.sweep();
+      } else if (type === 'meeting-record-start' || type === 'meeting-record-stop') {
+        // 錄音指令由 Discord bot 以 /api/bot-meeting/poll 領取；
+        // Worker poll 已排除此型別，領到代表 Worker 版本不一致，明確失敗不假裝。
+        throw new Error('meeting-record-start/stop 由 Discord bot 領取，校內伺服器不處理（請確認 Worker 已部署新版）');
       } else {
         throw new Error(`未知 job type：${type}`);
       }
@@ -187,6 +199,7 @@ export function createApp(rawConfig = {}, opts = {}) {
 
   let heartbeatTimer = null;
   let updateTimer = null;
+  let meetingSweepTimer = null;
   let pollRunning = false;
 
   async function pollLoop() {
@@ -287,6 +300,7 @@ ${state.tunnelUrl
 <tr><th>Tunnel 模式</th><td>${cfg.tunnel.mode === 'funnel'
   ? 'Tailscale Funnel（備援/管理，頻寬不適合多人看大影片）'
   : `${escapeHtml(cfg.tunnel.mode)} / ${escapeHtml(tunnel.currentProtocol)}（設定：${escapeHtml(tunnel.protocolMode)}${tunnel.protocolMode === 'auto' ? '，QUIC 連續失敗自動改 http2' : ''}）`}</td></tr>
+<tr><th>會議錄音</th><td>保存 ${cfg.meeting.retentionDays} 天（屆期自動刪除錄音與轉錄分段），分段 ${cfg.meeting.segmentMinutes} 分鐘，存放於 storageDir\meetings</td></tr>
 <tr><th>Discord 通知</th><td>${notifier.configured ? '已設定（健康異常推播）' : '未設定（config discordWebhookUrl 選填）'}</td></tr>
 <tr><th>更新檢查</th><td>${cfg.updateCheckUrl
   ? (state.updateInfo ? `最近檢查 ${escapeHtml(state.updateInfo.checkedAt)}，最新版 v${escapeHtml(state.updateInfo.latest.version)}` : '已設定，尚未完成首次檢查')
@@ -340,7 +354,7 @@ ${state.tunnelUrl
   server.maxConnections = 512; // 連線數後備上限（tunnel 後方多人串流仍有餘裕）
 
   return {
-    cfg, logger, queue, state, server, tunnel, transcode, notifier, handleFiles,
+    cfg, logger, queue, state, server, tunnel, transcode, notifier, handleFiles, meetings,
     capabilities, heartbeatOnce, pollOnce, executeJob, runUpdateCheck,
     start({ worker = true, tunnel: startTunnel = true } = {}) {
       return new Promise((resolve) => {
@@ -349,6 +363,11 @@ ${state.tunnelUrl
           logger.info(`storageDir=${cfg.storageDir} quotaBytes=${cfg.quotaBytes} mail=${mailConfigured(cfg)}`);
           if (startTunnel) tunnel.start();
           transcode.scanExisting().catch((e) => logger.warn(`轉檔啟動掃描失敗：${e.message}`));
+          meetings.sweep().catch((e) => logger.warn(`會議保存期限掃除失敗：${e.message}`));
+          meetingSweepTimer = setInterval(() => {
+            meetings.sweep().catch((e) => logger.warn(`會議保存期限掃除失敗：${e.message}`));
+          }, (cfg.meeting?.sweepIntervalHours || 24) * 60 * 60 * 1000);
+          meetingSweepTimer.unref?.();
           notifier.notify('startup', `校內伺服器已啟動 v${VERSION}（${state.tunnelUrl ? '完整模式' : '佇列模式/等待 tunnel'}）。`);
           if (cfg.updateCheckUrl) {
             runUpdateCheck().catch(() => {});
@@ -373,6 +392,7 @@ ${state.tunnelUrl
       state.stopping = true;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (updateTimer) clearInterval(updateTimer);
+      if (meetingSweepTimer) clearInterval(meetingSweepTimer);
       transcode.stop();
       tunnel.stop();
       await new Promise((resolve) => server.close(() => resolve()));

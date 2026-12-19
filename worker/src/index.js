@@ -22,6 +22,7 @@ import {
 } from "./school-server.js";
 import { handleLearningRoutes } from "./learning-plus.js";
 import { handleLegacyRoutes } from "./legacy.js";
+import { handleMeetingAiRoutes, cleanupExpiredMeetingAi } from "./meeting-ai.js";
 
 const ALLOWED_ORIGINS = ["https://frc7526.com", "https://www.frc7526.com", "https://frc-learning.pages.dev"];
 
@@ -40,7 +41,7 @@ function corsHeaders(request) {
   const origin = request ? request.headers.get("Origin") : null;
   return {
     "Access-Control-Allow-Origin": origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0],
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Bot-Secret, X-Site-Unlock",
     "Access-Control-Allow-Credentials": "true",
     "Vary": "Origin",
@@ -729,6 +730,9 @@ const SITE_LOCK_ALLOWLIST = new Set([
   "/api/server/poll",
   "/api/server/result",
   "/api/bot-ingest",
+  "/api/bot-meeting",
+  "/api/bot-meeting/poll",
+  "/api/bot-meeting/ack",
 ]);
 
 async function siteLockState(env) {
@@ -805,8 +809,14 @@ function siteLockedResponse(request) {
 }
 
 // 門鎖閘門：回傳 Response 表示擋下；回傳 null 表示放行。
+// 會議 AI 機器端點含動態 meeting id，以路徑樣式放行（鑑權在模組內：
+// X-Bot-Secret 或校內伺服器 HMAC），與 bot-ingest 同屬機器對機器。
+const SITE_LOCK_ALLOWLIST_PATTERNS = [
+  /^\/api\/meetings\/[^/]+\/ai\/bot\/(recording-complete|transcript-chunk|status)$/,
+];
 async function siteLockGate(request, env, path) {
   if (SITE_LOCK_ALLOWLIST.has(path)) return null;
+  if (SITE_LOCK_ALLOWLIST_PATTERNS.some((re) => re.test(path))) return null;
   const state = await siteLockState(env);
   if (!state.enabled) return null;
   if (await siteUnlockValid(request, env, state)) return null;
@@ -2056,8 +2066,24 @@ export default {
     await handleAssignmentReminders(env,
       event && event.scheduledTime ? new Date(event.scheduledTime) : new Date());
     await cleanupExpiredAuthData(env);
+    // 會議 AI 保存期限：到期清除逐字稿與校內錄音檔（見 meeting-ai.js）。
+    await cleanupExpiredMeetingAi(env, meetingAiDeps());
   }
 };
+
+// 會議 AI 模組相依注入（函式宣告 hoist，scheduled 與路由分派共用）。
+function meetingAiDeps() {
+  return {
+    jsonResponse, errorResponse, readJson, requireCaller, requireModerator,
+    isOfficer, isBot, auditLog, newId, parseJsonText,
+    aiGenerate, getOfficerAiSettings, decryptCode,
+    aiDailyLimit: AI_DAILY_LIMIT,
+    taipeiDayRangeUtc: (ms) => taipeiDayRangeUtc(ms),
+    postDiscordMessage, formatTaipeiDateTime,
+    readServerState, enqueueServerJob, deleteServerFile, signedServerFileUrl,
+    verifyServerSignature,
+  };
+}
 
 
 // ---- 官網內容管理 + AI 介面助理（2026-12-15）----
@@ -3331,6 +3357,16 @@ async function handleFetch(request, env) {
     });
   }
 
+  // ---- 會議 AI 紀錄（2026-12-19，migration 0028）----
+  // 列表/詳情/草稿編輯/AI 動作/機器端點由模組內逐一鑑權（幹部、隊員、
+  // X-Bot-Secret/HMAC），故在全域閘門前分派；手動新增會議（POST
+  // /api/meetings）與 PUT/DELETE 整場仍走下方既有路由。
+  {
+    const meetingAiResponse = await handleMeetingAiRoutes(
+      request, env, path, url, meetingAiDeps());
+    if (meetingAiResponse) return meetingAiResponse;
+  }
+
   // 全域鑑權閘門：除登入系統、bot-secret 路徑與推播公鑰外，所有 API 都需
   // 有效 session token；舊帳號（未驗證/未設密碼）回 403 upgrade_required。
   const publicPaths = ["/api/bot-ingest", "/api/push/send", "/api/push/public-key", "/api/server/heartbeat", "/api/server/poll", "/api/server/result",
@@ -4189,10 +4225,8 @@ async function handleFetch(request, env) {
   }
 
   // ---- 集會 ----
-  if (request.method === "GET" && path === "/api/meetings") {
-    const rows = await env.DB.prepare("SELECT * FROM meetings ORDER BY meeting_date DESC").all();
-    return jsonResponse({ ok: true, meetings: rows.results.map((m) => ({ ...m, attendees: parseJsonText(m.attendees, []), action_items: parseJsonText(m.action_items, []) })) }, 200, request);
-  }
+  // GET 列表/詳情改由 meeting-ai.js 處理（隊員只看已發布、逐字稿僅幹部）；
+  // 此處保留手動新增與 PUT/DELETE 整場。
 
   if (request.method === "POST" && path === "/api/meetings") {
     // 前端「新增會議」限幹部，後端同步（一般學員不可建立集會紀錄）。
@@ -4220,9 +4254,34 @@ async function handleFetch(request, env) {
     const { error, caller: meetingCaller } = await requireModerator(request, env);
     if (error) return error;
     if (request.method === "DELETE") {
+      // AI 會議整場刪除時一併刪校內錄音檔（best-effort；離線時檔案留待
+      // 人工清理，審計記錄 recordingFileDeleted 供追蹤）。
+      let recordingFileDeleted = null;
+      const segmentRefs = (() => {
+        try {
+          const v = JSON.parse(meeting.segments_json || "[]");
+          return Array.isArray(v)
+            ? v.map((x) => x && x.fileRef).filter((r) => /^srv:[0-9a-f]{32}$/.test(r || ""))
+            : [];
+        } catch { return []; }
+      })();
+      const refsToDelete = [
+        ...(meeting.recording_file_ref
+          && /^srv:[0-9a-f]{32}$/.test(meeting.recording_file_ref)
+          ? [meeting.recording_file_ref] : []),
+        ...segmentRefs,
+      ];
+      if (refsToDelete.length) {
+        recordingFileDeleted = true;
+        for (const ref of refsToDelete) {
+          if (!(await deleteServerFile(env, ref.slice(4), meetingCaller.id))) {
+            recordingFileDeleted = false;
+          }
+        }
+      }
       await env.DB.prepare("DELETE FROM meetings WHERE id = ?").bind(meetingMatch[1]).run();
       await auditLog(env, meetingCaller, "meeting.delete", "meeting", meeting.id,
-        { title: meeting.title });
+        { title: meeting.title, recordingFileDeleted });
       return jsonResponse({ ok: true }, 200, request);
     }
     const body = await readJson(request);
@@ -5076,6 +5135,23 @@ async function handleFetch(request, env) {
       return errorResponse("上傳內容格式不正確。", 400, request);
     }
     const title = (typeof form.get("title") === "string" && form.get("title").trim()) || "Discord 會議錄音";
+    // 會議錄音契約：kind=meeting-full|meeting-segment（+meetingId/segment*）
+    // 只存校內檔案回 srv: 參照，不建 courses 列；會議列由 /api/bot-meeting
+    // completed 事件建立/更新。無 kind 的舊上傳維持建 courses 列相容。
+    const kind = typeof form.get("kind") === "string" ? form.get("kind").trim() : "";
+    const isMeetingUpload = kind === "meeting-full" || kind === "meeting-segment";
+    if (kind && !isMeetingUpload) return errorResponse("kind 格式不正確（限 meeting-full/meeting-segment）。", 400, request);
+    const ingestMeetingId = typeof form.get("meetingId") === "string" ? form.get("meetingId").trim() : "";
+    if (isMeetingUpload && !/^mtg_\d{8}T\d{6}_[0-9a-f]{8}$/.test(ingestMeetingId)) {
+      return errorResponse("meetingId 格式不正確（需 mtg_YYYYMMDDTHHMMSS_8碼）。", 400, request);
+    }
+    let segmentIndex = null;
+    if (kind === "meeting-segment") {
+      segmentIndex = Number.parseInt(form.get("segmentIndex"), 10);
+      if (!Number.isInteger(segmentIndex) || segmentIndex < 0 || segmentIndex >= 200) {
+        return errorResponse("segmentIndex 格式不正確。", 400, request);
+      }
+    }
     const fileName = (typeof form.get("fileName") === "string" && form.get("fileName").trim()) || `${title}.webm`;
     const fileType = (typeof form.get("fileType") === "string" && form.get("fileType").trim()) || "audio/webm";
     const file = form.get("file");
@@ -5106,6 +5182,14 @@ async function handleFetch(request, env) {
       await env.DB.prepare(
         "INSERT OR IGNORE INTO server_files (id, name, type, size, owner_id, created_at) VALUES (?, ?, ?, ?, NULL, ?)"
       ).bind(fileId, fileName, fileType, file.size, now).run().catch(() => {});
+      if (isMeetingUpload) {
+        await auditLog(env, { id: null, name: "Discord bot" },
+          "meeting_ai.ingest", "meeting", ingestMeetingId,
+          { kind, segmentIndex, size: file.size });
+        return jsonResponse(
+          { ok: true, fileId: `srv:${fileId}`, meetingId: ingestMeetingId, kind, segmentIndex },
+          200, request);
+      }
       const courseId = newId();
       await env.DB.prepare(
         "INSERT INTO courses (id, title, description, category, drive_file_id, file_name, file_type, file_size, duration_minutes, created_by, created_at) VALUES (?, ?, 'Discord 語音頻道會議錄音', '錄音', ?, ?, ?, ?, NULL, NULL, ?)"

@@ -435,3 +435,25 @@ icacls $cfg
 - **未簽章與供應鏈**：安裝包沒有付費程式碼簽章，SmartScreen/防毒警告是常態，更新 zip 也沒有簽章驗證——只從隊伍確認的來源下載，不要執行別人傳來的「新版」；防毒排除範圍越大，這個風險越大，所以排除要最小化。
 - **資料責任**：上傳的影片/檔案存在學校電腦上，保留期限、誰能看、畢業交接與刪除，屬於隊伍與學校的資料管理責任，程式不會自動幫你決定。
 
+
+
+## 十五、會議錄音（Meeting AI）
+
+Discord bot 錄的會議經網站 Worker 上傳到本機檔案區（`storageDir\files\<fileId>`，與其他上傳檔案相同），
+會議中繼資料另外登記在 `storageDir\meetings\<meetingId>\meta.json`（標題、起訖、時長、參與者、
+完整錄音與轉錄分段的 `srv:` 引用、保存期限）。分段由 bot 端用其內附 ffmpeg 切好（預設每 10 分鐘一段、
+16kHz mono MP3）再逐段上傳，本機不需額外轉檔；本機內附 ffmpeg 仍只用於影片轉檔。
+
+- **config**（`config.json` 的 `meeting`，範例見 `config.example.json`，改完重啟生效）：
+  `retentionDays` 保存天數（預設 30，屆期自動刪完整錄音＋分段＋meta）、
+  `segmentMinutes` 分段分鐘（預設 10，僅供狀態顯示/與 bot 設定一致）、
+  `sweepIntervalHours` 保存期限掃除間隔（預設 24；啟動時也會掃一次）。
+- **Worker 派工**（經既有 poll 佇列，HMAC 簽章同其他 job）：`meeting-register`（登記 meta）、
+  `meeting-delete`（手動刪除，連音檔一併刪）、`meeting-sweep`（立即掃除到期會議）。
+  heartbeat capabilities 會回報 `meetings: true`。
+- **刪除**：幹部在 Discord 用 `/meeting delete` 或網站後台刪除 → Worker 派 `meeting-delete`；
+  保存期限到期由本機自動掃除。兩者都實際刪檔案並回報刪除清單，不假裝。
+- **離線行為**：本機離線/tunnel 中斷時 bot 上傳會失敗並把錄音保留在 bot 本機 `pending-meetings/`，
+  恢復後幹部用 `/meeting retry` 重傳；本機不需要（也無法）主動去拿。
+- **備份注意**：`meetings\` 與 `files\` 都在 `storageDir` 內，備份/ACL 建議比照第十四節；
+  錄音含隊員發言，保存期限與刪除屬於隊伍資料管理責任。

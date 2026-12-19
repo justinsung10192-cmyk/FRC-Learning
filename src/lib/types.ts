@@ -52,6 +52,25 @@ export interface ActionItem {
   assignee?: string;
 }
 
+/** manual=手動建立；discord/ai=Discord 錄音 AI 紀錄。開放字串容忍後端新增來源。 */
+export type MeetingSource = "manual" | "discord" | "ai" | (string & {});
+/**
+ * AI 會議狀態機（2026-12-19 契約）：recording→（停止）→transcribing→
+ * summarizing→draft→published；失敗為 error/failed。
+ * recorded/transcribed 為中間完成態的容忍值；未知狀態前端原樣顯示。
+ */
+export type MeetingStatus =
+  | "recording"
+  | "recorded"
+  | "transcribing"
+  | "transcribed"
+  | "summarizing"
+  | "draft"
+  | "published"
+  | "error"
+  | "failed"
+  | (string & {});
+
 export interface Meeting {
   id: string;
   title: string;
@@ -62,6 +81,26 @@ export interface Meeting {
   action_items: ActionItem[];
   created_by: string | null;
   created_at: string;
+  /** AI 會議紀錄欄位（2026-12-19 契約）；手動會議可能缺省/null */
+  source?: MeetingSource | null;
+  status?: MeetingStatus | null;
+  /** 逐字稿僅幹部可見，Worker 不應回給一般成員 */
+  transcript_text?: string | null;
+  ai_summary?: string | null;
+  /** 決議清單；容忍後端回傳換行字串 */
+  decisions?: string[] | string | null;
+  /** 校內伺服器錄音檔參照（有值=錄音檔仍存在） */
+  recording_file_ref?: string | null;
+  /** 錄音/逐字稿保存期限（到期清除） */
+  expires_at?: string | null;
+  published_at?: string | null;
+  error_message?: string | null;
+  /** @deprecated 取消版舊契約欄位，僅作相容讀取 */
+  summary?: string | null;
+  transcript?: string | null;
+  ai_status?: string | null;
+  retention_days?: number | null;
+  audio_parts?: number | null;
 }
 
 export interface AttendanceLog {

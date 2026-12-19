@@ -94,6 +94,8 @@ export const DEFAULT_CONFIG = {
   uploadMinBytesPerSec: 8192, // 寬限期後最低平均速率，低於回 408（慢速佔用防護）
   uploadRateGraceMs: 30000, // 最低速率檢查寬限期
   // 健康異常 Discord webhook 通知（選填，空 = 關閉；勿外流此 URL）
+  // 會議錄音（Meeting AI）：保存天數（屆期自動刪錄音與分段）、轉錄分段分鐘、掃除間隔小時
+  meeting: { retentionDays: 30, segmentMinutes: 10, sweepIntervalHours: 24 },
   discordWebhookUrl: '',
   // 自動更新檢查來源（選填，空 = 關閉）：回 JSON {version,url,notes} 或純文字版本號
   updateCheckUrl: '',
@@ -112,6 +114,7 @@ export function normalizeConfig(raw = {}, packageRoot = PACKAGE_ROOT) {
     mailApi: { ...DEFAULT_CONFIG.mailApi, ...(raw.mailApi || {}) },
     tunnel: { ...DEFAULT_CONFIG.tunnel, ...(raw.tunnel || {}) },
     transcode: { ...DEFAULT_CONFIG.transcode, ...(raw.transcode || {}) },
+    meeting: { ...DEFAULT_CONFIG.meeting, ...(raw.meeting || {}) },
   };
   cfg.transcode.enabled = cfg.transcode.enabled !== false;
   const _mh = Number(cfg.transcode.maxHeight);
@@ -129,6 +132,9 @@ export function normalizeConfig(raw = {}, packageRoot = PACKAGE_ROOT) {
   cfg.uploadChunkTimeoutMs = clampNum(cfg.uploadChunkTimeoutMs, DEFAULT_CONFIG.uploadChunkTimeoutMs, 5000, 30 * 60 * 1000);
   cfg.uploadMinBytesPerSec = clampNum(cfg.uploadMinBytesPerSec, DEFAULT_CONFIG.uploadMinBytesPerSec, 0, 10 * 1024 * 1024);
   cfg.uploadRateGraceMs = clampNum(cfg.uploadRateGraceMs, DEFAULT_CONFIG.uploadRateGraceMs, 0, 5 * 60 * 1000);
+  cfg.meeting.retentionDays = clampNum(cfg.meeting.retentionDays, DEFAULT_CONFIG.meeting.retentionDays, 1, 3650);
+  cfg.meeting.segmentMinutes = clampNum(cfg.meeting.segmentMinutes, DEFAULT_CONFIG.meeting.segmentMinutes, 1, 60);
+  cfg.meeting.sweepIntervalHours = clampNum(cfg.meeting.sweepIntervalHours, DEFAULT_CONFIG.meeting.sweepIntervalHours, 1, 24 * 30);
   cfg.discordWebhookUrl = String(cfg.discordWebhookUrl || '').trim();
   cfg.updateCheckUrl = String(cfg.updateCheckUrl || '').trim();
   cfg.mailApi.provider = String(cfg.mailApi.provider || '').trim().toLowerCase();

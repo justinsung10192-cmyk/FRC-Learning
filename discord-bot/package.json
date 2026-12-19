@@ -5,7 +5,8 @@
   "description": "FRC 7526 隊務網站的 Discord 公告推播與會議錄音機器人",
   "type": "commonjs",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test test/meeting.test.js"
   },
   "engines": {
     "node": ">=18"

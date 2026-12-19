@@ -37,5 +37,10 @@
     "ffmpegPath": ""
   },
   "discordWebhookUrl": "",
-  "updateCheckUrl": ""
+  "updateCheckUrl": "",
+  "meeting": {
+    "retentionDays": 30,
+    "segmentMinutes": 10,
+    "sweepIntervalHours": 24
+  }
 }
