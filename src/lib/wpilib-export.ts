@@ -19,7 +19,7 @@
 //   並在檔頭加註來源課次。
 // - RobotContainer / Robot / Main 若學員有寫，用學員版（同名取最後一課）；
 //   沒有則產生骨架（建立子系統、預設指令、按鈕綁定範例註解）。
-// - RobotProgram（第 11、16–20 課的整合程式，含完整比賽邏輯）本身已建立
+// - RobotProgram（新序 19、28–29、31–32、34 課的整合程式，含完整比賽邏輯）本身已建立
 //   全部馬達/感測器並在 periodic() 控制整台機器人。若同時實例化
 //   Drive/Intake/Shooter 子系統，會重複建立相同 CAN ID 馬達與 DIO 通道
 //   （實機報錯）且多個 periodic() 互相搶輸出。因此有 RobotProgram 時
@@ -62,7 +62,7 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-/** 課 6–24 的 lessonId 順序（同 server/SPEC.md），決定同名類別取捨先後。 */
+/** 綜合課 lessonId 順序（新課表綜合課序，觀念課不進匯出），決定同名類別取捨先後。 */
 export const WPILIB_LESSON_ORDER: string[] = [
   "wpilib-2",
   "wpilib-3",
@@ -890,6 +890,11 @@ function readmeRealRobot(
     );
   }
   lines.push(
+    "課程對照（新課表 38 課）：底盤新序 12–18、進球輸送 19–23、",
+    "射手瞄準 24–29、自動與整合 30–34（匯出教學在新序 33 ir-4a、",
+    "完整比賽在新序 34 ir-4）、部件進階 35–38。觀念課不寫程式、",
+    "不進匯出；組裝只收綜合課 passed_code。",
+    "",
     "## 1. CAN ID 與馬達型號",
     "",
     "課程假設：左底盤 SparkMax(1)、右底盤 SparkMax(2)、intake SparkMax(3)、",
@@ -949,12 +954,12 @@ function readmeRealRobot(
     "程式讀到的會是預設值（通常 0），行為會不對。匯出後逐一搜尋並換成",
     "真感測或狀態機：",
     "",
-    "- `BallDistance`（課 11）：球距。實機改用 Limelight/相機估距或",
+    "- `BallDistance`（新序 19 ir-3）：球距。實機改用 Limelight/相機估距或",
     "  進球感測器狀態機（有球/無球），不要假設知道球的精確距離。",
-    "- `HeadingError`、`Distance`、`WaypointIndex`、`Phase`（課 18–20）：",
+    "- `HeadingError`、`Distance`、`WaypointIndex`、`Phase`（新序 31–32、34）：",
     "  整合比賽的路徑狀態。實機改用陀螺儀角度 + 編碼器距離自己算誤差，",
     "  階段狀態機自己維護（WPILib Odometry 是進階選項）。",
-    "- `BallsStored`（課 18–20）：實機用進球/輸送感測器計數維護。",
+    "- `BallsStored`（新序 31、34）：實機用進球/輸送感測器計數維護。",
     "- `TargetRpm`、`TargetDistance`：目標值，實機改常數或儀表板手動給，",
     "  預設值已寫在程式裡可直接編譯運作，數值依實機校準。",
     "",

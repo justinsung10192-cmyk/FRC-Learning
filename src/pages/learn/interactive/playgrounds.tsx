@@ -503,3 +503,148 @@ export function TyDistancePlayground() {
     </div>
   );
 }
+
+/** 自動步驟時間軸試玩（階段 5）：三步秒數滑桿＋飛輪預轉（平行）＋逾時保險，
+ * 看總時間是否塞進 15 秒、得分預估。計分與 wpilib-1 驗收相同：
+ * 開出起始區 +5、射進每球 +4、撿到每球 +2（練習計分），滿分 21、達標 19。 */
+export function AutoTimelinePlayground() {
+  const [driveSec, setDriveSec] = useState(3);
+  const [shootSec, setShootSec] = useState(5);
+  const [collectSec, setCollectSec] = useState(5);
+  const [preSpin, setPreSpin] = useState(true);
+  const [timeoutGuard, setTimeoutGuard] = useState(true);
+  // 飛輪預轉與開車平行：射球段省下約 1.2 秒加速等待（教學簡化量級）
+  const saved = preSpin ? 1.2 : 0;
+  const total = driveSec + Math.max(0, shootSec - saved) + collectSec;
+  const within = total <= 15;
+  const score = within ? 21 : timeoutGuard ? 17 : 5;
+  const seg = (sec: number) => `${Math.min(100, (sec / 15) * 100)}%`;
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">⏱️ 試玩：自動步驟時間軸（15 秒預算）</p>
+      <p className="text-sm leading-relaxed">
+        三步：開出起始區（+5）→ 射 3 球（每球 +4）→ 撿 2 球（每球 +2 練習計分），
+        滿分 21、達標 19。拖秒數看總時間；開「飛輪預轉」讓加速與開車平行，
+        射球段省約 1.2 秒等待。總時間超過 15 秒時，有沒有逾時保險差很多。
+      </p>
+      <Slider label="步驟 0 開出起始區（秒）" value={driveSec} min={1} max={8} step={0.5}
+        format={(v) => `${v.toFixed(1)} s`} onChange={setDriveSec} />
+      <Slider label="步驟 1 射 3 球（秒，含等回速）" value={shootSec} min={2} max={10} step={0.5}
+        format={(v) => `${v.toFixed(1)} s`} onChange={setShootSec} />
+      <Slider label="步驟 2 撿 2 球（秒）" value={collectSec} min={1} max={8} step={0.5}
+        format={(v) => `${v.toFixed(1)} s`} onChange={setCollectSec} />
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" checked={preSpin}
+          onChange={(e) => setPreSpin(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+        飛輪預轉（開車同時加速，平行執行）
+      </label>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" checked={timeoutGuard}
+          onChange={(e) => setTimeoutGuard(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+        每步逾時保險（跑太久跳下一步）
+      </label>
+      <div className="flex h-5 overflow-hidden rounded-full bg-muted" role="img"
+        aria-label={`自動總時間 ${total.toFixed(1)} 秒，預算 15 秒`}>
+        <div className="bg-sky-500" style={{ width: seg(driveSec) }} />
+        <div className="bg-emerald-500" style={{ width: seg(Math.max(0, shootSec - saved)) }} />
+        <div className="bg-amber-500" style={{ width: seg(collectSec) }} />
+      </div>
+      <p className="text-sm leading-relaxed" role="status">
+        總時間 <strong className="font-mono">{total.toFixed(1)} / 15 秒</strong>
+        {preSpin && `（預轉省下 ${saved.toFixed(1)} 秒）`}，
+        預估得分 <strong>{score} / 21</strong>。
+        {within
+          ? score >= 19
+            ? "塞得進 15 秒且達標 ✅ 留一點緩衝給打滑與起始位置誤差。"
+            : "時間夠但分數未達標，檢查哪一步沒得分。"
+          : timeoutGuard
+            ? "超時：逾時保險讓流程跳步保住部分分數（約 17 分），但仍未達標 19——要嘛加速、要嘛預轉重疊。"
+            : "超時又沒保險：流程卡在慢的那一步，後面分數全丟，只剩開出起始區的 5 分。"}
+      </p>
+    </div>
+  );
+}
+
+type BindState = 0 | 1 | 2 | 3 | 4;
+
+/** 按鈕綁定模擬（階段 5）：A/B 只按 0.5 秒，latch 狀態機自己跑完序列。
+ * 與 git-2 驗收同腳本量級：吸球 intake+indexer 同開、吸到停 indexer、
+ * tx 起始 +13、|tx|<1 且到速才 feed、只有 1 球。關掉 latch 看序列中斷。 */
+export function ButtonBindingPlayground() {
+  const [latch, setLatch] = useState(true);
+  const [state, setState] = useState<BindState>(0);
+  const [tx, setTx] = useState(13);
+  const [rpm, setRpm] = useState(0);
+  const [msg, setMsg] = useState("待命：按一下 A 鈕（只按 0.5 秒）啟動吸球序列。");
+  const labels = ["0 待命", "1 吸球中", "2 有球等 B", "3 瞄準射球中", "4 完成"];
+  const pressA = () => {
+    if (state !== 0) { setMsg("A 鈕在目前狀態被忽略——仲裁：序列進行中不重複啟動。"); return; }
+    if (!latch) { setMsg("沒有 latch：A 只按 0.5 秒，intake/indexer 轉一下就停，球吸不進來（驗收需要同時開累計 1 秒）。"); return; }
+    setState(1); setMsg("A 按下瞬間 state 切到 1 並 latch 住：放開按鈕序列繼續，intake 與 indexer 同時開。按「推進」模擬時間流逝。");
+  };
+  const pressB = () => {
+    if (state !== 2) { setMsg("B 鈕現在沒用：還沒吸到球就射，只會空轉飛輪。先完成吸球。"); return; }
+    if (!latch) { setMsg("沒有 latch：B 只按 0.5 秒，瞄準與加速做不完就停。"); return; }
+    setState(3); setMsg("B 按下瞬間 state 切到 3 並 latch：瞄準 tx（起始 +13°）、飛輪加速，放開不中斷。按「推進」看 tx 與轉速收斂。");
+  };
+  const advance = () => {
+    if (state === 1) {
+      setState(2);
+      setMsg("吸到球（hasBall=true）：state 切到 2，indexer 立刻停下——不停會把球直接送進飛輪射偏。等 B 鈕。");
+    } else if (state === 3) {
+      const nextTx = tx * 0.35;
+      const nextRpm = Math.min(3500, rpm + 1400);
+      setTx(nextTx); setRpm(nextRpm);
+      if (Math.abs(nextTx) < 1 && Math.abs(3500 - nextRpm) <= 50) {
+        setState(4);
+        setMsg(`|tx| = ${Math.abs(nextTx).toFixed(2)}° < 1 且轉速 ${Math.round(nextRpm)} 到速：feed 開啟，命中 ✅ 序列完成，輸出回安全狀態。`);
+      } else {
+        setMsg(`瞄準中：tx = ${nextTx.toFixed(1)}°、轉速 ${Math.round(nextRpm)} RPM，還沒雙條件成立，feed 保持關閉。再推進一次。`);
+      }
+    } else {
+      setMsg("目前狀態推進沒有事發生——序列由按鈕啟動、由感測器條件切換。");
+    }
+  };
+  const reset = () => {
+    setState(0); setTx(13); setRpm(0);
+    setMsg("已重置回待命。試試關掉 latch 再按 A，看序列為什麼做不完。");
+  };
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">🎮 試玩：按鈕綁定 latch 模擬（A 吸球、B 一鍵射球）</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+        {labels.map((label, i) => (
+          <span key={label}
+            className={`rounded-full px-3 py-1 font-medium ${i === state ? "bg-emerald-600 text-white" : "bg-muted"}`}>
+            {label}
+          </span>
+        ))}
+        <span className="font-mono">tx {tx.toFixed(1)}°・{Math.round(rpm)} RPM</span>
+      </div>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" checked={latch}
+          onChange={(e) => setLatch(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+        latch 住序列（onTrue 精神：按一下跑完整套；取消勾選看失敗）
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={pressA}
+          className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 font-medium text-white">
+          按一下 A（吸球，0.5 秒）
+        </button>
+        <button type="button" onClick={pressB}
+          className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 font-medium text-white">
+          按一下 B（射球，0.5 秒）
+        </button>
+        <button type="button" onClick={advance}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium">
+          推進時間（periodic 很多圈）
+        </button>
+        <button type="button" onClick={reset}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium">
+          重置
+        </button>
+      </div>
+      <p className="text-sm leading-relaxed" role="status">{msg}</p>
+    </div>
+  );
+}

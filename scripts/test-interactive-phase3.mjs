@@ -32,7 +32,7 @@ check("registry 階段3 五課登記且 lazy（總 23 課）", () => {
     assert.ok(reg.includes(`"${id}": lazyLesson`), id);
     assert.ok(existsSync(`src/pages/learn/interactive/${file}.tsx`), file);
   }
-  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 29);
+  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 34);
 });
 
 for (const [id, file, total] of EXPECTED) {
@@ -69,8 +69,8 @@ check("互動試玩：邊緣波形＋狀態機轉移圖並被使用", () => {
   assert.ok(read("src/pages/learn/interactive/Command2aLesson.tsx").includes("<StateMachinePlayground"));
 });
 
-check("課序：36 課、階段3 為第 19-23 課、觀念課在綜合課前", () => {
-  assert.strictEqual(LESSONS.length, 36);
+check("課序：38 課、階段3 為第 19-23 課、觀念課在綜合課前", () => {
+  assert.strictEqual(LESSONS.length, 38);
   LESSONS.forEach((l, i) => assert.strictEqual(l.number, i + 1, l.id));
   assert.deepStrictEqual(LESSONS.slice(18, 23).map((l) => l.id),
     ["ir-3", "command-1a", "command-1", "command-2a", "command-2"]);
@@ -81,12 +81,12 @@ check("課序：36 課、階段3 為第 19-23 課、觀念課在綜合課前", (
     assert.deepStrictEqual(concept.judgeProblemIds, []);
     assert.ok(concept.quiz.length >= 5, id);
   }
-  assert.strictEqual(CONCEPT_LESSONS.length, 12);
+  assert.strictEqual(CONCEPT_LESSONS.length, 14);
   const merged = mergeConceptLessons(LESSONS.filter((l) => l.kind !== "concept"));
-  assert.strictEqual(merged.length, 36);
-  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 36);
+  assert.strictEqual(merged.length, 38);
+  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 38);
   const again = mergeConceptLessons(LESSONS);
-  assert.strictEqual(again.length, 36, "已含觀念課時不重複注入");
+  assert.strictEqual(again.length, 38, "已含觀念課時不重複注入");
 });
 
 check("教考對齊 ir-3：門檻/範圍/失敗條件寫進課文", () => {

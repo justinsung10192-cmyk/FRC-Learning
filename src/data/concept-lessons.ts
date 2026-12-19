@@ -1,4 +1,4 @@
-// 觀念課（2026-12-19 互動改版階段 1+2+3+4）：原 24 課太擠者拆出的前置觀念課。
+// 觀念課（2026-12-19 互動改版階段 1+2+3+4+5）：原 24 課太擠者拆出的前置觀念課。
 // 新課表見 ~/workspace/your_files/FRC7526-程式課程新課表.md（24→38 課）。
 // id 規則：<綜合課 id>a / <綜合課 id>b，排在綜合課之前；
 // 完成判定＝互動小關卡全過寫進度 API（completed），不寫 passed_code、
@@ -283,6 +283,52 @@ export const CONCEPT_LESSONS: ConceptLesson[] = [
       q("ty 的用途是？", ["水平瞄準", "判斷有沒有目標", "垂直偏移角，用來推算距離", "飛輪轉速"], 2, "tv 看有無、tx 水平瞄準、ty 垂直估距，各有分工。", "哪個和上下方向有關？"),
     ],
     taskIntro: "本課是觀念課：完成互動小關卡（含 tx 瞄準試玩與 tv 閃斷練習）即完成本課，下一課用 tx 比例轉向對準並射球正式驗收。",
+  },
+  {
+    id: "wpilib-1a",
+    kind: "concept",
+    anchorId: "wpilib-1",
+    stageId: "integration",
+    title: "自動模式結構",
+    summary: "15 秒自動的骨架：每一步都要有動作、結束條件與逾時保險，用狀態推進而不是等待卡住週期，並先算時間預算。",
+    content: [
+      "自動模式（Autonomous）是比賽開場 15 秒操作員不能碰搖桿、機器人照程式自己得分的階段。TimedRobot 的 autonomousInit 只跑一次做歸零準備，autonomousPeriodic（或指令排程）每 20 毫秒被呼叫一次：你的程式每一圈只做一次判斷就回傳，用狀態變數記住做到第幾步。絕對不能在週期裡寫迴圈等待，卡住週期會讓感測器、馬達與安全看門狗全部停擺。",
+      "一條自動流程拆成一步一步，每一步都要有三樣東西：動作（這一步馬達怎麼輸出）、結束條件（怎樣算做完，來自感測器回饋，例如距離進 0.35 公尺內、球射完）、逾時保險（跑太久就跳下一步，保住後面的部分分數）。路徑點（Waypoint）是流程要依序到達的目標位置；本階段模擬用 WaypointIndex 告訴你現在進行到哪一段。",
+      "時間管理先算預算：開車、射球等飛輪加速與回速、撿球各要幾秒，總和必須小於 15 秒並留緩衝。互不干擾的事重疊做（開車同時飛輪預轉，平行執行），必須等條件的用條件守門（到速才 feed）。結束條件以感測器回饋為主、計時只當保險，因為起始位置與輪子打滑每場都不同，開迴路計時會讓整條路線偏掉。",
+    ],
+    details: [],
+    quiz: [
+      q("自動流程每一步必須具備哪三樣東西？", ["搖桿、按鈕、操作員", "動作、結束條件、逾時保險", "迴圈、等待、蜂鳴器", "儀表板、攝影機、燈條"], 1, "動作決定輸出、結束條件決定何時往下、逾時保險避免卡死整段自動。", "想想某一步失敗時，程式靠什麼繼續往下走。"),
+      q("為什麼不能在 autonomousPeriodic 裡寫「等 2 秒」的迴圈排流程？", ["迴圈太長不好維護", "15 秒太短", "卡住週期會讓感測器、馬達與看門狗停擺，可能被判定失聯停機", "馬達會反轉"], 2, "週期方法每 20ms 要回傳一次，流程進度用狀態變數記。", "回想 periodic 的心智模型。"),
+      q("開車去射球位置的同時先讓飛輪加速，屬於哪種組合概念？", ["循序 Sequential", "競速 Race", "條件 Conditional", "平行 Parallel，互不干擾同時做省時間"], 3, "底盤移動與飛輪加速互不干擾，排平行；到速才 feed 則用條件守門。", "兩個動作互相等待嗎？"),
+      q("結束條件為什麼不該只靠計時（開 2 秒就停）？", ["計時器不準", "起始位置與打滑每場不同，開迴路計時整條路線偏掉；感測器回饋為主、計時當逾時保險", "馬達不接受時間", "15 秒來不及"], 1, "距離、方向、球數等回饋才知道真的做到哪。", "想想起始位置差 10 公分會發生什麼事。"),
+      q("autonomousInit 與 autonomousPeriodic 的分工是？", ["Init 一次做歸零準備，Periodic 每 20ms 判斷輸出", "Init 每 20ms、Periodic 一次", "Init 射球、Periodic 開車", "兩者相同"], 0, "歸零編碼器、重置陀螺儀放 Init；每圈判斷放 Periodic。", "準備工作做一次還是每圈做？"),
+      q("某一步超過預估時間還沒完成，逾時跳過的好處是？", ["停在原地等條件成立", "重跑整條流程", "放棄這一步進下一步，保住後面的部分分數", "加大馬達出力"], 2, "球滾走、打滑都可能讓條件永遠不成立，卡死損失更大。", "死等一個永遠不成立的條件會損失什麼？"),
+    ],
+    taskIntro: "本課是觀念課：完成互動小關卡（含自動步驟時間軸試玩）即完成本課，下一課在 15 秒模擬裡開出起始區、射 3 球、撿 2 球正式驗收。",
+  },
+  {
+    id: "ir-4a",
+    kind: "concept",
+    anchorId: "ir-4",
+    stageId: "integration",
+    title: "專案結構與匯出",
+    summary: "看懂 Gradle WPILib 專案每個檔案的用途、vendordeps 廠商函式庫、匯出組裝規則與上實機前檢查清單。",
+    content: [
+      "匯出的 WPILib 專案是一個 Gradle 專案：build.gradle 宣告 GradleRIO 外掛與依賴、settings.gradle 宣告套件來源、gradlew 是官方 Gradle wrapper（不用自己裝 Gradle）、vendordeps/ 放廠商函式庫描述檔（REVLib.json、WPILibNewCommands.json，告訴 Gradle 去哪下載 SparkMax 等廠商 API）、src/main/java/frc/robot/ 是你的程式（Main 啟動、Robot 是 TimedRobot、RobotContainer 建立子系統與按鈕綁定、subsystems/ 放各子系統），package 名稱必須和資料夾路徑對應。",
+      "匯出組裝規則：你每課通過驗收的程式（passed_code）嵌入專案，同名類別以課程順序最後一課版本為正式檔，較早版本存 docs/student-history/（.txt 不參與編譯）；沒寫到的核心子系統產生 TODO 骨架。有 RobotProgram 整合程式時 RobotContainer 只建立它，避免重複建立相同 CAN ID 馬達。觀念課不寫程式，不進匯出。",
+      "匯出不等於能上機：課程驗收用 harness stub（教學用假 API，寫法貼近真機），組裝專案已用真 WPILib/REVLib jar 以 javac 編譯驗證，但 GradleRIO 完整 build 與部署未在課程環境驗證，第一次要用 WPILib VS Code 開啟 build 確認。上實機前依 README-實機調整.md 逐項核對：CAN ID 與馬達型號/方向、感測器接線與 DIO 通道、陀螺儀型號、Limelight 名稱、PID/前饋參數、課程情境注入值換成真感測；逐一子系統接上測試，不要一次全部接完才上電。",
+    ],
+    details: [],
+    quiz: [
+      q("vendordeps/REVLib.json 的用途是？", ["記錄比賽分數", "存學員進度", "告訴 Gradle 去哪下載 REV 廠商函式庫（SparkMax API）", "設定搖桿按鈕"], 2, "廠商 API 不在 WPILib 本體裡，靠 vendordep 描述檔引入。", "SparkMax 類別是誰寫的？"),
+      q("匯出時同名類別（例如 DriveSubsystem 出現在多課）怎麼處理？", ["全部刪除", "以最後一課版本為正式檔，較早版本存 docs/student-history/", "隨機選一個", "合併成一個檔案互相覆蓋"], 1, "後面的課通常是前面功能的超集合；舊版保留供回顧搬移。", "想想如何同時保留成品與學習紀錄。"),
+      q("有 RobotProgram 整合程式時，RobotContainer 為什麼只建立它？", ["比較省電", "規則規定", "編譯比較快", "避免與子系統重複建立相同 CAN ID 馬達與 DIO 通道、periodic 互相搶輸出"], 3, "兩邊同時建立硬體會在實機報錯。", "同一顆馬達被建立兩次會怎樣？"),
+      q("匯出 zip 可以直接部署到真機器人比賽嗎？", ["可以，匯出就是成品", "不行：先用 WPILib VS Code build，再依 README-實機調整.md 核對 CAN ID、方向、接線等，逐一子系統測試", "可以，只要電池充飽", "不行，要重寫成另一種語言"], 1, "課程情境與真硬體一定有出入，檢查清單就是為此而設。", "回想 harness stub 與真機的差異。"),
+      q("src/main/java/frc/robot/subsystems/DriveSubsystem.java 的 package 應該是？", ["frc.robot.subsystems，必須和資料夾路徑對應", "frc.robot", "subsystems", "不用寫 package"], 0, "package 是檔案地址，和資料夾對應（wpilib-2a 橋接課）。", "回想 package 的白話意思。"),
+      q("課程端對匯出專案的編譯驗證，正確敘述是？", ["已用 GradleRIO 完整部署到 roboRIO 驗證", "完全沒驗證", "組裝專案以真 WPILib/REVLib jar 用 javac 編譯驗證；GradleRIO 完整 build/部署未在課程環境驗證", "只驗證 zip 能解壓"], 2, "誠實標示驗證範圍：javac 真 jar 通過，GradleRIO 首次 build 在你的 WPILib VS Code。", "哪一部分還沒被驗證？"),
+    ],
+    taskIntro: "本課是觀念課：完成互動小關卡（含匯出檢查清單關卡）即完成本課，下一課跑完整比賽並匯出你的機器人程式。",
   },
 ];
 

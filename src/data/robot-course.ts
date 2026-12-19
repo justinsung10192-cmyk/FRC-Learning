@@ -3044,6 +3044,18 @@ const CANONICAL_TITLES: Record<string, { title: string; summary: string }> = {
     title: "PID 入門完整版",
     summary: "把比例、積分、微分三項組起來並學調參流程，在斜坡上精準停在定點且不過衝——之後飛輪與瞄準都靠它。",
   },
+  "wpilib-1": {
+    title: "自動模式",
+    summary: "15 秒自動整合：依 WaypointIndex 分段開出起始區、射進預裝 3 球、撿 2 球，飛輪預轉與到速才 feed，總分達標 19/21。",
+  },
+  "git-2": {
+    title: "按鈕綁定與指令組合",
+    summary: "Trigger 綁定與 latch 狀態機：按一下 A 一鍵吸球、按一下 B 一鍵瞄準射球，循序/平行組合與子系統仲裁。",
+  },
+  "ir-4": {
+    title: "完整比賽與匯出",
+    summary: "自動 15 秒接手動兩輪射球的完整比賽整合，交接狀態連續與 latch 換段重置，通過後匯出完整 WPILib 專案。",
+  },
   "wpilib-2": {
     title: "馬達控制器",
     summary: "用 -1.0 到 1.0 的輸出驅動左右馬達，理解慣性與煞車距離，讓底盤直行 3 公尺停在定點。",
