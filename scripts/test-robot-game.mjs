@@ -193,5 +193,15 @@ check("音效與背景音樂程序生成可開關調音量",
 check("重來只留小圖示（aria-label 說明）",
   game.includes('aria-label={stage === "cut"') && game.includes("全部拆下重組"));
 
+check("乾淨HUD：頂部中央一步提示、右上小圖示、底部圓點進度",
+  game.includes("HUD 分區：頂部中央一步提示") && game.includes("底部中央：階段進度小圓點")
+  && !game.includes("top-40 z-30") && !game.includes("bottom-32 left-2"));
+check("乾淨HUD：加工坊只顯示當前步驟、其餘收進選單",
+  game.includes("部件與步驟選單") && game.includes("menuOpen") && game.includes("crumb"));
+check("乾淨HUD：分數/品質只短暫顯示",
+  game.includes("scoreFlash") && game.includes("2600"));
+check("乾淨HUD：比賽單一比分膠囊",
+  game.includes("比賽 HUD：頂部中央單一比分膠囊"));
+
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

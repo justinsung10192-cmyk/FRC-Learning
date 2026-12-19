@@ -98,27 +98,27 @@ function AudioControls({ lang }: { lang: Lang }) {
   const [settings, setSettings] = useState<AudioSettings>(() => gameAudio.settings);
   const update = (next: AudioSettings) => { setSettings(next); gameAudio.apply(next); };
   return (
-    <span className="flex items-center gap-1 rounded-full bg-card/85 px-1.5 py-0.5 shadow backdrop-blur" role="group"
+    <span className="flex items-center gap-0.5 rounded-full bg-slate-950/55 px-1 py-0.5 text-white shadow backdrop-blur" role="group"
       aria-label={L(lang, "音效與音樂設定", "Sound and music settings")}>
       <button type="button" aria-pressed={settings.sfx}
         aria-label={L(lang, settings.sfx ? "關閉音效" : "開啟音效", settings.sfx ? "Mute sound effects" : "Unmute sound effects")}
         title={L(lang, "音效", "Sound effects")}
         onClick={() => update({ ...settings, sfx: !settings.sfx })}
-        className="min-h-11 min-w-11 rounded-full border px-2 font-black hover:bg-muted">
+        className="flex h-9 w-9 items-center justify-center rounded-full text-base hover:bg-white/15">
         {settings.sfx ? "🔊" : "🔇"}</button>
       <button type="button" aria-pressed={settings.music}
         aria-label={L(lang, settings.music ? "關閉背景音樂" : "開啟背景音樂", settings.music ? "Stop background music" : "Play background music")}
         title={L(lang, "背景音樂（程序生成）", "Background music (procedurally generated)")}
         onClick={() => update({ ...settings, music: !settings.music })}
-        className={`min-h-11 min-w-11 rounded-full border px-2 font-black hover:bg-muted ${settings.music ? "" : "opacity-45"}`}>
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-base hover:bg-white/15 ${settings.music ? "" : "opacity-45"}`}>
         🎵</button>
-      <label className="flex items-center gap-1 text-xs font-black">
+      <label className="hidden items-center gap-1 text-xs font-black min-[640px]:flex">
         <span className="sr-only">{L(lang, "音量", "Volume")}</span>
         <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)}
           aria-label={L(lang, "音量", "Volume")}
           aria-valuetext={`${Math.round(settings.volume * 100)}%`}
           onChange={(e) => update({ ...settings, volume: Number(e.target.value) / 100 })}
-          className="w-10 accent-blue-600 sm:w-16" />
+          className="w-12 accent-blue-500" />
       </label>
     </span>
   );
@@ -126,9 +126,9 @@ function AudioControls({ lang }: { lang: Lang }) {
 /** 互動指引：一步一短句＋跳動箭頭，做對自動換下一步（陌生人免看說明） */
 function GuideHint({ text }: { text: string }) {
   return (
-    <p className="flex items-center gap-1.5 rounded-full bg-blue-600/95 px-3 py-1.5 text-center text-xs font-black text-white shadow-lg backdrop-blur sm:text-sm" role="status">
-      <span className="animate-bounce text-base" aria-hidden>👉</span>
-      <span>{text}</span>
+    <p className="flex max-w-full items-center gap-1 rounded-full bg-blue-600/95 px-3 py-1 text-center text-[11px] font-black leading-5 text-white shadow-lg backdrop-blur sm:text-xs" role="status">
+      <span className="shrink-0 animate-bounce text-sm" aria-hidden>👉</span>
+      <span className="truncate">{text}</span>
     </p>
   );
 }
@@ -136,8 +136,8 @@ function GuideHint({ text }: { text: string }) {
 function DragGestureHint({ lang }: { lang: Lang }) {
   return (
     <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden>
-      <span className="flex flex-col items-center gap-1 rounded-full bg-slate-950/60 px-4 py-2 text-white">
-        <span className="animate-[draghint_1.6s_ease-in-out_infinite] text-3xl">👆</span>
+      <span className="flex items-center gap-1.5 rounded-full bg-slate-950/55 px-3 py-1.5 text-white backdrop-blur">
+        <span className="animate-[draghint_1.6s_ease-in-out_infinite] text-xl">👆</span>
         <span className="text-xs font-black">{L(lang, "拖曳我試試", "Drag to try")}</span>
       </span>
       <style>{`@keyframes draghint{0%,100%{transform:translate(-26px,6px)}50%{transform:translate(26px,-6px)}}`}</style>
@@ -1599,40 +1599,45 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
     : L(lang, "🌱 勇敢的新手駕駛！", "🌱 Brave New Driver!");
   return (
     <div ref={wrapRef} className="relative min-h-0 flex-1 overflow-hidden bg-slate-950 text-white">
-      <div className="pointer-events-none absolute inset-x-0 top-40 z-30 flex flex-wrap items-center justify-center gap-1.5 px-2 text-xs font-bold [@media(max-height:500px)]:top-28 sm:text-sm [&_button]:pointer-events-auto [&_label]:pointer-events-auto">
-        <span className="rounded-full bg-blue-600 px-3 py-1">🔵 {L(lang, "藍隊", "Blue")} {hud.blue}</span>
-        <span className="rounded-full bg-red-600 px-3 py-1">🔴 {L(lang, "紅隊", "Red")} {hud.red}</span>
-        <span className="rounded-full bg-white/15 px-3 py-1">
-          {hud.phase === "auto" ? L(lang, "🤖 自動", "🤖 Auto")
-            : hud.phase === "transition" ? L(lang, "⏸️ 切換手動", "⏸️ Switching to manual")
+      {/* 比賽 HUD：頂部中央單一比分膠囊，右側小圖示 */}
+      <div className="pointer-events-none absolute inset-x-0 top-[6.25rem] z-30 flex items-start justify-center px-2 text-xs font-bold min-[640px]:top-[3.75rem] sm:text-sm [&_button]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto">
+        <span className="flex max-w-[94vw] items-center gap-2 truncate rounded-full bg-slate-950/70 px-3 py-1 shadow backdrop-blur" role="status">
+          <span className="text-blue-300">🔵 {hud.blue}</span>
+          <span aria-hidden>·</span>
+          <span className="text-red-300">{hud.red} 🔴</span>
+          <span aria-hidden>·</span>
+          <span>{hud.phase === "auto" ? L(lang, "🤖 自動", "🤖 Auto")
+            : hud.phase === "transition" ? L(lang, "⏸️ 切換手動", "⏸️ Switching")
             : hud.phase === "teleop" ? L(lang, "🏎️ 遙控", "🏎️ Teleop") : L(lang, "🏁 結束", "🏁 Done")} {hud.time}s</span>
-        <span className="rounded-full bg-amber-500 px-3 py-1 text-slate-950">🟡 Fuel {hud.cargo}/{hud.cap}</span>
-        <span className="rounded-full bg-white/15 px-3 py-1">
-          {hud.active === "both" ? L(lang, "⚡ Hub 全亮", "⚡ Both Hubs") : hud.active === "blue" ? L(lang, "🔵 藍 Hub 亮", "🔵 Blue Hub") : L(lang, "🔴 紅 Hub 亮", "🔴 Red Hub")}</span>
-        <span className="ml-auto flex flex-wrap gap-2">
-          <label className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1">
+          <span aria-hidden>·</span>
+          <span className="text-amber-300">🟡 {hud.cargo}/{hud.cap}</span>
+          <span className="hidden min-[640px]:inline">{hud.active === "both" ? L(lang, "⚡ Hub 全亮", "⚡ Both Hubs") : hud.active === "blue" ? L(lang, "🔵 藍 Hub 亮", "🔵 Blue Hub") : L(lang, "🔴 紅 Hub 亮", "🔴 Red Hub")}</span>
+        </span>
+        <span className="absolute right-2 top-2 flex flex-col items-end gap-1.5 min-[640px]:top-10">
+          <label className="flex items-center gap-1 rounded-full bg-slate-950/60 px-2 py-0.5 backdrop-blur">
             <span aria-hidden>🎨</span>
             <select aria-label={L(lang, "畫質", "Quality")} value={quality}
               onChange={(e) => setQuality(e.target.value as Quality)}
-              className="min-h-11 bg-transparent font-bold text-white [&>option]:text-slate-900">
+              className="min-h-9 bg-transparent text-xs font-bold text-white [&>option]:text-slate-900">
               <option value="smooth">{L(lang, "流暢", "Smooth")}</option>
               <option value="balanced">{L(lang, "平衡", "Balanced")}</option>
               <option value="pretty">{L(lang, "精緻", "Pretty")}</option>
             </select></label>
-          <button type="button" onClick={toggleFullscreen}
-            className="min-h-11 rounded-full bg-white/15 px-4 font-bold hover:bg-white/25">
-            ⛶ {L(lang, "全螢幕", "Fullscreen")}</button>
+          <button type="button" onClick={toggleFullscreen} aria-label={L(lang, "全螢幕", "Fullscreen")}
+            title={L(lang, "全螢幕", "Fullscreen")}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/60 font-bold backdrop-blur hover:bg-slate-950/80">
+            ⛶</button>
           <button type="button" onClick={onExit}
-            className="min-h-11 rounded-full bg-white/15 px-4 font-bold hover:bg-white/25">
+            className="min-h-9 rounded-full bg-slate-950/60 px-3 text-xs font-bold backdrop-blur hover:bg-slate-950/80">
             {L(lang, "離開比賽", "Exit")}</button>
         </span>
       </div>
-      {fsNote && <p className="absolute bottom-24 left-1/2 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-3 py-1 text-xs font-black text-amber-200" role="status">{fsNote}</p>}
+      {fsNote && <p className="absolute bottom-40 left-1/2 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-3 py-1 text-xs font-black text-amber-200" role="status">{fsNote}</p>}
       <div className="absolute inset-0">
         <div ref={canvasRef} className="h-full w-full" role="img"
           aria-label={L(lang, "三打三機器人比賽 3D 畫面", "3v3 robot match 3D view")} />
-        <div className={`pointer-events-none absolute left-3 top-64 max-w-[70%] [@media(max-height:500px)]:top-44 space-y-1 ${hud.phase === "transition" ? "hidden" : ""}`} aria-live="polite">
-          {hud.msg.map((m, i) => (
+        <div className={`pointer-events-none absolute left-2 top-28 max-w-[62%] space-y-1 ${hud.phase === "transition" ? "hidden" : ""}`} aria-live="polite">
+          {hud.msg.slice(0, 2).map((m, i) => (
             <p key={`${m}-${i}`} className={`rounded-2xl px-3 py-1.5 text-sm font-bold shadow ${i === 0 ? "bg-slate-950/85 text-amber-200" : "bg-slate-950/55 text-white/85"}`}>{m}</p>
           ))}
         </div>
@@ -1686,46 +1691,43 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
           </div>
         )}
         {/* 手機控制 */}
-        <div className="absolute bottom-3 left-3 h-28 w-28 touch-none rounded-full border-2 border-white/40 bg-slate-950/45"
+        <div className="absolute bottom-12 left-2 h-24 w-24 touch-none rounded-full border-2 border-white/40 bg-slate-950/45"
           {...joyHandlers} role="application"
           aria-label={L(lang, "虛擬搖桿：拖動駕駛機器人", "Virtual joystick: drag to drive")}>
           <div className="absolute left-1/2 top-1/2 flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-xl shadow-lg"
             style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
               transition: knob.x === 0 && knob.y === 0 ? "transform 120ms" : "none" }} aria-hidden>🕹️</div>
         </div>
-        <div className="absolute bottom-3 left-36 flex gap-2">
-          <button type="button" className="h-14 w-14 touch-none rounded-full bg-slate-800/85 text-2xl font-black text-white shadow-lg active:scale-95"
+        <div className="absolute bottom-12 left-[7rem] flex gap-1.5">
+          <button type="button" className="h-12 w-12 touch-none rounded-full bg-slate-800/80 text-xl font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "逆時針旋轉底盤", "Rotate chassis counter-clockwise")}
             onPointerDown={() => { joyRef.current.rotate = 1; }}
             onPointerUp={() => { joyRef.current.rotate = 0; }}
             onPointerLeave={() => { joyRef.current.rotate = 0; }}>↺</button>
-          <button type="button" className="h-14 w-14 touch-none rounded-full bg-slate-800/85 text-2xl font-black text-white shadow-lg active:scale-95"
+          <button type="button" className="h-12 w-12 touch-none rounded-full bg-slate-800/80 text-xl font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "順時針旋轉底盤", "Rotate chassis clockwise")}
             onPointerDown={() => { joyRef.current.rotate = -1; }}
             onPointerUp={() => { joyRef.current.rotate = 0; }}
             onPointerLeave={() => { joyRef.current.rotate = 0; }}>↻</button>
         </div>
-        <div className="absolute bottom-3 right-3 flex flex-col gap-2">
-          <button type="button" className="h-16 w-16 touch-none rounded-full bg-amber-500 text-lg font-black text-slate-950 shadow-lg active:scale-95"
+        <div className="absolute bottom-12 right-2 flex flex-col gap-1.5">
+          <button type="button" className="h-14 w-14 touch-none rounded-full bg-amber-500 text-lg font-black text-slate-950 shadow-lg active:scale-95"
             aria-label={L(lang, "按鈕 A 射球（按住連射）", "Button A shoot (hold)")}
             onPointerDown={() => { joyRef.current.shoot = true; }}
             onPointerUp={() => { joyRef.current.shoot = false; }}
             onPointerLeave={() => { joyRef.current.shoot = false; }}>A <span aria-hidden="true">🏀</span></button>
-          <button type="button" className="min-h-14 w-20 touch-none rounded-full bg-sky-600 text-xs font-black text-white shadow-lg active:scale-95"
+          <button type="button" className="min-h-11 w-[4.5rem] touch-none rounded-full bg-sky-600 text-xs font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "按鈕 B 傳回：射回聯盟區（按住連傳）", "Button B Pass: pass back to alliance zone (hold)")}
             onPointerDown={() => { joyRef.current.pass = true; }}
             onPointerUp={() => { joyRef.current.pass = false; }}
             onPointerLeave={() => { joyRef.current.pass = false; }}>B <span aria-hidden="true">📤</span> {L(lang, "傳回", "Pass")}</button>
-          <button type="button" className="min-h-14 w-20 touch-none rounded-full bg-violet-600 text-xs font-black text-white shadow-lg active:scale-95"
+          <button type="button" className="min-h-11 w-[4.5rem] touch-none rounded-full bg-violet-600 text-xs font-black text-white shadow-lg active:scale-95"
             aria-label={L(lang, "按鈕 X 爬塔", "Button X climb")}
             onPointerDown={() => { joyRef.current.climb = true; }}
             onPointerUp={() => { joyRef.current.climb = false; }}
             onPointerLeave={() => { joyRef.current.climb = false; }}>X <span aria-hidden="true">🧗</span> {L(lang, "爬塔", "Climb")}</button>
         </div>
       </div>
-      <p className="px-4 py-2.5 text-center text-sm text-slate-200">
-        {L(lang, "🕹️ 搖桿開車 · A 射球 · B 傳回 · X 爬塔", "🕹️ Joystick drive · A shoot · B pass · X climb")}
-      </p>
     </div>
   );
 }
@@ -2490,7 +2492,14 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           `${asmCfg.icon} 3D drag assembly: ${asmCfg.instruction[1]}. Drag pieces to the glowing ghosts, or tap a piece then its ghost; drag empty space to orbit.`)
       : L(lang, `${screwCfg.tool} 3D 校準：${screwCfg.action[0]}。按住畫面或按鈕，工具會壓下旋轉，看${screwCfg.gauge[0]}表在綠色區放開。${screwCfg.warning[0]}！`,
           `${screwCfg.tool} 3D calibration: ${screwCfg.action[1]}. Hold the scene or button — the tool presses and spins; release in the green. ${screwCfg.warning[1]}!`);
-  const shownScore = score ?? value;
+  const [scoreFlash, setScoreFlash] = useState(false);
+  useEffect(() => {
+    if (score === null) return;
+    setScoreFlash(true);
+    const t = setTimeout(() => setScoreFlash(false), 2600);
+    return () => clearTimeout(t);
+  }, [score]);
+  const shownScore = scoreFlash ? score : null;
   return (
     <div className="absolute inset-0">
       <p className="sr-only">{instruction}</p>
@@ -2500,21 +2509,14 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           role="application"
           aria-label={L(lang, `3D 加工坊：${part.name[0]}${stage === "cut" ? cutCfg.machine[0] : stage === "assemble" ? "拖曳組裝" : screwCfg.action[0]}`,
             `3D workshop: ${part.name[1]}`)} />
-        <span className="pointer-events-none absolute left-3 top-52 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white [@media(max-height:500px)]:top-40">
-          {stage === "cut" ? `${cutCfg.tool} ${L(lang, cutCfg.machine[0], cutCfg.machine[1])}`
-            : stage === "assemble" ? `🧩 ${L(lang, "3D 拖曳組裝", "3D drag assembly")}`
-            : `${screwCfg.tool} ${L(lang, screwCfg.action[0], screwCfg.action[1])}`}
-          {" · "}{L(lang, part.name[0], part.name[1])}</span>
-        <span className="pointer-events-none absolute right-3 top-52 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-amber-300 [@media(max-height:500px)]:top-40">
-          {progress}%</span>
         {!touched && score === null && <DragGestureHint lang={lang} />}
-        <span className="absolute bottom-16 right-3 z-20 flex gap-1.5">
+        <span className="absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1.5">
           <button type="button" aria-label={L(lang, "向左旋轉 3D 視角", "Orbit view left")}
             onClick={() => actionRef.current.rotate(-0.45)}
-            className="min-h-11 min-w-11 rounded-full bg-slate-950/70 font-black text-white">↺</button>
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/60 font-black text-white backdrop-blur">↺</button>
           <button type="button" aria-label={L(lang, "向右旋轉 3D 視角", "Orbit view right")}
             onClick={() => actionRef.current.rotate(0.45)}
-            className="min-h-11 min-w-11 rounded-full bg-slate-950/70 font-black text-white">↻</button>
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/60 font-black text-white backdrop-blur">↻</button>
         </span>
       </div>
       <div className="absolute inset-x-0 top-0 z-20 h-1.5 overflow-hidden bg-slate-950/30" role="progressbar"
@@ -2524,7 +2526,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           style={{ width: `${progress}%` }} />
       </div>
       {stage === "screw" && (
-        <div className="absolute bottom-44 left-1/2 z-20 h-8 w-[min(90vw,28rem)] -translate-x-1/2 overflow-hidden rounded-full shadow-lg bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
+        <div className="absolute bottom-[7.5rem] left-1/2 z-20 h-7 w-[min(88vw,26rem)] -translate-x-1/2 overflow-hidden rounded-full shadow-lg bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
           role="img" aria-label={L(lang, `${screwCfg.gauge[0]}表，綠色區最剛好`, `${screwCfg.gauge[1]} gauge — green is just right`)}>
           <div className="absolute inset-y-0 bg-emerald-500/80"
             style={{ left: `${screwCfg.target[0]}%`, width: `${screwCfg.target[1] - screwCfg.target[0]}%` }} aria-hidden />
@@ -2534,8 +2536,8 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           <div className="absolute inset-y-0 w-1.5 bg-slate-950" style={{ left: `calc(${gauge}% - 3px)` }} aria-hidden />
         </div>
       )}
-      {note && <p className="absolute bottom-56 left-1/2 z-20 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-3 py-1 text-center text-xs font-black text-amber-200" role="status">{note}</p>}
-      <div className="absolute bottom-16 left-1/2 z-20 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full bg-card/90 px-2 py-1 shadow-lg backdrop-blur">
+      {note && <p className="absolute bottom-[10rem] left-1/2 z-20 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-3 py-1 text-center text-xs font-black text-amber-200" role="status">{note}</p>}
+      <div className={`absolute bottom-12 left-1/2 z-20 flex w-max max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full bg-card/90 px-2 py-1 shadow-lg backdrop-blur`}>
         {stage === "cut" && (
           <span className="flex flex-wrap items-center gap-1.5" role="group"
             aria-label={L(lang, "加工方向按鈕", "Machining direction buttons")}>
@@ -2563,7 +2565,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
             onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); actionRef.current.holdStart(); } }}
             onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") actionRef.current.holdEnd(); }}>
             {screwCfg.tool} {score !== null ? L(lang, "全部校準完成！", "Calibration complete!")
-              : L(lang, `按住${screwCfg.action[0]}，綠區放開`, `Hold to ${screwCfg.action[1]}, release in green`)}</button>
+              : L(lang, "按住，綠區放開", "Hold, release in green")}</button>
         )}
         {shownScore !== null && (
           <span className="font-black" role="status">
@@ -2610,12 +2612,9 @@ function PaintPanel({ lang, paint, setPaint }: {
     </div>
   );
   return (
-    <div className={`rounded-3xl border-2 p-4 ${done && !paint.skipped
+    <div className={`mx-auto max-w-2xl rounded-3xl border-2 p-3 ${done && !paint.skipped
       ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
-      <h2 className="font-black">🎨 {L(lang, "車身彩繪：讓你的機器人獨一無二", "Body paint: make your robot one of a kind")}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {L(lang, "選車身主色、側板副色、圖案和隊號，左邊 3D 預覽馬上變色，比賽時你的機器人就穿這套彩繪上場！全部自己選、沒有預設。",
-          "Pick body color, panel color, pattern, and team number — the 3D preview updates instantly and your robot wears it in the match! Nothing is pre-selected.")}</p>
+      <h2 className="font-black">🎨 {L(lang, "車身彩繪", "Body paint")}</h2>
       <div className="mt-4 grid gap-4">
         {colorRow("body", ["🚗 車身主色", "🚗 Body color"])}
         {colorRow("accent", ["🪟 側板副色", "🪟 Panel color"])}
@@ -2718,6 +2717,11 @@ function FinalAssembly3D({ lang, enabled, mounted, setMounted }: {
   const mountRef = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(""), 3000);
+    return () => clearTimeout(t);
+  }, [note]);
   const mountedRef = useRef(mounted); mountedRef.current = mounted;
   const setMountedRef = useRef(setMounted); setMountedRef.current = setMounted;
   const enabledRef = useRef(enabled); enabledRef.current = enabled;
@@ -2915,14 +2919,14 @@ function FinalAssembly3D({ lang, enabled, mounted, setMounted }: {
         aria-label={L(lang, "3D 最後組裝：拖曳部件到發光定位點", "3D final assembly: drag parts to the glowing spots")}>
         {enabled && !touched && mounted.length === 0 && <DragGestureHint lang={lang} />}
       </div>
-      <div className="absolute bottom-28 left-3 z-20 flex flex-wrap items-center gap-2 [@media(max-height:500px)]:bottom-16">
-        <span className="rounded-full bg-slate-950/80 px-3 py-1.5 text-sm font-black text-white shadow" role="status">
+      <div className="absolute bottom-12 left-2 z-20 flex max-w-[92vw] flex-wrap items-center gap-1.5">
+        <span className="rounded-full bg-slate-950/70 px-2.5 py-1 text-xs font-black text-white shadow backdrop-blur" role="status">
           {L(lang, `已裝上 ${mounted.length}/4 個部件`, `${mounted.length}/4 parts mounted`)}</span>
         {mounted.length > 0 && (
           <button type="button" onClick={() => { setMounted([]); setNote(""); }}
             aria-label={L(lang, "全部拆下重組", "Take all apart")}
             title={L(lang, "全部拆下重組", "Take all apart")}
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-card/90 text-lg shadow backdrop-blur hover:bg-muted">
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/60 text-base text-white shadow backdrop-blur hover:bg-slate-950/80">
             🔁</button>)}
         {note && <span className="rounded-full bg-slate-950/80 px-3 py-1.5 text-xs font-black text-amber-200 shadow" role="status">{note}</span>}
       </div>
@@ -2964,62 +2968,80 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
       if (nextPart) setSel({ part: nextPart, stage: "cut" });
     }
   };
+  const [menuOpen, setMenuOpen] = useState(false);
+  const stageIdx = WORKSHOP_STAGES.findIndex((x) => x.id === stage);
+  const crumb = sec === "machine"
+    ? `${part.emoji} ${L(lang, part.name[0], part.name[1])} · ${stageIdx + 1}/3 ${L(lang, part.stages[stageIdx][0], part.stages[stageIdx][1])}`
+    : sec === "final" ? L(lang, "🚗 組裝成一台車", "🚗 Final assembly")
+    : L(lang, "🎨 車身彩繪", "🎨 Body paint");
   return (
     <div className="relative min-h-0 flex-1">
-      <div className="absolute left-2 top-40 z-30 flex gap-1.5 [@media(max-height:500px)]:top-28" role="tablist" aria-label={L(lang, "加工坊分頁", "Workshop sections")}>
-        {([["machine", "🏭", "加工", "Machine", true],
-          ["final", "🚗", "組裝", "Assemble", allDone],
-          ["paint", "🎨", "彩繪", "Paint", mounted.length === WORKSHOP_PARTS.length]] as const).map(
-          ([id, emoji, zh, en, enabled]) => (
-            <button key={id} type="button" role="tab" aria-selected={sec === id} disabled={!enabled}
-              onClick={() => setSection(id)}
-              className={`min-h-9 rounded-full px-3 text-sm font-black shadow backdrop-blur disabled:cursor-not-allowed disabled:opacity-40 ${sec === id
-                ? "bg-violet-600 text-white shadow"
-                : autoSection === id ? "animate-pulse border-2 border-violet-600 bg-card" : "border bg-card hover:bg-muted"}`}>
-              {emoji} {L(lang, zh, en)}</button>
-          ))}
+      {/* HUD 分區：左上只顯示當前步驟，其餘收進選單 */}
+      <div className="absolute left-2 top-[3.75rem] z-30 flex max-w-[calc(100vw-12.5rem)] items-center gap-1.5">
+        <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}
+          aria-label={L(lang, "部件與步驟選單", "Parts and steps menu")}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-950/60 text-white shadow backdrop-blur hover:bg-slate-950/80">
+          ☰</button>
+        <span className="truncate rounded-full bg-slate-950/60 px-2.5 py-1 text-xs font-black text-white shadow backdrop-blur" role="status">
+          {crumb}</span>
       </div>
-      {sec === "machine" && (<>
-      <div className="absolute right-2 top-40 z-30 flex max-w-[58vw] gap-1.5 overflow-x-auto pb-1 [@media(max-height:500px)]:top-28" role="radiogroup" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")} onKeyDown={radioGroupKeyDown}>
-        {WORKSHOP_PARTS.map((x, i) => {
-          const q = partQuality(workshop[x.key]);
-          const doneStages = WORKSHOP_STAGES.filter((s) => workshop[x.key][s.id] !== null).length;
-          return (
-            <button key={x.key} type="button" role="radio" aria-checked={activeKey === x.key}
-              tabIndex={radioTabIndex(i, WORKSHOP_PARTS.findIndex((p) => p.key === activeKey))}
-              onClick={() => setSel({ part: x.key, stage: WORKSHOP_STAGES.find((s) => workshop[x.key][s.id] === null)?.id ?? "screw" })}
-              className={`min-h-9 shrink-0 whitespace-nowrap rounded-full px-2.5 text-xs font-black ${activeKey === x.key
-                ? "bg-blue-600 text-white shadow" : "border bg-card hover:bg-muted"}`}>
-              {q !== null ? "✅ " : doneStages > 0 ? `🔧 ${doneStages}/3 ` : "⬜ "}
-              {x.emoji} {L(lang, x.name[0], x.name[1])}{q !== null ? ` ${q}` : ""}</button>
-          );
-        })}
-      </div>
+      {menuOpen && (
+        <div className="absolute left-2 top-[6.5rem] z-40 grid max-h-[calc(100dvh-10rem)] w-[min(92vw,24rem)] gap-3 overflow-y-auto rounded-3xl bg-card/95 p-3 shadow-2xl backdrop-blur">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={L(lang, "加工坊分頁", "Workshop sections")}>
+            {([["machine", "🏭", "加工", "Machine", true],
+              ["final", "🚗", "組裝", "Assemble", allDone],
+              ["paint", "🎨", "彩繪", "Paint", mounted.length === WORKSHOP_PARTS.length]] as const).map(
+              ([id, emoji, zh, en, enabled]) => (
+                <button key={id} type="button" role="tab" aria-selected={sec === id} disabled={!enabled}
+                  onClick={() => { setSection(id); setMenuOpen(false); }}
+                  className={`min-h-9 rounded-full px-3 text-sm font-black disabled:cursor-not-allowed disabled:opacity-40 ${sec === id
+                    ? "bg-violet-600 text-white shadow" : "border bg-card hover:bg-muted"}`}>
+                  {emoji} {L(lang, zh, en)}</button>
+              ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")} onKeyDown={radioGroupKeyDown}>
+            {WORKSHOP_PARTS.map((x, i) => {
+              const q = partQuality(workshop[x.key]);
+              const doneStages = WORKSHOP_STAGES.filter((st) => workshop[x.key][st.id] !== null).length;
+              return (
+                <button key={x.key} type="button" role="radio" aria-checked={activeKey === x.key}
+                  tabIndex={radioTabIndex(i, WORKSHOP_PARTS.findIndex((pp) => pp.key === activeKey))}
+                  onClick={() => { setSel({ part: x.key, stage: WORKSHOP_STAGES.find((st) => workshop[x.key][st.id] === null)?.id ?? "screw" }); setSection("machine"); setMenuOpen(false); }}
+                  className={`min-h-9 whitespace-nowrap rounded-full px-2.5 text-xs font-black ${activeKey === x.key
+                    ? "bg-blue-600 text-white shadow" : "border bg-card hover:bg-muted"}`}>
+                  {q !== null ? "✅ " : doneStages > 0 ? `🔧 ${doneStages}/3 ` : "⬜ "}
+                  {x.emoji} {L(lang, x.name[0], x.name[1])}</button>
+              );
+            })}
+          </div>
+          <ol className="flex flex-wrap gap-1.5" aria-label={L(lang, "加工步驟", "Machining steps")} onKeyDown={buttonGroupFocusKeyDown}>
+            {WORKSHOP_STAGES.map((st, i) => {
+              const locked = i > 0 && work[WORKSHOP_STAGES[i - 1].id] === null;
+              return (
+                <li key={st.id}>
+                  <button type="button" disabled={locked} data-arrow-nav
+                    onClick={() => { setSel({ part: activeKey, stage: st.id }); setSection("machine"); setMenuOpen(false); }}
+                    aria-current={stage === st.id ? "step" : undefined}
+                    className={`min-h-9 whitespace-nowrap rounded-full px-2.5 text-xs font-black disabled:cursor-not-allowed disabled:opacity-45 ${stage === st.id
+                      ? "bg-violet-600 text-white shadow" : "border hover:bg-muted"}`}>
+                    {locked ? "🔒 " : work[st.id] !== null ? "✅ " : ""}{i + 1}. {L(lang, part.stages[i][0], part.stages[i][1])}</button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+      {sec === "machine" && (
       <fieldset className="absolute inset-0">
         <legend className="sr-only">
           {part.emoji} {L(lang, `加工${part.name[0]}`, `Machine the ${part.name[1]}`)}
           {quality !== null && <span className="ml-2 rounded-full bg-emerald-600 px-2.5 py-0.5 align-middle text-xs font-black text-white">
             {L(lang, `品質 ${quality}`, `Quality ${quality}`)} {qualityLabel(quality, lang)}</span>}
         </legend>
-        <ol className="absolute bottom-32 left-2 z-30 flex max-w-[94vw] gap-1.5 overflow-x-auto pb-1" aria-label={L(lang, "加工步驟", "Machining steps")} onKeyDown={buttonGroupFocusKeyDown}>
-          {WORKSHOP_STAGES.map((s, i) => {
-            const locked = i > 0 && work[WORKSHOP_STAGES[i - 1].id] === null;
-            return (
-              <li key={s.id}>
-                <button type="button" disabled={locked} data-arrow-nav
-                  onClick={() => setSel({ part: activeKey, stage: s.id })}
-                  aria-current={stage === s.id ? "step" : undefined}
-                  className={`min-h-9 whitespace-nowrap rounded-full px-2.5 text-xs font-black disabled:cursor-not-allowed disabled:opacity-45 ${stage === s.id
-                    ? "bg-violet-600 text-white shadow" : "border hover:bg-muted"}`}>
-                  {locked ? "🔒 " : work[s.id] !== null ? `✅ ${work[s.id]} ` : ""}{i + 1}. {L(lang, part.stages[i][0], part.stages[i][1])}</button>
-              </li>
-            );
-          })}
-        </ol>
         <Workshop3D key={`${activeKey}-${stage}`} lang={lang} part={part} stage={stage}
           value={work[stage]} onDone={onStageDone} />
       </fieldset>
-      </>)}
+      )}
       {sec === "final" && (
       <div className="absolute inset-0">
         <h2 className="sr-only">🚗 {L(lang, "把四個部件拖到車上", "Drag all four parts onto the robot")}</h2>
@@ -3028,7 +3050,7 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
         </div>
       </div>)}
       {sec === "paint" && mounted.length === WORKSHOP_PARTS.length && (
-        <div className="absolute inset-0 overflow-y-auto bg-background px-3 pb-20 pt-52 [@media(max-height:500px)]:pt-28">
+        <div className="absolute inset-x-0 bottom-14 top-0 overflow-y-auto bg-background px-3 pb-4 pt-[6.5rem]">
           <PaintPanel lang={lang} paint={paint} setPaint={setPaint} />
         </div>)}
     </div>
@@ -3243,46 +3265,42 @@ function ScratchEditor({ lang, scratch, setScratch }: {
   const scriptCount = teleop.filter((b) => SCRATCH_DEFS[b.kind]?.trigger).length;
   let ifCount = 0; walkBlocks(teleop, (b) => { if (SCRATCH_DEFS[b.kind]?.ifBlock) ifCount++; });
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card pt-44 [@media(max-height:500px)]:pt-28">
-      {/* Scratch 式頂欄 */}
-      <div className="flex flex-wrap items-center gap-2 bg-sky-500 px-3 py-1.5 text-white">
-        <span className="text-xl font-black">🧩 Scratch</span>
-        <span className="text-sm font-black">{L(lang, "點積木加入程式", "Tap blocks to add")}</span>
-        <span className="ml-auto rounded-full bg-white/20 px-3 py-1 text-sm font-black">
-          {L(lang, `目前 ${scriptCount} 條程式、${ifCount} 個如果分支`,
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card pb-28 pt-[6.25rem]">
+      {/* Scratch 頂欄：只顯示未完成項，全部完成收成一徽章 */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-sky-500 px-3 py-1.5 text-white">
+        <span className="font-black">🧩 Scratch</span>
+        <span className="flex flex-wrap gap-1" role="status">
+          {checklist.every(([, ok]) => ok)
+            ? <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-black">✅ {L(lang, "程式完成", "Program complete")}</span>
+            : checklist.filter(([, ok]) => !ok).map(([name]) => (
+              <span key={name} className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-black text-slate-950">⬜ {name}</span>
+            ))}
+        </span>
+        <span className="ml-auto hidden text-xs font-black min-[640px]:inline">{L(lang, `目前 ${scriptCount} 條程式、${ifCount} 個如果分支`,
             `${scriptCount} script(s), ${ifCount} if-branch(es)`)}</span>
       </div>
-      <div className="border-b px-3 py-2">
-        <div className="flex flex-wrap gap-1.5" role="status">
-          {checklist.map(([name, ok]) => (
-            <span key={name} className={`rounded-full px-3 py-1 text-sm font-black ${ok
-              ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
-              {ok ? "✅ " : "⬜ "}{name}</span>
-          ))}
-        </div>
-      </div>
       {/* Scratch 式三欄：分類軌 / 積木盤 / 程式區 */}
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[92px_250px_minmax(0,1fr)]">
-        <div className="flex gap-1 overflow-x-auto border-b bg-slate-100 p-2 dark:bg-slate-800 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r"
+      <div className="grid min-h-0 flex-1 overflow-hidden grid-rows-[auto_auto_minmax(0,1fr)] min-[700px]:grid-cols-[76px_210px_minmax(0,1fr)] min-[700px]:grid-rows-none">
+        <div className="flex min-h-0 gap-1 overflow-x-auto border-b bg-slate-100 p-2 dark:bg-slate-800 min-[700px]:flex-col min-[700px]:overflow-visible min-[700px]:border-b-0 min-[700px]:border-r"
           role="radiogroup" onKeyDown={radioGroupKeyDown}
           aria-label={L(lang, "Scratch 積木分類", "Scratch block categories")}>
           {SCRATCH_CATEGORIES.map((cat, i) => (
             <button key={cat.id} type="button" onClick={() => setCategory(cat.id)}
               role="radio" aria-checked={category === cat.id}
               tabIndex={radioTabIndex(i, SCRATCH_CATEGORIES.findIndex((c) => c.id === category))}
-              className={`flex min-h-14 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-xs font-black lg:w-full ${category === cat.id
+              className={`flex min-h-14 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-xs font-black min-[700px]:w-full ${category === cat.id
                 ? "bg-white shadow ring-2 ring-sky-500 dark:bg-slate-950" : "hover:bg-white/70 dark:hover:bg-slate-900"}`}>
               <span className={`h-6 w-6 rounded-full ${cat.color}`} aria-hidden />
               {L(lang, cat.name[0], cat.name[1])}
             </button>
           ))}
         </div>
-        <div className="max-h-36 overflow-y-auto border-b bg-slate-50 p-3 dark:bg-slate-900 lg:max-h-none lg:border-b-0 lg:border-r"
+        <div className="max-h-28 min-h-0 overflow-y-auto border-b bg-slate-50 p-2 dark:bg-slate-900 min-[700px]:max-h-none min-[700px]:border-b-0 min-[700px]:border-r min-[700px]:p-3"
           aria-label={L(lang, "積木盤", "Block palette")}>
           <p className="mb-3 font-black">
             <span className={`rounded-full px-3 py-1 ${selectedCat.color}`}>
               {L(lang, selectedCat.name[0], selectedCat.name[1])}</span></p>
-          <div className="flex flex-wrap gap-2 lg:flex-col lg:items-start">
+          <div className="flex flex-wrap gap-2 min-[700px]:flex-col min-[700px]:items-start">
             {Object.entries(SCRATCH_DEFS)
               .filter(([, def]) => def.cat === selectedCat.id && !def.hidden)
               .map(([kind, def]) => (
@@ -3299,10 +3317,10 @@ function ScratchEditor({ lang, scratch, setScratch }: {
             ))}
           </div>
         </div>
-        <div className="grid min-h-0 content-start gap-4 overflow-y-auto bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-3 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
+        <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-3 pb-20 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
           aria-label={L(lang, "Scratch 程式區", "Scratch script area")}>
           {/* 自動程式（一條） */}
-          <div className="min-h-40 rounded-2xl border-2 border-dashed bg-white/70 p-3 dark:bg-slate-900/70"
+          <div className="min-h-40 shrink-0 rounded-2xl border-2 border-dashed bg-white/70 p-3 dark:bg-slate-900/70"
             aria-label={L(lang, "🏁 當自動開始", "🏁 When autonomous starts")}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); dropOn("auto"); }}>
@@ -3321,7 +3339,7 @@ function ScratchEditor({ lang, scratch, setScratch }: {
             </div>
           </div>
           {/* 遙控多條程式 */}
-          <div className="grid gap-3"
+          <div className="grid shrink-0 gap-3"
             aria-label={L(lang, "🕹️ 遙控程式（可以很多條）", "🕹️ Teleop scripts (many allowed)")}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); dropOn("teleop"); }}>
@@ -3541,8 +3559,8 @@ export default function RobotGame({ lang }: { lang: Lang }) {
     ? L(lang, "選一種玩法開始", "Pick a mode to start")
     : step === 0
       ? mode === "advanced"
-        ? !workshopDone ? L(lang, "拖曳或按方向鈕，加工四個部件", "Drag or use direction buttons — machine 4 parts")
-          : mounted.length < WORKSHOP_PARTS.length ? L(lang, "把四個部件拖到車上", "Drag the 4 parts onto the robot")
+        ? !workshopDone ? L(lang, "加工四個部件", "Machine 4 parts")
+          : mounted.length < WORKSHOP_PARTS.length ? L(lang, "拖部件到車上", "Drag parts onto robot")
           : !buildDone ? L(lang, "選彩繪，或略過", "Pick paint, or skip")
           : L(lang, "按下一步拼程式", "Next: build your program")
         : !buildDone ? L(lang, "點選四種部件", "Pick all 4 part types")
@@ -3559,19 +3577,22 @@ export default function RobotGame({ lang }: { lang: Lang }) {
         gameAudio.unlock();
         if ((e.target as HTMLElement).closest("button")) gameAudio.click();
       }}>
-      <div className="pointer-events-none absolute inset-x-0 top-14 z-40 flex flex-wrap items-center justify-center gap-2 px-2 [&_button]:pointer-events-auto [&_input]:pointer-events-auto">
-        <div className="min-w-0 max-w-[92vw]"><GuideHint text={guideText} /></div>
+      {/* HUD 分區：頂部中央一步提示；右上音效/音樂/刪除小圖示（GamePage 角落圖示下方） */}
+      <div className="pointer-events-none absolute inset-x-0 top-2 z-40 flex items-start justify-center px-[6.25rem] [&_button]:pointer-events-auto [&_input]:pointer-events-auto">
+        <div className="min-w-0 max-w-full"><GuideHint text={guideText} /></div>
+      </div>
+      <div className="absolute right-2 top-[3.75rem] z-40 flex items-center gap-1.5 [&_button]:pointer-events-auto">
         <AudioControls lang={lang} />
         <button type="button" onClick={() => { setShowDeleteRecords((v) => !v); setConfirmDelete(null); setDeleteNote(""); }}
           aria-expanded={showDeleteRecords}
           aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}
           title={L(lang, "刪除遊戲紀錄", "Delete game records")}
-          className="min-h-11 min-w-11 rounded-full bg-card/85 px-2 font-black text-red-700 shadow backdrop-blur hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950">
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/55 text-base shadow backdrop-blur hover:bg-red-950/80">
           🗑️</button>
       </div>
-      {deleteNote && <p className="absolute left-1/2 top-28 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 font-black text-white shadow-lg" role="status">{deleteNote}</p>}
+      {deleteNote && <p className="absolute left-1/2 top-16 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 font-black text-white shadow-lg" role="status">{deleteNote}</p>}
       {showDeleteRecords && (
-        <div className="absolute inset-x-3 top-28 z-50 max-h-[70dvh] overflow-y-auto rounded-3xl border-2 border-red-300 bg-card p-4 shadow-2xl dark:border-red-800 sm:inset-x-auto sm:left-1/2 sm:w-[36rem] sm:max-w-[94vw] sm:-translate-x-1/2"
+        <div className="absolute inset-x-3 top-16 z-50 max-h-[70dvh] overflow-y-auto rounded-3xl border-2 border-red-300 bg-card p-4 shadow-2xl dark:border-red-800 sm:inset-x-auto sm:left-1/2 sm:w-[36rem] sm:max-w-[94vw] sm:-translate-x-1/2"
           role="group" aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}>
           <p className="text-lg font-black">🗑️ {L(lang, "刪除遊戲紀錄", "Delete game records")}</p>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -3622,7 +3643,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
       )}
 
       {mode === null && (
-        <div className="grid min-h-0 flex-1 content-center gap-3 overflow-y-auto px-3 pb-16 pt-32 sm:grid-cols-2 sm:px-6" role="group" onKeyDown={buttonGroupFocusKeyDown}
+        <div className="grid min-h-0 flex-1 content-center gap-3 overflow-y-auto px-3 pb-16 pt-20 sm:grid-cols-2 sm:px-6" role="group" onKeyDown={buttonGroupFocusKeyDown}
           aria-label={L(lang, "選擇玩法模式", "Choose a game mode")}>
           <button type="button" data-arrow-nav onClick={() => chooseMode("simple")}
             className="rounded-3xl border-2 border-dashed bg-card p-5 text-left transition hover:scale-[1.02] hover:border-blue-600">
@@ -3639,25 +3660,26 @@ export default function RobotGame({ lang }: { lang: Lang }) {
         </div>
       )}
       {mode !== null && (<>
-      <ol className="absolute bottom-2 left-2 z-40 flex max-w-[96vw] flex-wrap gap-1.5" aria-label={L(lang, "遊戲步驟", "Game steps")} onKeyDown={buttonGroupFocusKeyDown}>
-        {steps.map((s, i) => {
+      {/* 底部中央：階段進度小圓點＋當前階段名；左下換模式小鈕 */}
+      <button type="button" onClick={() => setMode(null)}
+        className="absolute bottom-2 left-2 z-40 flex min-h-9 items-center rounded-full bg-slate-950/55 px-2.5 text-xs font-black text-white shadow backdrop-blur hover:bg-slate-950/80">
+        {mode === "advanced" ? "🏭 " : "😊 "}{L(lang, "換模式", "Switch mode")}</button>
+      <ol className="absolute bottom-2 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-950/55 px-3 py-1.5 shadow backdrop-blur" aria-label={L(lang, "遊戲步驟", "Game steps")} onKeyDown={buttonGroupFocusKeyDown}>
+        {steps.map((st, i) => {
           const locked = (i === 1 && !buildDone) || (i === 2 && !(buildDone && programDone));
           return (
-          <li key={s}>
+          <li key={st} className="flex items-center gap-1.5">
             <button type="button" data-arrow-nav disabled={locked} onClick={() => setStep(i as 0 | 1 | 2)}
               aria-current={step === i ? "step" : undefined}
-              title={locked ? L(lang, "先選完前面的步驟", "Finish the earlier steps first") : undefined}
-              className={`min-h-11 rounded-full px-3 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${step === i
-                ? "bg-blue-600 text-white shadow-lg" : "border bg-card hover:bg-muted"}`}>
-              {locked ? "🔒 " : ""}{i + 1}. {s}</button>
+              aria-label={`${i + 1}. ${st}`}
+              title={locked ? L(lang, "先選完前面的步驟", "Finish the earlier steps first") : st}
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${step === i
+                ? "bg-blue-500 text-white ring-2 ring-white/70" : "bg-white/25 text-white hover:bg-white/40"}`}>
+              {locked ? "🔒" : i + 1}</button>
+            {step === i && <span className="whitespace-nowrap text-xs font-black text-white">{st}</span>}
           </li>
           );
         })}
-        <li className="flex gap-2">
-          <button type="button" onClick={() => setMode(null)}
-            className="min-h-11 rounded-full bg-card/85 px-3 text-sm font-black shadow backdrop-blur hover:bg-muted">
-            {mode === "advanced" ? "🏭 " : "😊 "}{L(lang, "換模式", "Switch mode")}</button>
-        </li>
       </ol>
 
       {step === 0 && (
@@ -3690,16 +3712,15 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             <div className="relative flex min-h-0 flex-col overflow-hidden">
               <WorkshopPanel lang={lang} workshop={workshop} setWorkshop={setWorkshop}
                 mounted={mounted} setMounted={setMounted} paint={paint} setPaint={setPaint} />
-              {quality !== null && buildDone && <p className="absolute bottom-28 left-1/2 z-40 w-max [@media(max-height:500px)]:bottom-16 max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 text-center text-sm font-black text-white shadow-lg" role="status">
-                {L(lang, `🏭 加工加組裝完成！平均品質 ${quality} 分 ${qualityLabel(quality, lang)}，比賽性能已依品質調整。`,
-                  `🏭 Machining + assembly done! Average quality ${quality} ${qualityLabel(quality, lang)} — match performance adjusted.`)}</p>}
+              {quality !== null && buildDone && <p className="absolute bottom-12 left-2 z-40 w-max max-w-[70vw] rounded-full bg-emerald-600/95 px-3 py-1.5 text-xs font-black text-white shadow-lg" role="status">
+                {L(lang, `🏭 平均品質 ${quality} 分`, `🏭 Avg quality ${quality}`)}</p>}
               {buildDone && (
                 <button type="button" onClick={() => setStep(1)}
-                  className="absolute bottom-28 right-3 z-40 [@media(max-height:500px)]:bottom-14 min-h-12 animate-pulse rounded-full bg-blue-600 px-6 font-black text-white shadow-lg hover:bg-blue-500">
+                  className="absolute bottom-12 right-2 z-40 min-h-11 animate-pulse rounded-full bg-blue-600 px-5 font-black text-white shadow-lg hover:bg-blue-500">
                   {L(lang, "下一步：Scratch 🧩", "Next: Scratch 🧩")}</button>)}
             </div>
           ) : (
-          <div className="grid min-h-0 content-start gap-2 overflow-y-auto px-3 pb-20 pt-36 sm:grid-cols-2 sm:pt-28">
+          <div className="grid min-h-0 content-start gap-2 overflow-y-auto px-3 pb-16 pt-[6.25rem] sm:grid-cols-2">
             {PARTS.map((part) => (
               <fieldset key={part.key} className={`rounded-3xl border-2 bg-card p-4 ${build[part.key] === null
                 ? "border-dashed border-amber-500" : "border-emerald-600"}`}>
@@ -3746,14 +3767,14 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             {L(lang, "🧩 Scratch 程式拼好了！自動和遙控操作都會照你的積木執行。",
               "🧩 Scratch program complete! Auto and teleop will run exactly as your blocks say.")}</p>}
           <button type="button" disabled={!programDone} onClick={() => setStep(2)}
-            className="absolute bottom-28 right-3 z-40 [@media(max-height:500px)]:bottom-14 min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
+            className="absolute bottom-12 right-2 z-40 min-h-11 rounded-full bg-blue-600 px-5 font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
             {L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")}</button>
           <button type="button" onClick={() => setStep(0)}
-            className="absolute bottom-28 left-3 z-40 [@media(max-height:500px)]:bottom-14 min-h-12 rounded-full bg-card/90 px-4 font-black shadow backdrop-blur">
+            className="absolute bottom-12 left-2 z-40 min-h-11 rounded-full bg-slate-950/60 px-4 font-black text-white shadow backdrop-blur">
             {L(lang, "← 回去加工坊", "← Back to the workshop")}</button>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-3 pb-20 pt-36 lg:grid-cols-2 lg:pt-28">
+        <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-3 pb-16 pt-[6.25rem] lg:grid-cols-2">
           <div className="rounded-3xl border bg-card p-4">
             <h2 className="text-lg font-black">🤖 {L(lang, "自動階段程式（比賽一開始，機器人自己動）", "Autonomous program (robot drives itself first)")}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -3838,7 +3859,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             advanced={mode === "advanced" ? deriveAdvanced(scratch) : null}
             logicRules={mode === "advanced" ? deriveLogicRules(scratch) : []} buildQuality={quality}
             paint={mode === "advanced" ? paint : null} />
-          <p className="absolute bottom-1 left-2 z-30 max-w-[70vw] truncate text-[10px] text-white/70">
+          <p className="absolute bottom-12 left-1/2 z-30 hidden max-w-[60vw] -translate-x-1/2 truncate text-[10px] text-white/70 min-[640px]:block">
             {L(lang, "2026 REBUILT 簡化版：Fuel 進亮起的 Hub +1，爬塔 10/20/30。", "2026 REBUILT (simplified): Fuel in lit Hub +1, climb 10/20/30.")}
             {" "}<a href="https://www.firstinspires.org/about/press-room/first-robotics-competition-launches-2026-season-rebuilt-presented-by-haas"
               target="_blank" rel="noopener noreferrer" className="font-black text-blue-800 underline dark:text-sky-300">
