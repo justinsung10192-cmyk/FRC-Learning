@@ -49,7 +49,7 @@ check("手機搖桿+射球/爬塔按鈕", game.includes("虛擬搖桿") && game.
 check("全螢幕含 iOS 替代說明", game.includes("requestFullscreen") && game.includes("加入主畫面"));
 check("畫質選項+自動降級", game.includes("qualityRef") && game.includes("自動降級"));
 check("情緒價值：播報+成就+再戰", game.includes("神射手") && game.includes("再戰一場") && game.includes("aria-live"));
-check("官方規則+時間縮放有標示", game.includes("規則依 2026 官方 REBUILT") && game.includes("firstinspires.org"));
+check("官方規則精簡標示", game.includes("2026 REBUILT 簡化版") && game.includes("firstinspires.org"));
 check("所有選擇無預設：初始未選（或恢復自己保存的）", game.includes("saved?.build ?? EMPTY_BUILD") && game.includes("saved?.program ?? EMPTY_PROGRAM")
   && !game.includes("DEFAULT_BUILD") && !game.includes("DEFAULT_PROGRAM"));
 check("積木未加入、小幫手預設關閉", game.includes('EMPTY_PROGRAM: Program = { auto: [], autoAim: false, rapid: false, autoClimb: false }'));
@@ -61,7 +61,7 @@ check("自動化選滿4個", game.includes("AUTO_STEPS_REQUIRED = 4") && game.in
 check("自動步驟真的執行", ["depotPickup","midPickup","shootReturn","returnShoot","returnClimb"].every((n)=>game.includes(`block === "${n}"`)));
 check("搖桿頭跟隨手指", game.includes("setKnob") && game.includes("knob.x") && game.includes("搖桿頭跟著手指走"));
 check("球進洞掉回聯盟區", game.includes('"drop"') && game.includes("掉回聯盟區") && game.includes("dropTo"));
-check("開始前玩法簡介影片可跳過重播", game.includes("IntroMovie") && game.includes("/videos/robot-game-intro.mp4") && game.includes("跳過，開始玩") && game.includes("poster="));
+check("無介紹影片，改互動指引", !game.includes("IntroMovie") && !game.includes("robot-game-intro") && game.includes("GuideHint") && game.includes("DragGestureHint"));
 check("Fuel 球量接近官方密度", game.includes("i < 160") && game.includes("官方 24"));
 check("建議橫螢幕遊玩提示", game.includes("建議橫螢幕遊玩") && game.includes("landscape"));
 check("射回聯盟區：按鈕B（K/F+手機B傳回）", game.includes('k.has("f")') && game.includes("joyRef.current.pass") && game.includes("按鈕 B 傳回：射回聯盟區"));
@@ -77,11 +77,11 @@ check("遊戲頁失敗顯示重試不消失", gamePage.includes("GameErrorBounda
 check("進入遊戲先選模式（簡單/進階同層級、無預設、不自動恢復）",
   game.includes("useState<GameMode | null>(null)") && game.includes("chooseMode")
   && game.includes("進入遊戲先選模式") && game.includes("簡單模式") && game.includes("進階模式")
-  && game.includes("兩種模式同層級"));
-check("選完模式才播簡介影片", game.includes("mode !== null && showIntro") && game.includes("if (!introSeen) setShowIntro(true)"));
+  );
+check("指引一步一提示自動進下一步", game.includes("guideText") && game.includes("選一種玩法開始") && game.includes("autoSection"));
 check("進階不提供部件選擇：固定大吸球+自動砲塔+高吊掛",
   game.includes('ADVANCED_BUILD: BuildChoice = {') && game.includes('intake: "wide", shooter: "turret", climber: "high"')
-  && game.includes("不選部件，全部自己加工") && !game.includes("MachiningPanel"));
+   && !game.includes("MachiningPanel"));
 check("加工依部件不同機具：雷射/帶鋸/CNC/斜切", game.includes("CUT_CONFIG")
   && ["雷射切割機", "帶鋸機", "CNC 銑床", "斜切鋸"].every((x) => game.includes(x))
   && game.includes("Workshop3D"));
@@ -90,7 +90,7 @@ check("加工校準依部件不同：輪組/皮帶/飛輪/繩索", game.includes
   && ["鎖輪組螺絲", "調皮帶張力", "鎖馬達校飛輪平衡", "拉緊繩索鎖棘輪"].every((x) => game.includes(x)));
 check("每部件三段專屬流程依序", game.includes("part.stages[i]")
   && ["雷射切車架板", "串大滾輪與皮帶", "裝飛輪與瞄準鏡頭", "穿絞盤繩索"].every((x) => game.includes(x)));
-check("做完四部件再組裝成一台車", game.includes("WorkshopPanel") && game.includes("把四個部件裝成一台車")
+check("做完四部件再組裝成一台車", game.includes("WorkshopPanel") && game.includes("把四個部件拖到車上")
   && game.includes("mounted.length === WORKSHOP_PARTS.length"));
 check("加工品質影響比賽性能、失敗可重做", game.includes("partQuality") && game.includes("buildQuality")
   && game.includes("重新切一塊") && game.includes("拆掉重組") && game.includes("全部重校準"));
@@ -103,8 +103,6 @@ check("Scratch 自動+遙控全部執行", game.includes("scratchAutoSequence") 
   && game.includes('block === "wait"') && game.includes('block === "passBack"'));
 check("Scratch 拼滿才上場（自動4動作+射/傳/爬/駕駛）", game.includes("isScratchComplete")
   && game.includes("scratchAutoActionCount(scratch) === AUTO_STEPS_REQUIRED"));
-check("影片來源可替換（CMS 連結）", lib.includes("gameVideoUrl") && gamePage.includes("fetchSiteContent") && game.includes("videoSrc"));
-check("字幕軌支援（WebVTT track）", game.includes('kind="subtitles"') && lib.includes("gameVideoSubtitle"));
 
 check("加工組裝版型依部件不同", game.includes("ASSEMBLE_3D")
   && ["四個全向輪", "弧形支架", "砲塔座", "吊桿"].every((x) => game.includes(x)));
@@ -143,8 +141,8 @@ check("分項刪除保留另一模式紀錄", game.includes("進階紀錄保留"
 check("無紀錄時刪除按鈕停用", game.includes("disabled={!hasSimpleRecord}") && game.includes("disabled={!hasAdvancedRecord}") && game.includes("disabled={!hasAnyRecord}"));
 
 
-check("Scratch多條程式：每頂帽子一條、可很多條", game.includes("遙控程式（可以很多條")
-  && game.includes("每頂 ⚡ 事件帽子就是一條獨立程式") && game.includes("目前 ${scriptCount} 條程式"));
+check("Scratch多條程式：每頂帽子一條、可很多條", game.includes("遙控程式")
+  && game.includes("scriptCount") && game.includes("目前 ${scriptCount} 條程式"));
 check("Scratch如果分支：那麼/否則包住動作", game.includes("ifBlock: true") && game.includes("那麼就做：")
   && game.includes("否則就做：") && game.includes("結束如果") && game.includes("elseChildren"));
 check("Scratch多個如果並存且各自判斷執行", game.includes("多個如果各自判斷")
@@ -168,6 +166,32 @@ check("車身彩繪：選色/圖案/隊號無預設可略過", game.includes("Pa
 check("彩繪呈現：預覽與比賽玩家車+隊號牌", game.includes("paint={mode === \"advanced\" ? paint : null}")
   && game.includes("玩家車身彩繪在比賽中呈現") && game.includes("隊號牌"));
 check("彩繪保存且可刪除", game.includes("paint: RobotPaint") && game.includes("車身彩繪紀錄一併刪除"));
+
+
+check("加工有方向/按住按鈕，組裝拖曳無裝上按鈕",
+  game.includes("加工方向按鈕") && game.includes("nudgeCut")
+  && game.includes("按住畫面或按鈕") && !game.includes("placePiece")
+  && !game.includes("裝上${"));
+check("最後組裝 3D 拖曳吸附：部件拖到定位點、接近高亮、放錯彈回",
+  game.includes("FinalAssembly3D") && game.includes("FINAL_TARGETS")
+  && game.includes("把四個部件拖到車上") && game.includes("彈回零件盤")
+  && game.includes("setHighlight"));
+check("組裝接近定位點高亮（光環變綠放大）",
+  game.includes("接近定位點高亮") && game.includes("rings[dragging].scale.setScalar(near ? 1.35 : 1)"));
+check("固定螢幕一畫面（h-dvh 不捲頁）",
+  gamePage.includes("h-dvh") && gamePage.includes("overflow-hidden")
+  && game.includes("relative flex h-full min-h-0 flex-col"));
+check("真全螢幕：畫布填滿視窗、無卡片邊框、工具列浮動",
+  gamePage.includes("h-dvh w-dvw") && gamePage.includes("absolute inset-0")
+  && !gamePage.includes("max-w-6xl") && !gamePage.includes("rounded-[1.25rem]")
+  && game.includes('className="absolute inset-0"')
+  && !game.includes("rounded-3xl border-4 border-slate-400"));
+check("音效與背景音樂程序生成可開關調音量",
+  game.includes("gameAudio") && game.includes("AudioControls")
+  && game.includes("程序生成") && game.includes("gameAudio.snap()")
+  && game.includes("gameAudio.score()") && game.includes("gameAudio.cut()"));
+check("重來只留小圖示（aria-label 說明）",
+  game.includes('aria-label={stage === "cut"') && game.includes("全部拆下重組"));
 
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

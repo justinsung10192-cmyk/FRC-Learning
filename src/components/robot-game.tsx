@@ -12,6 +12,140 @@ import * as THREE from "three";
 type Lang = "zh" | "en";
 const L = (lang: Lang, zh: string, en: string) => (lang === "zh" ? zh : en);
 
+/* ---------- 音效與背景音樂：WebAudio 程序生成（無外部素材、無版權音樂） ----------
+   音效：按鈕、切割、安裝吸附、得分、錯誤。音樂：五聲音階琶音＋低音的程序循環。
+   設定存 localStorage；瀏覽器要求使用者手勢後才能出聲，第一次點擊時啟動。 */
+const AUDIO_KEY = "frc7526.gameAudio";
+interface AudioSettings { sfx: boolean; music: boolean; volume: number }
+function loadAudioSettings(): AudioSettings {
+  try {
+    const raw = localStorage.getItem(AUDIO_KEY);
+    if (raw) { const d = JSON.parse(raw); return {
+      sfx: d.sfx !== false, music: d.music !== false,
+      volume: Math.min(1, Math.max(0, Number(d.volume ?? 0.7))) }; }
+  } catch { /* ignore */ }
+  return { sfx: true, music: true, volume: 0.7 };
+}
+const gameAudio = (() => {
+  let ctx: AudioContext | null = null;
+  let master: GainNode | null = null;
+  let musicGain: GainNode | null = null;
+  let musicTimer: ReturnType<typeof setInterval> | null = null;
+  let settings = loadAudioSettings();
+  const ensure = () => {
+    if (ctx) { if (ctx.state === "suspended") void ctx.resume(); return ctx; }
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = settings.volume;
+    master.connect(ctx.destination);
+    musicGain = ctx.createGain(); musicGain.gain.value = 0.5; musicGain.connect(master);
+    return ctx;
+  };
+  const tone = (freq: number, dur: number, type: OscillatorType, vol: number,
+    dest?: GainNode | null, slideTo?: number, delay = 0) => {
+    const c = ensure(); if (!c || !master) return;
+    const t0 = c.currentTime + delay;
+    const osc = c.createOscillator(); const g = c.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g); g.connect(dest ?? master);
+    osc.start(t0); osc.stop(t0 + dur + 0.05);
+  };
+  const noise = (dur: number, vol: number, freq: number) => {
+    const c = ensure(); if (!c || !master) return;
+    const len = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = c.createBufferSource(); src.buffer = buf;
+    const filter = c.createBiquadFilter(); filter.type = "bandpass"; filter.frequency.value = freq;
+    const g = c.createGain(); g.gain.value = vol;
+    src.connect(filter); filter.connect(g); g.connect(master); src.start();
+  };
+  // 背景音樂：C 大調五聲音階琶音＋根音低音，程序生成循環（原創旋律）
+  const MELODY = [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33,
+    523.25, 659.25, 783.99, 1046.5, 880, 783.99, 659.25, 587.33];
+  const BASS = [130.81, 196, 220, 196];
+  let step = 0;
+  const playStep = () => {
+    if (!settings.music) return;
+    tone(MELODY[step % MELODY.length], 0.42, "triangle", 0.11, musicGain);
+    if (step % 4 === 0) tone(BASS[(step / 4) % BASS.length], 1.1, "sine", 0.16, musicGain);
+    step++;
+  };
+  return {
+    get settings() { return settings; },
+    unlock() { ensure(); if (settings.music && !musicTimer) { playStep(); musicTimer = setInterval(playStep, 430); } },
+    apply(next: AudioSettings) {
+      settings = next;
+      try { localStorage.setItem(AUDIO_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      if (master && ctx) master.gain.linearRampToValueAtTime(next.volume, ctx.currentTime + 0.1);
+      if (next.music) this.unlock();
+    },
+    click() { if (settings.sfx) tone(660, 0.07, "triangle", 0.12); },
+    cut() { if (settings.sfx) { noise(0.28, 0.16, 2600); tone(180, 0.25, "sawtooth", 0.05, null, 120); } },
+    snap() { if (settings.sfx) { tone(392, 0.1, "triangle", 0.18); tone(784, 0.16, "triangle", 0.18, null, undefined, 0.07); } },
+    score() { if (settings.sfx) [659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.22, "triangle", 0.16, null, undefined, i * 0.09)); },
+    error() { if (settings.sfx) tone(220, 0.2, "square", 0.07, null, 160); },
+    finish() { if (settings.sfx) [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.3, "triangle", 0.16, null, undefined, i * 0.11)); },
+  };
+})();
+function AudioControls({ lang }: { lang: Lang }) {
+  const [settings, setSettings] = useState<AudioSettings>(() => gameAudio.settings);
+  const update = (next: AudioSettings) => { setSettings(next); gameAudio.apply(next); };
+  return (
+    <span className="flex items-center gap-1 rounded-full bg-card/85 px-1.5 py-0.5 shadow backdrop-blur" role="group"
+      aria-label={L(lang, "音效與音樂設定", "Sound and music settings")}>
+      <button type="button" aria-pressed={settings.sfx}
+        aria-label={L(lang, settings.sfx ? "關閉音效" : "開啟音效", settings.sfx ? "Mute sound effects" : "Unmute sound effects")}
+        title={L(lang, "音效", "Sound effects")}
+        onClick={() => update({ ...settings, sfx: !settings.sfx })}
+        className="min-h-11 min-w-11 rounded-full border px-2 font-black hover:bg-muted">
+        {settings.sfx ? "🔊" : "🔇"}</button>
+      <button type="button" aria-pressed={settings.music}
+        aria-label={L(lang, settings.music ? "關閉背景音樂" : "開啟背景音樂", settings.music ? "Stop background music" : "Play background music")}
+        title={L(lang, "背景音樂（程序生成）", "Background music (procedurally generated)")}
+        onClick={() => update({ ...settings, music: !settings.music })}
+        className={`min-h-11 min-w-11 rounded-full border px-2 font-black hover:bg-muted ${settings.music ? "" : "opacity-45"}`}>
+        🎵</button>
+      <label className="flex items-center gap-1 text-xs font-black">
+        <span className="sr-only">{L(lang, "音量", "Volume")}</span>
+        <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)}
+          aria-label={L(lang, "音量", "Volume")}
+          aria-valuetext={`${Math.round(settings.volume * 100)}%`}
+          onChange={(e) => update({ ...settings, volume: Number(e.target.value) / 100 })}
+          className="w-10 accent-blue-600 sm:w-16" />
+      </label>
+    </span>
+  );
+}
+/** 互動指引：一步一短句＋跳動箭頭，做對自動換下一步（陌生人免看說明） */
+function GuideHint({ text }: { text: string }) {
+  return (
+    <p className="flex items-center gap-1.5 rounded-full bg-blue-600/95 px-3 py-1.5 text-center text-xs font-black text-white shadow-lg backdrop-blur sm:text-sm" role="status">
+      <span className="animate-bounce text-base" aria-hidden>👉</span>
+      <span>{text}</span>
+    </p>
+  );
+}
+/** 拖曳手勢示範：手指圖示沿路徑移動，第一次操作後消失 */
+function DragGestureHint({ lang }: { lang: Lang }) {
+  return (
+    <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden>
+      <span className="flex flex-col items-center gap-1 rounded-full bg-slate-950/60 px-4 py-2 text-white">
+        <span className="animate-[draghint_1.6s_ease-in-out_infinite] text-3xl">👆</span>
+        <span className="text-xs font-black">{L(lang, "拖曳我試試", "Drag to try")}</span>
+      </span>
+      <style>{`@keyframes draghint{0%,100%{transform:translate(-26px,6px)}50%{transform:translate(26px,-6px)}}`}</style>
+    </span>
+  );
+}
+
+
 /** 完整釋放 Three.js 資源（幾何/材質/貼圖），避免手機記憶體壓力重載頁面。 */
 function disposeObject(rootObj: THREE.Object3D) {
   rootObj.traverse((o) => {
@@ -701,7 +835,7 @@ function BuildPreview({ build, lang, paint = null }: { build: PartialBuild; lang
     holder.scene.add(robot);
     holder.robot = robot;
   }, [build, paint]);
-  return <div ref={ref} className="h-64 w-full overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-amber-100 dark:from-slate-900 dark:to-slate-800 sm:h-80"
+  return <div ref={ref} className="h-[26dvh] min-h-40 w-full overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-amber-100 dark:from-slate-900 dark:to-slate-800"
     role="img" aria-label={L(lang, "你的機器人 3D 預覽，可拖拉旋轉", "3D preview of your robot, drag to rotate")} />;
 }
 
@@ -1377,7 +1511,7 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
               if (b.team === 0) blue++; else red++;
               if (shooter) shooter.scored++;
               burst(hub.clone().add(new THREE.Vector3(0, 2.15, 0)), b.team === 0 ? 0x38bdf8 : 0xfb7185);
-              if (shooter?.player) say("🎯 你射進了！+1 分，太準了！", "🎯 You scored! +1, great shot!");
+              if (shooter?.player) { gameAudio.score(); say("🎯 +1 分！", "🎯 +1!"); }
               else if (shooter && shooter.team === 0 && Math.random() < 0.5)
                 say(`👏 隊友 ${shooter.name} 得分！配合得好！`, `👏 Teammate ${shooter.name} scored!`);
             } else if (shooter?.player) say("💡 Hub 還沒亮，這球不算分——等它亮起來！", "💡 Hub wasn't active — wait for it to light up!");
@@ -1464,8 +1598,8 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
     : hud.playerScored >= 3 ? L(lang, "⭐ 最佳新秀！", "⭐ Rookie Star!")
     : L(lang, "🌱 勇敢的新手駕駛！", "🌱 Brave New Driver!");
   return (
-    <div ref={wrapRef} className="overflow-hidden rounded-3xl bg-slate-950 text-white">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm font-bold sm:px-4">
+    <div ref={wrapRef} className="relative min-h-0 flex-1 overflow-hidden bg-slate-950 text-white">
+      <div className="pointer-events-none absolute inset-x-0 top-40 z-30 flex flex-wrap items-center justify-center gap-1.5 px-2 text-xs font-bold [@media(max-height:500px)]:top-28 sm:text-sm [&_button]:pointer-events-auto [&_label]:pointer-events-auto">
         <span className="rounded-full bg-blue-600 px-3 py-1">🔵 {L(lang, "藍隊", "Blue")} {hud.blue}</span>
         <span className="rounded-full bg-red-600 px-3 py-1">🔴 {L(lang, "紅隊", "Red")} {hud.red}</span>
         <span className="rounded-full bg-white/15 px-3 py-1">
@@ -1493,11 +1627,11 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
             {L(lang, "離開比賽", "Exit")}</button>
         </span>
       </div>
-      {fsNote && <p className="px-4 pb-2 text-sm text-amber-200" role="status">{fsNote}</p>}
-      <div className="relative">
-        <div ref={canvasRef} className="h-[62dvh] min-h-80 w-full sm:h-[68dvh]" role="img"
+      {fsNote && <p className="absolute bottom-24 left-1/2 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-3 py-1 text-xs font-black text-amber-200" role="status">{fsNote}</p>}
+      <div className="absolute inset-0">
+        <div ref={canvasRef} className="h-full w-full" role="img"
           aria-label={L(lang, "三打三機器人比賽 3D 畫面", "3v3 robot match 3D view")} />
-        <div className={`pointer-events-none absolute left-3 top-3 max-w-[70%] space-y-1 ${hud.phase === "transition" ? "hidden" : ""}`} aria-live="polite">
+        <div className={`pointer-events-none absolute left-3 top-64 max-w-[70%] [@media(max-height:500px)]:top-44 space-y-1 ${hud.phase === "transition" ? "hidden" : ""}`} aria-live="polite">
           {hud.msg.map((m, i) => (
             <p key={`${m}-${i}`} className={`rounded-2xl px-3 py-1.5 text-sm font-bold shadow ${i === 0 ? "bg-slate-950/85 text-amber-200" : "bg-slate-950/55 text-white/85"}`}>{m}</p>
           ))}
@@ -1590,49 +1724,8 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
         </div>
       </div>
       <p className="px-4 py-2.5 text-center text-sm text-slate-200">
-        {L(lang, "🛞 四輪全向底盤：⌨️ WASD／方向鍵水平移動 ・ Q/E 旋轉 ・ J/空白=A 射球 ・ K/F=B 傳回 ・ L/C=X 爬塔　｜　📱 左搖桿移動、↺↻ 旋轉、右邊 A/B/X 按鈕。中場有遮擋射不到 Hub 時，把球射回聯盟區給隊友！",
-          "🛞 Four-wheel omni chassis: ⌨️ WASD/arrows move · Q/E rotate · J/Space=A shoot · K/F=B pass · L/C=X climb | 📱 Joystick moves, ↺↻ rotates, A/B/X buttons on the right. Blocked in midfield? Pass Fuel back!")}
+        {L(lang, "🕹️ 搖桿開車 · A 射球 · B 傳回 · X 爬塔", "🕹️ Joystick drive · A shoot · B pass · X climb")}
       </p>
-    </div>
-  );
-}
-
-
-/* ---------- 玩法說明影片（真正的影片檔，開始前播放，可跳過/重播） ---------- */
-function IntroMovie({ lang, onClose, videoSrc = "/videos/robot-game-intro.mp4",
-  videoPoster = "/videos/robot-game-intro-poster.jpg", videoSubtitle = "" }:
-  { lang: Lang; onClose: () => void; videoSrc?: string; videoPoster?: string; videoSubtitle?: string }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
-  return (
-    <div className="mb-5 flex justify-center" role="dialog"
-      aria-label={L(lang, "玩法說明影片", "How-to-play video")}>
-      <div className="w-full max-w-2xl overflow-hidden rounded-3xl bg-slate-950 text-white shadow-2xl">
-        <div className="flex items-center justify-between px-4 py-3">
-          <h2 className="font-black">🎬 {L(lang, "玩法簡介影片（約 45 秒）", "How to play (about 45s)")}</h2>
-          <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-slate-950">
-            📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
-        </div>
-        <video ref={videoRef} className="aspect-video w-full bg-black" controls playsInline
-          autoPlay={!prefersReducedMotion()} muted={muted} preload="metadata"
-          poster={videoPoster}
-          src={videoSrc}
-          aria-label={L(lang, "機器人遊戲玩法說明影片：組裝、方塊程式、三打三比賽", "Robot game how-to video: build, block code, 3v3 match")}>
-          {videoSubtitle && <track kind="subtitles" src={videoSubtitle} srcLang="zh-Hant"
-            label={L(lang, "中文字幕", "Chinese subtitles")} default />}
-        </video>
-        <div className="flex flex-wrap items-center justify-center gap-2 p-4">
-          <button type="button" onClick={() => { const v = videoRef.current; if (v) { v.currentTime = 0; void v.play(); } }}
-            className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
-            🔁 {L(lang, "重播", "Replay")}</button>
-          <button type="button" onClick={() => setMuted(!muted)} aria-pressed={!muted}
-            className="min-h-12 rounded-full bg-white/15 px-4 font-black hover:bg-white/25">
-            {muted ? "🔇 " + L(lang, "開聲音", "Unmute") : "🔊 " + L(lang, "靜音", "Mute")}</button>
-          <button type="button" onClick={onClose}
-            className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow hover:bg-amber-400">
-            {L(lang, "跳過，開始玩 ▶", "Skip & play ▶")}</button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1794,11 +1887,12 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
   const [note, setNote] = useState("");
   const [gauge, setGauge] = useState(0);
   const [placed, setPlaced] = useState<boolean[]>(() => part.pieces.map(() => false));
+  const [touched, setTouched] = useState(false);
   const onDoneRef = useRef(onDone); onDoneRef.current = onDone;
-  const actionRef = useRef<{ rotate: (d: number) => void; placePiece: (i: number) => void;
+  // 加工機具操作按鈕（方向/按住/旋轉視角）；組裝維持拖曳、無按鈕
+  const actionRef = useRef<{ rotate: (d: number) => void;
     holdStart: () => void; holdEnd: () => void; nudgeCut: (dx: number, dz: number) => void }>(
-    { rotate: () => {}, placePiece: () => {}, holdStart: () => {}, holdEnd: () => {},
-      nudgeCut: () => {} });
+    { rotate: () => {}, holdStart: () => {}, holdEnd: () => {}, nudgeCut: () => {} });
   const partKey = part.key;
   const cutCfg = CUT_CONFIG[partKey];
   const screwCfg = SCREW_CONFIG[partKey];
@@ -1854,7 +1948,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
     const finish = (s: number) => {
       if (finished) return; finished = true;
       const clamped = Math.max(25, Math.min(100, Math.round(s)));
-      setScore(clamped); setProgress(100); onDoneRef.current(clamped);
+      setScore(clamped); setProgress(100); gameAudio.finish(); onDoneRef.current(clamped);
     };
     const report = (pct: number) => setProgress((prev) =>
       Math.abs(prev - Math.round(pct)) >= 1 ? Math.round(pct) : prev);
@@ -2172,6 +2266,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
 
       const pieces: THREE.Group[] = [];
       const ghosts: THREE.Group[] = [];
+      const rings: THREE.Mesh[] = [];
       const starts: THREE.Vector3[] = [];
       const placedFlags = part.pieces.map(() => false);
       let mistakes = 0, selected: number | null = null, dragging: number | null = null;
@@ -2192,7 +2287,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.8 }));
         ring.rotation.x = Math.PI / 2;
         ring.position.set(target.x, Math.max(0.06, target.y - 0.42), target.z);
-        ring.name = `ring${i}`; scene.add(ring);
+        ring.name = `ring${i}`; scene.add(ring); rings.push(ring);
         const piece = makeWorkshopPiece(partKey, i);
         const start = new THREE.Vector3((i - (part.pieces.length - 1) / 2) * 1.35, 0.45, 1.95);
         starts.push(start); piece.position.copy(start); scene.add(piece); pieces.push(piece);
@@ -2200,6 +2295,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
         lbl.scale.set(0.88, 0.24, 1); lbl.position.set(0, 0.72, 0); piece.add(lbl);
       });
       const tryDrop = (i: number) => {
+        rings[i].scale.setScalar(1); ghosts[i].scale.setScalar(1);
         const target = new THREE.Vector3(...asmCfg.targets[i]);
         const p = pieces[i].position;
         if (Math.hypot(p.x - target.x, p.z - target.z) < 0.62) {
@@ -2210,18 +2306,14 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           setPlaced([...placedFlags]);
           report((placedFlags.filter(Boolean).length / placedFlags.length) * 100);
           spawnSparks(target.clone().add(new THREE.Vector3(0, 0.4, 0)), 10);
+          gameAudio.snap();
           setNote(L(lang, `✅ ${part.pieces[i][0]}裝好了！`, `✅ ${part.pieces[i][1]} mounted!`));
           if (placedFlags.every(Boolean)) finish(Math.max(40, 100 - mistakes * 12));
         } else {
-          mistakes++; returning.set(i, starts[i].clone());
+          mistakes++; gameAudio.error(); returning.set(i, starts[i].clone());
           setNote(L(lang, `放錯位置彈回來了（${mistakes} 次），對準發光幽靈位置再放`,
             `Wrong spot — it bounced back (${mistakes}). Aim for the glowing ghost`));
         }
-      };
-      actionRef.current.placePiece = (i) => {
-        if (finished || placedFlags[i]) return;
-        pieces[i].position.set(asmCfg.targets[i][0], asmCfg.targets[i][1], asmCfg.targets[i][2]);
-        tryDrop(i);
       };
       pointerDown = (e, pt) => {
         if (finished) return;
@@ -2252,6 +2344,15 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           pieces[dragging].position.x = THREE.MathUtils.clamp(pt.x - dragOffset.x, -2.8, 2.8);
           pieces[dragging].position.z = THREE.MathUtils.clamp(pt.z - dragOffset.z, -1.7, 2.5);
           pieces[dragging].position.y = 0.95;
+          // 接近定位點高亮：光環變綠放大、幽靈放大，放手即吸附
+          const tgt = asmCfg.targets[dragging];
+          const near = Math.hypot(pieces[dragging].position.x - tgt[0],
+            pieces[dragging].position.z - tgt[2]) < 0.62;
+          const ringMat = rings[dragging].material as THREE.MeshStandardMaterial;
+          ringMat.color.set(near ? 0x22c55e : 0x38bdf8);
+          ringMat.emissive.set(near ? 0x16a34a : 0x0284c7);
+          rings[dragging].scale.setScalar(near ? 1.35 : 1);
+          ghosts[dragging].scale.setScalar(near ? 1.12 : 1);
         } else if (rotating) {
           camAngle += (e.clientX - lastClientX) * 0.01; lastClientX = e.clientX;
         }
@@ -2337,6 +2438,7 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
 
     const onPointerDown = (e: PointerEvent) => {
       renderer.domElement.setPointerCapture(e.pointerId);
+      if (stage === "cut") gameAudio.cut();
       pointerDown(e, pointerPoint(e));
     };
     const onPointerMove = (e: PointerEvent) => { if (e.buttons) pointerMove(e, pointerPoint(e)); };
@@ -2390,22 +2492,23 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           `${screwCfg.tool} 3D calibration: ${screwCfg.action[1]}. Hold the scene or button — the tool presses and spins; release in the green. ${screwCfg.warning[1]}!`);
   const shownScore = score ?? value;
   return (
-    <div>
-      <p className="text-sm font-bold text-muted-foreground">{instruction}</p>
-      <div className="relative mt-2">
-        <div ref={mountRef}
-          className="h-80 w-full touch-none select-none overflow-hidden rounded-3xl border-4 border-slate-400 bg-gradient-to-b from-sky-200 via-amber-50 to-amber-200 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 sm:h-96"
+    <div className="absolute inset-0">
+      <p className="sr-only">{instruction}</p>
+      <div className="absolute inset-0">
+        <div ref={mountRef} onPointerDownCapture={() => setTouched(true)}
+          className="h-full w-full touch-none select-none overflow-hidden bg-gradient-to-b from-sky-200 via-amber-50 to-amber-200 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900"
           role="application"
           aria-label={L(lang, `3D 加工坊：${part.name[0]}${stage === "cut" ? cutCfg.machine[0] : stage === "assemble" ? "拖曳組裝" : screwCfg.action[0]}`,
             `3D workshop: ${part.name[1]}`)} />
-        <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white">
+        <span className="pointer-events-none absolute left-3 top-52 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-white [@media(max-height:500px)]:top-40">
           {stage === "cut" ? `${cutCfg.tool} ${L(lang, cutCfg.machine[0], cutCfg.machine[1])}`
             : stage === "assemble" ? `🧩 ${L(lang, "3D 拖曳組裝", "3D drag assembly")}`
             : `${screwCfg.tool} ${L(lang, screwCfg.action[0], screwCfg.action[1])}`}
           {" · "}{L(lang, part.name[0], part.name[1])}</span>
-        <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-amber-300">
+        <span className="pointer-events-none absolute right-3 top-52 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-black text-amber-300 [@media(max-height:500px)]:top-40">
           {progress}%</span>
-        <span className="absolute bottom-3 right-3 flex gap-1.5">
+        {!touched && score === null && <DragGestureHint lang={lang} />}
+        <span className="absolute bottom-16 right-3 z-20 flex gap-1.5">
           <button type="button" aria-label={L(lang, "向左旋轉 3D 視角", "Orbit view left")}
             onClick={() => actionRef.current.rotate(-0.45)}
             className="min-h-11 min-w-11 rounded-full bg-slate-950/70 font-black text-white">↺</button>
@@ -2414,14 +2517,14 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
             className="min-h-11 min-w-11 rounded-full bg-slate-950/70 font-black text-white">↻</button>
         </span>
       </div>
-      <div className="mt-2 h-3 overflow-hidden rounded-full bg-muted" role="progressbar"
+      <div className="absolute inset-x-0 top-0 z-20 h-1.5 overflow-hidden bg-slate-950/30" role="progressbar"
         aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
         aria-label={L(lang, "加工進度", "Machining progress")}>
         <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all"
           style={{ width: `${progress}%` }} />
       </div>
       {stage === "screw" && (
-        <div className="relative mt-3 h-8 overflow-hidden rounded-full bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
+        <div className="absolute bottom-44 left-1/2 z-20 h-8 w-[min(90vw,28rem)] -translate-x-1/2 overflow-hidden rounded-full shadow-lg bg-gradient-to-r from-red-300 via-amber-200 to-red-400"
           role="img" aria-label={L(lang, `${screwCfg.gauge[0]}表，綠色區最剛好`, `${screwCfg.gauge[1]} gauge — green is just right`)}>
           <div className="absolute inset-y-0 bg-emerald-500/80"
             style={{ left: `${screwCfg.target[0]}%`, width: `${screwCfg.target[1] - screwCfg.target[0]}%` }} aria-hidden />
@@ -2431,11 +2534,11 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
           <div className="absolute inset-y-0 w-1.5 bg-slate-950" style={{ left: `calc(${gauge}% - 3px)` }} aria-hidden />
         </div>
       )}
-      {note && <p className="mt-2 text-sm font-black text-amber-800 dark:text-amber-200" role="status">{note}</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      {note && <p className="absolute bottom-56 left-1/2 z-20 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-3 py-1 text-center text-xs font-black text-amber-200" role="status">{note}</p>}
+      <div className="absolute bottom-16 left-1/2 z-20 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full bg-card/90 px-2 py-1 shadow-lg backdrop-blur">
         {stage === "cut" && (
           <span className="flex flex-wrap items-center gap-1.5" role="group"
-            aria-label={L(lang, "不用拖曳的方向按鈕", "Direction buttons (no dragging needed)")}>
+            aria-label={L(lang, "加工方向按鈕", "Machining direction buttons")}>
             {([[-1, 0, "⬅", "向左移", "Move left"], [1, 0, "➡", "向右移", "Move right"],
               [0, -1, "⬆", "向前移／抬起", "Move away / raise"],
               [0, 1, "⬇", "向後移／壓下", "Move closer / press down"]] as const).map(
@@ -2446,14 +2549,14 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
                   className="min-h-11 min-w-11 rounded-full border px-3 font-black hover:bg-muted disabled:opacity-45">
                   {icon}</button>
               ))}
-            <span className="text-xs font-bold text-muted-foreground">
-              {L(lang, "不用拖曳也可以：用方向按鈕一步步移動",
-                "No dragging needed: step with the direction buttons")}</span>
+            <span className="sr-only">
+              {L(lang, "拖曳或用方向按鈕一步步移動",
+                "Drag, or step with the direction buttons")}</span>
           </span>
         )}
         {stage === "screw" && (
           <button type="button" disabled={score !== null}
-            className="min-h-14 touch-none select-none rounded-full bg-blue-600 px-6 font-black text-white shadow hover:bg-blue-500 disabled:opacity-45"
+            className="min-h-12 touch-none select-none rounded-full bg-blue-600 px-5 font-black text-white shadow hover:bg-blue-500 disabled:opacity-45"
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); actionRef.current.holdStart(); }}
             onPointerUp={() => actionRef.current.holdEnd()}
             onPointerCancel={() => actionRef.current.holdEnd()}
@@ -2462,12 +2565,6 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
             {screwCfg.tool} {score !== null ? L(lang, "全部校準完成！", "Calibration complete!")
               : L(lang, `按住${screwCfg.action[0]}，綠區放開`, `Hold to ${screwCfg.action[1]}, release in green`)}</button>
         )}
-        {stage === "assemble" && part.pieces.map((pieceName, i) => (
-          <button key={i} type="button" disabled={placed[i]}
-            onClick={() => actionRef.current.placePiece(i)}
-            className="min-h-11 rounded-full border px-3.5 text-sm font-black hover:bg-muted disabled:opacity-45">
-            {placed[i] ? "✅ " : "🧩 "}{L(lang, `裝上${pieceName[0]}`, `Mount ${pieceName[1]}`)}</button>
-        ))}
         {shownScore !== null && (
           <span className="font-black" role="status">
             {L(lang, `${stage === "cut" ? "切割" : stage === "assemble" ? "組裝" : "校準"}品質 ${shownScore} 分`,
@@ -2475,10 +2572,14 @@ function Workshop3D({ lang, part, stage, value, onDone }: {
             {shownScore >= 85 ? " 🎯" : shownScore >= 60 ? " 👍"
               : L(lang, "（可以重做更好）", " (redo for better)")}</span>)}
         <button type="button" onClick={reset}
-          className="min-h-11 rounded-full border px-4 font-black hover:bg-muted">
-          🔁 {stage === "cut" ? L(lang, "重新切一塊", "Cut a fresh plate")
+          aria-label={stage === "cut" ? L(lang, "重新切一塊", "Cut a fresh plate")
             : stage === "assemble" ? L(lang, "拆掉重組", "Take apart & rebuild")
-            : L(lang, "全部重校準", "Redo calibration")}</button>
+            : L(lang, "全部重校準", "Redo calibration")}
+          title={stage === "cut" ? L(lang, "重新切一塊", "Cut a fresh plate")
+            : stage === "assemble" ? L(lang, "拆掉重組", "Take apart & rebuild")
+            : L(lang, "全部重校準", "Redo calibration")}
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-full border text-lg hover:bg-muted">
+          🔁</button>
       </div>
     </div>
   );
@@ -2572,6 +2673,263 @@ function PaintPanel({ lang, paint, setPaint }: {
 }
 
 
+/* ---------- 最後組裝：3D 拖曳四個部件到車上定位點吸附（無按鈕操作） ---------- */
+function makeFinalPart(key: PartKey) {
+  const g = new THREE.Group();
+  if (key === "chassis") { // 四輪全向底盤
+    g.add(box(1.9, 0.16, 1.4, 0x334155, 0, 0.28, 0));
+    g.add(box(2.0, 0.22, 0.12, 0x2563eb, 0, 0.18, 0.72));
+    g.add(box(2.0, 0.22, 0.12, 0x2563eb, 0, 0.18, -0.72));
+    for (const [x, z] of [[-0.8, -0.62], [0.8, -0.62], [-0.8, 0.62], [0.8, 0.62]] as const) {
+      const wheel = cyl(0.26, 0.16, 0x0f172a, x, 0.26, z); wheel.rotation.x = Math.PI / 2; g.add(wheel);
+      const hub = cyl(0.1, 0.2, 0x38bdf8, x, 0.26, z); hub.rotation.x = Math.PI / 2; g.add(hub);
+    }
+  } else if (key === "intake") { // 大吸球：滾輪＋兩側支架
+    const roller = cyl(0.26, 1.7, 0xf59e0b, 0, 0.3, 0); roller.rotation.z = Math.PI / 2; g.add(roller);
+    for (const x of [-0.85, 0.85]) {
+      const arm = box(0.14, 0.7, 0.5, 0x78716c, x, 0.35, -0.15); arm.rotation.x = 0.3; g.add(arm);
+    }
+    g.add(box(1.8, 0.1, 0.55, 0x57534e, 0, 0.05, -0.3));
+  } else if (key === "shooter") { // 自動砲塔
+    g.add(cyl(0.55, 0.28, 0x475569, 0, 0.14, 0, 24));
+    g.add(cyl(0.42, 0.3, 0x7c3aed, 0, 0.42, 0, 24));
+    const barrel = box(0.3, 0.3, 0.85, 0x1e293b, 0, 0.62, 0.35); barrel.rotation.x = -0.35; g.add(barrel);
+    g.add(box(0.34, 0.26, 0.34, 0x0f172a, 0.45, 0.55, 0.1));
+    const lens = cyl(0.1, 0.14, 0x38bdf8, 0.45, 0.55, 0.3); lens.rotation.x = Math.PI / 2; g.add(lens);
+  } else { // 高吊掛：兩支吊桿＋絞盤
+    for (const x of [-0.65, 0.65]) {
+      g.add(box(0.16, 1.6, 0.16, 0x94a3b8, x, 0.8, 0));
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 8, 18, Math.PI * 1.4),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.5 }));
+      hook.position.set(x, 1.72, 0); hook.rotation.z = 2.4; hook.castShadow = true; g.add(hook);
+    }
+    const drum = cyl(0.24, 0.8, 0x92400e, 0, 0.3, 0.25); drum.rotation.z = Math.PI / 2; g.add(drum);
+  }
+  g.traverse((o) => { o.userData.finalKey = key; });
+  return g;
+}
+const FINAL_TARGETS: Record<PartKey, [number, number, number]> = {
+  chassis: [0, 0.12, -0.35], intake: [0, 0.32, 0.85],
+  shooter: [0, 0.62, -0.35], climber: [0, 0.45, -1.05],
+};
+function FinalAssembly3D({ lang, enabled, mounted, setMounted }: {
+  lang: Lang; enabled: boolean; mounted: PartKey[]; setMounted: (m: PartKey[]) => void;
+}) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const [note, setNote] = useState("");
+  const [touched, setTouched] = useState(false);
+  const mountedRef = useRef(mounted); mountedRef.current = mounted;
+  const setMountedRef = useRef(setMounted); setMountedRef.current = setMounted;
+  const enabledRef = useRef(enabled); enabledRef.current = enabled;
+
+  useEffect(() => {
+    const el = mountRef.current; if (!el) return;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.touchAction = "none";
+    renderer.domElement.style.cursor = "grab";
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x475569, 1.25));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    sun.position.set(4, 7, 4); sun.castShadow = true;
+    sun.shadow.mapSize.set(512, 512);
+    sun.shadow.camera.left = -4; sun.shadow.camera.right = 4;
+    sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -4;
+    scene.add(sun);
+    const bench = box(6.2, 0.18, 4.6, 0xb45309, 0, -0.09, 0.2); bench.receiveShadow = true; scene.add(bench);
+    scene.add(box(6.2, 3.0, 0.1, 0x334155, 0, 1.5, -2.0));
+    const tray = box(5.6, 0.1, 1.2, 0x92400e, 0, 0.03, 2.05); scene.add(tray);
+    // 車體定位框（底盤落點）
+    scene.add(box(2.3, 0.06, 2.6, 0x1e3a5f, 0, 0.03, -0.2));
+
+    const keys = WORKSHOP_PARTS.map((x) => x.key);
+    const starts = new Map<PartKey, THREE.Vector3>();
+    const parts = new Map<PartKey, THREE.Group>();
+    const rings = new Map<PartKey, THREE.Mesh>();
+    const ghosts = new Map<PartKey, THREE.Group>();
+    keys.forEach((key, i) => {
+      const meta = WORKSHOP_PARTS[i];
+      const target = new THREE.Vector3(...FINAL_TARGETS[key]);
+      const ghost = makeFinalPart(key);
+      ghost.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) mesh.material = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.45 });
+      });
+      ghost.position.copy(target); scene.add(ghost); ghosts.set(key, ghost);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 8, 32),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(target.x, Math.max(0.08, target.y), target.z);
+      scene.add(ring); rings.set(key, ring);
+      const startPos: Record<PartKey, [number, number]> = {
+        chassis: [-2.15, 1.85], intake: [2.15, 1.85], shooter: [-2.35, 0.1], climber: [2.35, 0.1] };
+      const start = new THREE.Vector3(startPos[key][0], 0.12, startPos[key][1]);
+      starts.set(key, start);
+      const part = makeFinalPart(key);
+      const lbl = labelSprite(`${meta.emoji} ${L(lang, meta.name[0], meta.name[1])}`);
+      lbl.scale.set(1.05, 0.28, 1); lbl.position.set(0, key === "climber" ? 2.05 : 1.05, 0);
+      part.add(lbl);
+      part.position.copy(mountedRef.current.includes(key) ? target : start);
+      scene.add(part); parts.set(key, part);
+    });
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 60);
+    let camAngle = 0.38;
+    const raycaster = new THREE.Raycaster();
+    const planeY = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const pointerPoint = (e: PointerEvent) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      raycaster.setFromCamera(new THREE.Vector2(
+        ((e.clientX - r.left) / r.width) * 2 - 1,
+        -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      const out = new THREE.Vector3();
+      return raycaster.ray.intersectPlane(planeY, out) ? out : null;
+    };
+    let dragging: PartKey | null = null, rotating = false, lastX = 0;
+    const dragOffset = new THREE.Vector3();
+    const returning = new Map<PartKey, THREE.Vector3>();
+    const setHighlight = (key: PartKey, near: boolean) => {
+      const ring = rings.get(key)!;
+      const mat = ring.material as THREE.MeshStandardMaterial;
+      mat.color.set(near ? 0x22c55e : 0x38bdf8);
+      mat.emissive.set(near ? 0x16a34a : 0x0284c7);
+      ring.scale.setScalar(near ? 1.3 : 1);
+      ghosts.get(key)!.scale.setScalar(near ? 1.08 : 1);
+    };
+    const onDown = (e: PointerEvent) => {
+      renderer.domElement.setPointerCapture(e.pointerId);
+      if (!enabledRef.current) {
+        setNote(L(lang, "先把四個部件全部加工完，才能拖來組裝喔！",
+          "Machine all four parts first, then drag them together!"));
+        return;
+      }
+      const r = renderer.domElement.getBoundingClientRect();
+      raycaster.setFromCamera(new THREE.Vector2(
+        ((e.clientX - r.left) / r.width) * 2 - 1,
+        -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      const hits = raycaster.intersectObjects([...parts.values()], true);
+      const key = hits.length ? hits[0].object.userData.finalKey as PartKey : null;
+      if (key) {
+        dragging = key; returning.delete(key);
+        const pt = pointerPoint(e);
+        if (pt) dragOffset.copy(pt).sub(parts.get(key)!.position);
+        parts.get(key)!.position.y = Math.max(parts.get(key)!.position.y, 0.9);
+        renderer.domElement.style.cursor = "grabbing";
+      } else { rotating = true; lastX = e.clientX; }
+    };
+    const onMove = (e: PointerEvent) => {
+      if (dragging) {
+        const pt = pointerPoint(e); if (!pt) return;
+        const part = parts.get(dragging)!;
+        part.position.x = THREE.MathUtils.clamp(pt.x - dragOffset.x, -2.9, 2.9);
+        part.position.z = THREE.MathUtils.clamp(pt.z - dragOffset.z, -1.8, 2.6);
+        part.position.y = 0.95;
+        const t = FINAL_TARGETS[dragging];
+        setHighlight(dragging, Math.hypot(part.position.x - t[0], part.position.z - t[2]) < 0.75);
+      } else if (rotating) {
+        camAngle += (e.clientX - lastX) * 0.01; lastX = e.clientX;
+      }
+    };
+    const onUp = () => {
+      rotating = false;
+      renderer.domElement.style.cursor = "grab";
+      if (!dragging) return;
+      const key = dragging; dragging = null;
+      setHighlight(key, false);
+      const part = parts.get(key)!;
+      const t = new THREE.Vector3(...FINAL_TARGETS[key]);
+      const meta = WORKSHOP_PARTS.find((x) => x.key === key)!;
+      if (Math.hypot(part.position.x - t.x, part.position.z - t.z) < 0.75) {
+        part.position.copy(t);
+        if (!mountedRef.current.includes(key))
+          setMountedRef.current([...mountedRef.current, key]);
+        gameAudio.snap();
+        setNote(L(lang, `✅ ${meta.name[0]}裝上車了！`, `✅ ${meta.name[1]} mounted!`));
+      } else {
+        // 放錯位置：彈回零件盤；已裝好的拖離定位點＝拆下
+        if (mountedRef.current.includes(key))
+          setMountedRef.current(mountedRef.current.filter((k) => k !== key));
+        gameAudio.error();
+        returning.set(key, starts.get(key)!.clone());
+        setNote(L(lang, `${meta.name[0]}彈回零件盤了，對準發光的定位點再放`,
+          `${meta.name[1]} bounced back — aim for the glowing spot`));
+      }
+    };
+    renderer.domElement.addEventListener("pointerdown", onDown);
+    renderer.domElement.addEventListener("pointermove", onMove);
+    renderer.domElement.addEventListener("pointerup", onUp);
+    renderer.domElement.addEventListener("pointercancel", onUp);
+    let onScreen = true;
+    const io = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; }) : null;
+    io?.observe(el);
+    let raf = 0; const clock = new THREE.Clock();
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (!onScreen || document.hidden) return;
+      for (const [key, dest] of [...returning]) {
+        parts.get(key)!.position.lerp(dest, Math.min(1, dt * 7));
+        if (parts.get(key)!.position.distanceTo(dest) < 0.05) returning.delete(key);
+      }
+      // 外部狀態同步（例如刪除紀錄）：未拖曳中的部件對齊已裝/未裝位置
+      for (const key of keys) {
+        if (key === dragging || returning.has(key)) continue;
+        const dest = mountedRef.current.includes(key)
+          ? new THREE.Vector3(...FINAL_TARGETS[key]) : starts.get(key)!;
+        if (parts.get(key)!.position.distanceTo(dest) > 0.02)
+          parts.get(key)!.position.lerp(dest, Math.min(1, dt * 7));
+        const isMounted = mountedRef.current.includes(key);
+        ghosts.get(key)!.visible = enabledRef.current && !isMounted;
+        rings.get(key)!.visible = enabledRef.current && !isMounted;
+      }
+      const w = el.clientWidth || 360, h = el.clientHeight || 340;
+      if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio())) {
+        renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+      }
+      camera.position.set(Math.sin(camAngle) * 8.8, 5.2, Math.cos(camAngle) * 8.8);
+      camera.lookAt(0, 0.5, 0.2);
+      renderer.render(scene, camera);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(raf); io?.disconnect();
+      renderer.domElement.removeEventListener("pointerdown", onDown);
+      renderer.domElement.removeEventListener("pointermove", onMove);
+      renderer.domElement.removeEventListener("pointerup", onUp);
+      renderer.domElement.removeEventListener("pointercancel", onUp);
+      releaseRenderer(renderer, scene);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
+
+  return (
+    <div className="absolute inset-0">
+      <div ref={mountRef} onPointerDownCapture={() => setTouched(true)}
+        className="absolute inset-0 touch-none select-none overflow-hidden bg-gradient-to-b from-sky-200 via-amber-50 to-amber-200 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900"
+        role="application"
+        aria-label={L(lang, "3D 最後組裝：拖曳部件到發光定位點", "3D final assembly: drag parts to the glowing spots")}>
+        {enabled && !touched && mounted.length === 0 && <DragGestureHint lang={lang} />}
+      </div>
+      <div className="absolute bottom-28 left-3 z-20 flex flex-wrap items-center gap-2 [@media(max-height:500px)]:bottom-16">
+        <span className="rounded-full bg-slate-950/80 px-3 py-1.5 text-sm font-black text-white shadow" role="status">
+          {L(lang, `已裝上 ${mounted.length}/4 個部件`, `${mounted.length}/4 parts mounted`)}</span>
+        {mounted.length > 0 && (
+          <button type="button" onClick={() => { setMounted([]); setNote(""); }}
+            aria-label={L(lang, "全部拆下重組", "Take all apart")}
+            title={L(lang, "全部拆下重組", "Take all apart")}
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-card/90 text-lg shadow backdrop-blur hover:bg-muted">
+            🔁</button>)}
+        {note && <span className="rounded-full bg-slate-950/80 px-3 py-1.5 text-xs font-black text-amber-200 shadow" role="status">{note}</span>}
+      </div>
+    </div>
+  );
+}
+
 /* ---------- 進階加工總覽：四部件依序加工 → 逐件組裝成一台車 ---------- */
 function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint, setPaint }: {
   lang: Lang; workshop: WorkshopMap; setWorkshop: (w: WorkshopMap) => void;
@@ -2587,6 +2945,14 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
   const stage = sel && sel.part === activeKey ? sel.stage : firstStage ?? "screw";
   const quality = partQuality(work);
   const allDone = isWorkshopComplete(workshop);
+  // 固定一畫面：加工／組裝／彩繪分頁，做完自動進下一頁
+  const autoSection = !allDone ? "machine" : mounted.length < WORKSHOP_PARTS.length ? "final" : "paint";
+  const [section, setSection] = useState<"machine" | "final" | "paint" | null>(null);
+  const sec = section ?? autoSection;
+  const prevAuto = useRef(autoSection);
+  useEffect(() => {
+    if (prevAuto.current !== autoSection) { prevAuto.current = autoSection; setSection(null); }
+  }, [autoSection]);
   const onStageDone = (score: number) => {
     const nextWork = { ...work, [stage]: score };
     const nextMap = { ...workshop, [activeKey]: nextWork };
@@ -2599,14 +2965,22 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
     }
   };
   return (
-    <div className="grid content-start gap-4">
-      <div className="rounded-3xl border bg-card p-4">
-        <h2 className="font-black">🏭 {L(lang, "加工坊：不選部件，全部自己做！", "Workshop: no picking — make everything yourself!")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {L(lang, "固定做四輪全向底盤、大吸球、自動砲塔和高吊掛，全部在 3D 加工坊操作真的機具：雷射切割機拖切割頭、帶鋸機推板材過鋸片、CNC 銑床拖主軸繞圓、斜切鋸對準刻度壓下鋸片；組裝在 3D 空間拖曳零件拼合。做完四個組裝成車，再彩繪車身！品質真的影響比賽性能。",
-            "Build the omni chassis, big intake, auto turret, and high climber in a 3D workshop: drag the laser head, push plate through the bandsaw, orbit the CNC spindle, chop with the miter saw, then drag parts together in 3D and paint the body! Quality really affects match performance.")}</p>
+    <div className="relative min-h-0 flex-1">
+      <div className="absolute left-2 top-40 z-30 flex gap-1.5 [@media(max-height:500px)]:top-28" role="tablist" aria-label={L(lang, "加工坊分頁", "Workshop sections")}>
+        {([["machine", "🏭", "加工", "Machine", true],
+          ["final", "🚗", "組裝", "Assemble", allDone],
+          ["paint", "🎨", "彩繪", "Paint", mounted.length === WORKSHOP_PARTS.length]] as const).map(
+          ([id, emoji, zh, en, enabled]) => (
+            <button key={id} type="button" role="tab" aria-selected={sec === id} disabled={!enabled}
+              onClick={() => setSection(id)}
+              className={`min-h-9 rounded-full px-3 text-sm font-black shadow backdrop-blur disabled:cursor-not-allowed disabled:opacity-40 ${sec === id
+                ? "bg-violet-600 text-white shadow"
+                : autoSection === id ? "animate-pulse border-2 border-violet-600 bg-card" : "border bg-card hover:bg-muted"}`}>
+              {emoji} {L(lang, zh, en)}</button>
+          ))}
       </div>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")} onKeyDown={radioGroupKeyDown}>
+      {sec === "machine" && (<>
+      <div className="absolute right-2 top-40 z-30 flex max-w-[58vw] gap-1.5 overflow-x-auto pb-1 [@media(max-height:500px)]:top-28" role="radiogroup" aria-label={L(lang, "選擇要加工的部件", "Pick a part to machine")} onKeyDown={radioGroupKeyDown}>
         {WORKSHOP_PARTS.map((x, i) => {
           const q = partQuality(workshop[x.key]);
           const doneStages = WORKSHOP_STAGES.filter((s) => workshop[x.key][s.id] !== null).length;
@@ -2614,20 +2988,20 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
             <button key={x.key} type="button" role="radio" aria-checked={activeKey === x.key}
               tabIndex={radioTabIndex(i, WORKSHOP_PARTS.findIndex((p) => p.key === activeKey))}
               onClick={() => setSel({ part: x.key, stage: WORKSHOP_STAGES.find((s) => workshop[x.key][s.id] === null)?.id ?? "screw" })}
-              className={`min-h-12 rounded-full px-4 font-black ${activeKey === x.key
+              className={`min-h-9 shrink-0 whitespace-nowrap rounded-full px-2.5 text-xs font-black ${activeKey === x.key
                 ? "bg-blue-600 text-white shadow" : "border bg-card hover:bg-muted"}`}>
               {q !== null ? "✅ " : doneStages > 0 ? `🔧 ${doneStages}/3 ` : "⬜ "}
               {x.emoji} {L(lang, x.name[0], x.name[1])}{q !== null ? ` ${q}` : ""}</button>
           );
         })}
       </div>
-      <fieldset className="rounded-3xl border-2 bg-card p-4">
-        <legend className="px-2 text-lg font-black">
+      <fieldset className="absolute inset-0">
+        <legend className="sr-only">
           {part.emoji} {L(lang, `加工${part.name[0]}`, `Machine the ${part.name[1]}`)}
           {quality !== null && <span className="ml-2 rounded-full bg-emerald-600 px-2.5 py-0.5 align-middle text-xs font-black text-white">
             {L(lang, `品質 ${quality}`, `Quality ${quality}`)} {qualityLabel(quality, lang)}</span>}
         </legend>
-        <ol className="mb-4 flex flex-wrap gap-2" aria-label={L(lang, "加工步驟", "Machining steps")} onKeyDown={buttonGroupFocusKeyDown}>
+        <ol className="absolute bottom-32 left-2 z-30 flex max-w-[94vw] gap-1.5 overflow-x-auto pb-1" aria-label={L(lang, "加工步驟", "Machining steps")} onKeyDown={buttonGroupFocusKeyDown}>
           {WORKSHOP_STAGES.map((s, i) => {
             const locked = i > 0 && work[WORKSHOP_STAGES[i - 1].id] === null;
             return (
@@ -2635,7 +3009,7 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
                 <button type="button" disabled={locked} data-arrow-nav
                   onClick={() => setSel({ part: activeKey, stage: s.id })}
                   aria-current={stage === s.id ? "step" : undefined}
-                  className={`min-h-11 rounded-full px-3.5 font-black disabled:cursor-not-allowed disabled:opacity-45 ${stage === s.id
+                  className={`min-h-9 whitespace-nowrap rounded-full px-2.5 text-xs font-black disabled:cursor-not-allowed disabled:opacity-45 ${stage === s.id
                     ? "bg-violet-600 text-white shadow" : "border hover:bg-muted"}`}>
                   {locked ? "🔒 " : work[s.id] !== null ? `✅ ${work[s.id]} ` : ""}{i + 1}. {L(lang, part.stages[i][0], part.stages[i][1])}</button>
               </li>
@@ -2645,33 +3019,18 @@ function WorkshopPanel({ lang, workshop, setWorkshop, mounted, setMounted, paint
         <Workshop3D key={`${activeKey}-${stage}`} lang={lang} part={part} stage={stage}
           value={work[stage]} onDone={onStageDone} />
       </fieldset>
-      <div className={`rounded-3xl border-2 p-4 ${allDone ? "border-emerald-600 bg-emerald-500/10" : "border-dashed bg-card"}`}>
-        <h2 className="font-black">🚗 {L(lang, "最後組裝：把四個部件裝成一台車", "Final assembly: mount all four parts into one robot")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {allDone
-            ? L(lang, "四個部件都加工好了！點下面的部件，一件一件裝上車，左邊 3D 預覽會長出你的機器人。",
-                "All four parts are machined! Tap each part to mount it — watch your robot appear in the 3D preview.")
-            : L(lang, "先把四個部件全部加工完（每個部件流程都不同），才能組裝成一台車喔！",
-                "Finish machining all four parts (each with its own process) before final assembly!")}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {WORKSHOP_PARTS.map((x) => {
-            const isMounted = mounted.includes(x.key);
-            return (
-              <button key={x.key} type="button" disabled={!allDone} aria-pressed={isMounted}
-                onClick={() => setMounted(isMounted ? mounted.filter((k) => k !== x.key) : [...mounted, x.key])}
-                className={`min-h-12 rounded-full px-4 font-black disabled:cursor-not-allowed disabled:opacity-45 ${isMounted
-                  ? "bg-emerald-600 text-white shadow" : "border-2 border-dashed bg-card hover:bg-muted"}`}>
-                {isMounted ? "✅ " : "⬜ "}{x.emoji} {L(lang, `裝上${x.name[0]}`, `Mount ${x.name[1]}`)}</button>
-            );
-          })}
+      </>)}
+      {sec === "final" && (
+      <div className="absolute inset-0">
+        <h2 className="sr-only">🚗 {L(lang, "把四個部件拖到車上", "Drag all four parts onto the robot")}</h2>
+        <div className="absolute inset-0">
+          <FinalAssembly3D lang={lang} enabled={allDone} mounted={mounted} setMounted={setMounted} />
         </div>
-        {mounted.length === WORKSHOP_PARTS.length && (
-          <p className="mt-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
-            🎉 {L(lang, "組裝完成！這台車全部是你親手加工出來的！最後來彩繪車身吧！",
-              "Assembly complete — you machined this whole robot! Now paint the body!")}</p>)}
-      </div>
-      {mounted.length === WORKSHOP_PARTS.length && (
-        <PaintPanel lang={lang} paint={paint} setPaint={setPaint} />)}
+      </div>)}
+      {sec === "paint" && mounted.length === WORKSHOP_PARTS.length && (
+        <div className="absolute inset-0 overflow-y-auto bg-background px-3 pb-20 pt-52 [@media(max-height:500px)]:pt-28">
+          <PaintPanel lang={lang} paint={paint} setPaint={setPaint} />
+        </div>)}
     </div>
   );
 }
@@ -2884,20 +3243,17 @@ function ScratchEditor({ lang, scratch, setScratch }: {
   const scriptCount = teleop.filter((b) => SCRATCH_DEFS[b.kind]?.trigger).length;
   let ifCount = 0; walkBlocks(teleop, (b) => { if (SCRATCH_DEFS[b.kind]?.ifBlock) ifCount++; });
   return (
-    <div className="overflow-hidden rounded-3xl border-2 bg-card shadow">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card pt-44 [@media(max-height:500px)]:pt-28">
       {/* Scratch 式頂欄 */}
-      <div className="flex flex-wrap items-center gap-3 bg-sky-500 px-4 py-3 text-white">
+      <div className="flex flex-wrap items-center gap-2 bg-sky-500 px-3 py-1.5 text-white">
         <span className="text-xl font-black">🧩 Scratch</span>
-        <span className="font-black">{L(lang, "積木程式：所有操作都由你拼", "Blocks: program every operation")}</span>
+        <span className="text-sm font-black">{L(lang, "點積木加入程式", "Tap blocks to add")}</span>
         <span className="ml-auto rounded-full bg-white/20 px-3 py-1 text-sm font-black">
           {L(lang, `目前 ${scriptCount} 條程式、${ifCount} 個如果分支`,
             `${scriptCount} script(s), ${ifCount} if-branch(es)`)}</span>
       </div>
-      <div className="border-b p-4">
-        <p className="text-sm text-muted-foreground">
-          {L(lang, "像 Scratch 一樣可以寫很多條程式：每頂 ⚡ 事件帽子就是一條獨立程式，可以同時有很多條（搖桿一條、按鈕 A 一條、按鈕 B 一條…）。「如果…那麼…否則…」積木可以包住動作，一條程式裡放好幾個如果分支也可以。點一條程式或分支的裡面選好位置，再點左邊積木就加進去；也可以直接拖拉。",
-            "Like Scratch, you can write many scripts: each ⚡ event hat is its own script, and many can run at once (joystick, button A, button B…). “If…then…else…” blocks wrap actions, and one script can hold several if-branches. Tap inside a script or branch to choose where new blocks go, then tap blocks on the left — or drag them.")}</p>
-        <div className="mt-3 flex flex-wrap gap-2" role="status">
+      <div className="border-b px-3 py-2">
+        <div className="flex flex-wrap gap-1.5" role="status">
           {checklist.map(([name, ok]) => (
             <span key={name} className={`rounded-full px-3 py-1 text-sm font-black ${ok
               ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
@@ -2906,7 +3262,7 @@ function ScratchEditor({ lang, scratch, setScratch }: {
         </div>
       </div>
       {/* Scratch 式三欄：分類軌 / 積木盤 / 程式區 */}
-      <div className="grid lg:grid-cols-[92px_250px_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[92px_250px_minmax(0,1fr)]">
         <div className="flex gap-1 overflow-x-auto border-b bg-slate-100 p-2 dark:bg-slate-800 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r"
           role="radiogroup" onKeyDown={radioGroupKeyDown}
           aria-label={L(lang, "Scratch 積木分類", "Scratch block categories")}>
@@ -2921,7 +3277,7 @@ function ScratchEditor({ lang, scratch, setScratch }: {
             </button>
           ))}
         </div>
-        <div className="border-b bg-slate-50 p-3 dark:bg-slate-900 lg:border-b-0 lg:border-r"
+        <div className="max-h-36 overflow-y-auto border-b bg-slate-50 p-3 dark:bg-slate-900 lg:max-h-none lg:border-b-0 lg:border-r"
           aria-label={L(lang, "積木盤", "Block palette")}>
           <p className="mb-3 font-black">
             <span className={`rounded-full px-3 py-1 ${selectedCat.color}`}>
@@ -2942,11 +3298,8 @@ function ScratchEditor({ lang, scratch, setScratch }: {
               </button>
             ))}
           </div>
-          <p className="mt-4 text-sm font-bold text-muted-foreground">
-            💡 {L(lang, "⚡ 帽子＝新的一條程式，可以放很多頂。🔀 如果積木包住「那麼/否則」兩個分支。🤖 自動積木拼滿 4 個動作。",
-              "⚡ hats start new scripts — use as many as you like. 🔀 If blocks hold then/else branches. 🤖 auto needs 4 actions.")}</p>
         </div>
-        <div className="grid content-start gap-4 bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-3 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
+        <div className="grid min-h-0 content-start gap-4 overflow-y-auto bg-[radial-gradient(circle,#cbd5e1_1.2px,transparent_1.2px)] bg-[length:22px_22px] p-3 dark:bg-[radial-gradient(circle,#334155_1.2px,transparent_1.2px)]"
           aria-label={L(lang, "Scratch 程式區", "Scratch script area")}>
           {/* 自動程式（一條） */}
           <div className="min-h-40 rounded-2xl border-2 border-dashed bg-white/70 p-3 dark:bg-slate-900/70"
@@ -3053,13 +3406,9 @@ function loadGameSave(): GameSave | null {
   } catch { return null; }
 }
 
-export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }: {
-  lang: Lang; videoSrc?: string; videoPoster?: string; videoSubtitle?: string;
-}) {
+export default function RobotGame({ lang }: { lang: Lang }) {
   const [saved, setSaved] = useState(loadGameSave);
   const [step, setStep] = useState<0 | 1 | 2>(saved?.step ?? 0);
-  const [introSeen, setIntroSeen] = useState(!!saved?.introSeen);
-  const [showIntro, setShowIntro] = useState(false); // 先選模式，選完才播玩法簡介影片（可跳過，看過不再自動播）
   const [portrait, setPortrait] = useState(false);
   const [landscapeTipClosed, setLandscapeTipClosed] = useState(false);
   useEffect(() => {
@@ -3078,7 +3427,6 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
   const chooseMode = (m: GameMode) => {
     setMode(m);
     if (saved?.mode !== m) setStep(0);
-    if (!introSeen) setShowIntro(true);
   };
   const [workshop, setWorkshop] = useState<WorkshopMap>(saved?.workshop ?? EMPTY_WORKSHOP);
   const [mounted, setMounted] = useState<PartKey[]>(saved?.mounted ?? []);
@@ -3094,7 +3442,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       workshop[part.key].cut !== null || workshop[part.key].assemble !== null || workshop[part.key].screw !== null)
     || mounted.length > 0 || scratch.auto.length > 0 || scratch.teleop.length > 0
     || !!paint.body || !!paint.accent || !!paint.pattern || !!paint.number || paint.skipped;
-  const hasAnyRecord = hasSimpleRecord || hasAdvancedRecord || introSeen || step !== 0;
+  const hasAnyRecord = hasSimpleRecord || hasAdvancedRecord || step !== 0;
   const deleteRecords = (kind: "simple" | "advanced" | "all") => {
     if (kind === "simple" || kind === "all") { setBuild({ ...EMPTY_BUILD }); setProgram({ ...EMPTY_PROGRAM, auto: [] }); }
     if (kind === "advanced" || kind === "all") {
@@ -3102,8 +3450,7 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       setPaint({ ...EMPTY_PAINT }); // 車身彩繪紀錄一併刪除
     }
     if (kind === "all") {
-      setIntroSeen(false); setShowIntro(false);
-      try { localStorage.removeItem(GAME_SAVE_KEY); } catch { /* 隱私模式略過 */ }
+            try { localStorage.removeItem(GAME_SAVE_KEY); } catch { /* 隱私模式略過 */ }
       setSaved(null);
     } else if (saved) {
       setSaved({ ...saved,
@@ -3126,9 +3473,9 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       const empty = !hasAnyRecord && mode === null;
       if (empty) localStorage.removeItem(GAME_SAVE_KEY); // 全部刪完不留空紀錄
       else localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(
-        { build, program, step, introSeen, mode: mode ?? saved?.mode ?? null, workshop, mounted, scratch, paint } satisfies GameSave));
+        { build, program, step, introSeen: true, mode: mode ?? saved?.mode ?? null, workshop, mounted, scratch, paint } satisfies GameSave));
     } catch { /* 隱私模式等存不了就略過 */ }
-  }, [build, program, step, introSeen, mode, workshop, mounted, scratch, paint, hasAnyRecord, saved?.mode]);
+  }, [build, program, step, mode, workshop, mounted, scratch, paint, hasAnyRecord, saved?.mode]);
   // 遊戲進行中（已開始選/比賽中）禁止 chunk 自動重載中斷遊戲
   const gameStarted = mode !== null || step === 2 || program.auto.length > 0 || Object.values(build).some((v) => v !== null);
   useEffect(() => {
@@ -3190,27 +3537,45 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
     [L(lang, "射球準度", "Accuracy"), stats ? stats.accuracy : null],
     [L(lang, "爬塔分數", "Climb"), stats ? stats.climbPts / 30 : null],
   ];
+  const guideText = mode === null
+    ? L(lang, "選一種玩法開始", "Pick a mode to start")
+    : step === 0
+      ? mode === "advanced"
+        ? !workshopDone ? L(lang, "拖曳或按方向鈕，加工四個部件", "Drag or use direction buttons — machine 4 parts")
+          : mounted.length < WORKSHOP_PARTS.length ? L(lang, "把四個部件拖到車上", "Drag the 4 parts onto the robot")
+          : !buildDone ? L(lang, "選彩繪，或略過", "Pick paint, or skip")
+          : L(lang, "按下一步拼程式", "Next: build your program")
+        : !buildDone ? L(lang, "點選四種部件", "Pick all 4 part types")
+        : L(lang, "按下一步拼程式", "Next: build your program")
+      : step === 1
+        ? !programDone
+          ? mode === "advanced" ? L(lang, "點積木，把程式拼滿", "Tap blocks to complete the program")
+            : L(lang, `點積木選滿 ${AUTO_STEPS_REQUIRED} 步`, `Tap blocks — pick ${AUTO_STEPS_REQUIRED} steps`)
+          : L(lang, "上場比賽！", "Play the match!")
+        : L(lang, "搖桿開車 · A 射球 · B 傳回 · X 爬塔", "Drive · A shoot · B pass · X climb");
   return (
-    <div>
-      {mode !== null && showIntro && <IntroMovie lang={lang}
-        onClose={() => { setShowIntro(false); setIntroSeen(true); }}
-        videoSrc={videoSrc} videoPoster={videoPoster} videoSubtitle={videoSubtitle} />}
-      <p className="mb-3 flex flex-wrap items-center gap-2 text-sm font-black">
-        <span className="rounded-full bg-amber-500 px-3 py-1 text-slate-950">📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
-        <span className="font-bold text-muted-foreground">{L(lang, "手機橫過來畫面更大、搖桿更好操作", "Turn your phone sideways for a bigger view and easier joystick")}</span>
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-background"
+      onPointerDownCapture={(e) => {
+        gameAudio.unlock();
+        if ((e.target as HTMLElement).closest("button")) gameAudio.click();
+      }}>
+      <div className="pointer-events-none absolute inset-x-0 top-14 z-40 flex flex-wrap items-center justify-center gap-2 px-2 [&_button]:pointer-events-auto [&_input]:pointer-events-auto">
+        <div className="min-w-0 max-w-[92vw]"><GuideHint text={guideText} /></div>
+        <AudioControls lang={lang} />
         <button type="button" onClick={() => { setShowDeleteRecords((v) => !v); setConfirmDelete(null); setDeleteNote(""); }}
           aria-expanded={showDeleteRecords}
-          className="ml-auto min-h-11 rounded-full border-2 border-red-300 px-4 font-black text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950">
-          🗑️ {L(lang, "刪除遊戲紀錄", "Delete game records")}</button>
-      </p>
-      {deleteNote && <p className="mb-3 rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">{deleteNote}</p>}
+          aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}
+          title={L(lang, "刪除遊戲紀錄", "Delete game records")}
+          className="min-h-11 min-w-11 rounded-full bg-card/85 px-2 font-black text-red-700 shadow backdrop-blur hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950">
+          🗑️</button>
+      </div>
+      {deleteNote && <p className="absolute left-1/2 top-28 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 font-black text-white shadow-lg" role="status">{deleteNote}</p>}
       {showDeleteRecords && (
-        <div className="mb-4 rounded-3xl border-2 border-red-300 bg-card p-4 dark:border-red-800"
+        <div className="absolute inset-x-3 top-28 z-50 max-h-[70dvh] overflow-y-auto rounded-3xl border-2 border-red-300 bg-card p-4 shadow-2xl dark:border-red-800 sm:inset-x-auto sm:left-1/2 sm:w-[36rem] sm:max-w-[94vw] sm:-translate-x-1/2"
           role="group" aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}>
           <p className="text-lg font-black">🗑️ {L(lang, "刪除遊戲紀錄", "Delete game records")}</p>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            {L(lang, "紀錄只存在這台裝置的瀏覽器裡。可以只刪一個模式，或全部刪掉重新開始；比賽成績與成就只顯示在本場，刪紀錄也會離開比賽清掉。刪了不能復原。",
-              "Records live only in this browser. Delete one mode or everything and start over; match results/achievements are shown for the current match only, and deleting also leaves the match. This cannot be undone.")}</p>
+            {L(lang, "刪了不能復原。", "This cannot be undone.")}</p>
           {confirmDelete === null ? (
             <div className="mt-3 grid gap-2 sm:grid-cols-3" onKeyDown={buttonGroupFocusKeyDown}>
               <button type="button" data-arrow-nav disabled={!hasSimpleRecord} onClick={() => setConfirmDelete("simple")}
@@ -3255,42 +3620,26 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
           )}
         </div>
       )}
-      {portrait && !landscapeTipClosed && (
-        <div className="mb-3 flex items-center gap-3 rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
-          <span className="text-2xl" aria-hidden>🔄📱</span>
-          <span className="flex-1">{L(lang, "建議橫螢幕遊玩：把手機橫過來，畫面更大更好玩！", "Landscape recommended: rotate your phone for a bigger, better game!")}</span>
-          <button type="button" onClick={() => setLandscapeTipClosed(true)}
-            className="min-h-11 rounded-full bg-amber-500 px-4 font-black text-slate-950">
-            {L(lang, "知道了", "Got it")}</button>
-        </div>
-      )}
 
       {mode === null && (
-        <div className="grid gap-4 sm:grid-cols-2" role="group" onKeyDown={buttonGroupFocusKeyDown}
+        <div className="grid min-h-0 flex-1 content-center gap-3 overflow-y-auto px-3 pb-16 pt-32 sm:grid-cols-2 sm:px-6" role="group" onKeyDown={buttonGroupFocusKeyDown}
           aria-label={L(lang, "選擇玩法模式", "Choose a game mode")}>
           <button type="button" data-arrow-nav onClick={() => chooseMode("simple")}
-            className="rounded-3xl border-2 border-dashed bg-card p-6 text-left transition hover:scale-[1.02] hover:border-blue-600">
+            className="rounded-3xl border-2 border-dashed bg-card p-5 text-left transition hover:scale-[1.02] hover:border-blue-600">
             <span className="text-4xl" aria-hidden>😊</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "簡單模式", "Simple mode")}</span>
-            <span className="mt-1 block leading-relaxed text-muted-foreground">
-              {L(lang, "選部件組裝、拼自動程式，幾分鐘就上場。小孩大人都適合！",
-                "Pick parts, snap auto blocks, play in minutes. Great for everyone!")}</span>
+            <span className="mt-1 block text-muted-foreground">{L(lang, "選部件、拼程式，馬上上場", "Pick parts, snap blocks, play")}</span>
           </button>
           <button type="button" data-arrow-nav onClick={() => chooseMode("advanced")}
-            className="rounded-3xl border-2 border-dashed bg-card p-6 text-left transition hover:scale-[1.02] hover:border-violet-600">
+            className="rounded-3xl border-2 border-dashed bg-card p-5 text-left transition hover:scale-[1.02] hover:border-violet-600">
             <span className="text-4xl" aria-hidden>🏭</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "進階模式", "Advanced mode")}</span>
-            <span className="mt-1 block leading-relaxed text-muted-foreground">
-              {L(lang, "不選部件，全部自己加工：在 3D 加工坊操作雷射、帶鋸、CNC、斜切鋸，3D 拖曳零件組裝，再彩繪車身，用 Scratch 積木寫所有操作。像真的 FRC 隊員一樣！",
-                "No picking parts — operate laser, bandsaw, CNC, and miter saw in a 3D workshop, drag parts together in 3D, paint the body, then program it all with Scratch blocks!")}</span>
+            <span className="mt-1 block text-muted-foreground">{L(lang, "自己加工、組裝、寫 Scratch", "Machine, assemble, code with Scratch")}</span>
           </button>
-          <p className="text-center font-bold text-muted-foreground sm:col-span-2">
-            {L(lang, "兩種模式同層級，選一個開始（沒有預設，之後也能換）",
-              "Both modes are equal — pick one to start (nothing pre-selected, switch anytime)")}</p>
         </div>
       )}
       {mode !== null && (<>
-      <ol className="flex flex-wrap gap-2" aria-label={L(lang, "遊戲步驟", "Game steps")} onKeyDown={buttonGroupFocusKeyDown}>
+      <ol className="absolute bottom-2 left-2 z-40 flex max-w-[96vw] flex-wrap gap-1.5" aria-label={L(lang, "遊戲步驟", "Game steps")} onKeyDown={buttonGroupFocusKeyDown}>
         {steps.map((s, i) => {
           const locked = (i === 1 && !buildDone) || (i === 2 && !(buildDone && programDone));
           return (
@@ -3298,29 +3647,22 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
             <button type="button" data-arrow-nav disabled={locked} onClick={() => setStep(i as 0 | 1 | 2)}
               aria-current={step === i ? "step" : undefined}
               title={locked ? L(lang, "先選完前面的步驟", "Finish the earlier steps first") : undefined}
-              className={`min-h-12 rounded-full px-4 font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${step === i
+              className={`min-h-11 rounded-full px-3 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${step === i
                 ? "bg-blue-600 text-white shadow-lg" : "border bg-card hover:bg-muted"}`}>
               {locked ? "🔒 " : ""}{i + 1}. {s}</button>
           </li>
           );
         })}
-        <li className="ml-auto flex gap-2">
+        <li className="flex gap-2">
           <button type="button" onClick={() => setMode(null)}
-            className="min-h-12 rounded-full border px-4 font-black hover:bg-muted">
+            className="min-h-11 rounded-full bg-card/85 px-3 text-sm font-black shadow backdrop-blur hover:bg-muted">
             {mode === "advanced" ? "🏭 " : "😊 "}{L(lang, "換模式", "Switch mode")}</button>
-          <button type="button" onClick={() => setShowIntro(true)}
-            className="min-h-12 rounded-full border px-4 font-black hover:bg-muted">
-            🎬 {L(lang, "玩法簡介", "How to play")}</button>
         </li>
       </ol>
-      <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-        {L(lang, "2026 賽季主題「REBUILT」：當考古學家重建過去——開機器人撿黃色 Fuel 球、射進亮起來的 Hub 得分，最後爬上高塔！組裝和程式都由你自己選、沒有預設答案，各花幾分鐘就好，慢慢玩也沒關係。",
-          "2026 season “REBUILT”: be an archaeologist rebuilding the past — drive your robot, pick up yellow Fuel, shoot into the lit Hub, and climb the tower! Every choice is yours — nothing is pre-selected. Building and coding take just a few minutes.")}
-      </p>
 
       {step === 0 && (
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          <div>
+        <div className="relative grid min-h-0 flex-1 overflow-hidden lg:grid-cols-2">
+          <div className="min-h-0 overflow-y-auto max-lg:hidden">
             <BuildPreview build={previewBuild} lang={lang} paint={mode === "advanced" ? paint : null} />
             <p className="mt-2 text-center text-sm font-bold text-muted-foreground">
               👆 {L(lang, "拖拉可以旋轉看你的機器人", "Drag to spin your robot")}</p>
@@ -3345,20 +3687,19 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
             </div>
           </div>
           {mode === "advanced" ? (
-            <div className="grid content-start gap-4">
+            <div className="relative flex min-h-0 flex-col overflow-hidden">
               <WorkshopPanel lang={lang} workshop={workshop} setWorkshop={setWorkshop}
                 mounted={mounted} setMounted={setMounted} paint={paint} setPaint={setPaint} />
-              {!buildDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
-                {L(lang, `還差：${missingNames}，全部做完才能下一步喔！`, `Still missing: ${missingNames} — finish to continue!`)}</p>}
-              {quality !== null && buildDone && <p className="rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
+              {quality !== null && buildDone && <p className="absolute bottom-28 left-1/2 z-40 w-max [@media(max-height:500px)]:bottom-16 max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 text-center text-sm font-black text-white shadow-lg" role="status">
                 {L(lang, `🏭 加工加組裝完成！平均品質 ${quality} 分 ${qualityLabel(quality, lang)}，比賽性能已依品質調整。`,
                   `🏭 Machining + assembly done! Average quality ${quality} ${qualityLabel(quality, lang)} — match performance adjusted.`)}</p>}
-              <button type="button" disabled={!buildDone} onClick={() => setStep(1)}
-                className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
-                {L(lang, "車做好了！下一步：Scratch 積木程式 🧩", "Robot built! Next: Scratch program 🧩")}</button>
+              {buildDone && (
+                <button type="button" onClick={() => setStep(1)}
+                  className="absolute bottom-28 right-3 z-40 [@media(max-height:500px)]:bottom-14 min-h-12 animate-pulse rounded-full bg-blue-600 px-6 font-black text-white shadow-lg hover:bg-blue-500">
+                  {L(lang, "下一步：Scratch 🧩", "Next: Scratch 🧩")}</button>)}
             </div>
           ) : (
-          <div className="grid content-start gap-4">
+          <div className="grid min-h-0 content-start gap-2 overflow-y-auto px-3 pb-20 pt-36 sm:grid-cols-2 sm:pt-28">
             {PARTS.map((part) => (
               <fieldset key={part.key} className={`rounded-3xl border-2 bg-card p-4 ${build[part.key] === null
                 ? "border-dashed border-amber-500" : "border-emerald-600"}`}>
@@ -3396,24 +3737,24 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       )}
 
       {step === 1 && (mode === "advanced" ? (
-        <div className="mt-5 grid gap-4">
+        <div className="relative flex min-h-0 flex-1 flex-col">
           <ScratchEditor lang={lang} scratch={scratch} setScratch={setScratch} />
-          {!programDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
+          {!programDone && <p className="sr-only" role="status">
             {L(lang, "還沒拼完：自動要拼滿 4 個動作，遙控的射球、傳球、爬塔、駕駛積木也要全部拼好才能上場喔！",
               "Not done yet: auto needs 4 actions, and teleop shooting/passing/climbing/drive blocks must all be built!")}</p>}
-          {programDone && <p className="rounded-2xl bg-emerald-500/15 px-4 py-3 font-black text-emerald-800 dark:text-emerald-200" role="status">
+          {programDone && <p className="sr-only" role="status">
             {L(lang, "🧩 Scratch 程式拼好了！自動和遙控操作都會照你的積木執行。",
               "🧩 Scratch program complete! Auto and teleop will run exactly as your blocks say.")}</p>}
           <button type="button" disabled={!programDone} onClick={() => setStep(2)}
-            className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
+            className="absolute bottom-28 right-3 z-40 [@media(max-height:500px)]:bottom-14 min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
             {L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")}</button>
           <button type="button" onClick={() => setStep(0)}
-            className="min-h-12 rounded-full border font-black">
+            className="absolute bottom-28 left-3 z-40 [@media(max-height:500px)]:bottom-14 min-h-12 rounded-full bg-card/90 px-4 font-black shadow backdrop-blur">
             {L(lang, "← 回去加工坊", "← Back to the workshop")}</button>
         </div>
       ) : (
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          <div className="rounded-3xl border bg-card p-5">
+        <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-3 pb-20 pt-36 lg:grid-cols-2 lg:pt-28">
+          <div className="rounded-3xl border bg-card p-4">
             <h2 className="text-lg font-black">🤖 {L(lang, "自動階段程式（比賽一開始，機器人自己動）", "Autonomous program (robot drives itself first)")}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {L(lang, `點下面的積木加進程式，要選滿 ${AUTO_STEPS_REQUIRED} 個步驟（可以重複選同一項）。順序就是機器人做的順序！目前 ${program.auto.length}/${AUTO_STEPS_REQUIRED}`,
@@ -3492,18 +3833,16 @@ export default function RobotGame({ lang, videoSrc, videoPoster, videoSubtitle }
       ))}
 
       {step === 2 && buildDone && (
-        <div className="mt-5">
+        <div className="relative flex min-h-0 flex-1 flex-col">
           <MatchGame build={effectiveBuild} program={effectiveProgram} lang={lang} onExit={() => setStep(0)}
             advanced={mode === "advanced" ? deriveAdvanced(scratch) : null}
             logicRules={mode === "advanced" ? deriveLogicRules(scratch) : []} buildQuality={quality}
             paint={mode === "advanced" ? paint : null} />
-          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            {L(lang, "規則依 2026 官方 REBUILT：場地 54×27 英尺（16.5×8.2 公尺）、三打三、Fuel 射進啟動中的 Hub 得 1 分、Hub 輪流啟動（自動得分較少的一方先亮）、爬 Tower 低/中/高層 10/20/30 分（自動爬低層 15 分）。只有比賽時間等比例縮短（官方自動 20 秒＋轉換 10 秒＋四輪各 25 秒＋終局 30 秒；本遊戲 8＋3＋4×8＋12 秒），場地元件位置為試玩簡化。",
-              "Rules follow official 2026 REBUILT: 54×27 ft field, 3v3, Fuel in an active Hub = 1 point, Hubs alternate (lower auto scorer lights first), Tower climb 10/20/30 (auto low climb 15). Only the clock is scaled down (official 20+10+4×25+30s; here 8+3+4×8+12s); element positions are simplified for play.")}
-            {" "}
-            <a href="https://www.firstinspires.org/about/press-room/first-robotics-competition-launches-2026-season-rebuilt-presented-by-haas"
+          <p className="absolute bottom-1 left-2 z-30 max-w-[70vw] truncate text-[10px] text-white/70">
+            {L(lang, "2026 REBUILT 簡化版：Fuel 進亮起的 Hub +1，爬塔 10/20/30。", "2026 REBUILT (simplified): Fuel in lit Hub +1, climb 10/20/30.")}
+            {" "}<a href="https://www.firstinspires.org/about/press-room/first-robotics-competition-launches-2026-season-rebuilt-presented-by-haas"
               target="_blank" rel="noopener noreferrer" className="font-black text-blue-800 underline dark:text-sky-300">
-              {L(lang, "FIRST 官方 2026 賽季公布 ↗", "Official FIRST 2026 announcement ↗")}<NewWindowHint en={lang === "en"} /></a>
+              {L(lang, "官方規則 ↗", "Official rules ↗")}<NewWindowHint en={lang === "en"} /></a>
           </p>
         </div>
       )}
