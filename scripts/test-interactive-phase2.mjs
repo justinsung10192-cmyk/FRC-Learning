@@ -25,13 +25,13 @@ const EXPECTED = [
   ["sensors-2", "Sensors2Lesson", 6],
 ];
 
-check("registry 階段2 五課登記且 lazy（總 18 課）", () => {
+check("registry 階段2 五課登記且 lazy（總 23 課）", () => {
   const reg = read("src/pages/learn/interactive/registry.tsx");
   for (const [id, file] of EXPECTED) {
     assert.ok(reg.includes(`"${id}": lazyLesson`), id);
     assert.ok(existsSync(`src/pages/learn/interactive/${file}.tsx`), file);
   }
-  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 18);
+  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 29);
 });
 
 for (const [id, file, total] of EXPECTED) {
@@ -68,8 +68,8 @@ check("互動試玩元件齊全並被使用", () => {
   assert.ok(read("src/pages/learn/interactive/Sensors2Lesson.tsx").includes("<PidPlayground showID />"));
 });
 
-check("課序：32 課、階段2 為第 14-18 課、sensors-2a 在 sensors-2 前", () => {
-  assert.strictEqual(LESSONS.length, 32);
+check("課序：36 課、階段2 為第 14-18 課、sensors-2a 在 sensors-2 前", () => {
+  assert.strictEqual(LESSONS.length, 36);
   LESSONS.forEach((l, i) => assert.strictEqual(l.number, i + 1, l.id));
   assert.deepStrictEqual(LESSONS.slice(13, 18).map((l) => l.id),
     ["wpilib-3", "sensors-1", "sensors-3", "sensors-2a", "sensors-2"]);
@@ -77,10 +77,10 @@ check("課序：32 課、階段2 為第 14-18 課、sensors-2a 在 sensors-2 前
   assert.strictEqual(concept.kind, "concept");
   assert.deepStrictEqual(concept.judgeProblemIds, []);
   assert.ok(concept.quiz.length >= 5);
-  assert.strictEqual(CONCEPT_LESSONS.length, 8);
+  assert.strictEqual(CONCEPT_LESSONS.length, 12);
   const merged = mergeConceptLessons(LESSONS.filter((l) => l.kind !== "concept"));
-  assert.strictEqual(merged.length, 32);
-  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 32);
+  assert.strictEqual(merged.length, 36);
+  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 36);
 });
 
 check("教考對齊：驗收門檻/常數/符號寫進課文", () => {

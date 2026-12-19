@@ -229,3 +229,277 @@ export function PidPlayground({ showID = true }: { showID?: boolean }) {
     </div>
   );
 }
+
+/** 邊緣偵測試玩：點按切換感測器訊號，看波形、上升邊緣計數 vs 每圈都加的錯誤計數。 */
+export function EdgeDetectPlayground() {
+  const [signal, setSignal] = useState<boolean[]>([]);
+  const [now, setNow] = useState(false);
+  const edges = signal.filter((v, i) => v && !(signal[i - 1] ?? false)).length;
+  const naive = signal.filter(Boolean).length;
+  const tick = (value: boolean) => {
+    setNow(value);
+    setSignal((prev) => [...prev.slice(-39), value]);
+  };
+  const pts = signal
+    .map((v, i) => `${(i / 39) * 300},${v ? 15 : 65}`)
+    .join(" ");
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">📈 試玩：邊緣偵測波形（自己製造球通過）</p>
+      <p className="text-sm leading-relaxed">
+        按「球擋住感測器」製造一顆球通過：按住概念上是連續很多圈 true，
+        放開變 false。試著製造 3 顆球（擋→放→擋→放→擋→放），
+        觀察正確計數（上升邊緣）與錯誤計數（每圈 true 都加）差多少。
+        每按一次按鈕代表 periodic() 跑了好幾圈（簡化顯示）。
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => { tick(true); tick(true); tick(true); }}
+          className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 font-medium text-white">
+          球擋住感測器（true）
+        </button>
+        <button type="button" onClick={() => { tick(false); tick(false); }}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium">
+          球通過了（false）
+        </button>
+        <button type="button" onClick={() => { setSignal([]); setNow(false); }}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium">
+          重置
+        </button>
+      </div>
+      <svg viewBox="0 0 300 80" className="w-full rounded-xl bg-muted" role="img"
+        aria-label="感測器訊號波形圖">
+        <line x1="0" y1="15" x2="300" y2="15" stroke="currentColor" opacity="0.25" />
+        <line x1="0" y1="65" x2="300" y2="65" stroke="currentColor" opacity="0.25" />
+        {signal.length > 1 && (
+          <polyline points={pts} fill="none" stroke="#059669" strokeWidth="2.5" />
+        )}
+      </svg>
+      <p className="text-sm leading-relaxed" role="status">
+        目前訊號 <strong className="font-mono">{now ? "true" : "false"}</strong>。
+        上升邊緣計數（正確）= <strong>{edges} 顆</strong>；
+        每圈 true 都加（錯誤）= <strong>{naive} 顆</strong>
+        {naive > edges && "——同一顆球被重複數了，這就是數狀態不數邊緣的下場。"}
+      </p>
+    </div>
+  );
+}
+
+type IntakeState = "IDLE" | "INTAKING" | "INDEXING" | "FULL";
+
+const STATE_INFO: Record<IntakeState, { label: string; motors: string }> = {
+  IDLE: { label: "待命 IDLE", motors: "Intake 停、Indexer 停" },
+  INTAKING: { label: "取球 INTAKING", motors: "Intake 開、Indexer 停" },
+  INDEXING: { label: "推進 INDEXING", motors: "Intake 停、Indexer 開把球送進倉庫" },
+  FULL: { label: "滿球 FULL", motors: "兩者都停，等射球" },
+};
+
+/** 狀態機轉移圖試玩：點事件按鈕走轉移，非法事件被擋下並說明。 */
+export function StateMachinePlayground() {
+  const [state, setState] = useState<IntakeState>("IDLE");
+  const [balls, setBalls] = useState(0);
+  const [msg, setMsg] = useState("從待命開始：按「開始取球」走一遍進球流程。");
+  const fire = (event: string) => {
+    if (event === "start" && state === "IDLE") {
+      setState("INTAKING"); setMsg("轉移成立：IDLE → INTAKING，Intake 開始轉。");
+    } else if (event === "ballAtIntake" && state === "INTAKING") {
+      setState("INDEXING"); setMsg("感測器看到球到定位：INTAKING → INDEXING，Indexer 及時把球接走（不接走就卡球）。");
+    } else if (event === "ballStored" && state === "INDEXING") {
+      const next = balls + 1;
+      setBalls(next);
+      if (next >= 5) { setState("FULL"); setMsg("第 5 顆進倉庫：INDEXING → FULL，兩者都停，滿球保護。"); }
+      else { setState("INTAKING"); setMsg(`球通過感測器、計數變 ${next}：INDEXING → INTAKING，吸下一顆。`); }
+    } else if (event === "shoot" && state === "FULL") {
+      setBalls((b) => Math.max(0, b - 1));
+      setState("INTAKING"); setMsg("射掉一顆、球數小於 5：FULL → INTAKING，恢復吸球。");
+    } else {
+      setMsg(`事件「${event}」在 ${STATE_INFO[state].label} 狀態不成立——狀態機直接擋下，不可能的組合不會發生。`);
+    }
+  };
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">🔀 試玩：進球協調狀態機轉移圖</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+        {(Object.keys(STATE_INFO) as IntakeState[]).map((s) => (
+          <span key={s}
+            className={`rounded-full px-3 py-1 font-medium ${s === state ? "bg-emerald-600 text-white" : "bg-muted"}`}>
+            {STATE_INFO[s].label}
+          </span>
+        ))}
+        <span className="font-mono">已存 {balls} / 5 顆</span>
+      </div>
+      <p className="text-sm">目前馬達行為：<strong>{STATE_INFO[state].motors}</strong></p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => fire("start")}
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm font-medium">開始取球</button>
+        <button type="button" onClick={() => fire("ballAtIntake")}
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm font-medium">球到 Intake 定位</button>
+        <button type="button" onClick={() => fire("ballStored")}
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm font-medium">球通過感測器進倉庫</button>
+        <button type="button" onClick={() => fire("shoot")}
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm font-medium">射掉一顆</button>
+        <button type="button" onClick={() => { setState("IDLE"); setBalls(0); setMsg("已重置回待命。"); }}
+          className="min-h-11 rounded-xl border px-3 py-2 text-sm font-medium">重置</button>
+      </div>
+      <p className="text-sm leading-relaxed" role="status">{msg}</p>
+      <p className="text-sm text-muted-foreground">
+        試試在滿球時按「開始取球」：狀態機不接受這個轉移——這正是它防錯的方式。
+      </p>
+    </div>
+  );
+}
+
+/** 飛輪試玩（階段 4）：電壓滑桿看穩態轉速與就緒窗口，feed 掉速 450 RPM。
+ * 物理與模擬驗收同模型：穩態約 voltage × 473 − 90，目標 3500 ±50。 */
+export function FlywheelPlayground() {
+  const [voltage, setVoltage] = useState(7.4);
+  const [drop, setDrop] = useState(0);
+  const steady = Math.max(0, voltage * 473 - 90);
+  const rpm = Math.max(0, steady - drop);
+  const err = 3500 - rpm;
+  const ready = Math.abs(err) <= 50;
+  const hit = Math.abs(err) <= 100;
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">🌀 試玩：飛輪電壓與就緒窗口（目標 3500 ±50 RPM）</p>
+      <p className="text-sm leading-relaxed">
+        拖電壓滑桿：穩態轉速約電壓 × 473 − 90（負載損失）。
+        先試純前饋 7.4 V（3500 ÷ 473）停在哪裡，再微調電壓把轉速推進
+        3450–3550 就緒窗口。按「feed 送一球」看轉速掉 450 RPM 後還能不能射。
+      </p>
+      <Slider label="飛輪電壓" value={voltage} min={0} max={12} step={0.05}
+        format={(v) => `${v.toFixed(2)} V`} onChange={(v) => { setVoltage(v); setDrop(0); }} />
+      <div className="h-4 overflow-hidden rounded-full bg-muted" role="img"
+        aria-label={`目前轉速 ${Math.round(rpm)} RPM`}>
+        <div className={`h-full transition-all ${ready ? "bg-emerald-500" : "bg-amber-500"}`}
+          style={{ width: `${Math.min(100, (rpm / 4500) * 100)}%` }} />
+      </div>
+      <p className="text-sm leading-relaxed" role="status">
+        目前轉速 <strong className="font-mono">{Math.round(rpm)} RPM</strong>，
+        誤差 <strong className="font-mono">{Math.round(err)} RPM</strong>。
+        {ready
+          ? "在 ±50 就緒窗口內，可以 feed ✅"
+          : hit
+            ? "誤差在 ±100 命中範圍內但還沒進 ±50 就緒窗口——驗收 ir-1 要 ±50 穩定 1 秒。"
+            : err > 0
+              ? "轉速不足：純前饋停在目標下方約 90 RPM，這截要靠回授補。"
+              : "轉速過高：電壓收一點，過衝一樣射偏。"}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setDrop(450)}
+          className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 font-medium text-white">
+          feed 送一球（掉速 450 RPM）
+        </button>
+        <button type="button" onClick={() => setDrop(0)}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium">
+          等回速（恢復穩態）
+        </button>
+      </div>
+      {drop > 0 && (
+        <p className="text-sm leading-relaxed">
+          射出一球後掉到 {Math.round(rpm)} RPM——這時立刻再 feed，
+          誤差 {Math.round(Math.abs(err))} RPM 超過 ±100 就打偏。
+          正確節奏：等回速進窗口再送下一顆。
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Limelight 瞄準試玩（階段 4）：tx 滑桿＋增益看 zRotation 符號，tv 開關看閃斷。
+ * 慣例與驗收相同：tx 正值目標在右邊，arcadeDrive zRotation 正值向左，瞄準給負值。 */
+export function LimelightAimPlayground() {
+  const [tx, setTx] = useState(14);
+  const [gain, setGain] = useState(0.04);
+  const [tv, setTv] = useState(true);
+  const z = tv ? Math.max(-0.6, Math.min(0.6, -tx * gain)) : 0;
+  const aligned = tv && Math.abs(tx) < 1;
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">🎯 試玩：tx 比例瞄準與 tv 檢查（驗收起始 tx = +14°）</p>
+      <p className="text-sm leading-relaxed">
+        tx 正值＝目標在右邊；arcadeDrive 的 zRotation 正值＝向左轉，
+        所以瞄準輸出要給<strong>負值</strong>：z = −tx × 增益（夾 ±0.6）。
+        拖 tx 看輸出怎麼隨誤差縮小；把 tv 切成 0（目標消失）看輸出歸零。
+      </p>
+      <Slider label="tx 水平偏移角" value={tx} min={-25} max={25} step={0.5}
+        format={(v) => `${v.toFixed(1)}°`} onChange={setTx} />
+      <Slider label="瞄準增益" value={gain} min={0.01} max={0.1} step={0.005}
+        format={(v) => v.toFixed(3)} onChange={setGain} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setTv(!tv)}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium" aria-pressed={!tv}>
+          {tv ? "模擬目標消失（tv = 0）" : "目標重新出現（tv = 1）"}
+        </button>
+        <button type="button" onClick={() => setTx(0.5)}
+          className="min-h-11 rounded-xl border px-4 py-2 font-medium">
+          跳到接近對準（tx = 0.5°）
+        </button>
+      </div>
+      <p className="text-sm leading-relaxed" role="status">
+        tv = <strong className="font-mono">{tv ? 1 : 0}</strong>，
+        tx = <strong className="font-mono">{tx.toFixed(1)}°</strong>，
+        zRotation = <strong className="font-mono">{z.toFixed(3)}</strong>。
+        {!tv
+          ? "沒看到目標：轉向歸零、不射球——tx 這時是舊值或 0，不可信。"
+          : aligned
+            ? "|tx| < 1° 已對準 ✅ 飛輪也到速就能 feed。"
+            : tx > 0
+              ? "目標在右邊，z 給負值向右轉，tx 會變小。"
+              : "目標在左邊，z 給正值向左轉，tx 會變大回 0。"}
+      </p>
+    </div>
+  );
+}
+
+/** ty 估距計算器（階段 4）：高度/仰角/ty 滑桿算距離，再查表內插得 targetRpm。
+ * 公式：距離 =（目標高 − 鏡頭高）÷ tan（仰角 + ty），角度先轉弧度。 */
+export function TyDistancePlayground() {
+  const [targetH, setTargetH] = useState(2.5);
+  const [cameraH, setCameraH] = useState(0.8);
+  const [mountDeg, setMountDeg] = useState(25);
+  const [ty, setTy] = useState(6.2);
+  const dist = (targetH - cameraH) / Math.tan(((mountDeg + ty) * Math.PI) / 180);
+  const formulaRpm = 2200 + 400 * dist;
+  const table: [number, number][] = [[2.0, 3000], [3.5, 3600], [5.0, 4200]];
+  const interp = (() => {
+    if (dist <= table[0][0]) return table[0][1];
+    if (dist >= table[2][0]) return table[2][1];
+    for (let i = 0; i < 2; i++) {
+      const [d1, r1] = table[i];
+      const [d2, r2] = table[i + 1];
+      if (dist >= d1 && dist <= d2) return r1 + ((dist - d1) / (d2 - d1)) * (r2 - r1);
+    }
+    return formulaRpm;
+  })();
+  return (
+    <div className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="font-bold">📐 試玩：ty 估距計算器＋查表內插</p>
+      <p className="text-sm leading-relaxed">
+        距離 =（目標高 − 鏡頭高）÷ tan（鏡頭仰角 + ty）。
+        拖 ty：目標越遠 ty 越小。算出距離後用兩種方式換轉速：
+        公式 2200 + 400 × 距離，或查實測表（2.0m→3000、3.5m→3600、5.0m→4200）
+        在兩點之間內插——兩者應該很接近。
+      </p>
+      <Slider label="ty 垂直偏移角" value={ty} min={-10} max={20} step={0.2}
+        format={(v) => `${v.toFixed(1)}°`} onChange={setTy} />
+      <Slider label="鏡頭仰角（安裝常數）" value={mountDeg} min={5} max={45} step={1}
+        format={(v) => `${v.toFixed(0)}°`} onChange={setMountDeg} />
+      <Slider label="目標高度" value={targetH} min={1} max={3.5} step={0.1}
+        format={(v) => `${v.toFixed(1)} m`} onChange={setTargetH} />
+      <Slider label="鏡頭高度" value={cameraH} min={0.2} max={1.5} step={0.1}
+        format={(v) => `${v.toFixed(1)} m`} onChange={setCameraH} />
+      <p className="text-sm leading-relaxed" role="status">
+        高度差 {(targetH - cameraH).toFixed(1)} m ÷ tan({(mountDeg + ty).toFixed(1)}°)
+        ＝距離 <strong className="font-mono">{dist.toFixed(2)} m</strong>；
+        公式 targetRpm = <strong className="font-mono">{Math.round(formulaRpm)}</strong>，
+        查表內插 = <strong className="font-mono">{Math.round(interp)}</strong> RPM。
+        {dist > 5 && "距離超出查表範圍（>5m）只能外推或夾住——實戰寧可開近一點再射。"}
+        {dist < 2 && "距離比查表最近點還近，內插夾在 3000——太近公式算太低球推不出去。"}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        校準提醒：高度與仰角量錯 1 度，距離就差一截。安裝後用捲尺量真距離，
+        反推修正常數，再把算出值與捲尺對照——這叫校準。
+      </p>
+    </div>
+  );
+}

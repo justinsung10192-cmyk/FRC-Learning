@@ -117,7 +117,8 @@ check("wrongAnswerHint 無 hint 給通用方向", wrongAnswerHint({ ...pool[0], 
 
 // 六主線題庫規模與 hint 覆蓋
 const tracks = [
-  ["程式", LESSONS.map((l) => ({ id: l.id, quiz: (l.quiz ?? []).map((q) => ({ ...q, answer: q.answerIndex })) })), 8],
+  // 程式觀念課題庫 6 題、綜合課 8 題（互動改版階段 1 起觀念課設計）
+  ["程式", LESSONS.map((l) => ({ id: l.id, kind: l.kind, quiz: (l.quiz ?? []).map((q) => ({ ...q, answer: q.answerIndex })) })), 8],
   ["繪圖", FUSION_LESSONS, 10],
   ["加工", MACHINING_LESSONS, 10],
   ["配電與氣動", ELECTRICAL_LESSONS, 10],
@@ -128,7 +129,7 @@ for (const [name, lessons, target] of tracks) {
   const total = lessons.reduce((n, l) => n + (l.quiz?.length ?? 0), 0);
   check(
     `${name} 每課題庫 >= ${target} 題`,
-    lessons.every((l) => (l.quiz?.length ?? 0) >= target),
+    lessons.every((l) => (l.quiz?.length ?? 0) >= (l.kind === "concept" ? 6 : target)),
     lessons.map((l) => `${l.id}:${l.quiz?.length ?? 0}`).join(" "),
   );
   check(

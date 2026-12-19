@@ -1,4 +1,4 @@
-// 互動課 registry（2026-12-19 階段 1+2）：lessonId -> lazy 元件。
+// 互動課 registry（2026-12-19 階段 1+2+3+4）：lessonId -> lazy 元件。
 // 後續階段新增課只需在此登記，LessonPage 自動套用互動版課文區。
 import { lazy, type ComponentType } from "react";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
@@ -29,6 +29,17 @@ export const INTERACTIVE_LESSONS: Record<string, InteractiveComponent> = {
   "sensors-3": lazyLesson(() => import("./Sensors3Lesson")),
   "sensors-2a": lazyLesson(() => import("./Sensors2aLesson")),
   "sensors-2": lazyLesson(() => import("./Sensors2Lesson")),
+  "ir-3": lazyLesson(() => import("./Ir3Lesson")),
+  "command-1a": lazyLesson(() => import("./Command1aLesson")),
+  "command-1": lazyLesson(() => import("./Command1Lesson")),
+  "command-2a": lazyLesson(() => import("./Command2aLesson")),
+  "command-2": lazyLesson(() => import("./Command2Lesson")),
+  "ir-1a": lazyLesson(() => import("./Ir1aLesson")),
+  "ir-1": lazyLesson(() => import("./Ir1Lesson")),
+  "command-3": lazyLesson(() => import("./Command3Lesson")),
+  "sensors-4a": lazyLesson(() => import("./Sensors4aLesson")),
+  "sensors-4": lazyLesson(() => import("./Sensors4Lesson")),
+  "ir-2": lazyLesson(() => import("./Ir2Lesson")),
 };
 
 export function getInteractiveLesson(lessonId: string): InteractiveComponent | null {
