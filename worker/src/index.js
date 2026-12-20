@@ -373,18 +373,24 @@ async function moderatorIds(env, excludeIds = []) {
 }
 
 // 驗證碼加密（管理者查看用）：key 由 secret 衍生；無 secret 時明文前綴標記。
-function codeEncryptionSecret(env) {
-  return env.CODE_ENCRYPTION_KEY || env.BOT_SECRET || env.DISCORD_TOKEN || null;
+// 同一組 encryptCode/decryptCode 也加密團隊加入金鑰與幹部 AI 金鑰，
+// 因此加密來源順序不可因新增 secret 而改變：現行資料以 DISCORD_TOKEN
+// 衍生金鑰加密，BOT_SECRET 只能排在它後面，否則舊資料全部解不開
+// （加入金鑰會被自動換新、幹部 AI 金鑰失效）。解密依序嘗試所有
+// 已設定的 secret，讓日後新增 CODE_ENCRYPTION_KEY 也不會弄丟舊資料。
+function codeEncryptionSecrets(env) {
+  const list = [env.CODE_ENCRYPTION_KEY, env.DISCORD_TOKEN, env.BOT_SECRET]
+    .filter((s) => typeof s === "string" && s.length > 0);
+  return [...new Set(list)];
 }
-async function codeAesKey(env) {
-  const secret = codeEncryptionSecret(env);
-  if (!secret) return null;
+async function codeAesKey(secret) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("frc-email-code-enc:" + secret));
   return await crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 async function encryptCode(env, code) {
-  const key = await codeAesKey(env);
-  if (!key) return "plain:" + code;
+  const [secret] = codeEncryptionSecrets(env);
+  if (!secret) return "plain:" + code;
+  const key = await codeAesKey(secret);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
   return "aesgcm:" + b64encode(iv) + ":" + b64encode(new Uint8Array(ct));
@@ -393,15 +399,17 @@ async function decryptCode(env, stored) {
   if (!stored) return null;
   if (stored.startsWith("plain:")) return stored.slice(6);
   if (!stored.startsWith("aesgcm:")) return null;
-  const key = await codeAesKey(env);
-  if (!key) return null;
-  try {
-    const [, ivB64, ctB64] = stored.split(":");
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(ivB64) }, key, b64decode(ctB64));
-    return new TextDecoder().decode(pt);
-  } catch {
-    return null;
+  const [, ivB64, ctB64] = stored.split(":");
+  for (const secret of codeEncryptionSecrets(env)) {
+    try {
+      const key = await codeAesKey(secret);
+      const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(ivB64) }, key, b64decode(ctB64));
+      return new TextDecoder().decode(pt);
+    } catch {
+      // 換下一個 secret 再試；全部失敗才回 null。
+    }
   }
+  return null;
 }
 // 寄信路徑（Cloudflare 本身不能一般寄信：Email Routing 是收信轉寄、
 // Workers send_email 只能寄帳號內已驗證地址）：
