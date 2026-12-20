@@ -7,9 +7,14 @@
 
 Discord 後台設定（Intents、權限、邀請連結）見 [docs/meeting-ai-discord-setup.md](docs/meeting-ai-discord-setup.md)。
 
+> **正式部署（建議）**：機器人已打包進校內伺服器安裝包，跑 `update.ps1` 更新後會自動
+> 引導設定、註冊開機自動啟動（排程 `FRC7526DiscordBot`），免另外安裝 Node 與
+> `npm install`。以下「安裝/啟動」是單獨跑 bot 時的作法。
+
 ## 前置需求
 
-- **Node.js 20 或 22 LTS**（到 https://nodejs.org 下載 LTS 版安裝，安裝後在終端機輸入 `node -v` 確認版本；不建議用最新版 Node，語音模組可能還沒有對應的預編譯包，會導致 `npm install` 失敗）
+- **Node.js 20 或 22 LTS**（語音模組 @discordjs/opus 預編譯包支援 Node 20/22；用其他版本 `npm install` 可能失敗）
+- **ffmpeg**（混音/切段用；打包版共用安裝包 `runtime\ffmpeg.exe`，單獨跑請安裝 ffmpeg 並加入 PATH，或設環境變數 `FFMPEG_PATH`）
 - 一個 Discord 應用程式（機器人），且已邀請進隊伍伺服器
 - 網站後端（Cloudflare Worker `frc-learning-api`）已設定 `BOT_SECRET`
 

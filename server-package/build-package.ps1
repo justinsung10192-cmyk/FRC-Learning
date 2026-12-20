@@ -81,7 +81,7 @@ if (Test-Path $Dist) { Remove-Item $Dist -Recurse -Force }
 New-Item -ItemType Directory -Force -Path "$Dist\runtime\node", "$Dist\runtime\jdk" | Out-Null
 Copy-Item app, scripts, docs $Dist -Recurse
 Copy-Item 'README-安裝說明.md', 'config.example.json' $Dist
-Copy-Item scripts\install.ps1, scripts\start.cmd, scripts\stop.ps1, scripts\uninstall.ps1, scripts\backup.ps1, scripts\update.ps1, scripts\precheck.ps1, scripts\precheck.cmd, scripts\watchdog.ps1, scripts\firewall-isolation.ps1 $Dist
+Copy-Item scripts\install.ps1, scripts\start.cmd, scripts\stop.ps1, scripts\uninstall.ps1, scripts\backup.ps1, scripts\update.ps1, scripts\precheck.ps1, scripts\precheck.cmd, scripts\watchdog.ps1, scripts\firewall-isolation.ps1, scripts\discord-bot.ps1, scripts\run-discord-bot.ps1 $Dist
 
 # 解壓並去掉 zip 內最上層資料夾
 function Expand-StripTop($zip, $dest) {
@@ -95,6 +95,23 @@ function Expand-StripTop($zip, $dest) {
 Expand-StripTop "$Cache\$NodeZip" "$Dist\runtime\node"
 Expand-StripTop "$Cache\$JdkZip" "$Dist\runtime\jdk"
 Copy-Item "$Cache\$CfExe" "$Dist\runtime\cloudflared.exe"
+
+# Discord 機器人：來源在 repo 根目錄 discord-bot/，打包 Windows 版 node_modules（校內電腦免 npm install）
+$BotSrc = '..\discord-bot'
+New-Item -ItemType Directory -Force -Path "$Dist\discord-bot" | Out-Null
+Copy-Item "$BotSrc\index.js", "$BotSrc\meeting.js", "$BotSrc\package.json", "$BotSrc\package-lock.json", "$BotSrc\.env.example", "$BotSrc\README.md" "$Dist\discord-bot"
+Copy-Item "$BotSrc\docs" "$Dist\discord-bot" -Recurse
+$npmCli = "$Dist\runtime\node\node_modules\npm\bin\npm-cli.js"
+Push-Location "$Dist\discord-bot"
+try { & "$Dist\runtime\node\node.exe" $npmCli ci --os=win32 --cpu=x64 --ignore-scripts --no-audit --no-fund } finally { Pop-Location }
+$opusVersion = (Get-Content "$Dist\discord-bot\package-lock.json" -Raw | ConvertFrom-Json).packages.'node_modules/@discordjs/opus'.version
+$opusTgz = "opus-v$opusVersion-node-v127-napi-v3-win32-x64-unknown-unknown.tar.gz"
+Download "https://github.com/discordjs/opus/releases/download/v$opusVersion/$opusTgz" "$Cache\$opusTgz"
+$opusDest = "$Dist\discord-bot\node_modules\@discordjs\opus\prebuild\node-v127-napi-v3-win32-x64-unknown-unknown"
+New-Item -ItemType Directory -Force -Path $opusDest | Out-Null
+tar -xzf "$Cache\$opusTgz" --strip-components=1 -C $opusDest
+if (-not (Test-Path "$opusDest\opus.node")) { throw 'opus.node 缺失，建包失敗' }
+Write-Host 'Discord 機器人已打包（含 Windows node_modules 與 opus 預編譯）'
 
 # ffmpeg essentials zip 只取 bin\ffmpeg.exe + LICENSE（GPL）
 $ffmpegTmp = Join-Path $env:TEMP ("frc-ffmpeg-" + [guid]::NewGuid().ToString('N'))

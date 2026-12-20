@@ -12,6 +12,7 @@ try {
         Write-Host '已暫停 watchdog 自動重啟（start.cmd 啟動時自動恢復）。'
     }
 } catch {}
+try { Stop-ScheduledTask -TaskName 'FRC7526DiscordBot' -ErrorAction SilentlyContinue; Write-Host '已停止排程工作 FRC7526DiscordBot。' } catch {}
 try {
     Stop-ScheduledTask -TaskName 'FRC7526Server' -ErrorAction Stop
     Write-Host '已停止排程工作 FRC7526Server。'
@@ -20,7 +21,7 @@ try {
 }
 # 清掉手動啟動留下的 node / cloudflared（只殺命令列含本程式路徑者）
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'app[\\/]server\.mjs|cloudflared' } |
+    Where-Object { $_.CommandLine -match 'app[\\/]server\.mjs|cloudflared|discord-bot[\\/]index\.js' } |
     ForEach-Object {
         Write-Host "結束程序 PID $($_.ProcessId)：$($_.Name)"
         Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue

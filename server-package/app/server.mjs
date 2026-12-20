@@ -3,7 +3,7 @@
 // 影片背景轉檔（720p 串流版+縮圖）、健康異常 Discord 通知、更新檢查、狀態頁
 // 協定見 README-安裝說明.md 與 config.example.json
 import http from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -22,6 +22,26 @@ import { checkForUpdate } from './lib/update.mjs';
 import { MeetingStore } from './lib/meetings.mjs';
 
 export { VERSION };
+
+// Discord bot 在線狀態：bot 每 30 秒寫 discord-bot/bot-status.json；
+// 只讀狀態與 .env 是否存在，絕不讀 .env 內容（內含 token）。
+export function botStatus(packageRoot = PACKAGE_ROOT) {
+  const botDir = join(packageRoot, 'discord-bot');
+  const envExists = existsSync(join(botDir, '.env'));
+  let status = null;
+  try { status = JSON.parse(readFileSync(join(botDir, 'bot-status.json'), 'utf8')); } catch {}
+  const updatedMs = status?.updatedAt ? Date.parse(status.updatedAt) : NaN;
+  const fresh = Number.isFinite(updatedMs) && Date.now() - updatedMs < 120000;
+  return {
+    installed: existsSync(join(botDir, 'index.js')),
+    configured: envExists,
+    online: Boolean(status?.online && fresh),
+    userTag: status?.userTag || null,
+    recording: Boolean(status?.recording && fresh),
+    updatedAt: status?.updatedAt || null,
+  };
+}
+
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -301,6 +321,10 @@ ${state.tunnelUrl
   ? 'Tailscale Funnel（備援/管理，頻寬不適合多人看大影片）'
   : `${escapeHtml(cfg.tunnel.mode)} / ${escapeHtml(tunnel.currentProtocol)}（設定：${escapeHtml(tunnel.protocolMode)}${tunnel.protocolMode === 'auto' ? '，QUIC 連續失敗自動改 http2' : ''}）`}</td></tr>
 <tr><th>會議錄音</th><td>保存 ${cfg.meeting.retentionDays} 天（屆期自動刪除錄音與轉錄分段），分段 ${cfg.meeting.segmentMinutes} 分鐘，存放於 storageDir\meetings</td></tr>
+<tr><th>Discord 機器人</th><td>${(() => { const b = botStatus(packageRoot); return !b.installed ? '未安裝（更新安裝包後自動加入）'
+  : !b.configured ? '已安裝、尚未設定：執行 scripts\\discord-bot.ps1 -Action Setup 填 token 等設定'
+  : b.online ? `<span class="ok">在線</span>${b.userTag ? `（${escapeHtml(b.userTag)}）` : ''}${b.recording ? '，🔴 錄音中' : ''}，最近回報 ${escapeHtml(b.updatedAt || '')}`
+  : `離線或未啟動（最近回報 ${escapeHtml(b.updatedAt || '尚無')}）；watchdog 會自動重啟，持續離線請看 logs\\discord-bot.log`; })()}</td></tr>
 <tr><th>Discord 通知</th><td>${notifier.configured ? '已設定（健康異常推播）' : '未設定（config discordWebhookUrl 選填）'}</td></tr>
 <tr><th>更新檢查</th><td>${cfg.updateCheckUrl
   ? (state.updateInfo ? `最近檢查 ${escapeHtml(state.updateInfo.checkedAt)}，最新版 v${escapeHtml(state.updateInfo.latest.version)}` : '已設定，尚未完成首次檢查')
@@ -327,7 +351,7 @@ ${state.tunnelUrl
       }
       if (url.pathname === '/health' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...corsHeaders(req, cfg) });
-        res.end(JSON.stringify({ ok: true, version: VERSION, mode: state.tunnelUrl ? 'full' : 'queue' }));
+        res.end(JSON.stringify({ ok: true, version: VERSION, mode: state.tunnelUrl ? 'full' : 'queue', bot: botStatus(packageRoot) }));
         return;
       }
       if (url.pathname === '/' && req.method === 'GET') {

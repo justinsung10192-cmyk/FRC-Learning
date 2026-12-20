@@ -200,6 +200,9 @@ try {
         $discordWebhookUrl = ''
     }
     $updateCheckUrl = ''
+    # Discord 機器人（公告推播 + 會議錄音）：隨安裝包一起裝，開機/登入自動啟動。
+    # 快速安裝也問一次（預設設定），可跳過之後再跑 scripts\discord-bot.ps1 -Action Setup。
+    $setupBot = Ask-YesNo '要設定 Discord 機器人嗎？（公告推播 + 會議 AI 錄音；需 bot token 等四項，跳過可之後再設）' $true
     if (-not $quickInstall) {
         $updateCheckUrl = Ask '更新檢查來源 URL（回 JSON {version}，跳過留空=關閉）' ''
     }
@@ -303,14 +306,14 @@ try {
     # ---- 8. 複製檔案 + 寫 config.json ----
     Write-Step '步驟 8/9：複製程式並寫入設定'
     if ([IO.Path]::GetFullPath($sourceRoot) -ne [IO.Path]::GetFullPath($installPath)) {
-        foreach ($item in @('app', 'runtime', 'scripts', 'docs')) {
+        foreach ($item in @('app', 'runtime', 'scripts', 'docs', 'discord-bot')) {
             $src = Join-Path $sourceRoot $item
             if (Test-Path $src) {
                 Copy-Item $src (Join-Path $installPath $item) -Recurse -Force
                 Write-Host "已複製 $item\"
             }
         }
-        foreach ($file in @('README-安裝說明.md', 'config.example.json', 'install.ps1', 'start.cmd', 'stop.ps1', 'uninstall.ps1', 'backup.ps1', 'update.ps1', 'precheck.ps1', 'precheck.cmd', 'watchdog.ps1')) {
+        foreach ($file in @('README-安裝說明.md', 'config.example.json', 'install.ps1', 'start.cmd', 'stop.ps1', 'uninstall.ps1', 'backup.ps1', 'update.ps1', 'precheck.ps1', 'precheck.cmd', 'watchdog.ps1', 'discord-bot.ps1', 'run-discord-bot.ps1')) {
             $src = Join-Path $sourceRoot $file
             if (-not (Test-Path $src)) { $src = Join-Path $sourceRoot "scripts\$file" }
             if (Test-Path $src) { Copy-Item $src (Join-Path $installPath $file) -Force }
@@ -503,6 +506,16 @@ try {
     Write-Host "預檢報告：$(Join-Path $installPath 'precheck-report.txt')"
     if ($tunnelMode -eq 'funnel') {
         Write-Host 'Tunnel：Tailscale Funnel 備援模式（頻寬不適合多人看大影片；預設主力仍建議 Cloudflare Tunnel）。'
+    }
+    # Discord 機器人：引導填 .env（已填保留）、註冊自動啟動排程並立即啟動
+    $botHelper = Join-Path $installPath 'scripts\discord-bot.ps1'
+    if (Test-Path $botHelper) {
+        if ($setupBot) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $botHelper -Action Setup -InstallPath $installPath $(if ($useSystemTask) { '-IncludeSystem' })
+        } else {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $botHelper -Action Register -InstallPath $installPath
+            Write-Host 'Discord 機器人已安裝並註冊自動啟動，尚未設定：之後執行 .\scripts\discord-bot.ps1 -Action Setup 填 token 等四項即可。'
+        }
     }
     Write-Host "`n狀態頁：http://127.0.0.1:8787/ （僅本機可看；遠端維護請用 Tailscale + SSH 轉發）"
     Write-Host '============================================================'

@@ -82,7 +82,22 @@ rm -rf "$DIST"
 mkdir -p "$DIST/runtime/node" "$DIST/runtime/jdk"
 cp -R app scripts docs "$DIST/"
 cp README-安裝說明.md config.example.json "$DIST/"
-cp scripts/install.ps1 scripts/start.cmd scripts/stop.ps1 scripts/uninstall.ps1 scripts/backup.ps1 scripts/update.ps1 scripts/precheck.ps1 scripts/precheck.cmd scripts/watchdog.ps1 scripts/firewall-isolation.ps1 "$DIST/"
+cp scripts/install.ps1 scripts/start.cmd scripts/stop.ps1 scripts/uninstall.ps1 scripts/backup.ps1 scripts/update.ps1 scripts/precheck.ps1 scripts/precheck.cmd scripts/watchdog.ps1 scripts/firewall-isolation.ps1 scripts/discord-bot.ps1 scripts/run-discord-bot.ps1 "$DIST/"
+
+# Discord 機器人：來源在 repo 根目錄 discord-bot/，打包 Windows 版 node_modules（校內電腦免 npm install）
+BOT_SRC="../discord-bot"
+mkdir -p "$DIST/discord-bot"
+cp "$BOT_SRC/index.js" "$BOT_SRC/meeting.js" "$BOT_SRC/package.json" "$BOT_SRC/package-lock.json" "$BOT_SRC/.env.example" "$BOT_SRC/README.md" "$DIST/discord-bot/"
+cp -R "$BOT_SRC/docs" "$DIST/discord-bot/"
+(cd "$DIST/discord-bot" && npm ci --os=win32 --cpu=x64 --ignore-scripts --no-audit --no-fund)
+# @discordjs/opus 原生模組：抓 Windows x64 / Node 22 (ABI 127) 預編譯包（ignore-scripts 不會自動抓）
+OPUS_VERSION=$(python3 -c "import json;print(json.load(open('$DIST/discord-bot/package-lock.json'))['packages']['node_modules/@discordjs/opus']['version'])")
+OPUS_TGZ="opus-v${OPUS_VERSION}-node-v127-napi-v3-win32-x64-unknown-unknown.tar.gz"
+download "https://github.com/discordjs/opus/releases/download/v${OPUS_VERSION}/${OPUS_TGZ}" "$CACHE/$OPUS_TGZ"
+mkdir -p "$DIST/discord-bot/node_modules/@discordjs/opus/prebuild/node-v127-napi-v3-win32-x64-unknown-unknown"
+tar -xzf "$CACHE/$OPUS_TGZ" --strip-components=1 -C "$DIST/discord-bot/node_modules/@discordjs/opus/prebuild/node-v127-napi-v3-win32-x64-unknown-unknown"
+test -f "$DIST/discord-bot/node_modules/@discordjs/opus/prebuild/node-v127-napi-v3-win32-x64-unknown-unknown/opus.node" || { echo 'opus.node 缺失，建包失敗' >&2; exit 1; }
+echo "Discord 機器人已打包（含 Windows node_modules 與 opus 預編譯）"
 
 python3 - "$CACHE/$NODE_ZIP" "$DIST/runtime/node" "$CACHE/$JDK_ZIP" "$DIST/runtime/jdk" <<'PY'
 import sys, zipfile, pathlib
@@ -122,6 +137,7 @@ PY
   echo "cloudflared $CLOUDFLARED_VERSION $(sha256_of "$CACHE/$CF_EXE")"
   echo "ffmpeg $FFMPEG_VERSION $(sha256_of "$CACHE/$FFMPEG_ZIP")"
   echo "ffmpeg.exe $(sha256_of "$DIST/runtime/ffmpeg.exe")"
+  echo "discord-bot-opus $OPUS_VERSION $(sha256_of "$CACHE/$OPUS_TGZ")"
 } > "$DIST/SHA256SUMS.txt"
 
 python3 - "$DIST" "dist/FRC7526-Server-Windows.zip" <<'PY'

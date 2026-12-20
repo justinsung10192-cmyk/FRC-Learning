@@ -197,7 +197,7 @@
 
 1. 用**平常跑伺服器的同一個 Windows 帳號**登入（排程以哪個帳號啟動，就用哪個帳號更新；用別的帳號更新會讓 config.json 權限收緊到錯誤帳號，伺服器可能讀不到設定）。
 2. 下載新版 zip，解壓到**另一個**資料夾（例如桌面 `FRC7526-Server-new`），**不要**直接解壓蓋到安裝目錄（預設 `%USERPROFILE%\FRC7526Server`），也不要把新版的 `config.example.json` 改名蓋掉現有 `config.json`。
-3. 在新版資料夾執行 `update.ps1`：右鍵 →「以 PowerShell 執行」，或 `powershell -ExecutionPolicy Bypass -File .\update.ps1`。它會依序：重新收緊 `config.json` 權限（ACL，見「十四」）→ 自動備份 config+檔案清單到 `backups\` → 暫停 watchdog → 停機 → 覆蓋 `app`/`runtime`/`scripts`/`docs` 與 README 等程式檔 → 重啟並健康檢查。安裝路徑不是預設值時，精靈會問路徑；不想被問可加 `-Yes`（用預設路徑）或 `-InstallPath <路徑>`。
+3. 在新版資料夾執行 `update.ps1`：右鍵 →「以 PowerShell 執行」，或 `powershell -ExecutionPolicy Bypass -File .\update.ps1`。它會依序：重新收緊 `config.json` 權限（ACL，見「十四」）→ 自動備份 config+檔案清單到 `backups\` → 暫停 watchdog → 停機 → 覆蓋 `app`/`runtime`/`scripts`/`docs`/`discord-bot` 與 README 等程式檔（bot 的 `.env` 設定保留）→ 重啟並健康檢查 → Discord 機器人未設定時引導填寫、註冊自動啟動並啟動。安裝路徑不是預設值時，精靈會問路徑；不想被問可加 `-Yes`（用預設路徑）或 `-InstallPath <路徑>`。
 4. 看到「更新完成，版本 x.x.x，健康檢查通過」後，開狀態頁 `http://127.0.0.1:8787/` 確認：版本號是新版、heartbeat 成功、tunnel 網址有出現。判題/寄信在更新停機的幾十秒內會排隊，恢復後自動消化，不會遺失。
 5. 確認正常後，桌面上的新版解壓資料夾可以刪掉；`backups\` 裡更新前的備份 zip 先留著（內含密鑰，不要外傳），確認新版穩定幾天後再依保留份數自動清理。
 
@@ -208,7 +208,7 @@
 | `config.json`（密鑰、SMTP、tunnel token 等） | **原封不動保留**，並重新收緊 ACL | **整份重寫**：只問沿用舊密鑰與否，其他欄位依精靈回答/預設值，沒填的會被清掉 |
 | 上傳檔案（`storageDir`，預設安裝目錄 `data\`，或別顆磁碟的資料夾） | 保留，不碰 | 保留（除非精靈選了別的儲存路徑，舊檔案不會自動搬過去） |
 | `logs\`、`backups\`、排程工作（主程式/watchdog/每週備份） | 保留 | logs/backups 保留；排程重新註冊（可改啟動身分） |
-| 程式（`app`/`runtime`/`scripts`/`docs`、README） | 覆蓋為新版 | 覆蓋為新版 |
+| 程式（`app`/`runtime`/`scripts`/`docs`/`discord-bot`、README） | 覆蓋為新版（bot `.env` 與待重傳錄音保留） | 覆蓋為新版 |
 | Cloudflare 的 `SCHOOL_SERVER_SECRET` | 不用改（密鑰沒變） | 沿用舊密鑰就不用改；產生新密鑰就必須重貼並重新部署 Worker |
 
 ### 什麼情況才重裝、重裝前先做什麼
@@ -438,6 +438,27 @@ icacls $cfg
 
 
 ## 十五、會議錄音（Meeting AI）
+
+### Discord 機器人（隨安裝包一起安裝，開機自動啟動）
+
+公告推播與會議錄音的 Discord 機器人已打包進安裝包（`discord-bot\`，含 Windows 版
+node_modules，免另外 `npm install`），與伺服器跑在同一台校內電腦：
+
+- **自動啟動**：排程工作 `FRC7526DiscordBot` 與主程式同一啟動身分（SYSTEM 開機啟動或
+  目前使用者登入啟動），掛掉每分鐘自動重啟；watchdog 每 5 分鐘也會檢查 bot 狀態回報，
+  逾時自動拉起。`stop.ps1` 會一併停止 bot，`start.cmd` 會一併啟動。
+- **首次設定**：安裝精靈會問要不要設定；更新時若尚未設定也會引導填寫。需要四項：
+  bot token、`BOT_SECRET`（與 Cloudflare Worker 相同）、公告頻道 ID、伺服器 ID
+  （選填預設語音頻道 ID）。取得方式見 `discord-bot\docs\meeting-ai-discord-setup.md`。
+  之後補設或改設定：`powershell -ExecutionPolicy Bypass -File .\scripts\discord-bot.ps1 -Action Setup`
+  （已填欄位按 Enter 保留）。token 只存在這台的 `discord-bot\.env`（ACL 已收緊），
+  不在安裝包裡、不要外流。
+- **看狀態**：狀態頁 `http://127.0.0.1:8787/` 有「Discord 機器人」列（在線/離線/未設定）；
+  或 `scripts\discord-bot.ps1 -Action Status`。log 在 `logs\discord-bot.log`。
+- **手動啟停**：`scripts\discord-bot.ps1 -Action Start|Stop|Restart`。
+- **防火牆隔離**：若有套用 `firewall-isolation.ps1`，語音需 UDP 50000-65535 出站，
+  腳本預設放行（不用錄音可加 `-NoDiscordVoice` 關閉）；舊規則請重跑腳本更新。
+- **驗證**：設定完成後在 Discord 文字頻道打 `/meeting status`，有回應即在線且指令已註冊。
 
 Discord bot 錄的會議經網站 Worker 上傳到本機檔案區（`storageDir\files\<fileId>`，與其他上傳檔案相同），
 會議中繼資料另外登記在 `storageDir\meetings\<meetingId>\meta.json`（標題、起訖、時長、參與者、

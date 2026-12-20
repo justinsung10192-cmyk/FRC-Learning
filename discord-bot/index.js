@@ -15,7 +15,6 @@ const {
   entersState,
 } = require("@discordjs/voice");
 const prism = require("prism-media");
-const ffmpegPath = require("ffmpeg-static");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const fs = require("node:fs");
@@ -58,6 +57,35 @@ const DEFAULT_VOICE_CHANNEL_ID = process.env.MEETING_VOICE_CHANNEL_ID || null;
 const MEETING_POLL_MS = clampInt(process.env.MEETING_POLL_MS, 5000, 2000, 60000);
 // 上傳失敗時錄音保留在本機此目錄（相對 bot 資料夾），幹部可用 /meeting retry 重傳，不會假裝成功。
 const PENDING_DIR = path.resolve(__dirname, process.env.MEETING_PENDING_DIR || "pending-meetings");
+
+// ffmpeg：打包進校內伺服器安裝包時共用 runtime/ffmpeg.exe（FFMPEG_PATH 由啟動腳本設定）；
+// 單獨跑 bot 時依序找上層 runtime、系統 PATH 的 ffmpeg。
+function resolveFfmpeg() {
+  const candidates = [
+    process.env.FFMPEG_PATH,
+    path.join(__dirname, "..", "runtime", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"),
+    path.join(__dirname, "runtime", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"),
+  ].filter(Boolean);
+  for (const c of candidates) { try { if (fs.existsSync(c)) return c; } catch {} }
+  return process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+}
+const ffmpegPath = resolveFfmpeg();
+
+// 狀態檔：校內伺服器狀態頁讀 bot-status.json 顯示在線狀態（不含任何密鑰）。
+const STATUS_PATH = path.join(__dirname, "bot-status.json");
+function writeBotStatus(extra = {}) {
+  try {
+    fs.writeFileSync(STATUS_PATH, JSON.stringify({
+      online: Boolean(client?.isReady?.()),
+      userTag: client?.user?.tag || null,
+      guildCount: client?.guilds?.cache?.size ?? null,
+      recording: recordings.size > 0,
+      pid: process.pid,
+      updatedAt: new Date().toISOString(),
+      ...extra,
+    }, null, 2));
+  } catch {}
+}
 
 // 啟動前檢查必要設定，缺了就用中文說明並結束，不要噴 stack trace。
 const requiredEnv = [
@@ -653,6 +681,8 @@ async function meetingDelete(interaction) {
 
 client.once("ready", async () => {
   console.log(`Logged in as ${client.user.tag}`);
+  writeBotStatus();
+  setInterval(writeBotStatus, 30000).unref?.();
   const guild = client.guilds.cache.get(DISCORD_GUILD_ID);
   if (guild) {
     const voiceChannelOption = (o) =>
@@ -767,6 +797,9 @@ client.on("messageCreate", async (message) => {
   }
 });
 
+for (const sig of ["SIGTERM", "SIGINT"]) {
+  process.on(sig, () => { writeBotStatus({ online: false }); process.exit(0); });
+}
 client.login(DISCORD_TOKEN).catch((err) => {
   console.error("❌ Discord 登入失敗，機器人無法啟動。");
   console.error(

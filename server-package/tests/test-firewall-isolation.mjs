@@ -19,6 +19,8 @@ for (const [name, needle] of [
   ['閘道自動偵測', 'Get-NetRoute'],
   ['DNS 自動偵測', 'Get-DnsClientServerAddress'],
   ['587 開關', 'AllowMail587'],
+  ['Discord 語音 UDP 放行', '50000-65535'],
+  ['NoDiscordVoice 開關', 'NoDiscordVoice'],
   ['cloudflared 7844', '7844'],
   ['私有網段 10/8', "'10.0.0.0'"],
   ['私有網段 172.16/12', "'172.16.0.0'"],
@@ -59,10 +61,14 @@ check('例外在區段起點', rangesExcluding(ip2n('10.0.0.0'), ip2n('10.0.0.2'
 
 // JS 鏡像：Get-BlockedPortRanges
 function blockedPorts(allowed) {
+  const intervals = allowed.map((x) => {
+    const m = String(x).match(/^(\d+)-(\d+)$/);
+    return m ? [Number(m[1]), Number(m[2])] : [Number(x), Number(x)];
+  }).sort((a, b) => a[0] - b[0]);
   const out = []; let cursor = 1;
-  for (const p of [...new Set(allowed)].sort((a, b) => a - b)) {
-    if (p > cursor) out.push(p - 1 === cursor ? `${cursor}` : `${cursor}-${p - 1}`);
-    cursor = p + 1;
+  for (const [lo, hi] of intervals) {
+    if (lo > cursor) out.push(lo - 1 === cursor ? `${cursor}` : `${cursor}-${lo - 1}`);
+    cursor = Math.max(cursor, hi + 1);
   }
   if (cursor <= 65535) out.push(`${cursor}-65535`);
   return out;
@@ -70,6 +76,7 @@ function blockedPorts(allowed) {
 check('連接埠只允許 53/443', blockedPorts([53, 443]).join() === '1-52,54-442,444-65535');
 check('連接埠允許 53/443/587', blockedPorts([53, 443, 587]).join() === '1-52,54-442,444-586,588-65535');
 check('UDP 只允許 53', blockedPorts([53]).join() === '1-52,54-65535');
+check('UDP 允許 53+Discord語音', blockedPorts([53, '50000-65535']).join() === '1-52,54-49999');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

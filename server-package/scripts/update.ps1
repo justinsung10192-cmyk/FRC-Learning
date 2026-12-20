@@ -117,10 +117,11 @@ if (-not $?) { Write-Host '備份失敗（繼續更新，但請留意）。' -Fo
 
 # 更新期間暫停 watchdog，避免它在覆蓋程式途中把舊版拉起來
 try { [IO.File]::WriteAllText((Join-Path $InstallPath 'watchdog-paused.flag'), 'update.ps1 更新中') } catch {}
-Write-Host '2/4 停止伺服器...'
+Write-Host '2/4 停止伺服器與 Discord 機器人...'
 try { Stop-ScheduledTask -TaskName 'FRC7526Server' -ErrorAction SilentlyContinue } catch {}
+try { Stop-ScheduledTask -TaskName 'FRC7526DiscordBot' -ErrorAction SilentlyContinue } catch {}
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'app[\\/]server\.mjs|cloudflared' } |
+    Where-Object { $_.CommandLine -match 'app[\\/]server\.mjs|cloudflared|discord-bot[\\/]index\.js' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 2
 
@@ -129,7 +130,16 @@ foreach ($item in @('app', 'runtime', 'scripts', 'docs')) {
     $src = Join-Path $sourceRoot $item
     if (Test-Path $src) { Copy-Item $src (Join-Path $InstallPath $item) -Recurse -Force }
 }
-foreach ($file in @('README-安裝說明.md', 'config.example.json', 'install.ps1', 'start.cmd', 'stop.ps1', 'uninstall.ps1', 'backup.ps1', 'update.ps1', 'precheck.ps1', 'precheck.cmd', 'watchdog.ps1')) {
+# Discord 機器人：覆蓋程式與 node_modules，但保留 .env（token）、pending-meetings（待重傳錄音）、bot-status.json
+$botSrc = Join-Path $sourceRoot 'discord-bot'
+if (Test-Path $botSrc) {
+    $botDst = Join-Path $InstallPath 'discord-bot'
+    New-Item -ItemType Directory -Force -Path $botDst | Out-Null
+    Get-ChildItem $botSrc -Force | Where-Object { $_.Name -notin @('.env', 'pending-meetings', 'bot-status.json') } |
+        ForEach-Object { Copy-Item $_.FullName (Join-Path $botDst $_.Name) -Recurse -Force }
+    Write-Host '已更新 Discord 機器人程式（.env 設定與待重傳錄音保留）。'
+}
+foreach ($file in @('README-安裝說明.md', 'config.example.json', 'install.ps1', 'start.cmd', 'stop.ps1', 'uninstall.ps1', 'backup.ps1', 'update.ps1', 'precheck.ps1', 'precheck.cmd', 'watchdog.ps1', 'discord-bot.ps1', 'run-discord-bot.ps1')) {
     $src = Join-Path $sourceRoot $file
     if (-not (Test-Path $src)) { $src = Join-Path $sourceRoot "scripts\$file" }
     if (Test-Path $src) { Copy-Item $src (Join-Path $InstallPath $file) -Force }
@@ -158,4 +168,12 @@ foreach ($i in 1..30) {
 }
 if (-not $healthy) {
     Write-Host '伺服器尚未回應，請查看 logs 最新 log；需要還原時用 backups 內的 zip 與舊版程式。' -ForegroundColor Yellow
+}
+# Discord 機器人：未設定時引導填 .env（-Yes 時只提示不問），註冊自動啟動並啟動
+$botHelper = Join-Path $InstallPath 'scripts\discord-bot.ps1'
+if (Test-Path $botHelper) {
+    $botArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $botHelper, '-Action', 'Setup', '-InstallPath', $InstallPath)
+    if ($Yes) { $botArgs += '-Yes' }
+    if ($includeSystemAcl) { $botArgs += '-IncludeSystem' }
+    & powershell @botArgs
 }

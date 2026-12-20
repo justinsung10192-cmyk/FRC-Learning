@@ -10,7 +10,7 @@ if ($pathInput) { $InstallPath = $pathInput.Trim() }
 $keep = Read-Host '要保留上傳檔案與 config.json 嗎？保留後重裝可沿用密鑰與資料 [Y/n]'
 $keepData = $keep -notmatch '^[Nn]'
 
-foreach ($taskName in @('FRC7526Server', 'FRC7526Watchdog', 'FRC7526Backup')) {
+foreach ($taskName in @('FRC7526Server', 'FRC7526Watchdog', 'FRC7526Backup', 'FRC7526DiscordBot')) {
     try { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue } catch {}
     try {
         Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop
@@ -23,7 +23,7 @@ foreach ($shortcutName in @('FRC7526Server-手動啟動.lnk', 'FRC7526Server-手
 }
 
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'app[\\/]server\.mjs|cloudflared' } |
+    Where-Object { $_.CommandLine -match 'app[\\/]server\.mjs|cloudflared|discord-bot[\\/]index\.js' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 if (-not (Test-Path $InstallPath)) {
@@ -31,11 +31,11 @@ if (-not (Test-Path $InstallPath)) {
     exit 0
 }
 if ($keepData) {
-    foreach ($item in @('app', 'runtime', 'scripts', 'docs', 'logs')) {
+    foreach ($item in @('app', 'runtime', 'scripts', 'docs', 'logs', 'discord-bot')) {
         $p = Join-Path $InstallPath $item
         if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
-    foreach ($file in @('install.ps1', 'start.cmd', 'stop.ps1', 'uninstall.ps1', 'backup.ps1', 'update.ps1', 'precheck.ps1', 'precheck.cmd', 'watchdog.ps1', 'watchdog-paused.flag', 'precheck-report.txt', 'README-安裝說明.md', 'config.example.json')) {
+    foreach ($file in @('install.ps1', 'start.cmd', 'stop.ps1', 'uninstall.ps1', 'backup.ps1', 'update.ps1', 'precheck.ps1', 'precheck.cmd', 'watchdog.ps1', 'discord-bot.ps1', 'run-discord-bot.ps1', 'watchdog-paused.flag', 'precheck-report.txt', 'README-安裝說明.md', 'config.example.json')) {
         $p = Join-Path $InstallPath $file
         if (Test-Path $p) { Remove-Item $p -Force }
     }

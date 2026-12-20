@@ -3,6 +3,7 @@
 # 用法（需以系統管理員身分執行 PowerShell）：
 #   套用：  .\firewall-isolation.ps1
 #   寄信走 Gmail SMTP 時加開 587： .\firewall-isolation.ps1 -AllowMail587
+#   Discord 機器人語音需 UDP 50000-65535 出站（預設放行 node；不用錄音可加 -NoDiscordVoice 關閉）
 #   只看將套用的規則不執行： .\firewall-isolation.ps1 -WhatIf
 #   還原（移除本腳本建立的全部規則）： .\firewall-isolation.ps1 -Remove
 #
@@ -26,6 +27,7 @@
 param(
     [string]$InstallPath = (Join-Path $env:USERPROFILE 'FRC7526Server'),
     [switch]$AllowMail587,
+    [switch]$NoDiscordVoice,
     [string[]]$Gateway = @(),
     [string[]]$DnsServer = @(),
     [switch]$Remove,
@@ -85,16 +87,22 @@ function Get-RangesExcluding {
 
 # 連接埠「只允許清單」轉成要封鎖的區段字串陣列。
 function Get-BlockedPortRanges {
-    param([Parameter(Mandatory = $true)][int[]]$AllowedPorts)
-    $allowed = @($AllowedPorts | Sort-Object -Unique)
+    # AllowedPorts 可含單一埠（53）或區段字串（'50000-65535'，Discord 語音 UDP）
+    param([Parameter(Mandatory = $true)][object[]]$AllowedPorts)
+    $intervals = @()
+    foreach ($item in $AllowedPorts) {
+        if ([string]$item -match '^(\d+)-(\d+)$') { $intervals += , @([int]$Matches[1], [int]$Matches[2]) }
+        else { $intervals += , @([int]$item, [int]$item) }
+    }
+    $intervals = @($intervals | Sort-Object { $_[0] })
     $ranges = @()
     $cursor = 1
-    foreach ($port in $allowed) {
-        if ($port -gt $cursor) {
-            if ($port - 1 -eq $cursor) { $ranges += "$cursor" }
-            else { $ranges += "$cursor-$($port - 1)" }
+    foreach ($iv in $intervals) {
+        if ($iv[0] -gt $cursor) {
+            if ($iv[0] - 1 -eq $cursor) { $ranges += "$cursor" }
+            else { $ranges += "$cursor-$($iv[0] - 1)" }
         }
-        $cursor = $port + 1
+        if ($iv[1] + 1 -gt $cursor) { $cursor = $iv[1] + 1 }
     }
     if ($cursor -le 65535) { $ranges += "$cursor-65535" }
     return $ranges
@@ -223,8 +231,10 @@ foreach ($spec in $programSpecs) {
         Protocol = 'TCP'; RemoteAddress = 'Any'; RemotePort = @(Get-BlockedPortRanges -AllowedPorts $spec.AllowedPorts)
         Description = "FRC7526 校內伺服器主機防火牆隔離：伺服器程序出站 TCP 只允許 $($spec.AllowedPorts -join '/')"
     }
-    # UDP 出站只允許 DNS 53（cloudflared QUIC 走 UDP 7844，一併允許）
-    $udpAllowed = if ($spec.Label -eq 'cloudflared') { @(53, 7844) } else { @(53) }
+    # UDP 出站只允許 DNS 53（cloudflared QUIC 走 UDP 7844；node 另放行 Discord 語音 50000-65535）
+    $udpAllowed = if ($spec.Label -eq 'cloudflared') { @(53, 7844) }
+                  elseif ($spec.Label -eq 'node' -and -not $NoDiscordVoice) { @(53, '50000-65535') }
+                  else { @(53) }
     $plannedRules += @{
         DisplayName = "$RulePrefix$($spec.Label)-outbound-udp-ports-block"
         Direction = 'Outbound'; Action = 'Block'; Program = $spec.Path
@@ -238,6 +248,7 @@ Write-Host '=== FRC 7526 主機防火牆隔離：將套用的規則 ==='
 Write-Host "安裝路徑：$InstallPath"
 Write-Host "私有網段例外（閘道/DNS，不封鎖）：$(if ($exceptionList.Count) { $exceptionList -join ', ' } else { '（無偵測到，請確認不會斷網）' })"
 Write-Host "寄信 587：$(if ($AllowMail587) { '允許（node）' } else { '不允許（寄信請改走 HTTPS 寄信 API，或重跑加 -AllowMail587）' })"
+Write-Host "Discord 語音 UDP 50000-65535：$(if ($NoDiscordVoice) { '不允許（-NoDiscordVoice，會議錄音會連不上語音）' } else { '允許（node，會議錄音用）' })"
 Write-Host '注意：規則只綁伺服器程序，不改系統預設；遠端桌面（RDP）/WinRM 等系統服務不受影響，'
 Write-Host '      若平常靠 RDP 維護這台電腦，本腳本不會弄斷它（要不要關 RDP 請依資安章節與資訊組政策）。'
 Write-Host ''

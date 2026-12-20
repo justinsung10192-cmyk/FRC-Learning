@@ -62,6 +62,34 @@ function Send-Discord([string]$message) {
     }
 }
 
+# Discord 機器人檢查：已設定但狀態回報逾時（>2 分鐘）就拉起排程（未設定不吵）
+function Test-BotAndRestart {
+    $botDir = Join-Path $InstallPath 'discord-bot'
+    $envPath = Join-Path $botDir '.env'
+    if (-not (Test-Path $envPath)) { return }
+    $text = Get-Content $envPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    if (-not (($text -match '(?m)^DISCORD_TOKEN=\S+') -and ($text -match '(?m)^BOT_SECRET=\S+'))) { return }
+    $fresh = $false
+    try {
+        $s = Get-Content (Join-Path $botDir 'bot-status.json') -Raw | ConvertFrom-Json
+        $fresh = $s.online -and (((Get-Date) - [DateTime]::Parse($s.updatedAt)).TotalSeconds -lt 120)
+    } catch {}
+    if ($fresh) { return }
+    Write-WatchdogLog 'Discord 機器人無新鮮狀態回報，嘗試啟動排程 FRC7526DiscordBot...'
+    try {
+        Start-ScheduledTask -TaskName 'FRC7526DiscordBot' -ErrorAction Stop
+        Write-WatchdogLog '已啟動 Discord 機器人排程。'
+    } catch {
+        $helper = Join-Path $InstallPath 'scripts\discord-bot.ps1'
+        if (Test-Path $helper) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $helper -Action Register -InstallPath $InstallPath | Out-Null
+            try { Start-ScheduledTask -TaskName 'FRC7526DiscordBot' -ErrorAction Stop; Write-WatchdogLog '已註冊並啟動 Discord 機器人排程。' }
+            catch { Write-WatchdogLog "Discord 機器人啟動失敗：$($_.Exception.Message)" }
+        }
+    }
+}
+Test-BotAndRestart
+
 if (Test-Health) { exit 0 }
 
 Write-WatchdogLog "健康檢查失敗（$healthUrl 無回應），嘗試重啟..."
