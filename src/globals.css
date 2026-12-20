@@ -274,84 +274,26 @@
   }
 }
 
-/* 官方網站視覺效果（僅公開頁使用；動畫僅 transform/opacity） */
-@keyframes official-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-18px) } }
-@keyframes official-drift { 0% { transform: translate(0,0) scale(1) } 50% { transform: translate(40px,24px) scale(1.12) } 100% { transform: translate(0,0) scale(1) } }
-@keyframes official-gradient { 0% { background-position: 0% 50% } 50% { background-position: 100% 50% } 100% { background-position: 0% 50% } }
-@keyframes official-gridmove { from { background-position: 0 0 } to { background-position: 44px 44px } }
-@keyframes official-marquee { from { transform: translateX(0) } to { transform: translateX(-50%) } }
-@keyframes official-hero-in { from { opacity: 0; transform: translateY(22px) } to { opacity: 1; transform: none } }
-@keyframes official-glow-ring { 0% { opacity: .55; transform: scale(1) } 100% { opacity: 0; transform: scale(1.14,1.5) } }
-.official-orb { animation: official-drift 14s ease-in-out infinite; }
-.official-orb-slow { animation: official-drift 20s ease-in-out infinite reverse; }
-.official-float { animation: official-float 6s ease-in-out infinite; }
-.official-hero-grid { animation: official-gridmove 3.2s linear infinite; }
-.official-marquee { animation: official-marquee 36s linear infinite; }
-.official-hero-in { opacity: 0; animation: official-hero-in .8s cubic-bezier(.22,1,.36,1) forwards; }
-.official-gradient-text {
-  background: linear-gradient(90deg,#7dd3fc,#60a5fa,#c4b5fd,#7dd3fc);
-  background-size: 220% auto;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: official-gradient 6s ease infinite;
-}
-.official-gradient-text-ink {
-  background: linear-gradient(90deg,#0369a1,#1d4ed8,#6d28d9,#0369a1);
-  background-size: 220% auto;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: official-gradient 6s ease infinite;
-}
-.dark .official-gradient-text-ink { background-image: linear-gradient(90deg,#7dd3fc,#93c5fd,#c4b5fd,#7dd3fc); }
-.official-reveal { opacity: 0; transition: opacity .7s ease, transform .7s cubic-bezier(.22,1,.36,1); will-change: opacity, transform; }
-.official-reveal-up { transform: translateY(28px); }
-.official-reveal-left { transform: translateX(-36px); }
-.official-reveal-right { transform: translateX(36px); }
-.official-reveal-zoom { transform: scale(.94) translateY(14px); }
+/* 官方網站視覺（unslop 改版 2026-12-20：安靜介面、單一藍色強調；
+   去漸層文字/光暈/漂移光球/跑馬燈/tilt，動效只留短淡入） */
+@keyframes official-hero-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+.official-hero-in { opacity: 0; animation: official-hero-in .45s ease-out forwards; }
+/* 舊 class 名保留相容 CMS 樣式選項，但一律呈現為純色 */
+.official-gradient-text, .official-gradient-text-ink { color: #7dd3fc; background: none; -webkit-background-clip: initial; background-clip: initial; animation: none; }
+.official-gradient-text-ink { color: #1d4ed8; }
+.dark .official-gradient-text-ink { color: #7dd3fc; }
+.official-reveal { opacity: 0; transition: opacity .45s ease, transform .45s ease-out; }
+.official-reveal-up, .official-reveal-left, .official-reveal-right, .official-reveal-zoom { transform: translateY(10px); }
 .official-reveal.is-visible { opacity: 1; transform: none; }
-.official-card { transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease; }
-.official-card:hover { transform: translateY(-6px); box-shadow: 0 22px 44px -18px rgb(37 99 235 / .35); }
-/* 桌機 3D tilt + glare（變數由 JS 寫入；觸控不啟用 JS） */
-.official-tilt { position: relative; transform: perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)); transition: transform .25s ease; }
-.official-tilt::after {
-  content: ""; position: absolute; inset: 0; border-radius: 1.5rem; pointer-events: none; opacity: 0;
-  background: radial-gradient(420px circle at var(--mx,50%) var(--my,50%), rgb(125 211 252 / .22), transparent 65%);
-  transition: opacity .3s ease;
-}
-@media (hover: hover) and (pointer: fine) { .official-tilt:hover::after { opacity: 1; } }
-/* 贊助/重點卡漸層描邊 */
-.official-gradient-border {
-  border: 2px solid transparent;
-  background: linear-gradient(var(--gb-bg, rgb(255 255 255)), var(--gb-bg, rgb(255 255 255))) padding-box,
-    linear-gradient(120deg,#38bdf8,#2563eb,#7c3aed,#38bdf8) border-box;
-  background-size: auto, 220% auto;
-  animation: official-gradient 7s ease infinite;
-}
+.official-card { transition: border-color .2s ease, background-color .2s ease; }
+.official-card:hover { border-color: rgb(37 99 235 / .45); }
+.official-tilt { position: relative; }
+.official-gradient-border { border: 1px solid rgb(148 163 184 / .35); background: var(--gb-bg, rgb(255 255 255)); animation: none; }
 .dark .official-gradient-border { --gb-bg: rgb(15 23 42); }
-/* 按鈕外發光 + 脈衝環 */
-.official-glow { position: relative; box-shadow: 0 10px 34px -8px rgb(37 99 235 / .65), 0 0 22px rgb(124 58 237 / .35); }
-.official-glow::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  border: 2px solid rgb(125 211 252 / .7); animation: official-glow-ring 2.6s ease-out infinite;
-}
-/* HUD 角標 */
-.official-hud::before, .official-hud-r::after {
-  content: ""; display: inline-block; width: 14px; height: 14px; vertical-align: -2px;
-  border-color: rgb(125 211 252 / .8); border-style: solid;
-}
-.official-hud::before { margin-right: 8px; border-width: 2px 0 0 2px; }
-.official-hud-r::after { margin-left: 8px; border-width: 2px 2px 0 0; }
-.official-hud-card { position: relative; }
-.official-hud-card::before, .official-hud-card::after {
-  content: ""; position: absolute; width: 20px; height: 20px; pointer-events: none;
-  border-color: rgb(37 99 235 / .55); border-style: solid;
-}
-.official-hud-card::before { top: 8px; left: 8px; border-width: 2px 0 0 2px; border-top-left-radius: 14px; }
-.official-hud-card::after { bottom: 8px; right: 8px; border-width: 0 2px 2px 0; border-bottom-right-radius: 14px; }
-/* 背景水印固定不漂移（2026-12-18 修復：舊視差用全域 scrollY×0.035，
-   捲到頁面深處水印漂移數百 px 壓住時間軸/卡片，造成圖層重疊） */
-.official-watermark { transform: none; }
-/* 時間軸節點點亮 */
-.official-timeline-node { transition: background-color .35s ease, transform .35s ease, box-shadow .35s ease; }
-.official-timeline-node.is-lit { background: #2563eb; transform: scale(1.25); box-shadow: 0 0 0 5px rgb(37 99 235 / .18), 0 0 14px rgb(56 189 248 / .8); }
+.official-glow { position: relative; box-shadow: none; }
+.official-watermark { display: none; }
+.official-timeline-node { transition: background-color .3s ease; }
+.official-timeline-node.is-lit { background: #2563eb; }
 /* 暗色模式硬編碼色覆寫（2026-12-16 使用者回報「暗色模式會有東西無法顯示」）。
    稽核結果：全站大量硬編碼淺色 utility 且無 dark: 變體——
    (1) 淺底（bg-amber-50/bg-slate-100/bg-white…）無文字色者，暗色下繼承近白
