@@ -123,9 +123,9 @@ export interface PageMeta {
 const OFFICIAL_META: PageMeta = {
   title: OFFICIAL_TITLE,
   description:
-    "FRC Team 7526「Welcome to Team」官方網站 — 高雄中學 × 高雄女中聯隊，2018 年成立、2019 年首度參與 FIRST Robotics Competition。認識我們的組別、賽季成績與贊助資訊；隊員教學與隊務平台需登入使用。",
+    "FRC Team 7526 官方網站。雄中 × 雄女聯隊，2018 年成立，2019 年第一次參加 FRC。組別、歷年成績、贊助與加入方式都在這裡。",
   ogDescription:
-    "雄中 × 雄女聯隊的 FIRST Robotics Competition 隊伍。組別介紹、賽季成績、贊助與加入我們。",
+    "雄中 × 雄女的 FRC 隊伍。組別、歷年成績、贊助、加入我們。",
   keywords:
     "FRC 7526,FRC Team 7526,Welcome to Team,雄中,雄女,高雄中學,高雄女中,FIRST Robotics Competition,FRC,機器人,機器人競賽,程式教學,Java,WPILib,STEM,高雄",
 };
@@ -134,9 +134,9 @@ const PUBLIC_PAGE_META: Record<string, PageMeta> = {
   "/game": {
     title: EXACT_TITLES["/game"],
     description:
-      "FRC Team 7526 的 2026 REBUILT 機器人試開遊戲，公開、免登入、全年齡：自己組裝與寫程式，開機器人撿 Fuel 球、射進亮起來的 Hub 得分，最後爬上高塔。",
+      "7526 的 2026 REBUILT 機器人遊戲，免登入：自己組裝、寫程式，撿球射 Hub、爬高塔。",
     ogDescription:
-      "公開、免登入、全年齡的 2026 REBUILT 機器人試開遊戲：組裝、寫程式、撿球射 Hub、爬高塔。",
+      "免登入的 2026 REBUILT 機器人遊戲：組裝、寫程式、撿球射 Hub、爬高塔。",
     keywords:
       "FRC 7526,2026 REBUILT,機器人遊戲,FIRST Robotics Competition,積木程式,機器人模擬,STEM 遊戲",
   },

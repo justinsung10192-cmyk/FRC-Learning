@@ -55,8 +55,8 @@ function RobotGameEntry({ lang }: { lang: Lang }) {
             ))}
           </ol>
           <p className="text-sm leading-relaxed text-slate-300">
-            {L(lang, "點下去進入獨立遊戲介面，畫面佔滿、全螢幕遊玩；你的組裝和程式會自動保存，隨時回來接著玩。",
-              "Tap to enter the standalone game — full-screen play, and your build and program are saved automatically.")}</p>
+            {L(lang, "點進去全螢幕玩，組裝和程式會自動存檔。",
+              "Tap to play full-screen. Your build and program save automatically.")}</p>
           <Link to={href}
             className="inline-flex min-h-14 items-center justify-center rounded-full bg-amber-500 px-8 text-lg font-black text-slate-950 shadow-lg transition-transform hover:scale-105 hover:bg-amber-400">
             🎮 {L(lang, "進入遊戲，開始玩！", "Enter the game!")}</Link>
@@ -324,8 +324,8 @@ function content(lang: Lang) {
     ],
     heroBadge: L(lang, "高雄中學 × 高雄女中 聯隊", "Kaohsiung Senior High × Kaohsiung Girls' Senior High"),
     heroDesc: L(lang,
-      "我們是來自高雄的 FIRST Robotics Competition 隊伍。每年賽季，我們在有限時間內完成機器人的設計、加工、配電與程式，與聯盟夥伴一起站上賽場——把想法，做成會動的機器人。",
-      "We are a FIRST Robotics Competition team from Kaohsiung, Taiwan. Every season we design, build, wire, and program a competition robot under tight deadlines — turning ideas into a machine that moves."),
+      "雄中、雄女學生合組的 FRC 隊伍。每年賽季公布題目後，我們用六週設計、加工、配電、寫程式，做出一台能上賽場的機器人。",
+      "An FRC team from Kaohsiung Senior High and Kaohsiung Girls' Senior High. Each season we get six weeks to design, build, wire, and program a robot, then take it to competition."),
     heroSlogan: "WTT, Welcome to the team. A team makes the world of STEM!",
     heroJoin: L(lang, "加入我們", "Join Us"),
     heroAbout: L(lang, "認識 7526", "Meet 7526"),
@@ -338,106 +338,106 @@ function content(lang: Lang) {
     ],
     aboutTitle: L(lang, "關於我們", "About Us"),
     aboutDesc: L(lang,
-      "FRC 7526「Welcome to Team」由高雄中學與高雄女中學生共同組成，2018 年成立，2019 年以 Rookie 身分首度參與 FIRST Robotics Competition。",
+      "7526 是雄中與雄女合組的隊伍，2018 年成立，2019 年第一次參加 FRC。",
       "FRC 7526 \"Welcome to Team\" brings together students from Kaohsiung Senior High School and Kaohsiung Girls' Senior High School. Founded in 2018, the team entered the FIRST Robotics Competition as a rookie in 2019."),
     aboutCards: [
       { icon: Bot, color: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
         title: L(lang, "什麼是 FRC？", "What is FRC?"),
-        desc: L(lang, "FIRST Robotics Competition 是全球高中生參與的機器人競賽。每年公布新的賽季主題，隊伍必須在短時間內完成設計、製造與程式，並在賽場上與其他隊伍組成聯盟合作競技。",
-          "The FIRST Robotics Competition is a global high-school robotics program. With a new game every year, teams design, manufacture, and program a robot in a short build season, then compete in alliances with other teams.") },
+        desc: L(lang, "FRC 是給高中生的機器人競賽。每年題目不同，隊伍要在六週內把機器人做完，再跟其他隊伍組聯盟上場比賽。",
+          "FRC is a robotics competition for high-school students. The game changes every year; teams have six weeks to build a robot, then compete in alliances with other teams.") },
       { icon: Users, color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
         title: L(lang, "兩校聯隊", "A Two-School Team"),
-        desc: L(lang, "7526 由雄中與雄女學生跨校組成。不同學校、不同專長的成員在同一支隊伍裡分工合作，在程式配電、加工繪圖、公關行政三組中一起完成每一台機器人。",
-          "Team 7526 unites students from two schools. Members with different strengths work side by side in three teams — programming & electrical, fabrication & design, and PR & administration — to build every robot together.") },
+        desc: L(lang, "隊員來自兩間學校，分程式配電、加工繪圖、公關行政三組，一起把機器人做完。",
+          "Members come from two schools and split into three groups: programming & electrical, fabrication & design, and PR & administration.") },
       { icon: Rocket, color: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
-        title: L(lang, "學的不只是機器人", "More Than Robots"),
-        desc: L(lang, "除了工程實作，隊員也在賽季中練習專案管理、知識傳承與對外溝通：拉贊助、辦推廣活動、寫公關信，把一支學生隊伍真正運作起來。",
-          "Beyond engineering, members practice project management, mentorship, and outreach: raising sponsorship, running outreach, and writing to partners — learning to truly run a student team.") },
+        title: L(lang, "不只做機器人", "Not Just Robots"),
+        desc: L(lang, "做機器人之外，拉贊助、辦活動、寫信給廠商也都是隊員自己來。",
+          "Besides building the robot, members also handle sponsorship, events, and writing to companies themselves.") },
     ],
     historyTitle: L(lang, "歷史沿革", "Our History"),
     history: [
-      { year: "2018", text: L(lang, "隊伍成立，雄中與雄女學生共同組成 7526。", "Team founded by students from both schools.") },
-      { year: "2019", text: L(lang, "以 Rookie 身分首度參與 FRC，前往 Southern Cross Regional；同年參與 Taiwan Off-Season。", "Rookie season — first FRC event at the Southern Cross Regional, plus the Taiwan Off-Season.") },
-      { year: "2020–2021", text: L(lang, "正式賽事受影響期間，以模擬賽與 At Home 挑戰延續訓練與實戰經驗。", "Kept training through simulation events and the At Home challenge while in-person events were disrupted.") },
-      { year: "2022", text: L(lang, "重返實體賽場，參與 New Taipei City x Hon Hai Regional。", "Returned to in-person competition at the New Taipei City x Hon Hai Regional.") },
-      { year: "2023–2024", text: L(lang, "雄中、雄女成員與岡山高中 8169 聯隊參賽；2023 年於 San Francisco Regional 獲 Judges' Award（登記於 8169 名下）。", "Members competed jointly with Kangshan Senior High's Team 8169, winning the Judges' Award at the 2023 San Francisco Regional (registered under 8169).") },
-      { year: "2025", text: L(lang, "以 7526 名義參與 New Taipei City Regional 與 Taiwan Playoff。", "Competed as Team 7526 at the New Taipei City Regional and Taiwan Playoff.") },
+      { year: "2018", text: L(lang, "隊伍成立。", "Team founded.") },
+      { year: "2019", text: L(lang, "第一次參賽：Southern Cross Regional，同年也打了 Taiwan Off-Season。", "First season: Southern Cross Regional, plus the Taiwan Off-Season.") },
+      { year: "2020–2021", text: L(lang, "官方賽受影響，改打模擬賽和 At Home 挑戰。", "Official events were disrupted; we played simulation events and the At Home challenge.") },
+      { year: "2022", text: L(lang, "回到實體賽：New Taipei City x Hon Hai Regional。", "Returned to in-person competition at the New Taipei City x Hon Hai Regional.") },
+      { year: "2023–2024", text: L(lang, "和岡山高中 8169 聯隊參賽；2023 年 San Francisco Regional 拿到 Judges' Award（登記在 8169 名下）。", "Competed jointly with Team 8169; Judges' Award at the 2023 San Francisco Regional (registered under 8169).") },
+      { year: "2025", text: L(lang, "以 7526 名義打 New Taipei City Regional 和 Taiwan Playoff。", "Competed as Team 7526 at the New Taipei City Regional and Taiwan Playoff.") },
       { year: "2026", text: L(lang, "與 8169 聯隊赴土耳其參賽，未得名。", "Competed in Türkiye jointly with Team 8169; no placement.") },
-      { year: "2027", text: L(lang, "計畫參與南科模擬賽，主要完善教學系統與知識傳承。", "Planning to join the STSP simulation event, focusing on our learning system and knowledge transfer.") },
+      { year: "2027", text: L(lang, "計畫參與南科模擬賽，主要完善教學系統與知識傳承。", "STSP simulation only; time goes into the teaching system.") },
     ],
     cultureTitle: L(lang, "隊伍理念與文化", "Our Culture & Values"),
     cultureDesc: L(lang,
-      "隊名「Welcome to Team」不只是名字，更是我們對每一位新成員的邀請：不論你來自哪間學校、有沒有基礎，只要願意投入，這裡就有你的位置。",
-      "\"Welcome to Team\" is more than our name — it is our invitation to every new member. Whatever your school or starting point, if you are willing to commit, there is a place for you here."),
+      "隊名就是字面意思：歡迎加入。哪間學校、有沒有基礎都沒關係，肯花時間學就好。",
+      "\"Welcome to Team\" means what it says: welcome to the team. Any school, any starting point — you just have to be willing to learn."),
     cultureCards: [
       { icon: Sprout, title: L(lang, "天生我材必有用", "Every Talent Has Its Place"),
-        desc: L(lang, "程式配電、加工繪圖、公關行政——每種專長都是機器人不可或缺的一環。我們相信每個人都有能發揮的位置，重點是找到它、並把它做到最好。",
-          "Programming & electrical, fabrication & design, PR & administration — every skill is essential to the robot. Everyone has a place to shine; the journey is finding it and doing it well.") },
+        desc: L(lang, "三組缺一不可。先找到自己適合的位置，再把它做好。",
+          "All three groups matter. Find the job that fits you, then do it well.") },
       { icon: HeartHandshake, title: L(lang, "包容・創新・合作", "Inclusion · Innovation · Teamwork"),
-        desc: L(lang, "跨校組成的隊伍，讓我們習慣聆聽不同背景的想法；賽季的壓力，則逼我們大膽創新、緊密合作。包容、創新、合作，是 7526 的日常工作方式。",
-          "A two-school team teaches us to listen across backgrounds; season pressure pushes us to innovate boldly and cooperate closely. Inclusion, innovation, and teamwork are how 7526 works every day.") },
+        desc: L(lang, "兩校的人一起做事，意見不同很正常，講清楚、一起決定就好。",
+          "Two schools working together means different opinions. We talk it out and decide together.") },
       { icon: Wrench, title: L(lang, "實作精神", "Learning by Building"),
-        desc: L(lang, "我們不只在課堂裡學 STEM，更親手把想法做成機器人：畫圖、加工、接線、寫程式，在試錯與迭代中學會真正的工程。",
-          "We do not just study STEM in class — we build it. Drawing, machining, wiring, and coding, we learn real engineering through trial, error, and iteration.") },
+        desc: L(lang, "畫圖、加工、接線、寫程式都自己動手。做錯了就改，這就是我們學工程的方式。",
+          "We draw, machine, wire, and code it ourselves. When something breaks, we fix it. That's how we learn engineering.") },
       { icon: HandHeart, title: L(lang, "互助與感恩", "Mutual Help & Gratitude"),
-        desc: L(lang, "學長姐把知識一代代傳下去，隊員在賽場上互相支援；我們也感謝學校、家長、贊助夥伴與聯盟隊伍，讓學生隊伍能走得更遠。",
-          "Senior members pass knowledge down, teammates support each other on and off the field, and we are grateful to our schools, families, sponsors, and alliance partners who help a student team go further.") },
+        desc: L(lang, "學長姐教新人，賽場上互相支援。學校、家長和贊助夥伴的幫忙，我們都記得。",
+          "Senior members teach the new ones, and we back each other up at events. We're grateful to our schools, families, and sponsors.") },
     ],
-    teamsTitle: L(lang, "組別介紹與培訓路徑", "Our Teams & Training Path"),
-    teamsDesc: L(lang, "目前隊伍分為三組：程式配電、加工繪圖、公關行政。教學平台的程式主線對應程式配電組，繪圖（Fusion）與加工主線對應加工繪圖組；公關行政組則在實作中學習對外溝通與隊務運作。機器人程式使用 Java。",
-      "The team has three groups: Programming & Electrical, Fabrication & Design, and PR & Administration. The learning platform's programming track maps to the first group, and its CAD (Fusion) and machining tracks map to the second. Our robot code is written in Java."),
+    teamsTitle: L(lang, "三個組別", "Our Three Groups"),
+    teamsDesc: L(lang, "隊伍分三組。機器人程式用 Java，教學平台的課程就照組別分。",
+      "Three groups. The robot runs Java, and the learning platform courses follow the groups."),
     groups: [
       { title: L(lang, "程式配電組", "Programming & Electrical"), en: "Programming & Electrical",
-        desc: L(lang, "負責機器人程式（Java）與電路配置：馬達、感測器與控制系統接線，以及讓機器人自主行動與受控操作的程式碼。對應教學平台的程式主線。",
-          "Responsible for robot code (Java) and electrical layout: motors, sensors, control wiring, and the software for autonomous and driver-controlled operation. Maps to the learning platform's programming track."),
-        work: L(lang, "Java 程式開發、電路配置與接線、感測器整合、自動模式與操作介面。", "Java programming, electrical layout and wiring, sensor integration, autonomous routines, and driver controls."),
+        desc: L(lang, "寫機器人的 Java 程式，也負責配電接線：馬達、感測器、控制系統。",
+          "Writes the robot's Java code and handles wiring: motors, sensors, and the control system."),
+        work: L(lang, "Java 程式、配電接線、感測器、自動模式。", "Java code, wiring, sensors, autonomous routines."),
         skills: ["Java", L(lang, "電路配置", "Wiring"), L(lang, "感測器與控制", "Sensors & control")],
-        fit: L(lang, "喜歡程式邏輯、電子電路或想學寫程式的人。", "Students into programming logic, electronics, or eager to learn to code.") },
+        fit: L(lang, "喜歡寫程式或電路的人。", "Students who like coding or electronics.") },
       { title: L(lang, "加工繪圖組", "Fabrication & Design"), en: "Fabrication & Design",
-        desc: L(lang, "從 Fusion 3D 繪圖與機構設計，到機械加工與整機組裝：先在電腦裡把機器人做一遍，再把圖面變成場上跑得動的實體。對應教學平台的繪圖與加工主線。",
-          "From Fusion 3D modeling and mechanism design to machining and full assembly — building the robot in the computer first, then in real life. Maps to the learning platform's CAD and machining tracks."),
-        work: L(lang, "機構設計與 3D 建模、零件加工、整機組裝、賽場維修與保養。", "Mechanism design and 3D modeling, part fabrication, assembly, pit repairs and maintenance."),
+        desc: L(lang, "用 Fusion 畫圖、設計機構，再加工零件、把整台機器人組起來。",
+          "Draws in Fusion, designs mechanisms, machines parts, and assembles the whole robot."),
+        work: L(lang, "機構設計、3D 建模、加工、組裝、賽場維修。", "Mechanism design, 3D modeling, machining, assembly, pit repairs."),
         skills: ["Fusion 3D", L(lang, "機械加工", "Machining"), L(lang, "組裝調整", "Assembly")],
-        fit: L(lang, "喜歡畫圖、動手做、對機械結構有興趣的人。", "Students who like drawing, building, and mechanical structures.") },
+        fit: L(lang, "喜歡畫圖、動手做東西的人。", "Students who like drawing and building things.") },
       { title: L(lang, "公關行政組", "PR & Administration"), en: "PR & Administration",
-        desc: L(lang, "對外窗口與隊務行政：贊助洽談、社群經營、招生聯繫、推廣活動與文件紀錄，讓更多人認識 7526，也讓隊伍運作順暢。",
-          "The team's public face and administration: sponsorship outreach, social media, recruitment contact, outreach events, and documentation."),
-        work: L(lang, "贊助洽談、社群內容、招生聯繫、推廣活動籌辦、行政文件與紀錄。", "Sponsorship outreach, social content, recruitment contact, outreach planning, and administration."),
+        desc: L(lang, "隊伍的對外窗口：找贊助、經營社群、招生、辦推廣活動、處理文件。",
+          "The team's public face: sponsorship, social media, recruitment, outreach events, and paperwork."),
+        work: L(lang, "贊助洽談、社群、招生、活動、文件。", "Sponsorship, social media, recruitment, events, paperwork."),
         skills: [L(lang, "溝通協調", "Communication"), L(lang, "社群經營", "Social media"), L(lang, "活動企劃", "Event planning")],
-        fit: L(lang, "擅長溝通、寫作、設計或活動企劃的人。", "Students strong in communication, writing, design, or event planning.") },
+        fit: L(lang, "擅長溝通、寫作或辦活動的人。", "Students good at communication, writing, or running events.") },
     ],
     workLabel: L(lang, "工作內容", "What we do"),
     skillsLabel: L(lang, "會學到的技能", "Skills you will learn"),
     fitLabel: L(lang, "適合對象", "Who it suits"),
-    skillTitle: L(lang, "技能樹：從入門到賽季實戰", "Skill Tree: From Basics to the Field"),
-    skillDesc: L(lang, "教學平台六條技能主線（程式、繪圖、加工、配電與氣動、比賽實務、公關行政）配合 SOP 文件與學長姐帶練進行知識傳承，新成員沿著三個階段逐步成長。",
-      "The six learning tracks — programming, CAD, machining, electrical & pneumatics, competition practice, and outreach/administration — are passed down through SOP documents and senior-led practice, in three stages."),
+    skillTitle: L(lang, "新人怎麼學", "How New Members Learn"),
+    skillDesc: L(lang, "教學平台有六條課程主線，學長姐也會帶練。新人照三個階段慢慢學。",
+      "Six course tracks on the learning platform, plus senior members teaching in person. New members work through three stages."),
     skillStages: [
       { stage: "LV.1", title: L(lang, "入門", "Foundations"),
-        points: [L(lang, "基礎課程與工具安全", "Core lessons & tool safety"), L(lang, "跟著學長姐實作練習", "Guided hands-on practice"), L(lang, "認識賽制與隊伍分工", "Game format & team roles")] },
+        points: [L(lang, "基礎課程、工具安全", "Core lessons & tool safety"), L(lang, "跟學長姐一起實作", "Guided hands-on practice"), L(lang, "認識賽制與隊伍分工", "Game format & team roles")] },
       { stage: "LV.2", title: L(lang, "進階", "Advanced"),
-        points: [L(lang, "專題實作與子系統負責", "Projects & subsystem ownership"), L(lang, "撰寫與維護 SOP 文件", "Writing & maintaining SOPs"), L(lang, "帶領新成員練習", "Mentoring newer members")] },
+        points: [L(lang, "負責一個子系統", "Own a subsystem"), L(lang, "寫 SOP 文件", "Writing & maintaining SOPs"), L(lang, "帶新人練習", "Mentoring newer members")] },
       { stage: "LV.3", title: L(lang, "賽季實戰", "Season Ready"),
-        points: [L(lang, "六週建置期衝刺", "Six-week build sprint"), L(lang, "賽場維修與策略執行", "Pit repairs & match strategy"), L(lang, "對外推廣與活動帶領", "Outreach & leading events")] },
+        points: [L(lang, "六週建置期", "Six-week build sprint"), L(lang, "賽場維修、比賽策略", "Pit repairs & match strategy"), L(lang, "辦推廣活動", "Outreach & leading events")] },
     ],
-    seasonsTitle: L(lang, "賽季歷程與成績", "Seasons & Results"),
-    seasonsDesc: L(lang, "點選年份查看該賽季。成績分為「FIRST 官方紀錄」與「模擬賽／off-season 隊伍紀錄」兩層標示，並附官方查證連結。",
-      "Select a year to view that season. Results are labelled in two tiers — official FIRST records and simulation / off-season team records — with links to verify."),
+    seasonsTitle: L(lang, "歷年賽季", "Past Seasons"),
+    seasonsDesc: L(lang, "點年份看該年成績。官方賽和模擬賽分開標示，附查證連結。",
+      "Pick a year. Official events and simulation events are labelled separately, with links to verify."),
     seasons: [
       { year: "2019", title: L(lang, "Rookie 賽季", "Rookie Season"), events: ["Southern Cross Regional", "Taiwan Off-Season"],
-        desc: L(lang, "隊伍的第一個 FRC 賽季，正式站上國際賽場。", "Our first FRC season, stepping onto the international stage.") },
+        desc: L(lang, "第一年參賽。", "Our first season.") },
       { year: "2020", title: "INFINITE RECHARGE", events: [L(lang, "Science Park Taichung Regional（取消）", "Science Park Taichung Regional (cancelled)"), L(lang, "科學園區 5G 數位區域賽（模擬賽）", "Science Park 5G Digital Regional (simulation)")],
-        desc: L(lang, "正式賽事因故取消，改以模擬賽累積實戰經驗，並留下聯盟總冠軍的隊伍紀錄（模擬賽）。", "With the official event cancelled, we gained match experience through a simulation event, recording an alliance championship (simulation).") },
+        desc: L(lang, "官方賽取消，改打模擬賽，拿到聯盟冠軍（模擬賽紀錄）。", "The official event was cancelled, so we played a simulation event and won the alliance championship (simulation record).") },
       { year: "2021", title: "INFINITE RECHARGE At Home", events: ["INFINITE RECHARGE At Home", L(lang, "南科模擬賽", "STSP Simulation Event")],
-        desc: L(lang, "以遠端挑戰與模擬賽延續賽季，南科模擬賽留下冠軍隊伍紀錄（模擬賽）。", "Remote challenges and simulation events kept the season going, including a championship team record at the STSP simulation.") },
+        desc: L(lang, "遠端挑戰加模擬賽。南科模擬賽冠軍（模擬賽紀錄）。", "Remote challenges plus simulation events. STSP simulation champions (simulation record).") },
       { year: "2022", title: L(lang, "重返實體賽場", "Back In Person"), events: ["New Taipei City x Hon Hai Regional"],
-        desc: L(lang, "回到實體 Regional 賽場，資格賽排名 Rank 16 / 35。", "Back at an in-person Regional, finishing qualification Rank 16 of 35.") },
+        desc: L(lang, "回到實體賽，資格賽 Rank 16 / 35。", "Back at an in-person Regional, finishing qualification Rank 16 of 35.") },
       { year: "2025", title: L(lang, "新北賽季", "New Taipei Season"), events: ["New Taipei City Regional", "Taiwan Playoff", L(lang, "南科模擬賽", "STSP Simulation Event")],
-        desc: L(lang, "New Taipei City Regional 資格賽 Rank 27 / 37、進入第五聯盟；同年南科模擬賽留下冠軍隊伍紀錄（模擬賽）。", "Rank 27 of 37 in qualification at the New Taipei City Regional and a spot on Alliance 5; also a championship team record at the STSP simulation.") },
+        desc: L(lang, "新北 Regional 資格賽 Rank 27 / 37，進第五聯盟。同年南科模擬賽冠軍（模擬賽紀錄）。", "Rank 27 of 37 in qualification at the New Taipei City Regional, Alliance 5. STSP simulation champions the same year (simulation record).") },
       { year: "2026", title: L(lang, "與 8169 聯隊赴土耳其", "Türkiye with Team 8169"), events: ["Bosphorus Regional", "Yeditepe Regional"],
         desc: L(lang, "2026 年與 8169 聯隊赴土耳其參賽，未得名。", "Competed in Türkiye jointly with Team 8169 in 2026; no placement.") },
-      { year: "2027", title: L(lang, "展望：南科模擬賽與傳承", "Outlook: Simulation & Mentorship"), events: [L(lang, "南科模擬賽（計畫）", "STSP Simulation (planned)")],
-        desc: L(lang, "2027 年計畫僅參與南科模擬賽，主要完善教學系統及知識傳承，讓新成員更快上手、隊伍走得更穩。", "For 2027 we plan to join only the STSP simulation event, focusing on improving our learning system and passing knowledge to new members.") },
+      { year: "2027", title: L(lang, "2027：南科模擬賽", "2027: STSP Simulation"), events: [L(lang, "南科模擬賽（計畫）", "STSP Simulation (planned)")],
+        desc: L(lang, "2027 年只打南科模擬賽，時間拿來把教學系統和傳承做好。", "In 2027 we'll only play the STSP simulation event and spend the time improving our teaching system.") },
     ],
     recordOfficialTitle: L(lang, "FIRST 官方紀錄", "Official FIRST Record"),
     recordOfficial: [
@@ -447,11 +447,11 @@ function content(lang: Lang) {
       L(lang, "2025 New Taipei City Regional：Rank 27 / 37，第五聯盟", "2025 New Taipei City Regional: Rank 27 of 37, Alliance 5"),
       L(lang, "2023 San Francisco Regional Judges' Award：與 8169 聯隊參賽，獎項登記於 8169 名下", "2023 San Francisco Regional Judges' Award: won jointly with Team 8169, registered under 8169"),
       L(lang, "2026 與 8169 聯隊赴土耳其參賽，未得名", "2026: competed in Türkiye jointly with Team 8169; no placement"),
-      L(lang, "FIRST 官方獎項（7526 名下）：目前 0 座——這是我們持續努力的目標", "Official FIRST awards under Team 7526: none yet — a goal we keep working toward"),
+      L(lang, "FIRST 官方獎項（7526 名下）：目前 0 座", "Official FIRST awards under Team 7526: none yet"),
     ],
     recordSimTitle: L(lang, "模擬賽／off-season 隊伍紀錄", "Simulation / Off-Season Team Records"),
-    recordSimNote: L(lang, "以下為模擬賽與 off-season 賽事成績，屬於隊伍紀錄，並非 FIRST 官方獎項。",
-      "The results below come from simulation and off-season events. They are team records, not official FIRST awards."),
+    recordSimNote: L(lang, "下面是模擬賽和 off-season 的成績，是隊伍紀錄，並非 FIRST 官方獎項。",
+      "Below are simulation and off-season results. They are team records, not official FIRST awards."),
     recordSim: [
       L(lang, "2019 Taiwan Off-Season：第四聯盟隊長", "2019 Taiwan Off-Season: Alliance 4 captain"),
       L(lang, "2020 科學園區 5G 數位區域賽（模擬賽）：聯盟總冠軍", "2020 Science Park 5G Digital Regional (simulation): Alliance Champion"),
@@ -460,46 +460,46 @@ function content(lang: Lang) {
     ],
     verifyLabel: L(lang, "查證連結", "Verify our record"),
     robotTitle: L(lang, "機構演進（整理中）", "Mechanism Evolution (in progress)"),
-    robotDesc: L(lang, "歷年機器人機構紀錄陸續整理中，先公開已確認的節點；未確認的名稱與規格不臆測補寫。",
-      "We are still compiling our mechanism history. Below are confirmed milestones only — no guessed names or specs."),
+    robotDesc: L(lang, "歷年機構還在整理，先放確認過的。沒確認的不亂寫。",
+      "Still compiling this. Only confirmed entries are listed; nothing guessed."),
     robotSteps: [
-      { year: "2020", text: L(lang, "懸吊式爬升機構，挑戰賽季爬升任務。", "A suspension-style climbing mechanism for the season's climb task.") },
-      { year: "2025", text: L(lang, "機構培訓方向：Intake 進料、Elevator 升降、藻球處理與 Cage 爬升，作為培訓與設計練習主軸。", "Training focus: intake, elevator, algae handling, and cage climbing mechanisms.") },
+      { year: "2020", text: L(lang, "懸吊式爬升機構。", "A suspension-style climbing mechanism for the season's climb task.") },
+      { year: "2025", text: L(lang, "培訓練習的機構：Intake、Elevator、藻球處理、Cage 爬升。", "Training mechanisms: intake, elevator, algae handling, cage climbing.") },
     ],
     outreachTitle: L(lang, "推廣活動", "Outreach"),
-    outreachDesc: L(lang, "除了比賽，我們也走出校園參與推廣活動，讓更多人認識機器人與工程實作。第一次認識 7526 的你，可以從這裡看見隊伍在賽場外的樣子。", "Beyond competition, we take part in outreach events so more people can discover robotics and hands-on engineering. New to 7526? This is what the team looks like off the field."),
+    outreachDesc: L(lang, "比賽之外，我們也會去校外辦推廣活動。", "Outside competition, we run outreach events off campus."),
     outreachCards: [
       { tag: L(lang, "2022–2025 參與", "Joined 2022–2025"), title: L(lang, "豐泰盃", "Feng Tai Cup"),
-        desc: L(lang, "隊伍於 2022 至 2025 年間參與豐泰盃相關活動，並以照片紀錄留存歷年參與足跡。", "The team took part in Feng Tai Cup activities from 2022 to 2025, keeping photo records of each year.") },
+        desc: L(lang, "2022 到 2025 年都有參加豐泰盃。", "We joined the Feng Tai Cup from 2022 to 2025.") },
       { tag: L(lang, "計畫中", "In Planning"), title: L(lang, "偏鄉 STEM 教育推廣", "Rural STEM Outreach"),
-        desc: L(lang, "規劃把機器人課程與體驗活動帶往資源較少的學校與社區，讓 STEM 教育走得更遠（計畫中，細節確認後公布）。", "We are planning to bring robotics courses to schools and communities with fewer resources (in planning; details to be announced).") },
+        desc: L(lang, "計畫把機器人課程帶去資源較少的學校（還在規劃，確定後公布）。", "Planning to bring robotics courses to schools with fewer resources (still in planning).") },
     ],
     sponsorTitle: L(lang, "贊助我們", "Sponsor Us"),
-    sponsorDesc: L(lang, "一支學生隊伍要站上國際賽場，需要競賽報名、材料加工與交通等經費。點選支持方式，看看您可以如何幫助我們。",
-      "Taking a student team to international competition takes entry fees, materials, machining, and travel. Select a way to support us and see how you can help."),
+    sponsorDesc: L(lang, "參賽要花錢：報名費、材料、加工、交通。以下是您可以幫忙的方式。",
+      "Competing costs money: entry fees, materials, machining, travel. Here is how you can help."),
     sponsorWays: [
       { title: L(lang, "經費支持", "Financial Support"),
-        desc: L(lang, "協助隊伍負擔競賽報名、機器人材料與加工、參賽交通等費用，讓賽季計畫順利推進。",
-          "Help cover competition entry, robot materials and machining, and travel so our season plan moves forward."),
+        desc: L(lang, "幫我們付報名費、材料、加工和交通費。",
+          "Help pay for entry fees, materials, machining, and travel."),
         points: [L(lang, "競賽報名費", "Competition entry fees"), L(lang, "材料與加工", "Materials & machining"), L(lang, "參賽交通", "Travel"), L(lang, "推廣活動", "Outreach")] },
       { title: L(lang, "物資與技術", "Materials & Expertise"),
-        desc: L(lang, "材料、零件、加工資源或技術指導，都是隊伍非常需要的支持形式。",
-          "Materials, parts, machining resources, or technical mentorship are all forms of support we deeply value."),
+        desc: L(lang, "材料、零件、加工機會、技術指導，都很需要。",
+          "Materials, parts, machining access, technical advice — all of it helps."),
         points: [L(lang, "材料與零件", "Materials & parts"), L(lang, "加工資源", "Machining access"), L(lang, "工具與設備", "Tools & equipment"), L(lang, "技術指導", "Technical mentorship")] },
       { title: L(lang, "導師與技術諮詢", "Mentors & Technical Advice"),
-        desc: L(lang, "歡迎工程師、技師與各領域前輩擔任導師：賽季前幫忙看設計、加工或配電的問題，或安排一次工廠／公司參訪，讓學生知道課本外的工作現場長什麼樣。時間與形式都可以配合您，一次一小時的諮詢也很有幫助。",
-          "Engineers, technicians, and professionals are welcome as mentors: review our design, machining, or wiring before the season, or host a factory or company visit so students see real workplaces. Timing and format are flexible — even a one-hour consultation helps."),
+        desc: L(lang, "工程師或技師願意當導師的話，賽季前幫我們看設計、加工、配電，或讓我們去工廠參觀，都很有幫助。時間配合您，一小時也好。",
+          "If you're an engineer or technician, reviewing our design, machining, or wiring before the season — or hosting a factory visit — helps a lot. We'll work around your schedule; even one hour counts."),
         points: [L(lang, "設計／加工／配電諮詢", "Design, machining & wiring advice"), L(lang, "工廠與公司參訪", "Factory & company visits"), L(lang, "賽季期間技術支援", "Technical support during the season"), L(lang, "生涯與升學經驗分享", "Career & study-path sharing")] },
     ],
     sponsorReturnTitle: L(lang, "我們的感謝", "Our Gratitude"),
     sponsorReturns: [
-      L(lang, "每一份支持，我們都心懷感謝", "We are grateful for every form of support"),
+      L(lang, "每一份支持我們都感謝", "We're grateful for every bit of support"),
       L(lang, "捐款可由學校開立捐款證明或感謝狀", "Donation receipts or certificates can be issued through the school"),
-      L(lang, "支持的廠商與單位會列在下方感謝牆", "Supporting companies and organizations are listed on the wall below"),
-      L(lang, "歡迎與我們保持聯繫，看見學生一步步成長", "Stay in touch and watch our students grow, step by step"),
+      L(lang, "支持的廠商和單位會列在下方感謝牆", "Supporters are listed on the wall below"),
+      L(lang, "歡迎保持聯繫，看我們比賽和進步", "Stay in touch and follow our seasons"),
     ],
-    sponsorTierNote: L(lang, "不論金額或形式，支持學生隊伍的心意都一樣珍貴。想了解更多，歡迎與我們聯繫。",
-      "Whatever the amount or form, supporting a student team means the world to us. Contact us to learn more."),
+    sponsorTierNote: L(lang, "金額大小、形式都沒關係，我們一樣感謝。想多了解就聯繫我們。",
+      "Any amount, any form — we're equally grateful. Contact us to learn more."),
     sponsorNeedsTitle: L(lang, "物資需求清單", "Material Needs"),
     sponsorNeeds: DEFAULT_SITE_CONTENT.lists.sponsorNeeds.map((n) => ({
       title: pick(n.title, lang), desc: pick(n.desc, lang),
@@ -512,92 +512,92 @@ function content(lang: Lang) {
       L(lang, "參賽交通與住宿", "Competition travel & lodging"),
       L(lang, "STEM 推廣活動", "STEM outreach"),
     ],
-    sponsorCtaTitle: L(lang, "想成為 7526 的贊助夥伴？", "Become a 7526 Sponsor"),
-    sponsorCtaDesc: L(lang, "歡迎寫信到 frc7526@gmail.com，或透過 Instagram、Facebook 私訊與我們聯繫。",
-      "Email us at frc7526@gmail.com, or message us on Instagram or Facebook."),
+    sponsorCtaTitle: L(lang, "想贊助 7526？", "Sponsor 7526"),
+    sponsorCtaDesc: L(lang, "寫信到 frc7526@gmail.com，或用 IG、FB 私訊我們。",
+      "Email frc7526@gmail.com, or message us on Instagram or Facebook."),
     sponsorCtaBtn: L(lang, "@kskgfrc_7526 私訊聯繫", "Message @kskgfrc_7526"),
     joinTitle: L(lang, "加入我們", "Join Us"),
-    joinDesc: L(lang, "只要是高中生，都歡迎來詢問加入；跨校也可以先問問看。目前暫時沒有說明會，直接私訊我們最快——不論你喜歡程式配電、加工繪圖還是公關行政，7526 都有你的位置。",
-      "Any high-school student is welcome to ask about joining, including students from other schools. There is no info session for now — just message us. Whether you love programming & electrical, fabrication & design, or PR & administration, there is a place for you."),
+    joinDesc: L(lang, "高中生都可以問，跨校也行。目前沒有說明會，直接私訊最快。",
+      "Any high-school student can ask, including from other schools. No info session for now — just message us. Whether you love programming & electrical, fabrication & design, or PR & administration, there is a place for you."),
     joinSteps: [
-      { step: "01", title: L(lang, "私訊詢問", "Message Us"), desc: L(lang, "透過 IG @kskgfrc_7526、FB「FRC Team7526」私訊，或寫信到 frc7526@gmail.com，告訴我們你的學校與有興趣的組別。", "Message @kskgfrc_7526 on Instagram, or email frc7526@gmail.com with your school and the group you are interested in.") },
-      { step: "02", title: L(lang, "認識組別", "Meet the Groups"), desc: L(lang, "我們會回覆目前的加入方式與培訓節奏，也歡迎先看本頁的組別介紹與 FAQ。", "We will reply with how joining currently works and the training rhythm. The group introductions and FAQ on this page are a good start.") },
-      { step: "03", title: L(lang, "一起做機器人", "Build Robots With Us"), desc: L(lang, "加入組別後，跟著學長姐從基礎課程一路練到賽季實戰。", "After joining a group, train with senior members from the basics to season-ready skills.") },
+      { step: "01", title: L(lang, "私訊詢問", "Message Us"), desc: L(lang, "私訊 IG @kskgfrc_7526、FB「FRC Team7526」，或寫信到 frc7526@gmail.com，說一下你的學校和想去的組。", "Message @kskgfrc_7526 on Instagram, or email frc7526@gmail.com with your school and the group you want.") },
+      { step: "02", title: L(lang, "認識組別", "Meet the Groups"), desc: L(lang, "我們會回你現在怎麼加入、訓練怎麼安排。也可以先看這頁的組別介紹和 FAQ。", "We'll reply with how joining works and the training schedule. The group intros and FAQ on this page help too.") },
+      { step: "03", title: L(lang, "開始做機器人", "Start Building"), desc: L(lang, "進組之後跟學長姐學，從基礎練到能上場比賽。", "Join a group and learn from senior members, from the basics to competition.") },
     ],
-    joinRhythmTitle: L(lang, "學期培訓節奏", "Training Rhythm"),
+    joinRhythmTitle: L(lang, "訓練怎麼安排", "Training Schedule"),
     joinRhythm: [
-      { icon: CalendarClock, title: L(lang, "平時培訓", "Regular Training"), desc: L(lang, "學期中依組別進行課程與實作練習，沿技能樹逐步進階。", "During the semester, teams run lessons and hands-on practice along the skill tree.") },
-      { icon: ShieldCheck, title: L(lang, "考試週暫停", "Exam Weeks Pause"), desc: L(lang, "段考等考試週暫停隊務活動，讓隊員專心準備學業——學業與機器人，我們都認真。", "Team activities pause during exam weeks so members can focus on schoolwork — we take both seriously.") },
-      { icon: Rocket, title: L(lang, "六週建置期", "Six-Week Build"), desc: L(lang, "賽季公布題目後進入六週建置期，全隊衝刺完成設計、加工、配電與程式。", "Once the season game is revealed, the six-week build sprint covers design, fabrication, wiring, and code.") },
+      { icon: CalendarClock, title: L(lang, "平時培訓", "Regular Training"), desc: L(lang, "學期中各組上課加實作，照階段往上學。", "During the semester, each group has lessons and hands-on practice.") },
+      { icon: ShieldCheck, title: L(lang, "考試週暫停", "Exam Weeks Pause"), desc: L(lang, "考試週暫停，先把書讀好。", "We pause during exam weeks so members can study.") },
+      { icon: Rocket, title: L(lang, "六週建置期", "Six-Week Build"), desc: L(lang, "題目公布後六週，全隊趕工把機器人做完。", "After the game reveal, the whole team has six weeks to finish the robot.") },
     ],
     faqTitle: L(lang, "常見問題", "FAQ"),
     faqs: [
       { q: L(lang, "沒有基礎可以加入嗎？", "Can I join with no experience?"),
-        a: L(lang, "可以。教學平台有程式、繪圖、加工、配電與氣動、比賽實務、公關行政六條技能主線課程，學長姐也會帶練，從基礎學起，並以 SOP 文件輔助傳承。",
-          "Yes. Our learning platform has six learning tracks — programming, CAD, machining, electrical & pneumatics, competition practice, and outreach/administration — and senior members mentor newcomers from the basics up, supported by SOP documents.") },
+        a: L(lang, "可以。教學平台有六條課程主線，學長姐也會帶，從基礎學起。",
+          "Yes. Six course tracks on the learning platform, and senior members teach you from the basics.") },
       { q: L(lang, "機器人用什麼程式語言？", "What programming language does the robot use?"),
-        a: L(lang, "機器人程式使用 Java，教學平台的程式主線也是 Java，從基礎邏輯一路練到 WPILib 概念；沒有基礎也能從平台課程開始學。",
-          "Our robot code is written in Java, and the learning platform's programming track is Java too, from basic logic to WPILib concepts. Beginners can start from the platform courses.") },
+        a: L(lang, "Java。教學平台的程式課也是 Java，沒基礎可以從頭學。",
+          "Java. The programming course is Java too, and beginners can start from scratch.") },
       { q: L(lang, "哪些學校的學生可以加入？可以跨校嗎？", "Which students can join? Can I join from another school?"),
-        a: L(lang, "只要是高中生都可以來詢問，跨校也可以先問問看。目前暫時沒有說明會，請直接透過 IG、FB 私訊或寫信到 frc7526@gmail.com 聯繫我們。",
+        a: L(lang, "高中生都可以問，跨校也行。目前沒有說明會，直接私訊或寫信到 frc7526@gmail.com。",
           "Any high-school student can ask, including students from other schools. There is no info session for now — message us on Instagram or Facebook, or email frc7526@gmail.com.") },
       { q: L(lang, "加入後可以換組嗎？", "Can I switch teams after joining?"),
-        a: L(lang, "可以與幹部討論。我們希望每個人都找到最適合自己的位置（天生我材必有用），換組方式與時機依當學期安排，私訊詢問時我們也會說明。",
-          "Talk to our team leaders — we want everyone in the role that fits them best. How and when switching works depends on the semester plan; ask us when you message.") },
+        a: L(lang, "可以，跟幹部講就好。怎麼換、什麼時候換，依當學期安排，私訊時會跟你說。",
+          "Yes, talk to the team leaders. How and when depends on the semester; we'll explain when you message us.") },
       { q: L(lang, "每週要花多少時間？", "How much time does it take each week?"),
-        a: L(lang, "培訓時間依學期規劃，考試週會暫停隊務。想了解目前的節奏，歡迎私訊詢問。",
-          "Training schedules are set each semester, and activities pause during exam weeks. Message us for the current rhythm.") },
+        a: L(lang, "看學期安排，考試週暫停。想知道現在的排法，私訊問我們。",
+          "It depends on the semester, and we pause for exam weeks. Message us for the current schedule.") },
       { q: L(lang, "賽季建置期有多長？", "How long is the build season?"),
-        a: L(lang, "賽季題目公布後，我們有六週建置期完成機器人，之後站上賽場與聯盟夥伴合作競技。",
-          "After the season game is revealed, we have a six-week build period to finish the robot before competing with our alliance partners.") },
+        a: L(lang, "題目公布後六週把機器人做完，然後上場比賽。",
+          "Six weeks after the game reveal to finish the robot, then we compete.") },
       { q: L(lang, "想支持隊伍，要怎麼聯繫？", "How can we support the team?"),
-        a: L(lang, "寫信到 frc7526@gmail.com，或透過 Instagram 私訊 @kskgfrc_7526、Facebook 粉專聯繫我們。不論經費、物資或技術指導，我們都非常感謝。",
-          "Email frc7526@gmail.com, or message @kskgfrc_7526 on Instagram or our Facebook page. Financial, material, or technical support is all deeply appreciated.") },
+        a: L(lang, "寫信到 frc7526@gmail.com，或私訊 IG @kskgfrc_7526、FB 粉專。經費、物資、技術指導都感謝。",
+          "Email frc7526@gmail.com, or message @kskgfrc_7526 on Instagram or our Facebook page. Money, materials, or technical help — all appreciated.") },
       { q: L(lang, "隊員平台是什麼？外人可以進去嗎？", "What is the member platform? Can the public access it?"),
-        a: L(lang, "隊員平台整合六條技能主線教學（程式、繪圖、加工、配電與氣動、比賽實務、公關行政）與隊務管理，僅供隊員登入使用；新註冊帳號需輸入加入金鑰。公開資訊都在本官網頁面。",
-          "The member platform hosts our six learning tracks and team management for members only; new accounts require a team join key. All public information is on this site.") },
+        a: L(lang, "隊員平台放課程和隊務管理，只有隊員能登入，新帳號要加入金鑰。公開資訊都在這個網站。",
+          "The member platform holds our courses and team management, members only; new accounts need a join key. Public info is all on this site.") },
     ],
-    visitorTitle: L(lang, "你想從哪裡開始？", "Where Would You Like to Start?"),
-    visitorDesc: L(lang, "第一次認識 7526？依你的身分，快速找到需要的資訊。", "New to 7526? Jump straight to what matters for you."),
+    visitorTitle: L(lang, "先看哪裡？", "Where to Start"),
+    visitorDesc: L(lang, "第一次來？照你的身分選一個。", "First time here? Pick what fits you."),
     visitorCards: [
-      { icon: UserPlus, href: "#join", title: L(lang, "想加入的學生", "Students Who Want to Join"),
-        desc: L(lang, "加入方式與培訓節奏，先看加入流程與 FAQ，再私訊我們。", "How to join and the training rhythm — start with the steps and FAQ, then message us.") },
+      { icon: UserPlus, href: "#join", title: L(lang, "想加入", "Want to Join"),
+        desc: L(lang, "怎麼加入、訓練怎麼排，先看這裡。", "How to join and how training works.") },
       { icon: HeartHandshake, href: "#sponsors", title: L(lang, "贊助夥伴", "Sponsors & Partners"),
-        desc: L(lang, "支持方式與經費用途，一次看懂如何幫助學生隊伍。", "Ways to support and how funds are used — all in one place.") },
+        desc: L(lang, "可以怎麼幫、錢花在哪。", "Ways to help and where the money goes.") },
       { icon: Users, href: "#faq", title: L(lang, "家長", "Parents"),
-        desc: L(lang, "時間投入與考試週安排，常見疑問都在 FAQ。", "Time commitment and exam-week arrangements — answered in the FAQ.") },
+        desc: L(lang, "要花多少時間、考試週怎麼辦，FAQ 有寫。", "Time commitment and exam weeks, answered in the FAQ.") },
       { icon: Bot, href: "#seasons", title: L(lang, "他隊與 FRC 社群", "Other Teams & the FRC Community"),
-        desc: L(lang, "賽季歷程與官方查證連結，認識我們的機器人與成績。", "Season history with official verification links — see our robots and results.") },
+        desc: L(lang, "歷年成績，附官方查證連結。", "Past results with official verification links.") },
     ],
-    mediaTitle: L(lang, "媒體與公開紀錄", "Media & Public Records"),
-    mediaDesc: L(lang, "隊伍日常、賽事紀錄與官方資料，都可以在這些公開管道查證與追蹤。", "Follow team life and verify our record through these public channels."),
+    mediaTitle: L(lang, "社群與紀錄", "Social & Records"),
+    mediaDesc: L(lang, "日常和比賽紀錄在這些地方，成績也可以查證。", "Team updates and results you can verify."),
     mediaCards: [
-      { icon: Instagram, href: IG_URL, title: "Instagram", desc: L(lang, "隊伍日常、訓練與賽事即時紀錄。", "Team life, training, and live event coverage.") },
-      { icon: Facebook, href: FB_URL, title: "Facebook", desc: L(lang, "招生、活動與重要公告。", "Recruitment, events, and announcements.") },
-      { icon: Trophy, href: TBA_URL, title: "The Blue Alliance", desc: L(lang, "賽季、賽事與聯盟紀錄查證。", "Season, event, and alliance records.") },
-      { icon: Award, href: FIRST_URL, title: "FIRST Official", desc: L(lang, "FIRST 官方隊伍與賽事資料。", "Official FIRST team and event data.") },
+      { icon: Instagram, href: IG_URL, title: "Instagram", desc: L(lang, "日常、訓練、比賽即時紀錄。", "Team life, training, live event posts.") },
+      { icon: Facebook, href: FB_URL, title: "Facebook", desc: L(lang, "招生和重要公告。", "Recruitment and announcements.") },
+      { icon: Trophy, href: TBA_URL, title: "The Blue Alliance", desc: L(lang, "賽季和聯盟紀錄查證。", "Season and alliance records.") },
+      { icon: Award, href: FIRST_URL, title: "FIRST Official", desc: L(lang, "FIRST 官方資料。", "Official FIRST data.") },
     ],
-    sponsorWallTitle: L(lang, "感謝曾經支持我們的夥伴", "Thank You to Our Supporters"),
-    sponsorWallNote: L(lang, "謝謝每一位曾經幫助 7526 的夥伴，讓學生能站上賽場、把想法做成機器人。", "Thank you to everyone who has helped 7526 step onto the field and turn ideas into robots."),
+    sponsorWallTitle: L(lang, "感謝支持我們的夥伴", "Our Supporters"),
+    sponsorWallNote: L(lang, "謝謝幫過 7526 的每一位夥伴。", "Thank you to everyone who has helped 7526."),
     sponsorNames: ["KGHS 雄女校友會", "LIDA SPECIAL STEEL", "JONNESWAY", L(lang, "高雄市政府青年局", "Kaohsiung City Youth Bureau")],
     skipToContent: L(lang, "跳到主要內容", "Skip to content"),
     platformEyebrow: "Member Platform",
-    platformTitle: L(lang, "隊員教學與隊務平台", "Member Learning & Team Platform"),
-    platformDesc: L(lang, "程式（Java）、繪圖（Fusion）、加工、配電與氣動、比賽實務、公關行政六條同等主線課程，連同隊務管理都整合在隊員平台中，僅供隊員登入使用。新註冊帳號需輸入加入金鑰，才能進入教學與隊務功能。",
-      "Six equal learning tracks — programming (Java), CAD (Fusion), machining, electrical & pneumatics, competition practice, and outreach/administration — plus team management live in the member platform, for members only. New accounts need a team join key before accessing learning and team features."),
+    platformTitle: L(lang, "隊員平台", "Member Platform"),
+    platformDesc: L(lang, "課程和隊務管理都在隊員平台，只有隊員能登入。新帳號要加入金鑰。",
+      "Courses and team management live in the member platform, members only. New accounts need a join key."),
     platformTags: [L(lang, "程式主線", "Programming Track"), L(lang, "繪圖主線（Fusion）", "CAD Track (Fusion)"), L(lang, "加工主線", "Machining Track"), L(lang, "配電與氣動主線", "Electrical & Pneumatics Track"), L(lang, "比賽實務主線", "Competition Practice Track"), L(lang, "公關行政主線", "Outreach & Administration Track"), L(lang, "簽到與集會", "Attendance & Meetings")],
     enterPlatform: L(lang, "進入隊員平台", "Enter Member Platform"),
     viewStatus: L(lang, "查看申請狀態", "View Application Status"),
     memberLogin: L(lang, "隊員登入", "Member Login"),
     registerApply: L(lang, "註冊申請", "Apply to Register"),
     platformNote: L(lang, "未登入無法進入教學、判題與隊務功能", "Learning, judge, and team features require sign-in"),
-    footerDesc: L(lang, "高雄中學 × 高雄女中聯隊，2018 年成立，2019 年首度參與 FIRST Robotics Competition。WTT, Welcome to the team. A team makes the world of STEM!",
-      "A joint team of Kaohsiung Senior High School and Kaohsiung Girls' Senior High School, founded in 2018 and competing in FRC since 2019. WTT, Welcome to the team. A team makes the world of STEM!"),
+    footerDesc: L(lang, "雄中 × 雄女聯隊，2018 年成立，2019 年第一次參加 FRC。",
+      "A joint team of Kaohsiung Senior High and Kaohsiung Girls' Senior High, founded in 2018, competing in FRC since 2019."),
     footerNav: L(lang, "網站導覽", "Site Map"),
     footerContact: L(lang, "聯絡我們", "Contact"),
     privacy: L(lang, "隱私權政策", "Privacy Policy"),
-    footerNote: L(lang, "本站為隊伍官方網站；隊員平台功能需登入後使用，新帳號需加入金鑰。",
-      "Official team website. Member platform features require sign-in; new accounts need a join key."),
+    footerNote: L(lang, "隊伍官方網站。隊員平台要登入，新帳號要加入金鑰。",
+      "Official team site. The member platform needs sign-in; new accounts need a join key."),
   };
 }
 
@@ -654,7 +654,7 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   }).format(new Date(targetMs)) : "";
   const title = pick(cd?.title, lang) || T("countdownTitle", "2027 展望", "2027 Outlook");
-  const desc = pick(cd?.desc, lang) || T("countdownDesc", "2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "For 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed.");
+  const desc = pick(cd?.desc, lang) || T("countdownDesc", "2027 年只打南科模擬賽，時間拿來把教學系統和傳承做好。日期確定後公布在這裡。", "In 2027 we'll only play the STSP simulation event and spend the time improving our teaching system. Dates will be posted here once confirmed.");
   return (
     <section id="season-calendar" className="relative scroll-mt-20 overflow-hidden bg-slate-950 py-20 text-white sm:py-24">
       <div aria-hidden className="official-orb absolute -left-24 top-0 h-80 w-80 rounded-full bg-blue-600/30 blur-3xl" />
@@ -709,9 +709,9 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <Reveal dir="zoom" className="mx-auto mt-10 max-w-xl">
             <div className="rounded-3xl border border-dashed border-white/25 bg-white/[0.04] p-6 text-center">
               <CalendarClock className="mx-auto h-8 w-8 text-sky-300" />
-              <p className="mt-3 font-bold">{T("countdownEmptyTitle", "南科模擬賽日期公布後更新", "Simulation dates will be posted once announced")}</p>
+              <p className="mt-3 font-bold">{T("countdownEmptyTitle", "日期公布後更新", "Dates will be posted once announced")}</p>
               <p className="mt-1 text-sm text-slate-300">
-                {T("countdownEmptyDesc", "敬請關注我們的社群消息。", "Follow our social channels for updates.")}
+                {T("countdownEmptyDesc", "消息會發在社群。", "Updates go on our social channels.")}
               </p>
             </div>
           </Reveal>
@@ -796,7 +796,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
       <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
         <SectionHeading eyebrow={T("eyebrowMembers", "Members & Mentors", "Members & Mentors")}
           title={T("membersTitle", "隊員與指導老師", "Members & Mentors")}
-          desc={T("membersDesc", "以下為自願公開資料的隊員與指導老師；每位隊員都可以自行決定是否公開。", "Members and mentors who chose to share their profiles publicly.")} />
+          desc={T("membersDesc", "這裡是自願公開資料的隊員和老師，公開與否自己決定。", "Members and mentors who chose to be listed here.")} />
         {loading && (
           <p role="status" aria-busy="true" className="mt-10 text-center text-muted-foreground">
             {L(lang, "隊員資料載入中…", "Loading member profiles…")}
@@ -855,7 +855,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
             ))}
           </>);
         })() : <p className="mt-6 text-center text-muted-foreground">
-              {T("membersEmpty", "隊員公開資料陸續更新中，敬請期待。", "Member profiles are being added — stay tuned.")}
+              {T("membersEmpty", "隊員資料還在整理。", "Member profiles are still being added.")}
             </p>}
       </div>
     </section>
@@ -1546,7 +1546,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             </div>
             <p data-cms-block="hero.note" className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
               {L(lang,
-                "高中生都歡迎詢問加入，跨校也可以先問問看；目前暫時沒有說明會，直接私訊我們最快。",
+                "高中生都可以問，跨校也行。目前沒有說明會，直接私訊最快。",
                 "Any high-school student can ask about joining, including from other schools. No info session for now — messaging us is fastest.")}
             </p>
             <dl data-cms-block="hero.stats" className="mt-14 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1577,14 +1577,14 @@ export default function OfficialSite({ previewContent, previewLang }: {
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <SectionHeading eyebrow="2026 REBUILT 🎮"
               title={L(lang, "組裝你的機器人，上場比賽！", "Build your robot and play!")}
-              desc={L(lang, "不用登入、不用經驗：選部件組裝、拼方塊程式，再和 AI 隊友三打三。小孩大人都能玩，幾分鐘就能開打！",
-                "No login, no experience needed: pick parts, snap together block code, then play 3v3 with AI teammates. Fun for kids and adults!")} />
+              desc={L(lang, "不用登入：選部件組裝、拼方塊程式，跟 AI 隊友三打三，幾分鐘開打。",
+                "No login needed: pick parts, snap together block code, play 3v3 with AI teammates.")} />
             <div data-cms-block="game.panel" className="mt-8">
               <RobotGameEntry lang={lang} />
             </div>
             <p data-cms-block="game.note" className="mt-4 text-center text-sm text-muted-foreground">
-              {L(lang, "喜歡這種感覺嗎？真正的 7526 隊員每個賽季都在做一樣的事——歡迎加入我們一起做真的機器人！",
-                "Love this feeling? Real 7526 members do this every season — come build a real robot with us!")}
+              {L(lang, "隊員每個賽季做的就是這件事，只不過是真的機器人。想一起做就加入我們。",
+                "This is what team members do every season, with a real robot. Join us if you want in.")}
               {" "}<a href="#join" className="font-black text-blue-800 underline dark:text-sky-300">
                 {L(lang, "看看怎麼加入 →", "See how to join →")}</a>
             </p>
@@ -2202,18 +2202,18 @@ export default function OfficialSite({ previewContent, previewLang }: {
         <section id="about-frc-7526" style={{ order: 50 }} className="relative overflow-hidden py-16 sm:py-20">
           <div className="mx-auto w-full max-w-4xl px-4 sm:px-6">
             <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
-              {L(lang, "認識 FRC 7526：雄中 × 雄女的機器人隊伍", "Meet FRC 7526: Kaohsiung's Joint Robotics Team")}
+              {L(lang, "FRC 7526：雄中 × 雄女機器人隊", "FRC 7526: Kaohsiung's Joint Robotics Team")}
             </h2>
             <div className="mt-4 space-y-4 leading-relaxed text-muted-foreground">
               <p>{L(lang,
-                "FRC Team 7526「Welcome to Team」是高雄中學與高雄女中合組的聯隊，2018 年成立、2019 年首度參與 FIRST Robotics Competition（FRC）。FRC 是全球高中生參與的機器人競賽：每年公布新賽季題目，隊伍要在六週建置期內設計、加工、配電並寫程式，打造一台能上場與聯盟夥伴合作得分的比賽機器人。",
+                "7526 是雄中與雄女合組的隊伍，2018 年成立，2019 年第一次參加 FRC。FRC 是高中生的機器人競賽：每年題目不同，六週內設計、加工、配電、寫程式，把機器人做完上場比賽。",
                 "FRC Team 7526 \u201cWelcome to Team\u201d is a joint team of Kaohsiung Senior High School and Kaohsiung Girls' Senior High School, founded in 2018 and competing in the FIRST Robotics Competition (FRC) since 2019. Each season, teams have a six-week build period to design, fabricate, wire, and program a competition robot that scores alongside alliance partners.")}</p>
               <p>{L(lang,
-                "為了讓沒有基礎的學生也能一步步學會做機器人，我們建立了隊員教學平台，把訓練分成六條同等重要的技能主線：程式（Java 與 WPILib）、繪圖（Fusion）、加工、配電與氣動、比賽實務、公關行政。學長姐帶練加上 SOP 文件，讓知識能一屆屆傳承下去。公開的 2026 REBUILT 機器人遊戲也讓任何人免登入試開機器人、體驗組裝與寫程式。",
-                "So that students with no background can learn to build robots step by step, we run a member learning platform with six equal skill tracks: programming (Java and WPILib), CAD (Fusion), machining, electrical and pneumatics, competition practice, and outreach/administration. Senior members mentor newcomers, supported by SOP documents that pass knowledge down each year. Our public 2026 REBUILT robot game also lets anyone try assembling, coding, and driving a robot with no login required.")}</p>
+                "沒基礎也能學：隊員教學平台有六條課程主線（程式、繪圖、加工、配電與氣動、比賽實務、公關行政），學長姐也會帶練。公開的 2026 REBUILT 遊戲免登入，可以先試組裝和寫程式。",
+                "No experience needed: the member learning platform has six course tracks (programming, CAD, machining, electrical & pneumatics, competition practice, PR & administration), and senior members teach in person. Our public 2026 REBUILT game needs no login — try assembling and coding a robot.")}</p>
               <p>{L(lang,
-                "只要是高中生都歡迎詢問加入，跨校也可以先問問看；想贊助或提供技術指導的夥伴，也歡迎與我們聯繫。賽季歷程與成績可在本頁查證，模擬賽與正式賽事會清楚標示。",
-                "Any high-school student is welcome to ask about joining, including students from other schools, and sponsors or technical mentors are warmly welcomed too. Our season history and results are documented on this page, with simulation events and official competitions clearly labelled.")}</p>
+                "高中生都可以問加入，跨校也行。想贊助或給技術指導也歡迎聯繫。歷年成績在本頁查證，模擬賽和官方賽分開標示。",
+                "Any high-school student can ask about joining, including from other schools. Sponsors and technical mentors are welcome too. Past results are on this page, with simulation and official events labelled separately.")}</p>
             </div>
           </div>
         </section>
@@ -2251,7 +2251,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 <li><a href="#photos" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{pick(cms.texts?.photosTitle, lang) || L(lang, "照片牆", "Gallery")}</a></li>
               )}
               <li><a href="#game" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "機器人試開遊戲", "Robot Game")}</a></li>
-              <li><a href="#platform" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "隊員教學與隊務平台", "Member Platform")}</a></li>
+              <li><a href="#platform" className="inline-flex min-h-11 items-center py-1 transition-colors hover:text-white">{L(lang, "隊員平台", "Member Platform")}</a></li>
             </ul>
           </nav>
           <div>

@@ -46,8 +46,8 @@ export function LegacySection({ lang }: { lang: Lang }) {
           </h2>
           <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-muted-foreground">
             {L(lang,
-              "學長姐把經驗一代代傳下去，機器人也留下每一年的足跡。校友資料經本人同意後才公開。",
-              "Senior members pass their experience down, and every robot leaves its mark. Alumni profiles are shown only with their consent.")}
+              "校友資料經本人同意才公開。",
+              "Alumni profiles are shown only with their consent.")}
           </p>
         </div>
 
@@ -62,8 +62,8 @@ export function LegacySection({ lang }: { lang: Lang }) {
         ) : alumni.length === 0 ? (
           <p className="mt-6 rounded-3xl border border-dashed bg-card/60 p-8 text-center leading-relaxed text-muted-foreground">
             {L(lang,
-              "校友資料經本人同意後陸續公開，敬請期待。",
-              "Alumni profiles will appear here as graduates give their consent.")}
+              "校友資料經本人同意後公開。",
+              "Alumni profiles appear here with their consent.")}
           </p>
         ) : (
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -111,7 +111,7 @@ export function LegacySection({ lang }: { lang: Lang }) {
         {data !== null && robots.length === 0 ? (
           <p className="mt-6 rounded-3xl border border-dashed bg-card/60 p-8 text-center leading-relaxed text-muted-foreground">
             {L(lang,
-              "歷屆機器人檔案整理中，確認名稱、規格與成績後陸續公開；未確認的內容不臆測補寫。",
+              "歷屆機器人還在整理，確認後公開，沒確認的不亂寫。",
               "Our past-robot archive is being compiled. Names, specs, and results will be published once confirmed — nothing guessed.")}
           </p>
         ) : (
@@ -188,17 +188,17 @@ export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countE
   const sponsors = data?.sponsors ?? [];
   const ways: [string, string, string, string][] = [
     ["感謝牆列名", "Thank-you wall listing",
-     "支持的廠商與單位會列在上方感謝牆，附上標誌（經同意後刊登）。",
-     "Supporting companies and organizations are listed on the wall above, with logos shown with permission."],
+     "支持的廠商和單位列在上方感謝牆，標誌經同意才刊登。",
+     "Supporters are listed on the wall above; logos are shown with permission."],
     ["感謝狀與捐款證明", "Certificates & receipts",
-     "捐款可由學校開立捐款證明，我們也會致贈感謝狀表達謝意。",
-     "Donation receipts can be issued through the school, and we present a certificate of gratitude."],
+     "捐款可由學校開證明，也會致贈感謝狀。",
+     "Donation receipts can be issued through the school, with a certificate of thanks."],
     ["賽季成果回報", "Season report",
-     "賽季結束後，我們會整理機器人成果與參賽紀錄回報給支持我們的夥伴。",
-     "After the season, we share a report of our robot and competition results with our supporters."],
+     "賽季結束後，會把成果和參賽紀錄整理給支持我們的夥伴。",
+     "After the season, we send supporters a report of our robot and results."],
     ["邀請參訪交流", "Visits & exchange",
-     "歡迎夥伴來校參訪、看學生實作，也邀請您到賽場為隊伍加油。",
-     "Partners are welcome to visit the school, watch students build, and cheer for the team at events."],
+     "歡迎來校參訪看學生實作，也歡迎到賽場幫我們加油。",
+     "Come visit the school and watch students build, or cheer for us at events."],
   ];
   return (
     <div ref={ref} className="mt-10">
@@ -208,8 +208,8 @@ export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countE
       </h3>
       <p className="mt-2 max-w-3xl leading-relaxed text-muted-foreground">
         {L(lang,
-          "不論經費、物資或技術指導，每一份支持我們都用同樣的心意感謝，不依金額分級。實際致謝方式會依學校規定，並與您聯繫確認。",
-          "Whether funding, materials, or technical guidance, we thank every supporter the same way — there are no amount-based tiers. Details follow school regulations and are confirmed with you directly.")}
+          "經費、物資、技術指導都一樣感謝，不依金額分級。致謝方式依學校規定，會先跟您確認。",
+          "Money, materials, or technical help — we thank everyone the same way, no amount tiers. Details follow school rules and are confirmed with you.")}
       </p>
       <div className="mt-6 grid gap-6 sm:grid-cols-2">
         {ways.map(([zh, en, dzh, den]) => (
@@ -275,8 +275,8 @@ export function RecruitForm({ lang }: { lang: Lang }) {
         <h3 className="text-xl font-black">{L(lang, "報名已送出，謝謝你！", "Application received — thank you!")}</h3>
         <p className="mt-3 leading-relaxed text-muted-foreground">
           {L(lang,
-            "幹部會依你留下的聯絡方式主動與你聯繫。本表單不會自動建立帳號，也不會寄送確認信（寄信功能尚未啟用）；若遲遲未收到聯繫，歡迎私訊 IG @kskgfrc_7526 或寫信到 frc7526@gmail.com。",
-            "Our team leaders will contact you using the details you provided. This form does not create an account or send a confirmation email (email sending is not enabled yet). If you don't hear from us, message @kskgfrc_7526 on Instagram or email frc7526@gmail.com.")}
+            "幹部會用你留的聯絡方式找你。表單不會建帳號，也不會寄確認信（寄信還沒啟用）。等太久沒消息，私訊 IG @kskgfrc_7526 或寫信到 frc7526@gmail.com。",
+            "Team leaders will contact you using the details you gave. This form creates no account and sends no confirmation email (email isn't enabled yet). If you don't hear from us, message @kskgfrc_7526 or email frc7526@gmail.com.")}
         </p>
       </div>
     );
@@ -288,8 +288,8 @@ export function RecruitForm({ lang }: { lang: Lang }) {
       <h3 className="text-xl font-black">{L(lang, "線上報名", "Apply Online")}</h3>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         {L(lang,
-          "填寫後幹部會主動聯繫你。不會自動建立帳號，也不會寄確認信（寄信功能尚未啟用）。",
-          "After you submit, our team leaders will reach out. No account is created and no confirmation email is sent (email is not enabled yet).")}
+          "送出後幹部會聯繫你。不會建帳號，也不會寄確認信（寄信還沒啟用）。",
+          "After you submit, team leaders will reach out. No account is created and no confirmation email is sent (email isn't enabled yet).")}
       </p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div>
@@ -349,8 +349,8 @@ export function RecruitForm({ lang }: { lang: Lang }) {
         <p className="font-bold text-foreground">{L(lang, "個資蒐集說明", "Privacy notice")}</p>
         <p className="mt-1">
           {L(lang,
-            "我們蒐集姓名、學校、年級、想加入組別、聯絡方式與自我介紹，僅用於招募聯繫與審核；資料只供隊伍幹部/管理員查看，不會公開，也不會提供給第三方。你可隨時寫信到 frc7526@gmail.com 要求查詢或刪除你的報名資料。",
-            "We collect your name, school, grade, preferred group, contact details, and introduction solely for recruitment contact and review. Only team leaders can view it; it is never published or shared with third parties. Email frc7526@gmail.com anytime to request access or deletion.")}
+            "我們蒐集姓名、學校、年級、想加入的組、聯絡方式和自我介紹，只用於招募聯繫與審核。資料只有幹部看得到，不公開、不給第三方。想查詢或刪除，寫信到 frc7526@gmail.com。",
+            "We collect your name, school, grade, preferred group, contact details, and introduction only for recruitment contact and review. Only team leaders can see it; it's never published or shared. Email frc7526@gmail.com to access or delete your data.")}
         </p>
         <label htmlFor="recruit-consent" className="mt-3 flex min-h-11 cursor-pointer items-start gap-2.5 font-bold text-foreground">
           <input id="recruit-consent" type="checkbox" required checked={form.consent}

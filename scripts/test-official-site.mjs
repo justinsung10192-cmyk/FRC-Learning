@@ -49,15 +49,15 @@ for (const id of ["about", "culture", "teams", "seasons", "outreach", "sponsors"
 }
 for (const fact of ["Welcome to Team", "高雄中學", "高雄女中", "2018", "2019", "@kskgfrc_7526",
   "Southern Cross Regional", "New Taipei City", "隊員登入", "加入金鑰",
-  // 新增區塊關鍵字（理念文化/技能樹/推廣/贊助/加入/機構）
+  // 新增區塊關鍵字（理念文化/新人怎麼學/推廣/贊助/加入/機構）
   "WTT, Welcome to the team. A team makes the world of STEM!",
   "天生我材必有用", "包容・創新・合作", "實作精神", "互助與感恩",
-  "技能樹", "入門", "進階", "賽季實戰", "SOP", "機器人程式使用 Java",
+  "新人怎麼學", "入門", "進階", "賽季實戰", "SOP", "機器人程式用 Java",
   "程式配電組", "加工繪圖組", "公關行政組", "Bosphorus Regional", "Yeditepe Regional",
   "8169 聯隊赴土耳其參賽，未得名", "捐款證明",
   "豐泰盃", "偏鄉", "計畫中",
-  "感謝狀", "我們的感謝", "感謝曾經支持我們的夥伴", "KGHS 雄女校友會", "經費用途",
-  "frc7526@gmail.com", "暫時沒有說明會", "六週建置期", "考試週暫停", "南科模擬賽",
+  "感謝狀", "我們的感謝", "感謝支持我們的夥伴", "KGHS 雄女校友會", "經費用途",
+  "frc7526@gmail.com", "沒有說明會", "六週建置期", "考試週暫停", "南科模擬賽",
   "懸吊式爬升", "Intake", "Elevator", "藻球", "Cage"]) {
   check(`官網含公開事實「${fact}」`, site.includes(fact));
 }
@@ -89,7 +89,7 @@ check("官網無營隊內容（2026-12-14 使用者指示全移除，中英同�
   !site.includes("營隊") && !/\bcamp\b/i.test(site.replaceAll("camp:", "")) &&
   !site.includes('id="camp"') && !site.includes("#camp"));
 check("加入 FAQ：高中生可詢問/跨校/暫無說明會/私訊",
-  site.includes("可以換組嗎") && site.includes("跨校也可以") && site.includes("暫時沒有說明會"));
+  site.includes("可以換組嗎") && site.includes("跨校也行") && site.includes("沒有說明會"));
 const css = readFileSync(join(root, "src/globals.css"), "utf8");
 check("視覺花俏：Canvas 粒子/捲動進度/方向 Reveal/tilt/HUD/跑馬燈/視差水印齊全",
   site.includes("HeroCanvas") && site.includes("official-reveal-") && site.includes("official-tilt") &&
@@ -168,9 +168,9 @@ try {
     { cwd: root, encoding: "utf8" });
   rmSync(ssrDir, { recursive: true, force: true });
   for (const text of ["Welcome to Team", "關於我們", "隊伍理念與文化", "天生我材必有用",
-    "組別介紹與培訓路徑", "技能樹", "賽季歷程與成績", "FIRST 官方紀錄",
+    "三個組別", "新人怎麼學", "歷年賽季", "FIRST 官方紀錄",
     "模擬賽／off-season 隊伍紀錄", "推廣活動", "豐泰盃",
-    "贊助我們", "感謝曾經支持我們的夥伴", "加入我們", "六週建置期", "常見問題",
+    "贊助我們", "感謝支持我們的夥伴", "加入我們", "六週建置期", "常見問題",
     "隊員登入", "註冊申請", "@kskgfrc_7526", "並非 FIRST 官方獎項",
     "加入金鑰"]) {
     check(`SSR 未登入渲染含「${text}」`, html.includes(text));
