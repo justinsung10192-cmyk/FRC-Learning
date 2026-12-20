@@ -620,9 +620,18 @@ export default function TeachingAdmin() {
   );
 }
 
-// ---- 實戰主線機器人課程：全班總覽 → 學員逐課明細 → 程式碼唯讀檢視 ----
-// 資料來自 GET /api/admin/robot-overview 與 /api/admin/robot-student/:id
-// （admin 或 officer 可讀）。
+// ---- 程式主線：全班總覽 → 學員逐課明細 → 程式碼唯讀檢視 ----
+// 統一 38 課（24 綜合＋14 觀念，2026-12-20）：資料來自
+// GET /api/admin/robot-overview 與 /api/admin/robot-student/:id
+// （admin 或 officer 可讀）。完成定義：綜合課驗收通過、觀念課小關卡全過；
+// 匯出狀態依 WPILib 19 課 passed_code 覆蓋（未滿可先匯出骨架版）。
+
+interface RobotLessonMeta {
+  id: string;
+  kind: "concept" | "comprehensive";
+  number: number;
+  title: string;
+}
 
 interface RobotOverviewStudent {
   profileId: string;
@@ -630,17 +639,38 @@ interface RobotOverviewStudent {
   role: string;
   teamRole: string | null;
   completedLessons: number;
+  totalLessons: number;
+  percent: number;
   completedLessonIds: string[];
+  conceptCompleted: number;
+  conceptTotal: number;
+  comprehensivePassed: number;
+  comprehensiveTotal: number;
   currentLessonId: string | null;
+  currentLesson: RobotLessonMeta | null;
+  attemptedLessons: number;
+  status: "not-started" | "in-progress" | "completed";
+  passedCodeCount: number;
+  exportReadyCount: number;
+  exportTotal: number;
+  exportComplete: boolean;
+  exportStatus: "complete" | "partial" | "none";
   lastActivity: string | null;
   ojAc: number;
 }
 
 interface RobotStudentLesson {
   lessonId: string;
+  number: number;
+  title: string;
+  kind: "concept" | "comprehensive";
   status: "passed" | "attempted" | "not-started";
   passed: boolean;
-  attempts: number;
+  attempts: number | null;
+  miniDone: number | null;
+  miniTotal: number | null;
+  quizScore: number | null;
+  hasPassedCode: boolean;
   metrics: Record<string, number> | null;
   updatedAt: string | null;
   code: string | null;
@@ -648,14 +678,33 @@ interface RobotStudentLesson {
 }
 
 const ROBOT_STATUS_LABEL: Record<RobotStudentLesson["status"], string> = {
-  passed: "已通過",
-  attempted: "嘗試中",
+  passed: "已完成",
+  attempted: "進行中",
   "not-started": "未開始",
 };
 
+const STALE_DAYS = 14;
+
+function isStaleStudent(s: RobotOverviewStudent): boolean {
+  if (s.status !== "in-progress") return false;
+  if (!s.lastActivity) return true;
+  const t = Date.parse(s.lastActivity);
+  return Number.isNaN(t) || Date.now() - t > STALE_DAYS * 24 * 60 * 60 * 1000;
+}
+
+type RobotFilter = "all" | "not-started" | "in-progress" | "completed" | "stale";
+const ROBOT_FILTERS: Array<{ id: RobotFilter; label: string }> = [
+  { id: "all", label: "全部" },
+  { id: "not-started", label: "未開始" },
+  { id: "in-progress", label: "進行中" },
+  { id: "completed", label: "已完成" },
+  { id: "stale", label: `久未活動（${STALE_DAYS} 天）` },
+];
+
 function RobotCourseAdmin() {
   const [students, setStudents] = useState<RobotOverviewStudent[]>([]);
-  const [totalLessons, setTotalLessons] = useState(20);
+  const [lessonMeta, setLessonMeta] = useState<RobotLessonMeta[]>([]);
+  const [totalLessons, setTotalLessons] = useState(LESSONS.length);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<RobotOverviewStudent | null>(null);
@@ -665,7 +714,8 @@ function RobotCourseAdmin() {
   const [viewingCode, setViewingCode] = useState<RobotStudentLesson | null>(null);
   const [ojTotalProblems, setOjTotalProblems] = useState<number | null>(null);
   const [search, setSearch] = useState("");
-  const [sortKey, setSortKey] = useState<"completed" | "name" | "lastActivity" | "ojAc">("completed");
+  const [filter, setFilter] = useState<RobotFilter>("all");
+  const [sortKey, setSortKey] = useState<"completed" | "name" | "lastActivity" | "current" | "ojAc">("completed");
   const [sortAsc, setSortAsc] = useState(false);
 
   const loadOverview = useCallback(() => {
@@ -673,12 +723,17 @@ function RobotCourseAdmin() {
     setError("");
     apiGet("/api/admin/robot-overview")
       .then((data) => {
-        const d = data as { students?: RobotOverviewStudent[]; totalLessons?: number };
+        const d = data as {
+          students?: RobotOverviewStudent[];
+          totalLessons?: number;
+          lessons?: RobotLessonMeta[];
+        };
         setStudents(d.students || []);
         if (d.totalLessons) setTotalLessons(d.totalLessons);
+        if (Array.isArray(d.lessons) && d.lessons.length) setLessonMeta(d.lessons);
       })
       .catch((err: Error) => {
-        setError(err.message || "讀取機器人課程總覽失敗。");
+        setError(err.message || "讀取程式主線總覽失敗。");
       })
       .finally(() => {
         setLoading(false);
@@ -719,25 +774,54 @@ function RobotCourseAdmin() {
     }
   };
 
+  // 課程清單以 Worker 回傳為準（與彙總同源）；舊版 API 無清單時退回前端 LESSONS。
+  const meta: RobotLessonMeta[] = lessonMeta.length
+    ? lessonMeta
+    : LESSONS.map((l) => ({
+        id: l.id,
+        kind: l.kind === "concept" ? "concept" : "comprehensive",
+        number: l.number,
+        title: l.title,
+      }));
+  const metaById = new Map(meta.map((l) => [l.id, l]));
   const lessonLabel = (lessonId: string | null) => {
     if (!lessonId) return "全部完成";
-    const lesson = getLesson(lessonId);
+    const lesson = metaById.get(lessonId) || getLesson(lessonId);
     return lesson ? `第 ${lesson.number} 課：${lesson.title}` : lessonId;
   };
+  const kindLabel = (kind: string) => (kind === "concept" ? "觀念" : "綜合");
+  const exportLabel = (s: RobotOverviewStudent) =>
+    s.exportComplete
+      ? `${s.exportReadyCount} / ${s.exportTotal} 完整可匯出`
+      : s.exportReadyCount > 0
+        ? `${s.exportReadyCount} / ${s.exportTotal} 可先匯出（缺課骨架）`
+        : `0 / ${s.exportTotal} 尚無通過程式`;
 
+  const filterCounts: Record<RobotFilter, number> = {
+    all: students.length,
+    "not-started": students.filter((s) => s.status === "not-started").length,
+    "in-progress": students.filter((s) => s.status === "in-progress").length,
+    completed: students.filter((s) => s.status === "completed").length,
+    stale: students.filter(isStaleStudent).length,
+  };
   const visibleStudents = students
     .filter((st) => matchesQuery(search, [st.name]))
+    .filter((st) =>
+      filter === "all" ? true : filter === "stale" ? isStaleStudent(st) : st.status === filter)
     .slice()
     .sort((a, b) => {
       let cmp = 0;
       if (sortKey === "name") cmp = a.name.localeCompare(b.name, "zh-Hant");
       else if (sortKey === "completed") cmp = a.completedLessons - b.completedLessons;
       else if (sortKey === "ojAc") cmp = a.ojAc - b.ojAc;
+      else if (sortKey === "current")
+        cmp = (a.currentLesson?.number ?? Number.MAX_SAFE_INTEGER) -
+          (b.currentLesson?.number ?? Number.MAX_SAFE_INTEGER);
       else cmp = (a.lastActivity || "").localeCompare(b.lastActivity || "");
       return sortAsc ? cmp : -cmp;
     });
 
-  const lessonPassRates = LESSONS.map((lesson) => {
+  const lessonPassRates = meta.map((lesson) => {
     const passed = students.filter((st) =>
       (st.completedLessonIds || []).includes(lesson.id),
     ).length;
@@ -758,20 +842,31 @@ function RobotCourseAdmin() {
       return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
     };
     const header = [
-      "姓名", "角色", "完成課數", "總課數", "目前課程", "最後活動",
+      "姓名", "角色", "狀態", "完成課數", "總課數", "完成百分比",
+      "觀念課完成", "觀念課總數", "綜合課通過", "綜合課總數",
+      "卡在哪課", "最近活動", "匯出覆蓋課數", "匯出總課數", "匯出狀態",
       "OJ AC", "OJ 總題數",
-      ...LESSONS.map((l) => `第${l.number}課 ${l.title}`),
+      ...meta.map((l) => `第${l.number}課 ${l.title}（${kindLabel(l.kind)}）`),
     ];
     const rows = visibleStudents.map((st) => [
       st.name,
       st.role === "admin" ? "管理者" : st.teamRole === "officer" ? "幹部" : "學員",
+      st.status === "completed" ? "已完成" : st.status === "in-progress" ? "進行中" : "未開始",
       st.completedLessons,
       totalLessons,
+      `${st.percent}%`,
+      st.conceptCompleted,
+      st.conceptTotal,
+      st.comprehensivePassed,
+      st.comprehensiveTotal,
       lessonLabel(st.currentLessonId),
       st.lastActivity ? formatDateTime(st.lastActivity) : "",
+      st.exportReadyCount,
+      st.exportTotal,
+      exportLabel(st),
       st.ojAc,
       ojTotalProblems ?? "",
-      ...LESSONS.map((l) => ((st.completedLessonIds || []).includes(l.id) ? "已通過" : "")),
+      ...meta.map((l) => ((st.completedLessonIds || []).includes(l.id) ? "已完成" : "")),
     ]);
     const csv = "\uFEFF" + [header, ...rows].map((r) => r.map(esc).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -788,10 +883,27 @@ function RobotCourseAdmin() {
   return (
     <section className="space-y-4 rounded-2xl border p-4">
       <div>
-        <h2 className="text-lg font-bold">機器人課程全班總覽</h2>
+        <h2 className="text-lg font-bold">程式主線全班總覽</h2>
         <p className="text-sm text-muted-foreground">
-          實戰主線 24 課驗收進度。點學員姓名看逐課明細與程式碼。
+          共 {totalLessons} 課（觀念 {meta.filter((l) => l.kind === "concept").length}＋
+          綜合 {meta.filter((l) => l.kind !== "concept").length}）。
+          點學員姓名看逐課明細與程式碼。
         </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="學員狀態篩選" onKeyDown={radioGroupKeyDown}>
+        {ROBOT_FILTERS.map((f, fIdx, arr) => (
+          <button
+            key={f.id}
+            type="button"
+            role="radio"
+            aria-checked={filter === f.id}
+            tabIndex={radioTabIndex(fIdx, arr.findIndex((x) => x.id === filter))}
+            onClick={() => setFilter(f.id)}
+            className={`min-h-11 rounded-xl px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filter === f.id ? "bg-blue-600 font-medium text-white" : "border"}`}
+          >
+            {f.label}（{filterCounts[f.id]}）
+          </button>
+        ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SearchField id="robot-search" label="搜尋學員" placeholder="搜尋學員姓名"
@@ -805,7 +917,8 @@ function RobotCourseAdmin() {
           >
             <option value="completed">完成課數</option>
             <option value="name">姓名</option>
-            <option value="lastActivity">最後活動</option>
+            <option value="current">卡在哪課</option>
+            <option value="lastActivity">最近活動</option>
             <option value="ojAc">OJ AC</option>
           </select>
         </label>
@@ -823,7 +936,7 @@ function RobotCourseAdmin() {
           disabled={visibleStudents.length === 0}
           className="min-h-11 rounded-xl border px-3 py-2 text-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          匯出 CSV（全班進度）
+          匯出 CSV（目前篩選）
         </button>
         <span className="text-xs text-muted-foreground">
           顯示 {visibleStudents.length} / {students.length} 人
@@ -832,28 +945,32 @@ function RobotCourseAdmin() {
       {loading && <p role="status" aria-busy="true" className="text-sm text-muted-foreground">載入中…</p>}
       {error && <LoadError message={error} onRetry={loadOverview} />}
       {!loading && !error && (
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="機器人課程全班總覽表（可左右捲動）">
-          <table className="w-full min-w-[640px] border-collapse text-sm">
-            <caption className="sr-only">機器人課程全班總覽表</caption>
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="程式主線全班總覽表（可左右捲動）">
+          <table className="w-full min-w-[880px] border-collapse text-sm">
+            <caption className="sr-only">程式主線全班總覽表</caption>
             <thead>
               <tr>
                 <th scope="col" className="border px-2 py-2 text-left">學員</th>
-                <th scope="col" className="border px-2 py-2 text-left">完成課數</th>
-                <th scope="col" className="border px-2 py-2 text-left">目前課程</th>
-                <th scope="col" className="border px-2 py-2 text-left">最後活動</th>
+                <th scope="col" className="border px-2 py-2 text-left">完成</th>
+                <th scope="col" className="border px-2 py-2 text-left">觀念／綜合</th>
+                <th scope="col" className="border px-2 py-2 text-left">卡在哪課</th>
+                <th scope="col" className="border px-2 py-2 text-left">最近活動</th>
+                <th scope="col" className="border px-2 py-2 text-left">匯出</th>
                 <th scope="col" className="border px-2 py-2 text-left">OJ AC</th>
               </tr>
             </thead>
             <tbody>
               {visibleStudents.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="border px-2 py-1">
-                    {students.length === 0 ? "尚無學員資料。" : "沒有符合搜尋的學員。"}
+                  <td colSpan={7} className="border px-2 py-3">
+                    {students.length === 0
+                      ? "尚無學員資料。"
+                      : "沒有符合搜尋／篩選的學員，清除搜尋或切回「全部」可看全部。"}
                   </td>
                 </tr>
               )}
               {visibleStudents.map((s) => (
-                <tr key={s.profileId} className={selected?.profileId === s.profileId ? "bg-blue-50" : ""}>
+                <tr key={s.profileId} className={selected?.profileId === s.profileId ? "bg-blue-50 dark:bg-blue-950" : ""}>
                   <td className="border px-2 py-1">
                     <button
                       type="button"
@@ -864,21 +981,44 @@ function RobotCourseAdmin() {
                       {s.name}
                     </button>
                     {s.role === "admin" && (
-                      <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                      <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         管理者
                       </span>
                     )}
                     {s.teamRole === "officer" && (
-                      <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                      <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         幹部
+                      </span>
+                    )}
+                    {isStaleStudent(s) && (
+                      <span className="ml-2 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                        久未活動
                       </span>
                     )}
                   </td>
                   <td className="border px-2 py-1">
-                    {s.completedLessons} / {totalLessons}
+                    <span className="font-medium">{s.completedLessons} / {totalLessons}（{s.percent}%）</span>
+                    <div className="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden="true">
+                      <div className="h-full rounded-full bg-green-600" style={{ width: `${s.percent}%` }} />
+                    </div>
                   </td>
-                  <td className="border px-2 py-1">{lessonLabel(s.currentLessonId)}</td>
+                  <td className="border px-2 py-1">
+                    觀念 {s.conceptCompleted}/{s.conceptTotal}・綜合 {s.comprehensivePassed}/{s.comprehensiveTotal}
+                  </td>
+                  <td className="border px-2 py-1">
+                    {s.currentLesson ? (
+                      <>
+                        {lessonLabel(s.currentLessonId)}
+                        <span className="ml-1 whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          {kindLabel(s.currentLesson.kind)}
+                        </span>
+                      </>
+                    ) : (
+                      "全部完成"
+                    )}
+                  </td>
                   <td className="border px-2 py-1"><DateTime value={s.lastActivity}>{formatDateTime(s.lastActivity)}</DateTime></td>
+                  <td className="border px-2 py-1">{exportLabel(s)}</td>
                   <td className="border px-2 py-1">
                     {s.ojAc}
                     {ojTotalProblems != null ? ` / ${ojTotalProblems}` : ""}
@@ -892,17 +1032,20 @@ function RobotCourseAdmin() {
 
       {!loading && !error && students.length > 0 && (
         <div className="space-y-2 rounded-2xl border p-4">
-          <h3 className="font-bold">逐課全班通過率（共 {students.length} 人）</h3>
+          <h3 className="font-bold">逐課全班完成率（共 {students.length} 人、{meta.length} 課）</h3>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {lessonPassRates.map(({ lesson, passed, total, pct }) => (
               <div key={lesson.id} className="rounded-xl border p-2 text-sm">
                 <p className="font-medium">
                   第 {lesson.number} 課：{lesson.title}
+                  <span className="ml-1 whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {kindLabel(lesson.kind)}
+                  </span>
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
-                  {passed} / {total} 人通過（{pct}%）
+                  {passed} / {total} 人完成（{pct}%）
                 </p>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden="true">
                   <div className="h-full rounded-full bg-green-600" style={{ width: `${pct}%` }} />
                 </div>
               </div>
@@ -915,7 +1058,9 @@ function RobotCourseAdmin() {
         <div className="space-y-3 rounded-2xl border p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold">
-              {selected.name} 的逐課明細（完成 {selected.completedLessons} / {totalLessons} 課）
+              {selected.name} 的逐課明細（完成 {selected.completedLessons} / {totalLessons} 課，
+              觀念 {selected.conceptCompleted}/{selected.conceptTotal}・
+              綜合 {selected.comprehensivePassed}/{selected.comprehensiveTotal}）
             </h3>
             <button type="button"
               onClick={() => {
@@ -932,36 +1077,47 @@ function RobotCourseAdmin() {
           {detailError && <p role="alert" className="text-sm text-red-600">明細載入失敗：{detailError}。請再點一次學員姓名重試。</p>}
           {detail && (
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${selected.name} 的逐課明細表（可左右捲動）`}>
-              <table className="w-full min-w-[640px] border-collapse text-sm">
+              <table className="w-full min-w-[820px] border-collapse text-sm">
               <caption className="sr-only">{selected.name} 的逐課明細表</caption>
                 <thead>
                   <tr>
                     <th scope="col" className="border px-2 py-2 text-left">課程</th>
                     <th scope="col" className="border px-2 py-2 text-left">狀態</th>
+                    <th scope="col" className="border px-2 py-2 text-left">小關卡</th>
                     <th scope="col" className="border px-2 py-2 text-left">嘗試次數</th>
                     <th scope="col" className="border px-2 py-2 text-left">表現</th>
-                    <th scope="col" className="border px-2 py-2 text-left">最後送出</th>
+                    <th scope="col" className="border px-2 py-2 text-left">最後活動</th>
                     <th scope="col" className="border px-2 py-2 text-left">程式碼</th>
                   </tr>
                 </thead>
                 <tbody>
                   {detail.map((row) => (
-                    <tr key={row.lessonId} className={viewingCode?.lessonId === row.lessonId ? "bg-blue-50" : ""}>
-                      <td className="border px-2 py-1">{lessonLabel(row.lessonId)}</td>
+                    <tr key={row.lessonId} className={viewingCode?.lessonId === row.lessonId ? "bg-blue-50 dark:bg-blue-950" : ""}>
+                      <td className="border px-2 py-1">
+                        第 {row.number} 課：{row.title}
+                        <span className="ml-1 whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          {kindLabel(row.kind)}
+                        </span>
+                      </td>
                       <td className="border px-2 py-1">
                         <span
                           className={`rounded-full px-2 py-0.5 text-xs ${
                             row.status === "passed"
-                              ? "bg-green-100 font-bold text-green-800"
+                              ? "bg-green-100 font-bold text-green-800 dark:bg-green-950 dark:text-green-300"
                               : row.status === "attempted"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-slate-100 text-slate-600"
+                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                           }`}
                         >
                           {ROBOT_STATUS_LABEL[row.status]}
                         </span>
                       </td>
-                      <td className="border px-2 py-1">{row.attempts}</td>
+                      <td className="border px-2 py-1">
+                        {row.miniDone != null && row.miniTotal != null
+                          ? `${row.miniDone} / ${row.miniTotal}`
+                          : "—（未記錄）"}
+                      </td>
+                      <td className="border px-2 py-1">{row.attempts ?? "—"}</td>
                       <td className="border px-2 py-1">{formatMetrics(row.metrics)}</td>
                       <td className="border px-2 py-1"><DateTime value={row.updatedAt}>{formatDateTime(row.updatedAt)}</DateTime></td>
                       <td className="border px-2 py-1">
@@ -972,7 +1128,7 @@ function RobotCourseAdmin() {
                             onClick={() => setViewingCode(row)}
                             className="min-h-11 rounded-lg border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            檢視程式碼
+                            檢視程式碼{row.hasPassedCode ? "（含通過版）" : ""}
                           </button>
                         ) : (
                           "—"
@@ -990,7 +1146,7 @@ function RobotCourseAdmin() {
               <h4 className="font-bold">{lessonLabel(viewingCode.lessonId)} 程式碼（唯讀）</h4>
               {viewingCode.passedCode && (
                 <div>
-                  <p className="text-sm font-medium text-green-700">通過驗收版（passedCode）</p>
+                  <p className="text-sm font-medium text-green-700 dark:text-green-400">通過驗收版（passedCode）</p>
                   <pre tabIndex={0} role="group" aria-label="通過驗收版程式碼（可捲動）" className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
                     {viewingCode.passedCode}
                   </pre>

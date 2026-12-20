@@ -189,38 +189,41 @@ console.log("\n== admin 總覽與單一學員明細權限 ==");
   for (const [label, headers] of [["officer", asOfficer], ["admin", asAdmin]]) {
     const overview = await call("GET", "/api/admin/robot-overview", undefined, headers);
     const u1 = overview.data?.students?.find((s) => s.profileId === "u1");
-    check(`${label} 總覽 200、u1 完成 1 課/目前 java-2/ojAc=1/lastActivity 有值`,
-      overview.status === 200 && overview.data.totalLessons === 24 &&
-      u1?.completedLessons === 1 && u1?.currentLessonId === "java-2" &&
+    check(`${label} 總覽 200、u1 完成 1/38 課/卡在 java-1a/ojAc=1/lastActivity 有值`,
+      overview.status === 200 && overview.data.totalLessons === 38 &&
+      u1?.completedLessons === 1 && u1?.currentLessonId === "java-1a" &&
+      u1?.comprehensivePassed === 1 && u1?.conceptCompleted === 0 &&
       u1?.ojAc === 1 && typeof u1?.lastActivity === "string",
       JSON.stringify(u1));
   }
 
   const detail = await call("GET", "/api/admin/robot-student/u1", undefined, asOfficer);
-  check("officer 單一明細固定 24 課",
-    detail.status === 200 && detail.data.lessons.length === 24 &&
-    detail.data.lessons.map((l) => l.lessonId).join(",") === LESSON_IDS.join(","));
-  const java1 = detail.data.lessons[0];
+  check("officer 單一明細固定 38 課（24 綜合＋14 觀念）",
+    detail.status === 200 && detail.data.lessons.length === 38 &&
+    detail.data.lessons.filter((l) => l.kind === "comprehensive")
+      .map((l) => l.lessonId).join(",") === LESSON_IDS.join(",") &&
+    detail.data.lessons.filter((l) => l.kind === "concept").length === 14);
+  const java1 = detail.data.lessons.find((l) => l.lessonId === "java-1");
   check("java-1 明細 status/attempts/metrics/code/passedCode",
     java1.status === "passed" && java1.passed === true && java1.attempts === 5 &&
     java1.metrics.score === 100 && java1.code === "// retry worse v2" &&
     java1.passedCode === "// passing v2" && typeof java1.updatedAt === "string");
-  const java2 = detail.data.lessons[1];
+  const java2 = detail.data.lessons.find((l) => l.lessonId === "java-2");
   check("未開始課 status=not-started、attempts=0、code=null",
     java2.status === "not-started" && java2.attempts === 0 &&
     java2.code === null && java2.passedCode === null && java2.updatedAt === null);
   const notFound = await call("GET", "/api/admin/robot-student/nope", undefined, asAdmin);
   check("明細帳號不存在 404", notFound.status === 404);
 
-  // u2 全 24 課通過 → completedLessons=24、currentLessonId=null。
+  // u2 全 24 綜合課通過 → completedLessons=24/38、卡在第一課觀念課 java-1a。
   for (const lessonId of LESSON_IDS) {
     await call("PUT", "/api/robot-code", { lessonId, code: `// ${lessonId}`, passed: true }, asU2);
   }
   const overview2 = await call("GET", "/api/admin/robot-overview", undefined, asAdmin);
   const u2 = overview2.data.students.find((s) => s.profileId === "u2");
-  check("全通過學員 completedLessons=24、currentLessonId=null",
-    u2.completedLessons === 24 && u2.currentLessonId === null &&
-    u2.completedLessonIds.length === 24);
+  check("全綜合課通過學員 completedLessons=24/38、currentLessonId=java-1a",
+    u2.completedLessons === 24 && u2.currentLessonId === "java-1a" &&
+    u2.completedLessonIds.length === 24 && u2.comprehensivePassed === 24);
 }
 
 console.log("\n== rb- 判題（mock Judge0）與列表隔離 ==");

@@ -1,7 +1,7 @@
 // 互動課共用 scaffold（2026-12-19 階段 1）：小關卡進度、完成回報、
 // 綜合挑戰指向同頁下方驗收區。版型依提案第 4 節：
 // 標頭→開場問題→觀念卡→範例先行→小關卡→解剖表→綜合挑戰→回顧。
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { EditionNote, LessonSection } from "@/components/interactive-lesson";
 
 export interface InteractiveLessonProps {
@@ -10,10 +10,21 @@ export interface InteractiveLessonProps {
   onAllChallengesDone?: () => void;
 }
 
+/**
+ * 小關卡部分進度回報（2026-12-20）：LessonPage 以 context 提供回報函式，
+ * useChallenges 在完成數變化時通知（LessonPage 端 debounce 後寫
+ * POST /api/progress miniDone/miniTotal，供幹部看卡點）。
+ * 不影響完成判定：觀念課全過仍走 onAllDone、綜合課仍走判題/模擬驗收。
+ */
+export const MiniProgressContext = createContext<
+  ((doneCount: number, total: number) => void) | null
+>(null);
+
 /** 小關卡完成狀態：mark(i) 標記第 i 關完成，全過時回報一次。 */
 export function useChallenges(total: number, onAllDone?: () => void) {
   const [done, setDone] = useState<boolean[]>(Array(total).fill(false));
   const reported = useRef(false);
+  const reportMiniProgress = useContext(MiniProgressContext);
   const mark = (i: number) =>
     setDone((prev) => {
       if (prev[i]) return prev;
@@ -22,6 +33,10 @@ export function useChallenges(total: number, onAllDone?: () => void) {
       return next;
     });
   const doneCount = done.filter(Boolean).length;
+  useEffect(() => {
+    // 初始 0 不回報，避免一進課就建立進度列、污染最近活動。
+    if (doneCount > 0) reportMiniProgress?.(doneCount, total);
+  }, [doneCount, total, reportMiniProgress]);
   useEffect(() => {
     if (doneCount === total && total > 0 && !reported.current) {
       reported.current = true;

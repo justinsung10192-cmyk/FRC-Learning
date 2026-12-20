@@ -10,6 +10,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { LessonMarkdownView } from "@/components/lesson-markdown-view";
 import { legacyLessonToMarkdown, lessonMarkdown } from "@/lib/lesson-markdown";
 import { getInteractiveLesson } from "./interactive/registry";
+import { MiniProgressContext } from "./interactive/scaffold";
 import { Link, useParams } from "react-router-dom";
 import {
   getLesson,
@@ -1671,6 +1672,39 @@ export default function LessonPage() {
       cancelled = true;
     };
   }, [profile?.id, lesson?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 小關卡部分進度回報（2026-12-20）：變化時 debounce 1 秒寫入，
+  // 全過立即寫；同值不重送。只記錄卡點，不影響完成判定/passed_code。
+  const miniTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const miniSentRef = useRef("");
+  useEffect(() => {
+    miniSentRef.current = "";
+    return () => {
+      if (miniTimerRef.current) clearTimeout(miniTimerRef.current);
+    };
+  }, [lesson?.id]);
+  const reportMiniProgress = useCallback(
+    (doneCount: number, total: number) => {
+      if (!profile || !lesson || total <= 0) return;
+      const key = `${lesson.id}:${doneCount}/${total}`;
+      if (miniSentRef.current === key) return;
+      const send = () => {
+        miniSentRef.current = key;
+        apiPost("/api/progress", {
+          lessonId: lesson.id,
+          profileId: profile.id,
+          miniDone: doneCount,
+          miniTotal: total,
+        }).catch(() => {
+          // 部分進度寫入失敗不擋上課；下次進度變化會再寫。
+          if (miniSentRef.current === key) miniSentRef.current = "";
+        });
+      };
+      if (miniTimerRef.current) clearTimeout(miniTimerRef.current);
+      if (doneCount >= total) send();
+      else miniTimerRef.current = setTimeout(send, 1000);
+    },
+    [profile?.id, lesson?.id], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const handleConceptDone = useCallback(() => {
     setConceptDone(true);
     if (!profile || !lesson) return;
@@ -1812,13 +1846,15 @@ export default function LessonPage() {
                 </p>
               }
             >
-              <InteractiveLesson
-                key={lesson.id}
-                edition={edition}
-                onAllChallengesDone={
-                  isConceptLesson ? handleConceptDone : undefined
-                }
-              />
+              <MiniProgressContext.Provider value={reportMiniProgress}>
+                <InteractiveLesson
+                  key={lesson.id}
+                  edition={edition}
+                  onAllChallengesDone={
+                    isConceptLesson ? handleConceptDone : undefined
+                  }
+                />
+              </MiniProgressContext.Provider>
             </Suspense>
           )}
         </div>

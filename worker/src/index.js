@@ -1442,6 +1442,192 @@ function robotProgressSummary(rows) {
   return { byLesson, completedLessonIds, completedLessons: completedLessonIds.length, currentLessonId };
 }
 
+// ---- 程式主線統一 38 課（2026-12-20 幹部完成狀況改進）----
+// 前端 LESSONS = mergeConceptLessons(綜合課) 共 38 課：24 綜合課
+// （robot_code.passed/passed_code）＋14 觀念課（lesson_progress.completed）。
+// 幹部總覽/明細/技能主線總覽的程式欄位一律用本清單彙總，不再只查
+// robot_code 以 24 為分母（觀念課完成永遠看不到、卡點錯位的根因）。
+// D1 啟用版內容優先：已含觀念課（38 課）照其順序/kind；只有綜合課時
+// 比照前端 mergeConceptLessons 把種子觀念課注入對應綜合課之前；
+// 無發布內容用下方種子清單（順序/kind/課名與前端一致）。
+const CONCEPT_LESSON_SEED = [
+  { id: "java-1a", anchorId: "java-1", title: "變數與型別入門" },
+  { id: "java-2a", anchorId: "java-2", title: "條件判斷" },
+  { id: "java-3a", anchorId: "java-3", title: "類別與物件" },
+  { id: "java-4a", anchorId: "java-4", title: "方法、參數與回傳" },
+  { id: "git-1a", anchorId: "git-1", title: "Git 入門：VS Code 圖形操作" },
+  { id: "git-1b", anchorId: "git-1", title: "分支、合併與同步" },
+  { id: "wpilib-2a", anchorId: "wpilib-2", title: "橋接：看懂 starter 骨架" },
+  { id: "sensors-2a", anchorId: "sensors-2", title: "PID 直覺：誤差與 P" },
+  { id: "command-1a", anchorId: "command-1", title: "邊緣偵測與計數" },
+  { id: "command-2a", anchorId: "command-2", title: "狀態機入門" },
+  { id: "ir-1a", anchorId: "ir-1", title: "飛輪與前饋" },
+  { id: "sensors-4a", anchorId: "sensors-4", title: "Limelight 入門" },
+  { id: "wpilib-1a", anchorId: "wpilib-1", title: "自動模式結構" },
+  { id: "ir-4a", anchorId: "ir-4", title: "專案結構與匯出" },
+];
+const CONCEPT_LESSON_ID_SET = new Set(CONCEPT_LESSON_SEED.map((l) => l.id));
+// 綜合課種子課名（與前端 CANONICAL_TITLES 覆蓋後顯示一致；未覆蓋者用原課名）。
+const COMPREHENSIVE_LESSON_TITLES = {
+  "java-1": "運算、輸入輸出", "java-2": "迴圈", "java-3": "建構子與封裝",
+  "java-4": "static、多載與傳參照", "git-1": "隊上格式約定與 String 方法",
+  "wpilib-2": "馬達控制器", "wpilib-3": "搖桿與 Arcade Drive",
+  "sensors-1": "編碼器", "sensors-3": "陀螺儀", "sensors-2": "PID 入門完整版",
+  "ir-3": "進球機構：把地上的球吸進來",
+  "command-1": "輸送帶與計數：把球排好、數清楚",
+  "command-2": "機構協調：狀態機讓進球不卡、不重數",
+  "ir-1": "飛輪 PID 與前饋：把轉速穩穩守住",
+  "command-3": "射球序列：到速才送球，一顆一顆來",
+  "sensors-4": "Limelight 瞄準：用視覺把目標對到正前方",
+  "ir-2": "距離與角度計算：多遠就用多少轉速",
+  "wpilib-1": "自動模式", "git-2": "按鈕綁定與指令組合",
+  "ir-4": "完整比賽與匯出", "router-1": "控制盤轉盤 Router",
+  "climber-1": "吊掛 Climber", "vision-2": "視覺辨識擴充",
+  "turret-1": "旋轉砲塔 Turret（進階）",
+};
+// 匯出涵蓋課（前端 WPILIB_LESSON_ORDER）：19 課模擬綜合課的 passed_code
+// 組裝成 WPILib 專案；未滿也可先匯出（缺課以骨架標示），19/19 為完整。
+const EXPORT_LESSON_IDS = [
+  "wpilib-2", "wpilib-3", "sensors-1", "sensors-3", "sensors-2", "ir-3",
+  "command-1", "command-2", "ir-1", "command-3", "sensors-4", "ir-2",
+  "vision-2", "wpilib-1", "git-2", "ir-4", "router-1", "climber-1", "turret-1",
+];
+
+function seedUnifiedLessons() {
+  const out = [];
+  for (const id of ROBOT_LESSON_IDS) {
+    for (const c of CONCEPT_LESSON_SEED) {
+      if (c.anchorId === id) out.push({ id: c.id, kind: "concept", title: c.title });
+    }
+    out.push({ id, kind: "comprehensive", title: COMPREHENSIVE_LESSON_TITLES[id] || id });
+  }
+  return out.map((l, i) => ({ ...l, number: i + 1 }));
+}
+
+function unifiedLessonsFromContent(content) {
+  const lessons = content && content.programming && Array.isArray(content.programming.lessons)
+    ? content.programming.lessons.filter((l) => l && typeof l.id === "string" && l.id)
+    : [];
+  if (!lessons.length) return seedUnifiedLessons();
+  const sorted = lessons
+    .map((l, i) => ({ l, i }))
+    .sort((a, b) => (Number.isInteger(a.l.number) ? a.l.number : a.i + 1) -
+      (Number.isInteger(b.l.number) ? b.l.number : b.i + 1) || a.i - b.i)
+    .map((x) => x.l);
+  const present = new Set(sorted.map((l) => l.id));
+  const seen = new Set();
+  const out = [];
+  const pushConcept = (c) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    out.push({ id: c.id, kind: "concept", title: c.title });
+  };
+  for (const lesson of sorted) {
+    for (const c of CONCEPT_LESSON_SEED) {
+      if (c.anchorId === lesson.id && !present.has(c.id)) pushConcept(c);
+    }
+    if (seen.has(lesson.id)) continue;
+    seen.add(lesson.id);
+    const kind = lesson.kind === "concept" || CONCEPT_LESSON_ID_SET.has(lesson.id)
+      ? "concept" : "comprehensive";
+    // 綜合課課名比照前端 CANONICAL_TITLES 覆蓋（D1 舊標題不錯位顯示）。
+    const title = (kind === "comprehensive" && COMPREHENSIVE_LESSON_TITLES[lesson.id]) ||
+      (typeof lesson.title === "string" && lesson.title.trim() ? lesson.title : lesson.id);
+    out.push({ id: lesson.id, kind, title });
+  }
+  for (const c of CONCEPT_LESSON_SEED) if (!present.has(c.id)) pushConcept(c);
+  return out.map((l, i) => ({ ...l, number: i + 1 }));
+}
+
+async function getUnifiedProgrammingLessons(env) {
+  try {
+    // 幹部總覽非熱路徑：強制讀最新啟用版，避免 isolate 快取讓清單落後發布。
+    const active = await getActiveCourse(env, parseJsonText, true);
+    return unifiedLessonsFromContent(active.content);
+  } catch {
+    return seedUnifiedLessons();
+  }
+}
+
+// lesson_progress 查詢（migration 0029 mini 欄位；舊環境缺欄時 fallback
+// 回 NULL，不編造部分進度，也不讓總覽整體失敗）。
+async function queryLessonProgressRows(env, profileId = null) {
+  const where = profileId ? " WHERE profile_id = ?" : "";
+  const bind = (stmt) => (profileId ? stmt.bind(profileId) : stmt);
+  try {
+    const rows = await bind(env.DB.prepare(
+      `SELECT profile_id, lesson_id, completed, quiz_score, mini_done, mini_total, updated_at FROM lesson_progress${where}`
+    )).all();
+    return rows.results;
+  } catch {
+    const rows = await bind(env.DB.prepare(
+      `SELECT profile_id, lesson_id, completed, quiz_score, updated_at FROM lesson_progress${where}`
+    )).all();
+    return rows.results.map((r) => ({ ...r, mini_done: null, mini_total: null }));
+  }
+}
+
+// 依統一清單彙總單一學員：觀念課看 lesson_progress.completed、
+// 綜合課看 robot_code.passed；attempted = 有任一學習證據（嘗試/小關卡/測驗）。
+function summarizeUnifiedProgress(lessons, codeRows, progressRows) {
+  const codeBy = new Map((codeRows || []).map((r) => [r.lesson_id, r]));
+  const progBy = new Map((progressRows || []).map((r) => [r.lesson_id, r]));
+  const states = lessons.map((lesson) => {
+    const code = codeBy.get(lesson.id) || null;
+    const prog = progBy.get(lesson.id) || null;
+    const completed = lesson.kind === "concept"
+      ? prog?.completed === 1
+      : code?.passed === 1;
+    const attempted = completed || Boolean(code) ||
+      (prog != null && ((prog.mini_done ?? 0) > 0 || prog.quiz_score != null || prog.completed === 1));
+    const hasPassedCode = Boolean(code && (
+      code.has_passed_code === 1 ||
+      (typeof code.passed_code === "string" && code.passed_code.trim() !== "")));
+    const lastActivity = [code?.updated_at, prog?.updated_at].filter(Boolean).sort().pop() || null;
+    return { lesson, code, prog, completed, attempted, hasPassedCode, lastActivity };
+  });
+  const completedStates = states.filter((s) => s.completed);
+  const conceptStates = states.filter((s) => s.lesson.kind === "concept");
+  const comprehensiveStates = states.filter((s) => s.lesson.kind !== "concept");
+  const current = states.find((s) => !s.completed) || null;
+  const exportReadyCount = EXPORT_LESSON_IDS.filter((id) =>
+    states.some((s) => s.lesson.id === id && s.hasPassedCode)).length;
+  const attemptedLessonIds = states.filter((s) => s.attempted).map((s) => s.lesson.id);
+  return {
+    states,
+    completedLessons: completedStates.length,
+    totalLessons: lessons.length,
+    percent: lessons.length ? Math.round((completedStates.length / lessons.length) * 100) : 0,
+    completedLessonIds: completedStates.map((s) => s.lesson.id),
+    conceptCompleted: conceptStates.filter((s) => s.completed).length,
+    conceptTotal: conceptStates.length,
+    comprehensivePassed: comprehensiveStates.filter((s) => s.completed).length,
+    comprehensiveTotal: comprehensiveStates.length,
+    currentLessonId: current ? current.lesson.id : null,
+    currentLesson: current
+      ? { id: current.lesson.id, kind: current.lesson.kind, number: current.lesson.number, title: current.lesson.title }
+      : null,
+    attemptedLessons: attemptedLessonIds.length,
+    attemptedLessonIds,
+    status: completedStates.length >= lessons.length && lessons.length > 0
+      ? "completed"
+      : attemptedLessonIds.length > 0 ? "in-progress" : "not-started",
+    passedCodeCount: states.filter((s) => s.hasPassedCode).length,
+    exportReadyCount,
+    exportTotal: EXPORT_LESSON_IDS.length,
+    exportComplete: exportReadyCount >= EXPORT_LESSON_IDS.length,
+    exportStatus: exportReadyCount >= EXPORT_LESSON_IDS.length
+      ? "complete" : exportReadyCount > 0 ? "partial" : "none",
+    lastLessonActivity: states.map((s) => s.lastActivity).filter(Boolean).sort().pop() || null,
+  };
+}
+
+// 幹部總覽/明細共用的學員彙總欄位（不含逐課 states）。
+function unifiedSummaryFields(summary) {
+  const { states: _states, lastLessonActivity: _last, ...fields } = summary;
+  return fields;
+}
+
 // Cron 清理過期認證資料（每分鐘跑，DELETE 皆以時間條件限定、量小）:
 // - sessions：已過期者（resolveCaller 本來就擋，清理只是回收空間）。
 // - email_codes：過期超過 48 小時者（保留 48 小時確保不影響
@@ -3869,6 +4055,19 @@ async function handleFetch(request, env) {
     const completed = body.completed === true ? 1 : (body.completed === false ? 0 : null);
     const quizScore = body.quizScore != null ? Number(body.quizScore) : null;
     if (quizScore != null && (Number.isNaN(quizScore) || quizScore < 0 || quizScore > 100)) return errorResponse("測驗分數必須在 0 到 100 之間。", 400, request);
+    // 小關卡部分進度（0029）：miniDone/miniTotal 須成對、整數、done<=total。
+    // 只記錄最遠進度供幹部看卡點，不影響 completed/passed_code 判定。
+    const hasMini = body.miniDone !== undefined || body.miniTotal !== undefined;
+    let miniDone = null, miniTotal = null;
+    if (hasMini) {
+      if (!Number.isInteger(body.miniDone) || !Number.isInteger(body.miniTotal) ||
+          body.miniTotal < 1 || body.miniTotal > 100 ||
+          body.miniDone < 0 || body.miniDone > body.miniTotal) {
+        return errorResponse("小關卡進度格式不正確。", 400, request);
+      }
+      miniDone = body.miniDone;
+      miniTotal = body.miniTotal;
+    }
     const now = new Date().toISOString();
     // 先確保資料列存在（completed 預設 0，絕不寫入 NULL，否則 NOT NULL 檢查會失敗），
     // 再依傳入的欄位更新；沒傳的欄位保留原本的值，不會把已完成的狀態蓋回 0。
@@ -3877,9 +4076,22 @@ async function handleFetch(request, env) {
     await env.DB.prepare(
       "INSERT OR IGNORE INTO lesson_progress (profile_id, lesson_id, completed, quiz_score, updated_at) VALUES (?, ?, 0, NULL, ?)"
     ).bind(body.profileId, body.lessonId, now).run();
-    await env.DB.prepare(
-      "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(completed, 0), ?) ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
-    ).bind(completed, completed, quizScore, quizScore, now, body.profileId, body.lessonId).run();
+    const updateSql = hasMini
+      ? "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(completed, 0), ?) ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, mini_done = MIN(MAX(COALESCE(mini_done, 0), ?), ?), mini_total = ?, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
+      : "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(completed, 0), ?) ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?";
+    try {
+      await env.DB.prepare(updateSql).bind(
+        ...(hasMini
+          ? [completed, completed, quizScore, quizScore, miniDone, miniTotal, miniTotal, now, body.profileId, body.lessonId]
+          : [completed, completed, quizScore, quizScore, now, body.profileId, body.lessonId])
+      ).run();
+    } catch (err) {
+      // 0029 尚未套用的舊環境：mini 欄位不存在時退回舊更新，不擋完成回報。
+      if (!hasMini || !/mini_(done|total)/.test(String(err && err.message ? err.message : err))) throw err;
+      await env.DB.prepare(
+        "UPDATE lesson_progress SET completed = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(completed, 0), ?) ELSE completed END, quiz_score = CASE WHEN ? IS NOT NULL THEN MAX(COALESCE(quiz_score, 0), ?) ELSE quiz_score END, updated_at = ? WHERE profile_id = ? AND lesson_id = ?"
+      ).bind(completed, completed, quizScore, quizScore, now, body.profileId, body.lessonId).run();
+    }
     return jsonResponse({ ok: true }, 200, request);
   }
 
@@ -5437,18 +5649,24 @@ async function handleFetch(request, env) {
     }
   }
 
-  // 全班總覽（admin 或 officer）：每位學員完成課數、目前課程、最後活動與 OJ AC 題數。
-  // ojAc 只計 /oj 30 題（排除 lesson-* 與 rb-*）；lastActivity 取 robot_code 與判題送出的較新者。
+  // 全班總覽（admin 或 officer）：統一 38 課（24 綜合＋14 觀念）彙總。
+  // 完成定義：綜合課 robot_code.passed、觀念課 lesson_progress.completed；
+  // lastActivity 取 robot_code／lesson_progress／判題送出的較新者；
+  // 匯出狀態依前端 WPILIB 19 課 passed_code 覆蓋（未滿可先匯出骨架版）。
   if (request.method === "GET" && path === "/api/admin/robot-overview") {
     const { error } = await requireModerator(request, env);
     if (error) return error;
-    const [profiles, codeRows, ojRows] = await Promise.all([
+    const lessons = await getUnifiedProgrammingLessons(env);
+    const [profiles, codeRows, progressRows, ojRows] = await Promise.all([
       env.DB.prepare(
         "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
       ).all(),
       env.DB.prepare(
-        "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
+        `SELECT profile_id, lesson_id, passed, attempts, updated_at,
+           CASE WHEN passed_code IS NOT NULL AND TRIM(passed_code) <> '' THEN 1 ELSE 0 END AS has_passed_code
+         FROM robot_code`
       ).all(),
+      queryLessonProgressRows(env),
       env.DB.prepare(
         `SELECT profile_id,
            COUNT(DISTINCT CASE WHEN verdict = 'AC' AND problem_id NOT LIKE 'lesson-%' AND problem_id NOT LIKE 'rb-%' THEN problem_id END) AS oj_ac,
@@ -5456,31 +5674,43 @@ async function handleFetch(request, env) {
          FROM oj_submissions GROUP BY profile_id`
       ).all(),
     ]);
-    const codeByProfile = new Map();
-    for (const r of codeRows.results) {
-      if (!codeByProfile.has(r.profile_id)) codeByProfile.set(r.profile_id, []);
-      codeByProfile.get(r.profile_id).push(r);
-    }
+    const groupByProfile = (rows) => {
+      const map = new Map();
+      for (const r of rows) {
+        if (!map.has(r.profile_id)) map.set(r.profile_id, []);
+        map.get(r.profile_id).push(r);
+      }
+      return map;
+    };
+    const codeByProfile = groupByProfile(codeRows.results);
+    const progressByProfile = groupByProfile(progressRows);
     const ojByProfile = new Map(ojRows.results.map((r) => [r.profile_id, r]));
     const students = profiles.results.map((p) => {
-      const rows = codeByProfile.get(p.id) || [];
-      const summary = robotProgressSummary(rows);
+      const summary = summarizeUnifiedProgress(
+        lessons, codeByProfile.get(p.id) || [], progressByProfile.get(p.id) || []);
       const oj = ojByProfile.get(p.id);
-      const lastCode = rows.reduce((max, r) => (r.updated_at > max ? r.updated_at : max), "");
-      const lastActivity = [lastCode, oj?.last_oj || ""].filter(Boolean).sort().pop() || null;
+      const lastActivity = [summary.lastLessonActivity, oj?.last_oj || ""]
+        .filter(Boolean).sort().pop() || null;
       return {
         profileId: p.id, name: p.name, role: p.role, teamRole: p.team_role || null,
-        completedLessons: summary.completedLessons,
-        completedLessonIds: summary.completedLessonIds,
-        currentLessonId: summary.currentLessonId,
+        ...unifiedSummaryFields(summary),
         lastActivity,
         ojAc: oj ? oj.oj_ac : 0,
       };
     });
-    return jsonResponse({ ok: true, students, totalLessons: ROBOT_LESSON_IDS.length }, 200, request);
+    return jsonResponse({
+      ok: true, students,
+      totalLessons: lessons.length,
+      conceptTotal: lessons.filter((l) => l.kind === "concept").length,
+      comprehensiveTotal: lessons.filter((l) => l.kind !== "concept").length,
+      exportTotal: EXPORT_LESSON_IDS.length,
+      lessons,
+    }, 200, request);
   }
 
-  // 單一學員逐課明細（admin 或 officer）：固定回 20 課，未開始的課 attempts=0、code/passedCode=null。
+  // 單一學員逐課明細（admin 或 officer）：固定回統一 38 課逐課狀態。
+  // 觀念課 attempts=null（無嘗試計數，不編造）、mini 未記錄回 null；
+  // 綜合課保留 code/passedCode 唯讀檢視。
   const robotStudentMatch = path.match(/^\/api\/admin\/robot-student\/([^/]+)$/);
   if (request.method === "GET" && robotStudentMatch) {
     const { error } = await requireModerator(request, env);
@@ -5490,28 +5720,38 @@ async function handleFetch(request, env) {
       "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id WHERE p.id = ?"
     ).bind(profileId).first();
     if (!profile) return errorResponse("找不到這個帳號。", 404, request);
-    const rows = await env.DB.prepare(
-      "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ?"
-    ).bind(profileId).all();
-    const summary = robotProgressSummary(rows.results);
-    const lessons = ROBOT_LESSON_IDS.map((lessonId) => {
-      const row = summary.byLesson.get(lessonId);
-      if (!row) {
-        return {
-          lessonId, status: "not-started", passed: false, attempts: 0,
-          metrics: null, updatedAt: null, code: null, passedCode: null,
-        };
-      }
-      const record = robotRecord(row);
-      return { ...record, status: record.passed ? "passed" : "attempted" };
-    });
+    const lessons = await getUnifiedProgrammingLessons(env);
+    const [rows, progressRows] = await Promise.all([
+      env.DB.prepare(
+        "SELECT lesson_id, code, passed_code, passed, attempts, metrics, updated_at FROM robot_code WHERE profile_id = ?"
+      ).bind(profileId).all(),
+      queryLessonProgressRows(env, profileId),
+    ]);
+    const summary = summarizeUnifiedProgress(lessons, rows.results, progressRows);
+    const detailLessons = summary.states.map(({ lesson, code, prog, completed, attempted, hasPassedCode, lastActivity }) => ({
+      lessonId: lesson.id,
+      number: lesson.number,
+      title: lesson.title,
+      kind: lesson.kind,
+      status: completed ? "passed" : attempted ? "attempted" : "not-started",
+      passed: completed,
+      completed,
+      attempts: lesson.kind === "concept" ? null : (code ? code.attempts : 0),
+      miniDone: prog?.mini_done ?? null,
+      miniTotal: prog?.mini_total ?? null,
+      quizScore: prog?.quiz_score ?? null,
+      hasPassedCode,
+      metrics: code && code.metrics != null ? parseJsonText(code.metrics, null) : null,
+      updatedAt: lastActivity,
+      lastActivity,
+      code: lesson.kind === "concept" ? null : (code ? code.code : null),
+      passedCode: lesson.kind === "concept" ? null : (code ? code.passed_code : null),
+    }));
     return jsonResponse({
       ok: true,
       profile: { profileId: profile.id, name: profile.name, role: profile.role, teamRole: profile.team_role || null },
-      completedLessons: summary.completedLessons,
-      currentLessonId: summary.currentLessonId,
-      totalLessons: ROBOT_LESSON_IDS.length,
-      lessons,
+      ...unifiedSummaryFields(summary),
+      lessons: detailLessons,
     }, 200, request);
   }
 
@@ -5787,13 +6027,17 @@ async function handleFetch(request, env) {
   if (request.method === "GET" && path === "/api/admin/tracks-overview") {
     const { error } = await requireModerator(request, env);
     if (error) return error;
-    const [profiles, codeRows, trackRows, pendingRows] = await Promise.all([
+    const unifiedLessons = await getUnifiedProgrammingLessons(env);
+    const [profiles, codeRows, progressRows, trackRows, pendingRows] = await Promise.all([
       env.DB.prepare(
         "SELECT p.id, p.name, p.role, tm.team_role FROM profiles p LEFT JOIN team_members tm ON tm.profile_id = p.id ORDER BY p.created_at ASC"
       ).all(),
       env.DB.prepare(
-        "SELECT profile_id, lesson_id, passed, updated_at FROM robot_code"
+        `SELECT profile_id, lesson_id, passed, attempts, updated_at,
+           CASE WHEN passed_code IS NOT NULL AND TRIM(passed_code) <> '' THEN 1 ELSE 0 END AS has_passed_code
+         FROM robot_code`
       ).all(),
+      queryLessonProgressRows(env),
       env.DB.prepare(
         "SELECT profile_id, track, lesson_id, status, updated_at FROM track_progress"
       ).all(),
@@ -5806,6 +6050,11 @@ async function handleFetch(request, env) {
       if (!codeByProfile.has(r.profile_id)) codeByProfile.set(r.profile_id, []);
       codeByProfile.get(r.profile_id).push(r);
     }
+    const progressByProfile = new Map();
+    for (const r of progressRows) {
+      if (!progressByProfile.has(r.profile_id)) progressByProfile.set(r.profile_id, []);
+      progressByProfile.get(r.profile_id).push(r);
+    }
     const trackByProfile = new Map();
     for (const r of trackRows.results) {
       if (!trackByProfile.has(r.profile_id)) trackByProfile.set(r.profile_id, []);
@@ -5815,7 +6064,8 @@ async function handleFetch(request, env) {
     let pendingSignoffs = 0;
     const students = profiles.results.map((p) => {
       const codeMine = codeByProfile.get(p.id) || [];
-      const robotSummary = robotProgressSummary(codeMine);
+      const robotSummary = summarizeUnifiedProgress(
+        unifiedLessons, codeMine, progressByProfile.get(p.id) || []);
       const trackMine = (trackByProfile.get(p.id) || [])
         .filter((r) => isValidTrackLesson(r.track, r.lesson_id));
       const trackSummary = {};
@@ -5830,15 +6080,20 @@ async function handleFetch(request, env) {
       }
       const pending = pendingByProfile.get(p.id) || 0;
       pendingSignoffs += pending;
-      const lastActivity = [...codeMine, ...trackMine]
+      const lastActivity = [...codeMine, ...trackMine, ...(progressByProfile.get(p.id) || [])]
         .map((r) => r.updated_at).filter(Boolean).sort().pop() || null;
       return {
         profileId: p.id, name: p.name, role: p.role, teamRole: p.team_role || null,
         programming: {
           completedLessons: robotSummary.completedLessons,
-          totalLessons: ROBOT_LESSON_IDS.length,
+          totalLessons: unifiedLessons.length,
           currentLessonId: robotSummary.currentLessonId,
           completedLessonIds: robotSummary.completedLessonIds,
+          conceptCompleted: robotSummary.conceptCompleted,
+          conceptTotal: robotSummary.conceptTotal,
+          comprehensivePassed: robotSummary.comprehensivePassed,
+          comprehensiveTotal: robotSummary.comprehensiveTotal,
+          percent: robotSummary.percent,
         },
         fusion: trackSummary.fusion,
         machining: trackSummary.machining,
@@ -5851,7 +6106,7 @@ async function handleFetch(request, env) {
     });
     return jsonResponse({
       ok: true, students,
-      programmingTotalLessons: ROBOT_LESSON_IDS.length,
+      programmingTotalLessons: unifiedLessons.length,
       pendingSignoffs,
     }, 200, request);
   }
