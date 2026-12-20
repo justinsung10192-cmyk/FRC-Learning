@@ -11,6 +11,10 @@ import { LessonMarkdownView } from "@/components/lesson-markdown-view";
 import { legacyLessonToMarkdown, lessonMarkdown } from "@/lib/lesson-markdown";
 import { getInteractiveLesson } from "./interactive/registry";
 import { MiniProgressContext } from "./interactive/scaffold";
+import {
+  MiniAttemptContext,
+  type MiniAttemptReport,
+} from "@/components/interactive-lesson";
 import { Link, useParams } from "react-router-dom";
 import {
   getLesson,
@@ -1705,6 +1709,15 @@ export default function LessonPage() {
     },
     [profile?.id, lesson?.id], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // 小關卡作答紀錄（2026-12-20）：每次作答即回報，幹部看答錯內容與嘗試紀錄。
+  // fire-and-forget，失敗不擋上課；本人寫入（Worker 以 caller 綁定）。
+  const reportMiniAttempt = useCallback(
+    (report: MiniAttemptReport) => {
+      if (!profile || !lesson) return;
+      apiPost("/api/mini-attempts", { lessonId: lesson.id, ...report }).catch(() => {});
+    },
+    [profile?.id, lesson?.id], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const handleConceptDone = useCallback(() => {
     setConceptDone(true);
     if (!profile || !lesson) return;
@@ -1847,13 +1860,15 @@ export default function LessonPage() {
               }
             >
               <MiniProgressContext.Provider value={reportMiniProgress}>
-                <InteractiveLesson
-                  key={lesson.id}
-                  edition={edition}
-                  onAllChallengesDone={
-                    isConceptLesson ? handleConceptDone : undefined
-                  }
-                />
+                <MiniAttemptContext.Provider value={reportMiniAttempt}>
+                  <InteractiveLesson
+                    key={lesson.id}
+                    edition={edition}
+                    onAllChallengesDone={
+                      isConceptLesson ? handleConceptDone : undefined
+                    }
+                  />
+                </MiniAttemptContext.Provider>
               </MiniProgressContext.Provider>
             </Suspense>
           )}

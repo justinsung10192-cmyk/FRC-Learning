@@ -2,7 +2,11 @@
 // 綜合挑戰指向同頁下方驗收區。版型依提案第 4 節：
 // 標頭→開場問題→觀念卡→範例先行→小關卡→解剖表→綜合挑戰→回顧。
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { EditionNote, LessonSection } from "@/components/interactive-lesson";
+import {
+  EditionNote,
+  LessonSection,
+  MiniShellCounterContext,
+} from "@/components/interactive-lesson";
 
 export interface InteractiveLessonProps {
   edition: "2026" | "2027";
@@ -61,7 +65,11 @@ export function InteractiveShell({
   isConcept?: boolean;
   children: ReactNode;
 }) {
+  // 小關卡序號（作答紀錄用）：ChallengeShell 依出現順序取號，與 mark(i) 對齊。
+  const counterRef = useRef(0);
+  const counter = useRef({ next: () => counterRef.current++ }).current;
   return (
+    <MiniShellCounterContext.Provider value={counter}>
     <div className="space-y-4">
       <EditionNote edition={edition} differences={editionDifferences} />
       <div className="rounded-2xl border bg-card p-4 shadow-sm">
@@ -81,6 +89,7 @@ export function InteractiveShell({
       </div>
       {children}
     </div>
+    </MiniShellCounterContext.Provider>
   );
 }
 

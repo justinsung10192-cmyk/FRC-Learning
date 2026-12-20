@@ -4106,6 +4106,45 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true, progress: rows.results }, 200, request);
   }
 
+  // 小關卡作答紀錄（0030）：學員端每次作答回報，本人寫入；
+  // 幹部在 robot-student 明細看每個小關卡的通過/答錯內容/嘗試序號。
+  // 缺表（migration 未套用）回 ok:false 不擋上課，前端 fire-and-forget。
+  if (request.method === "POST" && path === "/api/mini-attempts") {
+    const { caller, error } = await requireCaller(request, env);
+    if (error) return error;
+    const body = await readJson(request);
+    if (!body || !isNonEmptyString(body.lessonId, 64)) {
+      return errorResponse("課程格式不正確。", 400, request);
+    }
+    if (!Number.isInteger(body.miniIndex) || body.miniIndex < 0 || body.miniIndex > 99) {
+      return errorResponse("小關卡序號格式不正確。", 400, request);
+    }
+    if (typeof body.correct !== "boolean") {
+      return errorResponse("作答結果格式不正確。", 400, request);
+    }
+    const miniTitle = typeof body.miniTitle === "string" ? body.miniTitle.slice(0, 200) : "";
+    const kind = ["choice", "fill", "parsons", "vscode"].includes(body.kind) ? body.kind : "";
+    const answer = typeof body.answer === "string" ? body.answer.slice(0, 2000) : "";
+    try {
+      const count = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM mini_attempts WHERE profile_id = ? AND lesson_id = ? AND mini_index = ?"
+      ).bind(caller.id, body.lessonId, body.miniIndex).first();
+      const attemptNo = (count?.n || 0) + 1;
+      await env.DB.prepare(
+        `INSERT INTO mini_attempts
+           (id, profile_id, lesson_id, mini_index, mini_title, kind, answer, correct, attempt_no, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(newId(), caller.id, body.lessonId, body.miniIndex, miniTitle, kind,
+        answer, body.correct ? 1 : 0, attemptNo, new Date().toISOString()).run();
+      return jsonResponse({ ok: true, attemptNo }, 200, request);
+    } catch (err) {
+      if (/mini_attempts/.test(String(err && err.message ? err.message : err))) {
+        return jsonResponse({ ok: false, reason: "not_migrated" }, 200, request);
+      }
+      throw err;
+    }
+  }
+
   // ---- 環境設定 ----
   if (request.method === "GET" && path === "/api/settings") {
     const rows = await env.DB.prepare("SELECT key, value FROM settings").all();
@@ -5728,6 +5767,37 @@ async function handleFetch(request, env) {
       queryLessonProgressRows(env, profileId),
     ]);
     const summary = summarizeUnifiedProgress(lessons, rows.results, progressRows);
+    // 小關卡作答紀錄（0030）：逐課逐關彙總；缺表/無紀錄回空陣列，
+    // 前端顯示「未記錄」，不編造歷史作答。僅幹部/admin（上方 requireModerator）。
+    let miniByLesson = new Map();
+    try {
+      const miniRows = await env.DB.prepare(
+        `SELECT lesson_id, mini_index, mini_title, kind, answer, correct, attempt_no, created_at
+         FROM mini_attempts WHERE profile_id = ?
+         ORDER BY lesson_id ASC, mini_index ASC, created_at ASC, attempt_no ASC
+         LIMIT 5000`
+      ).bind(profileId).all();
+      for (const r of miniRows.results) {
+        if (!miniByLesson.has(r.lesson_id)) miniByLesson.set(r.lesson_id, new Map());
+        const byIndex = miniByLesson.get(r.lesson_id);
+        if (!byIndex.has(r.mini_index)) {
+          byIndex.set(r.mini_index, {
+            index: r.mini_index, title: r.mini_title || "", kind: r.kind || "",
+            passed: false, attempts: 0, wrongAttempts: [], lastCorrect: null,
+          });
+        }
+        const ch = byIndex.get(r.mini_index);
+        if (r.mini_title) ch.title = r.mini_title;
+        if (r.kind) ch.kind = r.kind;
+        ch.attempts += 1;
+        if (r.correct === 1) {
+          ch.passed = true;
+          ch.lastCorrect = { answer: r.answer, attemptNo: r.attempt_no, at: r.created_at };
+        } else {
+          ch.wrongAttempts.push({ answer: r.answer, attemptNo: r.attempt_no, at: r.created_at });
+        }
+      }
+    } catch { miniByLesson = new Map(); }
     const detailLessons = summary.states.map(({ lesson, code, prog, completed, attempted, hasPassedCode, lastActivity }) => ({
       lessonId: lesson.id,
       number: lesson.number,
@@ -5746,6 +5816,9 @@ async function handleFetch(request, env) {
       lastActivity,
       code: lesson.kind === "concept" ? null : (code ? code.code : null),
       passedCode: lesson.kind === "concept" ? null : (code ? code.passed_code : null),
+      miniChallenges: miniByLesson.has(lesson.id)
+        ? [...miniByLesson.get(lesson.id).values()].sort((a, b) => a.index - b.index)
+        : [],
     }));
     return jsonResponse({
       ok: true,

@@ -1,7 +1,7 @@
 import { radioGroupKeyDown, radioTabIndex } from "@/lib/quiz-keyboard";
 // 教學管理：總覽、出作業、批改、簽核、權限總覽（幹部以上可進）；
 // 賽季日曆、帳號角色、環境設定分頁限管理員（後端同步把關）。
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { LESSONS, getLesson } from "../../data/robot-course";
 import { formatDateTime, formatMetrics } from "../../lib/robot-code-api";
 import { apiDelete, apiGet, apiPost } from "../../lib/api";
@@ -659,6 +659,16 @@ interface RobotOverviewStudent {
   ojAc: number;
 }
 
+interface MiniChallengeRecord {
+  index: number;
+  title: string;
+  kind: string;
+  passed: boolean;
+  attempts: number;
+  wrongAttempts: Array<{ answer: string; attemptNo: number; at: string }>;
+  lastCorrect: { answer: string; attemptNo: number; at: string } | null;
+}
+
 interface RobotStudentLesson {
   lessonId: string;
   number: number;
@@ -675,6 +685,7 @@ interface RobotStudentLesson {
   updatedAt: string | null;
   code: string | null;
   passedCode: string | null;
+  miniChallenges?: MiniChallengeRecord[];
 }
 
 const ROBOT_STATUS_LABEL: Record<RobotStudentLesson["status"], string> = {
@@ -712,6 +723,7 @@ function RobotCourseAdmin() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [viewingCode, setViewingCode] = useState<RobotStudentLesson | null>(null);
+  const [expandedMini, setExpandedMini] = useState<string | null>(null);
   const [ojTotalProblems, setOjTotalProblems] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<RobotFilter>("all");
@@ -1092,7 +1104,8 @@ function RobotCourseAdmin() {
                 </thead>
                 <tbody>
                   {detail.map((row) => (
-                    <tr key={row.lessonId} className={viewingCode?.lessonId === row.lessonId ? "bg-blue-50 dark:bg-blue-950" : ""}>
+                    <Fragment key={row.lessonId}>
+                    <tr className={viewingCode?.lessonId === row.lessonId ? "bg-blue-50 dark:bg-blue-950" : ""}>
                       <td className="border px-2 py-1">
                         第 {row.number} 課：{row.title}
                         <span className="ml-1 whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -1113,9 +1126,22 @@ function RobotCourseAdmin() {
                         </span>
                       </td>
                       <td className="border px-2 py-1">
-                        {row.miniDone != null && row.miniTotal != null
-                          ? `${row.miniDone} / ${row.miniTotal}`
-                          : "—（未記錄）"}
+                        <div>
+                          {row.miniDone != null && row.miniTotal != null
+                            ? `${row.miniDone} / ${row.miniTotal}`
+                            : "—（未記錄）"}
+                        </div>
+                        <button
+                          type="button"
+                          aria-expanded={expandedMini === row.lessonId}
+                          aria-label={`小關卡作答紀錄：${lessonLabel(row.lessonId)}`}
+                          onClick={() =>
+                            setExpandedMini(expandedMini === row.lessonId ? null : row.lessonId)
+                          }
+                          className="mt-1 min-h-11 rounded-lg border px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {expandedMini === row.lessonId ? "收起紀錄" : "作答紀錄"}
+                        </button>
                       </td>
                       <td className="border px-2 py-1">{row.attempts ?? "—"}</td>
                       <td className="border px-2 py-1">{formatMetrics(row.metrics)}</td>
@@ -1135,6 +1161,67 @@ function RobotCourseAdmin() {
                         )}
                       </td>
                     </tr>
+                    {expandedMini === row.lessonId && (
+                      <tr>
+                        <td colSpan={7} className="border bg-slate-50 px-3 py-3 dark:bg-slate-900">
+                          {row.miniChallenges && row.miniChallenges.length > 0 ? (
+                            <ol className="space-y-3">
+                              {row.miniChallenges.map((ch) => (
+                                <li key={ch.index} className="rounded-xl border bg-background p-3">
+                                  <p className="font-medium">
+                                    小關卡 {ch.index + 1}：{ch.title || "（無標題）"}{" "}
+                                    <span className={ch.passed
+                                      ? "font-bold text-green-700 dark:text-green-400"
+                                      : "font-bold text-amber-700 dark:text-amber-400"}>
+                                      {ch.passed ? "已通過 ✓" : "尚未通過"}
+                                    </span>
+                                    <span className="ml-2 text-xs text-muted-foreground">
+                                      嘗試 {ch.attempts} 次
+                                      {ch.wrongAttempts.length > 0 &&
+                                        `（答錯 ${ch.wrongAttempts.length} 次）`}
+                                    </span>
+                                  </p>
+                                  {ch.wrongAttempts.length > 0 && (
+                                    <ul className="mt-2 space-y-1 text-sm">
+                                      {ch.wrongAttempts.map((w) => (
+                                        <li key={w.attemptNo} className="rounded-lg bg-amber-50 px-2 py-1 dark:bg-amber-950">
+                                          <span className="text-xs text-muted-foreground">
+                                            第 {w.attemptNo} 次・
+                                            <DateTime value={w.at}>{formatDateTime(w.at)}</DateTime>
+                                            ・答錯：
+                                          </span>
+                                          <span className="whitespace-pre-wrap break-words">{w.answer || "（空白）"}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                  {ch.lastCorrect && (
+                                    <p className="mt-2 rounded-lg bg-green-50 px-2 py-1 text-sm dark:bg-green-950">
+                                      <span className="text-xs text-muted-foreground">
+                                        第 {ch.lastCorrect.attemptNo} 次・
+                                        <DateTime value={ch.lastCorrect.at}>
+                                          {formatDateTime(ch.lastCorrect.at)}
+                                        </DateTime>
+                                        ・答對：
+                                      </span>
+                                      <span className="whitespace-pre-wrap break-words">
+                                        {ch.lastCorrect.answer || "（空白）"}
+                                      </span>
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              這課尚無小關卡作答紀錄（功能上線前的作答未記錄，不補造）。
+                              學員之後作答會即時出現在這裡。
+                            </p>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

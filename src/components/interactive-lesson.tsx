@@ -2,7 +2,37 @@
 // 小關卡全部純前端判題、即時回饋，不吃校內伺服器判題佇列；
 // 答錯點名迷思＋提示階梯，不直接給答案（多次失敗才解鎖參考解，與既有判題一致）。
 // 元件刻意做成資料驅動，之後 24 課共用同一套版型。
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+
+/* ---------- 小關卡作答紀錄回報（2026-12-20，幹部看答錯內容） ---------- */
+
+export interface MiniAttemptReport {
+  miniIndex: number;
+  miniTitle: string;
+  kind: "choice" | "fill" | "parsons" | "vscode";
+  answer: string;
+  correct: boolean;
+}
+
+/** LessonPage 提供：每次作答 fire-and-forget 回報 POST /api/mini-attempts。 */
+export const MiniAttemptContext = createContext<
+  ((report: MiniAttemptReport) => void) | null
+>(null);
+
+/** InteractiveShell 提供序號產生器，ChallengeShell 依出現順序編號（0 起）。 */
+export const MiniShellCounterContext = createContext<{ next: () => number } | null>(null);
+
+const MiniChallengeInfoContext = createContext<{ index: number; title: string } | null>(null);
+
+/** 題型元件共用：把一次作答回報給幹部紀錄（無 context 時不做事）。 */
+function useMiniAttemptReporter() {
+  const report = useContext(MiniAttemptContext);
+  const info = useContext(MiniChallengeInfoContext);
+  return (kind: MiniAttemptReport["kind"], answer: string, correct: boolean) => {
+    if (!report || !info || info.index < 0) return;
+    report({ miniIndex: info.index, miniTitle: info.title, kind, answer, correct });
+  };
+}
 
 /* ---------- 版面區塊 ---------- */
 
@@ -103,7 +133,7 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
           {label}
         </figcaption>
       )}
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words bg-slate-900 p-3 font-mono text-[13px] leading-relaxed text-slate-100">
+      <pre className="whitespace-pre-wrap break-words bg-slate-900 p-3 font-mono text-[13px] leading-relaxed text-slate-100">
         <code>{highlightJava(code)}</code>
       </pre>
     </figure>
@@ -192,6 +222,8 @@ export function ChallengeShell({
   children: ReactNode;
   done: boolean;
 }) {
+  const counter = useContext(MiniShellCounterContext);
+  const [index] = useState(() => (counter ? counter.next() : -1));
   return (
     <div
       className={`rounded-2xl border-2 p-4 ${done ? "border-emerald-500/60" : "border-primary/40"}`}
@@ -202,7 +234,11 @@ export function ChallengeShell({
         </h3>
         <span className="text-xs text-muted-foreground">約 {minutes}</span>
       </div>
-      <div className="mt-3 space-y-3">{children}</div>
+      <div className="mt-3 space-y-3">
+        <MiniChallengeInfoContext.Provider value={{ index, title }}>
+          {children}
+        </MiniChallengeInfoContext.Provider>
+      </div>
     </div>
   );
 }
@@ -230,6 +266,7 @@ export function ChoiceChallenge({
 }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [attempts, setAttempts] = useState(0);
+  const reportAttempt = useMiniAttemptReporter();
   const done = picked === answerIndex;
   return (
     <div className="space-y-3">
@@ -242,6 +279,7 @@ export function ChoiceChallenge({
             disabled={done}
             onClick={() => {
               setPicked(i);
+              reportAttempt("choice", o.text, i === answerIndex);
               if (i !== answerIndex) setAttempts((v) => v + 1);
               else onDone?.();
             }}
@@ -303,11 +341,17 @@ export function FillBlankChallenge({
   const [attempts, setAttempts] = useState(0);
   const done = checked !== null && checked.every(Boolean);
 
+  const reportAttempt = useMiniAttemptReporter();
   const check = () => {
     const result = blanks.map((b, i) =>
       b.accept.some((a) => normalize(a) === normalize(values[i])),
     );
     setChecked(result);
+    reportAttempt(
+      "fill",
+      values.map((v, i) => `空格 ${i + 1}：${v || "（空白）"}`).join("；"),
+      result.every(Boolean),
+    );
     if (result.every(Boolean)) onDone?.();
     else setAttempts((v) => v + 1);
   };
@@ -315,7 +359,7 @@ export function FillBlankChallenge({
   return (
     <div className="space-y-3">
       <div>{intro}</div>
-      <div className="overflow-x-auto rounded-xl bg-slate-900 p-3 font-mono text-[13px] leading-loose text-slate-100">
+      <div tabIndex={0} role="group" aria-label="填空程式碼（可左右捲動）" className="overflow-x-auto rounded-xl bg-slate-900 p-3 font-mono text-[13px] leading-loose text-slate-100">
         {segments.map((seg, i) => (
           <span key={i}>
             <span className="whitespace-pre-wrap">{highlightJava(seg)}</span>
@@ -334,7 +378,7 @@ export function FillBlankChallenge({
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                className={`mx-1 inline-block w-36 rounded-md border-2 bg-slate-800 px-2 py-0.5 font-mono text-[13px] text-amber-200 outline-none ${
+                className={`mx-1 inline-block w-36 rounded-md border-2 bg-slate-800 px-2 py-0.5 font-mono text-[13px] text-amber-200 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   checked === null
                     ? "border-primary/70"
                     : checked[i]
@@ -417,9 +461,12 @@ export function ParsonsChallenge({
     setFeedback(null);
   };
 
+  const reportAttempt = useMiniAttemptReporter();
   const check = () => {
     const texts = order.map((o) => o.text);
-    if (texts.length === lines.length && texts.every((t, i) => t === lines[i])) {
+    const correct = texts.length === lines.length && texts.every((t, i) => t === lines[i]);
+    reportAttempt("parsons", texts.join("\n"), correct);
+    if (correct) {
       setFeedback({ ok: true, text: successText });
       onDone?.();
       return;
@@ -580,7 +627,7 @@ export function MotorSliderPlayground() {
         先猜：把輸出拉到 <code className="font-mono">0.5</code> 按開始，機器人會多快？
         再拉回 <code className="font-mono">0</code>，它會立刻停住，還是滑行一段？
       </p>
-      <div className="relative h-14 overflow-hidden rounded-xl bg-muted">
+      <div className="relative min-h-14 overflow-hidden rounded-xl bg-muted">
         <div
           className="absolute bottom-1 text-3xl transition-none"
           style={{ left: `calc(${pct}% - 18px)` }}
@@ -604,6 +651,7 @@ export function MotorSliderPlayground() {
           onChange={(e) => setPower(Number(e.target.value))}
           className="mt-1 w-full accent-primary"
           aria-label="馬達輸出"
+          aria-valuetext={`輸出 ${power.toFixed(2)}`}
         />
       </label>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -732,18 +780,19 @@ export function SyntaxTable({
 }) {
   return (
     <LessonSection id="syntax" step="語法解剖" title="這一課出現的語法，逐部件拆給你看">
-      <div className="overflow-x-auto">
+      <div tabIndex={0} role="region" aria-label="語法解剖表（可左右捲動）" className="overflow-x-auto">
         <table className="w-full table-fixed border-collapse text-[13px] sm:text-sm [&_td]:break-words">
           <colgroup>
             <col className="w-[36%]" />
             <col className="w-[27%]" />
             <col className="w-[37%]" />
           </colgroup>
+          <caption className="sr-only">本課語法逐部件拆解：寫法、部件、角色</caption>
           <thead>
             <tr className="border-b text-left">
-              <th className="py-2 pr-3">寫法</th>
-              <th className="py-2 pr-3">部件</th>
-              <th className="py-2">角色</th>
+              <th scope="col" className="py-2 pr-3">寫法</th>
+              <th scope="col" className="py-2 pr-3">部件</th>
+              <th scope="col" className="py-2">角色</th>
             </tr>
           </thead>
           <tbody className="[&_td]:border-b [&_td]:py-2 [&_td]:pr-3 [&_td]:align-top">
@@ -848,6 +897,7 @@ export function VsCodeSimChallenge({
   const done = stepIndex >= steps.length;
   const zones = useMemo(() => [...new Set(buttons.map((b) => b.zone))], [buttons]);
 
+  const reportAttempt = useMiniAttemptReporter();
   const click = (buttonId: string) => {
     if (done) return;
     const step = steps[stepIndex];
@@ -858,8 +908,13 @@ export function VsCodeSimChallenge({
         ok: true,
         text: next >= steps.length ? successText : step.doneText,
       });
-      if (next >= steps.length) onDone?.();
+      if (next >= steps.length) {
+        reportAttempt("vscode", steps.map((s) => s.instruction).join(" → "), true);
+        onDone?.();
+      }
     } else {
+      const label = buttons.find((b) => b.id === buttonId)?.label ?? buttonId;
+      reportAttempt("vscode", `任務「${step.instruction}」時點了「${label}」`, false);
       setAttempts((v) => v + 1);
       setFeedback({
         ok: false,
