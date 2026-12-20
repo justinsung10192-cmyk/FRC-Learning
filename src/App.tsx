@@ -56,6 +56,7 @@ const LegacyAdmin = lazyRoute(routeLoaders["/admin/legacy"]);
 const Leaderboard = lazyRoute(routeLoaders["/leaderboard"]);
 const AttendanceReport = lazyRoute(routeLoaders["/attendance-report"]);
 const GamePage = lazyRoute(() => import("./pages/public/GamePage"));
+const PulleyPage = lazyRoute(() => import("./pages/public/PulleyPage"));
 const Announcements = lazyRoute(routeLoaders["/announcements"]);
 const Notifications = lazyRoute(routeLoaders["/notifications"]);
 const SeasonTools = lazyRoute(routeLoaders["/season-tools"]);
@@ -95,6 +96,7 @@ const App = () => (
             <Route path="/" element={<OfficialSite />} />
             {/* 機器人遊戲獨立介面（公開、免登入、不帶官網導覽列） */}
             <Route path="/game" element={<GamePage />} />
+            <Route path="/pulley" element={<PulleyPage />} />
             <Route path="/legal" element={<LegalPage />} />
             {/* 公開證書連結（本人同意公開才顯示姓名，免登入） */}
             <Route path="/certificate/:token" element={<PublicCertificate />} />
