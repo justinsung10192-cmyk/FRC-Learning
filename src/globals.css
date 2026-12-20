@@ -274,24 +274,64 @@
   }
 }
 
-/* 官方網站視覺（unslop 改版 2026-12-20：安靜介面、單一藍色強調；
-   去漸層文字/光暈/漂移光球/跑馬燈/tilt，動效只留短淡入） */
-@keyframes official-hero-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
-.official-hero-in { opacity: 0; animation: official-hero-in .45s ease-out forwards; }
-/* 舊 class 名保留相容 CMS 樣式選項，但一律呈現為純色 */
-.official-gradient-text, .official-gradient-text-ink { color: #7dd3fc; background: none; -webkit-background-clip: initial; background-clip: initial; animation: none; }
-.official-gradient-text-ink { color: #1d4ed8; }
-.dark .official-gradient-text-ink { color: #7dd3fc; }
-.official-reveal { opacity: 0; transition: opacity .45s ease, transform .45s ease-out; }
-.official-reveal-up, .official-reveal-left, .official-reveal-right, .official-reveal-zoom { transform: translateY(10px); }
+/* 官方網站視覺（2026-12-20：保留 unslop 乾淨排版，恢復原本漸層與動畫效果，
+   克制不過量；手機縮小光球、prefers-reduced-motion 全關見下方媒體查詢） */
+@keyframes official-hero-in { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+.official-hero-in { opacity: 0; animation: official-hero-in .6s ease-out forwards; }
+@keyframes official-gradient-pan { 0%,100% { background-position: 0% 50% } 50% { background-position: 100% 50% } }
+.official-gradient-text, .official-gradient-text-ink {
+  background-image: linear-gradient(90deg, #38bdf8, #2563eb, #7c3aed, #38bdf8);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; -webkit-text-fill-color: transparent;
+  animation: official-gradient-pan 7s ease-in-out infinite;
+}
+.official-gradient-text-ink { background-image: linear-gradient(90deg, #0284c7, #1d4ed8, #6d28d9, #0284c7); }
+.dark .official-gradient-text-ink { background-image: linear-gradient(90deg, #38bdf8, #60a5fa, #a78bfa, #38bdf8); }
+@keyframes official-drift { 0%,100% { transform: translate(0,0) scale(1) } 50% { transform: translate(48px,-32px) scale(1.12) } }
+@keyframes official-drift-slow { 0%,100% { transform: translate(0,0) scale(1) } 50% { transform: translate(-56px,28px) scale(1.08) } }
+.official-orb, .official-orb-slow { position: absolute; border-radius: 9999px; filter: blur(72px); pointer-events: none; will-change: transform; }
+.official-orb { background-color: rgb(37 99 235 / .42); animation: official-drift 14s ease-in-out infinite; }
+.official-orb-slow { background-color: rgb(124 58 237 / .34); animation: official-drift-slow 20s ease-in-out infinite; }
+.official-hero-grid {
+  position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgb(148 163 184 / .07) 1px, transparent 1px), linear-gradient(90deg, rgb(148 163 184 / .07) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 90% 80% at 50% 40%, black 30%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 80% at 50% 40%, black 30%, transparent 78%);
+}
+@keyframes official-marquee-scroll { from { transform: translateX(0) } to { transform: translateX(-50%) } }
+.official-marquee { animation: official-marquee-scroll 36s linear infinite; will-change: transform; }
+@keyframes official-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }
+.official-float { animation: official-float 6s ease-in-out infinite; }
+.official-reveal { opacity: 0; transition: opacity .65s ease, transform .65s cubic-bezier(.22,.61,.36,1); }
+.official-reveal-up { transform: translateY(22px); }
+.official-reveal-left { transform: translateX(-26px); }
+.official-reveal-right { transform: translateX(26px); }
+.official-reveal-zoom { transform: scale(.96) translateY(10px); }
 .official-reveal.is-visible { opacity: 1; transform: none; }
-.official-card { transition: border-color .2s ease, background-color .2s ease; }
-.official-card:hover { border-color: rgb(37 99 235 / .45); }
-.official-tilt { position: relative; }
-.official-gradient-border { border: 1px solid rgb(148 163 184 / .35); background: var(--gb-bg, rgb(255 255 255)); animation: none; }
+.official-card { transition: border-color .25s ease, background-color .25s ease, transform .25s ease, box-shadow .25s ease; }
+.official-card:hover { border-color: rgb(37 99 235 / .5); transform: translateY(-4px); box-shadow: 0 14px 34px -14px rgb(37 99 235 / .38); }
+.official-tilt { position: relative; transition: transform .3s ease, box-shadow .3s ease; }
+.official-tilt:hover { transform: translateY(-3px) scale(1.01); }
+.official-gradient-border {
+  border: 1px solid transparent;
+  background: linear-gradient(var(--gb-bg, rgb(255 255 255)), var(--gb-bg, rgb(255 255 255))) padding-box,
+    linear-gradient(120deg, #38bdf8, #2563eb, #7c3aed, #38bdf8) border-box;
+  background-size: auto, 220% 100%;
+  animation: official-gradient-pan 8s ease-in-out infinite;
+}
 .dark .official-gradient-border { --gb-bg: rgb(15 23 42); }
-.official-glow { position: relative; box-shadow: none; }
+.official-glow { position: relative; box-shadow: 0 10px 36px -10px rgb(37 99 235 / .55); }
 .official-watermark { display: none; }
+/* hero-in 與漸層平移同時存在時兩個 animation 都要跑，否則 opacity:0 永遠不解除 */
+.official-cms .official-hero-in.official-gradient-text, .official-cms .official-hero-in.official-gradient-text-ink {
+  animation: official-hero-in .6s ease-out forwards, official-gradient-pan 7s ease-in-out infinite;
+}
+@media (max-width: 767px) {
+  .official-orb, .official-orb-slow { filter: blur(48px); opacity: .75; }
+  .official-marquee { animation-duration: 48s; }
+}
 .official-timeline-node { transition: background-color .3s ease; }
 .official-timeline-node.is-lit { background: #2563eb; }
 /* 暗色模式硬編碼色覆寫（2026-12-16 使用者回報「暗色模式會有東西無法顯示」）。

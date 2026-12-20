@@ -91,10 +91,11 @@ check("官網無營隊內容（2026-12-14 使用者指示全移除，中英同�
 check("加入 FAQ：高中生可詢問/跨校/暫無說明會/私訊",
   site.includes("可以換組嗎") && site.includes("跨校也可以") && site.includes("暫時沒有說明會"));
 const css = readFileSync(join(root, "src/globals.css"), "utf8");
-check("unslop 改版：無 Canvas 粒子/HUD/跑馬燈/水印/漸層光暈，保留短淡入與時間軸",
-  !site.includes("HeroCanvas") && !site.includes("official-marquee flex") &&
-  !css.includes("official-glow-ring") && !css.includes("official-drift") &&
-  css.includes("official-hero-in") && css.includes("official-timeline-node"));
+check("乾淨排版＋恢復漸層動畫：漸層文字/光球/跑馬燈/hover 在，無 Canvas 粒子/HUD",
+  !site.includes("HeroCanvas") && site.includes("official-marquee flex") &&
+  site.includes("official-orb") && css.includes("official-drift") &&
+  css.includes("official-gradient-pan") && css.includes("official-hero-in") &&
+  css.includes("official-timeline-node"));
 check("prefers-reduced-motion 全面支援（CSS 關動畫）",
   css.includes("prefers-reduced-motion: reduce") && site.includes("prefers-reduced-motion: reduce"));
 check("官網不含內部/個資字樣",

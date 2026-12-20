@@ -201,7 +201,7 @@ const GROUP_COLORS = [
 ];
 const chip = "rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-foreground/80";
 const eyebrowCls = "text-sm font-semibold text-blue-700 dark:text-sky-300";
-const gradBtn = "rounded-[10px] bg-blue-700 px-6 text-white transition-colors hover:bg-blue-800";
+const gradBtn = "rounded-[10px] bg-gradient-to-r from-blue-600 via-blue-700 to-violet-600 bg-[length:180%_100%] bg-left px-6 text-white shadow-lg shadow-blue-700/30 transition-all duration-300 hover:bg-right hover:shadow-violet-600/40 hover:-translate-y-0.5";
 
 function content(lang: Lang) {
   const zh = lang === "zh";
@@ -1390,8 +1390,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
       </HeaderTag>
 
       <MainTag id="top" tabIndex={-1} className="flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-        {/* Hero（unslop 改版：安靜深底、單一藍色強調、隊徽為唯一亮點） */}
+        {/* Hero（乾淨排版＋恢復漸層光球/格線背景動畫，克制不過量） */}
         <section id="hero" className="relative overflow-hidden bg-slate-950 text-white">
+          <div aria-hidden className="official-hero-grid" />
+          <div aria-hidden className="official-orb -right-32 -top-32 h-96 w-96" />
+          <div aria-hidden className="official-orb-slow -bottom-40 -left-32 h-80 w-80" />
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-14 sm:px-6 sm:pb-20 sm:pt-20">
             <div className="grid items-center gap-10 lg:grid-cols-[1fr_auto]">
               <div>
@@ -1403,7 +1406,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 )}
                 <h1 data-cms-block="hero.title" className="mt-5 max-w-3xl text-4xl font-bold leading-tight sm:text-5xl">
                   <span className="official-hero-in block break-words" style={{ animationDelay: "60ms" }}>{cms.hero?.title1?.trim() || "Welcome to Team"}</span>
-                  <span className="official-hero-in mt-1 block break-words text-sky-300" style={{ animationDelay: "120ms" }}>{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
+                  <span className="official-hero-in official-gradient-text mt-1 block break-words" style={{ animationDelay: "120ms" }}>{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
                 </h1>
                 {t.heroSlogan?.trim() && (
                   <p data-cms-block="hero.slogan" className="official-hero-in mt-4 break-words text-base font-medium text-slate-300" style={{ animationDelay: "180ms" }}>
@@ -1436,12 +1439,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {cms.logoData && (
                 <div aria-hidden className="official-hero-in hidden shrink-0 lg:block" style={{ animationDelay: "200ms" }}>
                   <img src={cms.logoData} alt="" width={240} height={240} loading="eager" decoding="async"
-                    className="h-60 w-60 rounded-full bg-white object-contain p-2 ring-1 ring-white/20" />
+                    className="official-float h-60 w-60 rounded-full bg-white object-contain p-2 shadow-[0_0_70px_-12px_rgb(56_189_248/.55)] ring-1 ring-white/20" />
                 </div>
               )}
             </div>
-            {/* hero.marquee 細區塊已於 unslop 改版移除視覺，保留標記相容 CMS 目錄 */}
-            <div data-cms-block="hero.marquee" aria-hidden className="hidden" />
             <dl data-cms-block="hero.stats" className="mt-14 grid grid-cols-2 gap-x-6 gap-y-6 border-t border-white/10 pt-8 sm:grid-cols-4">
               {t.stats.filter((stat) => stat.label?.trim()).map((stat, i) => (
                 <div key={`${stat.label}-${i}`} className="official-hero-in flex flex-col" style={{ animationDelay: `${420 + i * 60}ms` }}>
@@ -1450,6 +1451,18 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </div>
               ))}
             </dl>
+          </div>
+          {/* 跑馬燈（恢復原本效果；aria-hidden 裝飾，reduced-motion 停動） */}
+          <div data-cms-block="hero.marquee" aria-hidden className="relative overflow-hidden border-t border-white/10 py-3">
+            <div className="official-marquee flex w-max whitespace-nowrap font-mono text-xs tracking-[0.25em] text-sky-300/80">
+              {[0, 1].map((half) => (
+                <span key={half} className="flex">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <span key={i} className="pr-10">WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦</span>
+                  ))}
+                </span>
+              ))}
+            </div>
           </div>
         </section>
 
