@@ -90,12 +90,12 @@ export default function LegalNotice() {
   const agree = () => setOpen(false);
 
   return (
-    <div ref={dialogRef} className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-6"
+    <div ref={dialogRef} className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-6"
       role="dialog" aria-modal="true" aria-labelledby="legal-notice-title">
-      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-background sm:rounded-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:rounded-3xl">
         <div className="border-b py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:pl-[max(1.75rem,env(safe-area-inset-left))] sm:pr-[max(1.75rem,env(safe-area-inset-right))]">
           <h2 id="legal-notice-title" className="text-lg font-black sm:text-xl">
-            法律文件
+            📜 法律文件
           </h2>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
             進入網站前請閱讀使用條款、隱私權政策與免責聲明。版本 {LEGAL_VERSION}，{LEGAL_EFFECTIVE_DATE}生效；每次進入網站都會顯示，閱讀後按同意關閉。
@@ -105,7 +105,7 @@ export default function LegalNotice() {
               <button key={d.id} type="button" role="radio" aria-checked={tab === d.id}
                 tabIndex={radioTabIndex(dIdx, LEGAL_DOCUMENTS.findIndex((x) => x.id === tab) >= 0 ? LEGAL_DOCUMENTS.findIndex((x) => x.id === tab) : null)}
                 onClick={() => setTab(d.id)}
-                className={`min-h-11 rounded-[10px] px-4 text-sm font-semibold transition-colors ${
+                className={`min-h-11 rounded-full px-4 text-sm font-bold transition-colors ${
                   tab === d.id
                     ? "bg-primary text-primary-foreground"
                     : "bg-muted text-muted-foreground hover:text-foreground"
@@ -125,7 +125,7 @@ export default function LegalNotice() {
             在新分頁開啟完整文件
           </Link>
           <button ref={agreeRef} type="button" onClick={agree}
-            className="ml-auto min-h-12 rounded-[10px] bg-primary px-6 font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+            className="ml-auto min-h-12 rounded-full bg-primary px-6 font-black text-primary-foreground transition-opacity hover:opacity-90">
             我已閱讀並同意
           </button>
         </div>

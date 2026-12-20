@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 
 type Lang = "zh" | "en";
 const L = (lang: Lang, zh: string, en: string) => (lang === "zh" ? zh : en);
-const chip = "rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-foreground/80";
+const chip = "rounded-full bg-blue-700/10 px-3 py-1 text-xs font-semibold text-blue-800 dark:bg-sky-400/10 dark:text-sky-200";
 const inputCls = "min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base sm:text-sm";
 const labelCls = "block text-sm font-bold";
 
@@ -37,11 +37,11 @@ export function LegacySection({ lang }: { lang: Lang }) {
     <section id="legacy" className="relative scroll-mt-20 overflow-hidden bg-muted/50 py-20 sm:py-24">
       <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="text-sm font-semibold text-blue-700 dark:text-sky-300">
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-blue-700 dark:text-sky-300">
             <span className="font-mono text-blue-700/60 dark:text-sky-300/60">{"// "}</span>
             {L(lang, "Legacy", "Legacy")}
           </p>
-          <h2 className="mt-2 break-words text-3xl font-bold leading-snug tracking-tight sm:text-4xl">
+          <h2 className="mt-2 break-words text-3xl font-black leading-snug tracking-tight sm:text-4xl">
             {L(lang, "傳承：校友與歷屆機器人", "Legacy: Alumni & Past Robots")}
           </h2>
           <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-muted-foreground">
@@ -51,7 +51,7 @@ export function LegacySection({ lang }: { lang: Lang }) {
           </p>
         </div>
 
-        <h3 className="mt-12 flex items-center gap-2 text-xl font-bold">
+        <h3 className="mt-12 flex items-center gap-2 text-xl font-black">
           <GraduationCap className="h-5 w-5 text-blue-700 dark:text-sky-300" aria-hidden />
           {L(lang, "校友牆", "Alumni Wall")}
         </h3>
@@ -60,7 +60,7 @@ export function LegacySection({ lang }: { lang: Lang }) {
             {L(lang, "校友資料載入中…", "Loading alumni…")}
           </p>
         ) : alumni.length === 0 ? (
-          <p className="mt-6 rounded-2xl border border-dashed bg-card/60 p-8 text-center leading-relaxed text-muted-foreground">
+          <p className="mt-6 rounded-3xl border border-dashed bg-card/60 p-8 text-center leading-relaxed text-muted-foreground">
             {L(lang,
               "校友資料經本人同意後陸續公開，敬請期待。",
               "Alumni profiles will appear here as graduates give their consent.")}
@@ -68,16 +68,16 @@ export function LegacySection({ lang }: { lang: Lang }) {
         ) : (
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {alumni.map((a) => (
-              <article key={a.id} className="official-card h-full rounded-2xl border bg-card p-6">
+              <article key={a.id} className="official-card h-full rounded-3xl border bg-card p-6">
                 <div className="flex items-center gap-4">
                   {a.photoUrl
                     ? <img src={a.photoUrl} alt="" loading="lazy" decoding="async" width={64} height={64}
                         className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
-                    : <div aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-700 text-xl font-bold text-white">
+                    : <div aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 text-xl font-black text-white">
                         {(lang === "en" && a.nameEn ? a.nameEn : a.name).slice(0, 1)}
                       </div>}
                   <div className="min-w-0">
-                    <h4 className="truncate text-lg font-bold" title={a.name}>
+                    <h4 className="truncate text-lg font-black" title={a.name}>
                       {lang === "en" && a.nameEn ? a.nameEn : a.name}
                     </h4>
                     <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -104,12 +104,12 @@ export function LegacySection({ lang }: { lang: Lang }) {
           </div>
         )}
 
-        <h3 className="mt-14 flex items-center gap-2 text-xl font-bold">
+        <h3 className="mt-14 flex items-center gap-2 text-xl font-black">
           <Bot className="h-5 w-5 text-blue-700 dark:text-sky-300" aria-hidden />
           {L(lang, "歷屆機器人檔案", "Past Robots")}
         </h3>
         {data !== null && robots.length === 0 ? (
-          <p className="mt-6 rounded-2xl border border-dashed bg-card/60 p-8 text-center leading-relaxed text-muted-foreground">
+          <p className="mt-6 rounded-3xl border border-dashed bg-card/60 p-8 text-center leading-relaxed text-muted-foreground">
             {L(lang,
               "歷屆機器人檔案整理中，確認名稱、規格與成績後陸續公開；未確認的內容不臆測補寫。",
               "Our past-robot archive is being compiled. Names, specs, and results will be published once confirmed — nothing guessed.")}
@@ -117,16 +117,16 @@ export function LegacySection({ lang }: { lang: Lang }) {
         ) : (
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {robots.map((r) => (
-              <article key={r.id} className="official-card h-full overflow-hidden rounded-2xl border bg-card">
+              <article key={r.id} className="official-card h-full overflow-hidden rounded-3xl border bg-card">
                 {r.photoUrl && (
                   <img src={r.photoUrl} alt="" loading="lazy" decoding="async"
                     className="h-44 w-full object-cover" />
                 )}
                 <div className="p-6">
-                  <p className="font-mono text-sm font-semibold text-blue-800 dark:text-sky-200">
+                  <p className="font-mono text-sm font-black tracking-widest text-blue-800 dark:text-sky-200">
                     {r.year}
                   </p>
-                  <h4 className="mt-1 break-words text-lg font-bold">
+                  <h4 className="mt-1 break-words text-lg font-black">
                     {lang === "en" && r.nameEn ? r.nameEn : r.name}
                   </h4>
                   {(lang === "en" && r.specsEn ? r.specsEn : r.specs) && (
@@ -202,7 +202,7 @@ export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countE
   ];
   return (
     <div ref={ref} className="mt-10">
-      <h3 className="flex items-center gap-2 text-xl font-bold">
+      <h3 className="flex items-center gap-2 text-xl font-black">
         <HeartHandshake className="h-5 w-5 text-blue-700 dark:text-sky-300" aria-hidden />
         {L(lang, "我們如何表達感謝", "How We Say Thank You")}
       </h3>
@@ -213,8 +213,8 @@ export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countE
       </p>
       <div className="mt-6 grid gap-6 sm:grid-cols-2">
         {ways.map(([zh, en, dzh, den]) => (
-          <article key={zh} className="official-card h-full rounded-2xl border bg-card p-7">
-            <h4 className="text-lg font-bold">{L(lang, zh, en)}</h4>
+          <article key={zh} className="official-card h-full rounded-3xl border bg-card p-7">
+            <h4 className="text-lg font-black">{L(lang, zh, en)}</h4>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{L(lang, dzh, den)}</p>
           </article>
         ))}
@@ -222,7 +222,7 @@ export function SponsorTiers({ lang, countEnabled = true }: { lang: Lang; countE
       {sponsors.length > 0 && (
         <ul className="mt-6 flex flex-wrap gap-3">
           {sponsors.map((s) => (
-            <li key={s.id} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-bold tracking-tight">
+            <li key={s.id} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
               {s.logoUrl && (
                 <img src={s.logoUrl} alt="" loading="lazy" decoding="async"
                   className="h-12 w-40 max-w-full object-contain" />
@@ -271,8 +271,8 @@ export function RecruitForm({ lang }: { lang: Lang }) {
 
   if (state === "done") {
     return (
-      <div role="status" className="mx-auto mt-12 max-w-2xl rounded-2xl border bg-card p-8 text-center">
-        <h3 className="text-xl font-bold">{L(lang, "報名已送出，謝謝你！", "Application received — thank you!")}</h3>
+      <div role="status" className="mx-auto mt-12 max-w-2xl rounded-3xl border bg-card p-8 text-center">
+        <h3 className="text-xl font-black">{L(lang, "報名已送出，謝謝你！", "Application received — thank you!")}</h3>
         <p className="mt-3 leading-relaxed text-muted-foreground">
           {L(lang,
             "幹部會依你留下的聯絡方式主動與你聯繫。本表單不會自動建立帳號，也不會寄送確認信（寄信功能尚未啟用）；若遲遲未收到聯繫，歡迎私訊 IG @kskgfrc_7526 或寫信到 frc7526@gmail.com。",
@@ -284,8 +284,8 @@ export function RecruitForm({ lang }: { lang: Lang }) {
 
   return (
     <form onSubmit={onSubmit} aria-label={L(lang, "招募報名表", "Recruitment application form")}
-      className="mx-auto mt-12 max-w-2xl rounded-2xl border bg-card p-6 text-left sm:p-8">
-      <h3 className="text-xl font-bold">{L(lang, "線上報名", "Apply Online")}</h3>
+      className="mx-auto mt-12 max-w-2xl rounded-3xl border bg-card p-6 text-left sm:p-8">
+      <h3 className="text-xl font-black">{L(lang, "線上報名", "Apply Online")}</h3>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         {L(lang,
           "填寫後幹部會主動聯繫你。不會自動建立帳號，也不會寄確認信（寄信功能尚未啟用）。",
@@ -366,7 +366,7 @@ export function RecruitForm({ lang }: { lang: Lang }) {
       )}
       <Button type="submit" size="lg" disabled={state === "sending" || !form.consent}
         aria-busy={state === "sending"}
-        className="mt-6 min-h-12 w-full rounded-[10px] bg-blue-700 text-white transition-colors hover:bg-blue-800 sm:w-auto sm:px-8">
+        className="official-glow mt-6 min-h-12 w-full rounded-full bg-gradient-to-r from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30 hover:from-blue-600 hover:to-violet-600 sm:w-auto sm:px-10">
         <Send className="mr-1.5 h-4 w-4" aria-hidden />
         {state === "sending"
           ? L(lang, "送出中…", "Submitting…")

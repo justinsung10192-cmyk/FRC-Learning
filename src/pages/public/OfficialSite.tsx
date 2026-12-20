@@ -12,7 +12,7 @@ import {
   ArrowRight, Award, Bot, Cable, CalendarClock, ChevronDown, Code2,
   DraftingCompass, ExternalLink, Facebook, Globe, GraduationCap, HandHeart,
   HeartHandshake, Instagram, Lightbulb, LogIn, Megaphone, Menu, Package,
-  Mail, Rocket, Route, ShieldCheck, Check, Sprout, Trophy, UserPlus, Users,
+  Mail, Rocket, Route, ShieldCheck, Sparkles, Sprout, Trophy, UserPlus, Users,
   Wrench, X,
 } from "lucide-react";
 import { useProfile } from "@/context/ProfileContext";
@@ -30,27 +30,27 @@ import { EXTERNAL_REL, NewWindowHint, isExternalHref } from "@/components/extern
 function RobotGameEntry({ lang }: { lang: Lang }) {
   const href = lang === "en" ? "/game?lang=en" : "/game";
   const steps = [
-    L(lang, "組裝或加工製作部件", "Build or machine your parts"),
-    L(lang, "拼積木程式（簡單／進階）", "Block code (simple / advanced)"),
-    L(lang, "三打三上場比賽", "Play a 3v3 match"),
+    L(lang, "🔧 組裝或加工製作部件", "🔧 Build or machine your parts"),
+    L(lang, "🧩 拼積木程式（簡單／進階）", "🧩 Block code (simple / advanced)"),
+    L(lang, "🏟️ 三打三上場比賽", "🏟️ Play a 3v3 match"),
   ];
   return (
-    <div className="overflow-hidden rounded-2xl border bg-slate-950 text-white">
+    <div className="overflow-hidden rounded-3xl border bg-slate-950 text-white shadow-2xl">
       <div className="grid md:grid-cols-2">
         <img src="/videos/robot-game-intro-poster.jpg" loading="lazy" decoding="async"
           alt={L(lang, "2026 REBUILT 機器人遊戲比賽畫面", "2026 REBUILT robot game match")}
           className="h-56 w-full object-cover md:h-full md:min-h-80" />
         <div className="flex flex-col justify-center gap-4 p-6 sm:p-8">
           <p className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-200">
-              {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
-            <span className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-200">
+            <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-slate-950">
+              📱 {L(lang, "建議橫螢幕遊玩", "Landscape recommended")}</span>
+            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-black">
               {L(lang, "免登入・小孩大人都能玩", "No login · fun for all ages")}</span>
           </p>
-          <ol className="grid gap-2 text-base font-bold sm:text-lg">
+          <ol className="grid gap-2 text-base font-black sm:text-lg">
             {steps.map((step, i) => (
               <li key={step} className="flex items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 font-bold">{i + 1}</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 font-black">{i + 1}</span>
                 {step}</li>
             ))}
           </ol>
@@ -58,8 +58,8 @@ function RobotGameEntry({ lang }: { lang: Lang }) {
             {L(lang, "點下去進入獨立遊戲介面，畫面佔滿、全螢幕遊玩；你的組裝和程式會自動保存，隨時回來接著玩。",
               "Tap to enter the standalone game — full-screen play, and your build and program are saved automatically.")}</p>
           <Link to={href}
-            className="inline-flex min-h-12 items-center justify-center rounded-[10px] bg-blue-700 px-6 text-base font-semibold text-white transition-colors hover:bg-blue-600">
-            {L(lang, "進入遊戲", "Enter the game")}</Link>
+            className="inline-flex min-h-14 items-center justify-center rounded-full bg-amber-500 px-8 text-lg font-black text-slate-950 shadow-lg transition-transform hover:scale-105 hover:bg-amber-400">
+            🎮 {L(lang, "進入遊戲，開始玩！", "Enter the game!")}</Link>
         </div>
       </div>
     </div>
@@ -144,9 +144,112 @@ function CountUp({ value, suffix = "" }: { value: number; suffix?: string }) {
   );
 }
 
-/** 卡片容器（unslop 改版後不再 tilt，保留介面相容既有呼叫）。 */
+/** Hero 低密度粒子 + 電路連線；依寬度縮減數量，離屏/分頁隱藏時暫停，reduced-motion 關閉。 */
+function HeroCanvas() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || reducedMotion()) return;
+    // 省流量模式不跑粒子，首屏只留漸層背景。
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    let raf = 0, running = false, inView = false, w = 0, h = 0, last = 0;
+    type P = { x: number; y: number; vx: number; vy: number; r: number };
+    let pts: P[] = [];
+    const resize = () => {
+      const rect = canvas.parentElement?.getBoundingClientRect();
+      w = canvas.width = Math.max(1, Math.floor(rect?.width ?? 0));
+      h = canvas.height = Math.max(1, Math.floor(rect?.height ?? 0));
+      const lowPower = (navigator.hardwareConcurrency || 4) <= 4;
+      const count = Math.min(lowPower ? 36 : 64, Math.max(14, Math.floor(w / (lowPower ? 32 : 20)))); // 手機/低階裝置自動低密度
+      pts = Array.from({ length: count }, () => ({
+        x: Math.random() * w, y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35,
+        r: Math.random() * 1.6 + 0.8,
+      }));
+    };
+    const step = (now = 0) => {
+      if (!running) return;
+      raf = requestAnimationFrame(step);
+      if (now - last < 33) return; // 約 30fps 足夠，省電且不搶主執行緒
+      last = now;
+      ctx.clearRect(0, 0, w, h);
+      for (const p of pts) {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < 0 || p.x > w) p.vx *= -1;
+        if (p.y < 0 || p.y > h) p.vy *= -1;
+      }
+      ctx.lineWidth = 1;
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const a = pts[i], b = pts[j];
+          const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+          if (d2 < 12100) { // 110px 內連線，近者較亮（電路走線感）
+            ctx.strokeStyle = `rgba(125,211,252,${(1 - d2 / 12100) * 0.28})`;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); // 直角走線
+          }
+        }
+      }
+      ctx.fillStyle = "rgba(186,230,253,0.75)";
+      for (const p of pts) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill(); }
+    };
+    const setRunning = (on: boolean) => {
+      if (on === running) return;
+      running = on;
+      if (on) raf = requestAnimationFrame(step); else cancelAnimationFrame(raf);
+    };
+    resize();
+    const io = new IntersectionObserver((e) => {
+      inView = e[0].isIntersecting;
+      setRunning(inView && !document.hidden);
+    });
+    io.observe(canvas);
+    // 分頁恢復時只在 Hero 仍在畫面內才重啟（舊版會在離屏時也重啟）。
+    const onVis = () => setRunning(inView && !document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    // 手機捲動時網址列伸縮會頻繁觸發 resize：寬度沒變就不重建粒子。
+    let resizeTimer = 0;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const width = Math.floor(canvas.parentElement?.getBoundingClientRect().width ?? 0);
+        if (Math.abs(width - w) > 24) resize();
+      }, 180);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      setRunning(false); io.disconnect();
+      window.clearTimeout(resizeTimer);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+  return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full opacity-70" />;
+}
+
+/** 桌機 3D tilt + glare（CSS 變數驅動）；觸控與 reduced-motion 不啟用。 */
 function Tilt({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={className}>{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || reducedMotion() || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    const move = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+      el.style.setProperty("--ry", `${(px - 0.5) * 10}deg`);
+      el.style.setProperty("--rx", `${(0.5 - py) * 10}deg`);
+      el.style.setProperty("--mx", `${px * 100}%`);
+      el.style.setProperty("--my", `${py * 100}%`);
+    };
+    const leave = () => { el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg"); };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", leave);
+    return () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerleave", leave); };
+  }, []);
+  return <div ref={ref} className={`official-tilt ${className}`}>{children}</div>;
 }
 
 /** 捲動描繪時間軸：進度線 scaleY + 節點依序點亮（直接操作 DOM，不觸發 re-render）。 */
@@ -181,11 +284,11 @@ function HistoryTimeline({ items }: { items: { year: string; text: string }[] })
   return (
     <ol ref={ref} className="relative mt-8 space-y-6 pl-8">
       <span aria-hidden className="absolute bottom-1 left-[7px] top-1 w-0.5 rounded bg-border" />
-      <span aria-hidden className="official-timeline-line absolute bottom-1 left-[7px] top-1 w-0.5 origin-top rounded bg-blue-700" style={{ transform: "scaleY(0)" }} />
+      <span aria-hidden className="official-timeline-line absolute bottom-1 left-[7px] top-1 w-0.5 origin-top rounded bg-gradient-to-b from-sky-500 to-violet-600" style={{ transform: "scaleY(0)" }} />
       {items.map((h, i) => (
         <li key={`${h.year}-${i}`} className="relative">
           <span aria-hidden className="official-timeline-node absolute -left-8 top-1 h-4 w-4 rounded-full border-4 border-background bg-muted-foreground/40 shadow" />
-          <p className="font-mono font-bold text-blue-700 dark:text-sky-300">{h.year}</p>
+          <p className="font-mono font-black text-blue-700 dark:text-sky-300">{h.year}</p>
           <p className="mt-0.5 break-words leading-relaxed text-muted-foreground">{h.text}</p>
         </li>
       ))}
@@ -195,13 +298,13 @@ function HistoryTimeline({ items }: { items: { year: string; text: string }[] })
 
 const GROUP_ICONS = [Cable, Wrench, Megaphone];
 const GROUP_COLORS = [
-  "bg-blue-700/10 text-blue-800 dark:bg-sky-400/10 dark:text-sky-200",
-  "bg-blue-700/10 text-blue-800 dark:bg-sky-400/10 dark:text-sky-200",
-  "bg-blue-700/10 text-blue-800 dark:bg-sky-400/10 dark:text-sky-200",
+  "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
+  "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+  "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
 ];
-const chip = "rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-foreground/80";
-const eyebrowCls = "text-sm font-semibold text-blue-700 dark:text-sky-300";
-const gradBtn = "rounded-[10px] bg-gradient-to-r from-blue-600 via-blue-700 to-violet-600 bg-[length:180%_100%] bg-left px-6 text-white shadow-lg shadow-blue-700/30 transition-all duration-300 hover:bg-right hover:shadow-violet-600/40 hover:-translate-y-0.5";
+const chip = "rounded-full bg-blue-700/10 px-3 py-1 text-xs font-semibold text-blue-800 dark:bg-sky-400/10 dark:text-sky-200";
+const eyebrowCls = "text-sm font-bold uppercase tracking-[0.2em] text-blue-700 dark:text-sky-300";
+const gradBtn = "official-glow rounded-full bg-gradient-to-r from-blue-700 to-violet-700 px-7 text-white shadow-lg shadow-blue-700/30 transition-transform hover:scale-105 hover:from-blue-600 hover:to-violet-600";
 
 function content(lang: Lang) {
   const zh = lang === "zh";
@@ -238,15 +341,15 @@ function content(lang: Lang) {
       "FRC 7526「Welcome to Team」由高雄中學與高雄女中學生共同組成，2018 年成立，2019 年以 Rookie 身分首度參與 FIRST Robotics Competition。",
       "FRC 7526 \"Welcome to Team\" brings together students from Kaohsiung Senior High School and Kaohsiung Girls' Senior High School. Founded in 2018, the team entered the FIRST Robotics Competition as a rookie in 2019."),
     aboutCards: [
-      { icon: Bot, color: "bg-blue-700/10 text-blue-800 dark:bg-sky-400/10 dark:text-sky-200",
+      { icon: Bot, color: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
         title: L(lang, "什麼是 FRC？", "What is FRC?"),
         desc: L(lang, "FIRST Robotics Competition 是全球高中生參與的機器人競賽。每年公布新的賽季主題，隊伍必須在短時間內完成設計、製造與程式，並在賽場上與其他隊伍組成聯盟合作競技。",
           "The FIRST Robotics Competition is a global high-school robotics program. With a new game every year, teams design, manufacture, and program a robot in a short build season, then compete in alliances with other teams.") },
-      { icon: Users, color: "bg-blue-700/10 text-blue-800 dark:bg-sky-400/10 dark:text-sky-200",
+      { icon: Users, color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
         title: L(lang, "兩校聯隊", "A Two-School Team"),
         desc: L(lang, "7526 由雄中與雄女學生跨校組成。不同學校、不同專長的成員在同一支隊伍裡分工合作，在程式配電、加工繪圖、公關行政三組中一起完成每一台機器人。",
           "Team 7526 unites students from two schools. Members with different strengths work side by side in three teams — programming & electrical, fabrication & design, and PR & administration — to build every robot together.") },
-      { icon: Rocket, color: "bg-blue-700/10 text-blue-800 dark:bg-sky-400/10 dark:text-sky-200",
+      { icon: Rocket, color: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
         title: L(lang, "學的不只是機器人", "More Than Robots"),
         desc: L(lang, "除了工程實作，隊員也在賽季中練習專案管理、知識傳承與對外溝通：拉贊助、辦推廣活動、寫公關信，把一支學生隊伍真正運作起來。",
           "Beyond engineering, members practice project management, mentorship, and outreach: raising sponsorship, running outreach, and writing to partners — learning to truly run a student team.") },
@@ -503,9 +606,9 @@ function SectionHeading({ eyebrow, title, desc }: { eyebrow: string; title: stri
   return (
     <Reveal className="mx-auto max-w-2xl text-center">
       {eyebrow?.trim() && (
-        <p className={eyebrowCls}>{eyebrow}</p>
+        <p className={eyebrowCls}><span className="font-mono text-blue-700/70 dark:text-sky-300/70">{"// "}</span>{eyebrow}</p>
       )}
-      {title?.trim() && <h2 className="mt-2 break-words text-3xl font-bold leading-snug tracking-tight sm:text-4xl">{title}</h2>}
+      {title?.trim() && <h2 className="mt-2 break-words text-3xl font-black leading-snug tracking-tight sm:text-4xl">{title}</h2>}
       {desc?.trim() && <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-muted-foreground">{desc}</p>}
     </Reveal>
   );
@@ -513,7 +616,7 @@ function SectionHeading({ eyebrow, title, desc }: { eyebrow: string; title: stri
 
 function Watermark({ text, className = "", small = false }: { text: string; className?: string; small?: boolean }) {
   return (
-    <div aria-hidden className={`official-watermark pointer-events-none absolute select-none whitespace-nowrap font-bold leading-none tracking-tighter ${small ? "text-[3.25rem] sm:text-[4.5rem]" : "text-[7rem] sm:text-[10rem]"} ${className}`}>
+    <div aria-hidden className={`official-watermark pointer-events-none absolute select-none whitespace-nowrap font-black leading-none tracking-tighter ${small ? "text-[3.25rem] sm:text-[4.5rem]" : "text-[7rem] sm:text-[10rem]"} ${className}`}>
       {text}
     </div>
   );
@@ -554,33 +657,35 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
   const desc = pick(cd?.desc, lang) || T("countdownDesc", "2027 年我們計畫僅參與南科模擬賽，主要完善教學系統及知識傳承。賽事日期確定後會在此公布。", "For 2027 we plan to join only the STSP simulation event, focusing on our learning system and knowledge transfer. Dates will be posted here once confirmed.");
   return (
     <section id="season-calendar" className="relative scroll-mt-20 overflow-hidden bg-slate-950 py-20 text-white sm:py-24">
+      <div aria-hidden className="official-orb absolute -left-24 top-0 h-80 w-80 rounded-full bg-blue-600/30 blur-3xl" />
+      <div aria-hidden className="official-orb-slow absolute -right-24 bottom-0 h-80 w-80 rounded-full bg-violet-500/25 blur-3xl" />
       <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="text-sm font-semibold text-sky-300">
-            {T("eyebrowCountdown", "2027 Outlook", "2027 Outlook")}
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300">
+            <span className="font-mono text-sky-300/70">{"// "}</span>{T("eyebrowCountdown", "2027 Outlook", "2027 Outlook")}
           </p>
-          <h2 className="mt-2 break-words text-3xl font-bold leading-snug tracking-tight sm:text-4xl">{title}</h2>
+          <h2 className="mt-2 break-words text-3xl font-black leading-snug tracking-tight sm:text-4xl">{title}</h2>
           <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-slate-300">{desc}</p>
         </Reveal>
         {cd?.enabled && (hasTarget && parts ? (
           <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl">
-            <div className="official-gradient-border rounded-2xl bg-slate-900 p-6 text-center sm:p-8" style={{ ["--gb-bg" as string]: "rgb(15 23 42)" }}>
-              <p className="inline-flex flex-wrap items-center justify-center gap-2 text-sm font-medium text-slate-300">
+            <div className="official-gradient-border rounded-3xl bg-slate-900/80 p-6 text-center backdrop-blur sm:p-8" style={{ ["--gb-bg" as string]: "rgb(15 23 42)" }}>
+              <p className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium">
                 <CalendarClock className="h-4 w-4 text-sky-300" />
                 {T("countdownNextLabel", "倒數目標", "Countdown Target")}：{title}
                 <span className="text-sky-200">{T("countdownTargetPrefix", "目標時間", "Target")} {targetLabel}（Asia/Taipei）</span>
               </p>
               {expired ? (
                 <div className="mt-6" role="timer" aria-label={pick(cd.expiredTitle, lang)}>
-                  <p className="text-3xl font-bold sm:text-4xl">{pick(cd.expiredTitle, lang) || L(lang, "時間到了！", "The time has come!")}</p>
+                  <p className="text-3xl font-black sm:text-4xl">{pick(cd.expiredTitle, lang) || L(lang, "時間到了！", "The time has come!")}</p>
                   {pick(cd.expiredDesc, lang) && (
                     <p className="mt-2 break-words text-slate-300">{pick(cd.expiredDesc, lang)}</p>
                   )}
                   <div className="mt-6 grid grid-cols-4 gap-3" aria-hidden>
                     {units.map((u, i) => (
                       <div key={`${u.label}-${i}`} className="rounded-2xl border border-white/15 bg-white/[0.06] px-2 py-4">
-                        <p className="font-mono text-3xl font-bold tabular-nums tracking-tight sm:text-5xl">00</p>
-                        <p className="mt-1 text-xs font-medium text-slate-300">{u.label}</p>
+                        <p className="font-mono text-3xl font-black tabular-nums tracking-tight sm:text-5xl">00</p>
+                        <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
                       </div>
                     ))}
                   </div>
@@ -590,10 +695,10 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
                   aria-label={`${parts.days} ${units[0].label} ${parts.hours} ${units[1].label} ${parts.minutes} ${units[2].label}`}>
                   {units.map((u, i) => (
                     <div key={`${u.label}-${i}`} className="rounded-2xl border border-white/15 bg-white/[0.06] px-1 py-4 sm:px-2">
-                      <p className="font-mono text-2xl font-bold tabular-nums tracking-tight sm:text-5xl">
+                      <p className="font-mono text-2xl font-black tabular-nums tracking-tight sm:text-5xl">
                         {String(u.value).padStart(2, "0")}
                       </p>
-                      <p className="mt-1 text-xs font-medium text-slate-300">{u.label}</p>
+                      <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-sky-200">{u.label}</p>
                     </div>
                   ))}
                 </div>
@@ -602,7 +707,7 @@ function SeasonCountdown({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           </Reveal>
         ) : (
           <Reveal dir="zoom" className="mx-auto mt-10 max-w-xl">
-            <div className="rounded-2xl border border-dashed border-white/25 bg-white/[0.04] p-6 text-center">
+            <div className="rounded-3xl border border-dashed border-white/25 bg-white/[0.04] p-6 text-center">
               <CalendarClock className="mx-auto h-8 w-8 text-sky-300" />
               <p className="mt-3 font-bold">{T("countdownEmptyTitle", "南科模擬賽日期公布後更新", "Simulation dates will be posted once announced")}</p>
               <p className="mt-1 text-sm text-slate-300">
@@ -641,14 +746,14 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
   };
   const card = (m: PublicMember) => (
     <Reveal key={m.id} dir="up">
-      <article className="official-card h-full rounded-2xl border bg-card p-6">
+      <article className="official-card h-full rounded-3xl border bg-card p-6">
         <div className="flex items-center gap-4">
           {m.photoData
             ? <img src={m.photoData} alt="" loading="lazy" decoding="async" width={64} height={64}
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
-            : <div aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-700 text-xl font-bold text-white">{m.name.slice(0, 1)}</div>}
+            : <div aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 text-xl font-black text-white">{m.name.slice(0, 1)}</div>}
           <div className="min-w-0">
-            <h3 className="truncate text-lg font-bold" title={m.name}>{m.name}</h3>
+            <h3 className="truncate text-lg font-black" title={m.name}>{m.name}</h3>
             {m.officerTitle && <p className="text-sm font-semibold text-blue-800 dark:text-sky-300">{m.officerTitle}</p>}
             {m.enrollmentYear && (
               <p className="mt-0.5 text-sm font-bold text-muted-foreground">
@@ -699,11 +804,11 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
         )}
         {mentors.length > 0 && (
           <>
-            <h3 className="mt-12 text-xl font-bold">{T("mentorsHeading", "指導老師", "Mentors")}</h3>
+            <h3 className="mt-12 text-xl font-black">{T("mentorsHeading", "指導老師", "Mentors")}</h3>
             <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{mentors.map(card)}</div>
           </>
         )}
-        {!loading && <h3 className="mt-12 text-xl font-bold">{T("membersHeading", "隊員", "Members")}</h3>}
+        {!loading && <h3 className="mt-12 text-xl font-black">{T("membersHeading", "隊員", "Members")}</h3>}
         {loading ? null : members.length > 0 ? (() => {
           // 依入學年份（屆次）分組，新到舊；未填者歸最後一組，不編造年份。
           const years = [...new Set(members.map((m) => m.enrollmentYear).filter((y): y is number => !!y))]
@@ -728,7 +833,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           const filterBtn = (value: number | "none" | "all", label: string) => (
             <button key={String(value)} type="button" onClick={() => setYearFilter(value)}
               role="radio" aria-checked={yearFilter === value} tabIndex={yearFilter === value ? 0 : -1}
-              className={`min-h-11 rounded-[10px] px-4 py-2 text-sm font-bold transition-colors ${yearFilter === value
+              className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition-colors ${yearFilter === value
                 ? "bg-blue-700 text-white" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
               {label}
             </button>
@@ -744,7 +849,7 @@ function MembersSection({ lang, cms }: { lang: Lang; cms: SiteContent }) {
             )}
             {groups.map((g) => (
               <div key={g.key}>
-                {g.label && <h4 className="mt-8 text-lg font-bold">{g.label}</h4>}
+                {g.label && <h4 className="mt-8 text-lg font-black">{g.label}</h4>}
                 <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{g.items.map(card)}</div>
               </div>
             ))}
@@ -776,7 +881,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <SectionHeading eyebrow={pick(cms.texts?.eyebrowNews, lang) || "News"} title={pick(cms.texts.newsTitle, lang) || "最新消息"} desc="" />
           <div data-cms-block="news.list" className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {news.map((n) => (
-              <article key={n.id || pick(n.title, lang)} className="official-card overflow-hidden rounded-2xl border bg-card">
+              <article key={n.id || pick(n.title, lang)} className="official-card overflow-hidden rounded-3xl border bg-card">
                 {n.photoData && <img src={n.photoData} alt={pick(n.title, lang) ? "" : L(lang, "新聞照片", "News photo")} loading="lazy" decoding="async" className="h-44 w-full object-cover" />}
                 <div className="p-6">
                   {(n.date || n.pinned) && (
@@ -786,7 +891,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
                       {n.pinned ? ` · ${L(lang, "置頂", "Pinned")}` : ""}
                     </p>
                   )}
-                  {pick(n.title, lang) && <h3 className="mt-2 break-words font-bold">{pick(n.title, lang)}</h3>}
+                  {pick(n.title, lang) && <h3 className="mt-2 break-words font-black">{pick(n.title, lang)}</h3>}
                   {pick(n.body, lang) && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{pick(n.body, lang)}</p>}
                 </div>
               </article>))}
@@ -799,7 +904,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           <SectionHeading eyebrow={pick(cms.texts?.eyebrowPhotos, lang) || "Gallery"} title={pick(cms.texts.photosTitle, lang) || "照片牆"} desc="" />
           <div data-cms-block="photos.list" className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {photos.map((ph, i) => (
-              <figure key={i} className="official-card overflow-hidden rounded-2xl border bg-card">
+              <figure key={i} className="official-card overflow-hidden rounded-3xl border bg-card">
                 <img src={ph.photoData} alt={pick(ph.caption, lang) ? "" : L(lang, "7526 活動照片", "Team 7526 activity photo")}
                   loading="lazy" decoding="async" className="h-44 w-full object-cover" />
                 {pick(ph.caption, lang) && <figcaption className="break-words p-3 text-sm text-muted-foreground">{pick(ph.caption, lang)}</figcaption>}
@@ -820,23 +925,23 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
           {c.type === "image-text" && (
             <div className="mt-10 grid items-center gap-8 lg:grid-cols-2">
               {c.photoData && <img src={c.photoData} alt={pick(c.title, lang) ? "" : L(lang, "區塊照片", "Section photo")} loading="lazy" decoding="async"
-                className="official-card aspect-[4/3] max-h-[32rem] w-full rounded-2xl border object-cover" />}
+                className="official-card aspect-[4/3] max-h-[32rem] w-full rounded-3xl border object-cover" />}
               <p className="whitespace-pre-line break-words leading-relaxed text-muted-foreground">{pick(c.body, lang)}</p>
             </div>)}
           {c.type === "cards" && (
             <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {(c.cards || []).filter((card) => pick(card.title, lang) || pick(card.desc, lang)).map((card, i) => (
-                <article key={i} className="official-card rounded-2xl border bg-card p-6">
+                <article key={i} className="official-card rounded-3xl border bg-card p-6">
                   {pick(card.tag, lang) && <p className="text-xs font-bold text-blue-800 dark:text-sky-300">{pick(card.tag, lang)}</p>}
-                  {pick(card.title, lang) && <CardHeading className="mt-2 break-words font-bold">{pick(card.title, lang)}</CardHeading>}
+                  {pick(card.title, lang) && <CardHeading className="mt-2 break-words font-black">{pick(card.title, lang)}</CardHeading>}
                   {pick(card.desc, lang) && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{pick(card.desc, lang)}</p>}
                 </article>))}
             </div>)}
           {c.type === "faq" && (
             <div className="mx-auto mt-10 max-w-3xl space-y-4">
               {(c.faqs || []).filter((f) => pick(f.q, lang) || pick(f.a, lang)).map((f, i) => (
-                <article key={i} className="official-card rounded-2xl border bg-card p-6">
-                  {pick(f.q, lang) && <CardHeading className="break-words font-bold">{pick(f.q, lang)}</CardHeading>}
+                <article key={i} className="official-card rounded-3xl border bg-card p-6">
+                  {pick(f.q, lang) && <CardHeading className="break-words font-black">{pick(f.q, lang)}</CardHeading>}
                   {pick(f.a, lang) && <p className="mt-2 whitespace-pre-line break-words text-muted-foreground">{pick(f.a, lang)}</p>}
                 </article>))}
             </div>)}
@@ -845,7 +950,7 @@ function CmsExtraSections({ lang, cms }: { lang: Lang; cms: SiteContent }) {
               {(c.buttons || []).filter((b) => pick(b.label, lang)).map((b, i) => {
                 const href = safeHref(b.href);
                 return (
-                  <Button key={i} asChild size="lg" className="min-h-11 rounded-[10px] px-7">
+                  <Button key={i} asChild size="lg" className="min-h-11 rounded-full px-7">
                     <a href={href} {...extProps(href)}>{pick(b.label, lang)}{extHint(href, lang)}</a>
                   </Button>
                 );
@@ -1292,17 +1397,17 @@ export default function OfficialSite({ previewContent, previewLang }: {
       `}</style>
       {!embedded && (
         <div ref={progressRef} aria-hidden
-          className="fixed left-0 top-0 z-50 h-1 w-full origin-left bg-blue-700"
+          className="fixed left-0 top-0 z-50 h-1 w-full origin-left bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600"
           style={{ transform: "scaleX(0)" }} />
       )}
       {previewState !== "off" && (
-        <div role="status" className="bg-amber-400 px-4 py-2 text-center text-sm font-bold text-amber-950">
+        <div role="status" className="bg-amber-400 px-4 py-2 text-center text-sm font-black text-amber-950">
           {previewState === "draft"
             ? L(lang, "草稿預覽（尚未發布，訪客看不到這個版本）", "Draft preview (not published yet)")
             : L(lang, "無法載入草稿（需幹部/管理員登入），以下顯示已發布內容", "Could not load draft (officer/admin login required); showing published content")}
         </div>
       )}
-      {!embedded && <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[10px] focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>}
+      {!embedded && <a href="#top" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-blue-700 focus:px-4 focus:py-2 focus:font-bold focus:text-white">{t.skipToContent}</a>}
       <HeaderTag className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center gap-2 py-2 sm:gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]">
           <a href="#top" className="flex min-h-11 shrink-0 items-center gap-2.5 sm:gap-3"
@@ -1310,12 +1415,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
             {cms.logoData
               ? <img src={cms.logoData} alt="" width={40} height={40} loading="eager" decoding="async" className="h-10 w-10 shrink-0 rounded-full bg-white object-contain ring-1 ring-border" />
               : (
-                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-700 text-white ">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30">
                   <Bot className="h-6 w-6" />
                 </span>
               )}
             <span className="min-w-0 leading-tight">
-              <span className="hidden whitespace-nowrap text-sm font-bold min-[480px]:block sm:text-base">{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
+              <span className="hidden whitespace-nowrap font-black tracking-tight min-[480px]:block">{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
               <span className="hidden truncate text-xs text-muted-foreground lg:block">{T("brandSub", "Welcome to Team", "Welcome to Team")}</span>
             </span>
           </a>
@@ -1324,36 +1429,36 @@ export default function OfficialSite({ previewContent, previewLang }: {
             {t.nav.map((item, i) => (
               <a key={`${item.href}-${i}`} href={item.href} {...extProps(item.href)}
                 aria-current={activeNav === item.href ? "location" : undefined}
-                className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-[10px] px-1.5 py-2 text-[13px] font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
+                className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-medium transition-colors hover:bg-muted hover:text-foreground ${activeNav === item.href ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>
                 {item.label}{extHint(item.href, lang)}
               </a>
             ))}
             <span ref={indicatorRef} aria-hidden
-              className="pointer-events-none absolute bottom-0.5 left-0 h-0.5 w-[100px] origin-left rounded bg-blue-700 transition-transform duration-300"
+              className="pointer-events-none absolute bottom-0.5 left-0 h-0.5 w-[100px] origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-300"
               style={{ opacity: 0 }} />
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <Button variant="outline" size="sm" className="min-h-11 rounded-[10px] px-3" onClick={toggleLang}
+            <Button variant="outline" size="sm" className="min-h-11 rounded-full px-3" onClick={toggleLang}
               lang={lang === "zh" ? "en" : "zh-Hant-TW"}
               aria-label={L(lang, "EN：Switch to English", "中文：切換為中文")}>
               <Globe className="mr-1 h-4 w-4" />
               {lang === "zh" ? "EN" : "中文"}
             </Button>
             {approved ? (
-              <Button asChild className="min-h-11 rounded-[10px] px-3 sm:px-4"><Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 hidden h-4 w-4 sm:block" /></Link></Button>
+              <Button asChild className="min-h-11 rounded-full px-3 sm:px-4"><Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 hidden h-4 w-4 sm:block" /></Link></Button>
             ) : pendingOrRejected ? (
-              <Button asChild className="min-h-11 rounded-[10px] px-3 sm:px-4"><Link to="/account">{t.viewStatus}</Link></Button>
+              <Button asChild className="min-h-11 rounded-full px-3 sm:px-4"><Link to="/account">{t.viewStatus}</Link></Button>
             ) : (
               <>
-                <Button asChild variant="ghost" className="hidden rounded-[10px] xl:inline-flex">
+                <Button asChild variant="ghost" className="hidden rounded-full xl:inline-flex">
                   <Link to="/account?mode=register">{t.registerApply}</Link>
                 </Button>
-                <Button asChild className="min-h-11 rounded-[10px] px-3 sm:px-4">
+                <Button asChild className="min-h-11 rounded-full px-3 sm:px-4">
                   <Link to="/account"><LogIn className="mr-1 h-4 w-4" />{t.memberLogin}</Link>
                 </Button>
               </>
             )}
-            <Button ref={menuButtonRef} variant="ghost" size="icon" className="h-11 w-11 rounded-[10px] xl:hidden"
+            <Button ref={menuButtonRef} variant="ghost" size="icon" className="h-11 w-11 rounded-full xl:hidden"
               aria-expanded={menuOpen} aria-controls="official-mobile-nav"
               aria-label={menuOpen ? L(lang, "關閉選單", "Close menu") : L(lang, "開啟選單", "Open menu")}
               onClick={() => setMenuOpen((v) => !v)}>
@@ -1366,11 +1471,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
             aria-label={L(lang, "官網導覽（手機）", "Official site navigation (mobile)")}>
             <div className="mb-3 grid grid-cols-2 gap-2">
               <a href="#join" onClick={() => setMenuOpen(false)}
-                className="inline-flex min-h-11 items-center justify-center rounded-[10px] bg-blue-700 px-4 font-semibold text-white">
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-gradient-to-r from-blue-700 to-violet-700 px-4 font-bold text-white">
                 {t.heroJoin}
               </a>
               <a href="#sponsors" onClick={() => setMenuOpen(false)}
-                className="inline-flex min-h-11 items-center justify-center rounded-[10px] border px-4 font-semibold">
+                className="inline-flex min-h-11 items-center justify-center rounded-full border px-4 font-bold">
                 {t.heroSponsor}
               </a>
             </div>
@@ -1390,75 +1495,76 @@ export default function OfficialSite({ previewContent, previewLang }: {
       </HeaderTag>
 
       <MainTag id="top" tabIndex={-1} className="flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-        {/* Hero（乾淨排版＋恢復漸層光球/格線背景動畫，克制不過量） */}
-        <section id="hero" className="relative overflow-hidden bg-slate-950 text-white">
-          <div aria-hidden className="official-hero-grid" />
-          <div aria-hidden className="official-orb -right-32 -top-32 h-96 w-96" />
-          <div aria-hidden className="official-orb-slow -bottom-40 -left-32 h-80 w-80" />
-          <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-14 sm:px-6 sm:pb-20 sm:pt-20">
-            <div className="grid items-center gap-10 lg:grid-cols-[1fr_auto]">
-              <div>
-                {t.heroBadge?.trim() && (
-                  <p data-cms-block="hero.badge" className="official-hero-in flex items-center gap-3 text-sm font-medium text-slate-300">
-                    <span aria-hidden className="h-px w-8 shrink-0 bg-blue-500" />
-                    <span className="break-words">{t.heroBadge}</span>
-                  </p>
-                )}
-                <h1 data-cms-block="hero.title" className="mt-5 max-w-3xl text-4xl font-bold leading-tight sm:text-5xl">
-                  <span className="official-hero-in block break-words" style={{ animationDelay: "60ms" }}>{cms.hero?.title1?.trim() || "Welcome to Team"}</span>
-                  <span className="official-hero-in official-gradient-text mt-1 block break-words" style={{ animationDelay: "120ms" }}>{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
-                </h1>
-                {t.heroSlogan?.trim() && (
-                  <p data-cms-block="hero.slogan" className="official-hero-in mt-4 break-words text-base font-medium text-slate-300" style={{ animationDelay: "180ms" }}>
-                    {t.heroSlogan}
-                  </p>
-                )}
-                {t.heroDesc?.trim() && (
-                  <p data-cms-block="hero.desc" className="official-hero-in mt-3 max-w-2xl whitespace-pre-line break-words text-lg leading-relaxed text-slate-300" style={{ animationDelay: "240ms" }}>{t.heroDesc}</p>
-                )}
-                <div data-cms-block="hero.buttons" className="official-hero-in mt-8 flex flex-wrap items-center gap-3" style={{ animationDelay: "300ms" }}>
-                  <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
-                    <a href={heroHrefs[0]} {...extProps(heroHrefs[0])}>{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" aria-hidden />{extHint(heroHrefs[0], lang)}</a>
-                  </Button>
-                  <Button asChild size="lg" variant="outline"
-                    className="min-h-12 rounded-[10px] border-white/25 bg-transparent px-6 text-white transition-colors hover:bg-white/10 hover:text-white">
-                    <a href={heroHrefs[1]} {...extProps(heroHrefs[1])}>{t.heroAbout}{extHint(heroHrefs[1], lang)}</a>
-                  </Button>
-                </div>
-                <p className="official-hero-in mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" style={{ animationDelay: "360ms" }}>
-                  <a href={heroHrefs[2]} {...extProps(heroHrefs[2])} className="font-medium text-slate-200 underline-offset-4 hover:underline">{t.heroSponsor}{extHint(heroHrefs[2], lang)}</a>
-                  <a href={contactIg} target="_blank" rel="noopener noreferrer" className="inline-flex items-center font-medium text-slate-200 underline-offset-4 hover:underline"><Instagram className="mr-1.5 h-4 w-4" aria-hidden />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
-                  <Link to={lang === "en" ? "/game?lang=en" : "/game"} className="font-medium text-slate-200 underline-offset-4 hover:underline">{L(lang, "玩機器人遊戲", "Play the robot game")}</Link>
-                </p>
-                <p data-cms-block="hero.note" className="official-hero-in mt-4 max-w-2xl text-sm leading-relaxed text-slate-400" style={{ animationDelay: "420ms" }}>
-                  {L(lang,
-                    "高中生都歡迎詢問加入，跨校也可以先問問看；目前暫時沒有說明會，直接私訊我們最快。",
-                    "Any high-school student can ask about joining, including from other schools. No info session for now — messaging us is fastest.")}
-                </p>
-              </div>
-              {cms.logoData && (
-                <div aria-hidden className="official-hero-in hidden shrink-0 lg:block" style={{ animationDelay: "200ms" }}>
-                  <img src={cms.logoData} alt="" width={240} height={240} loading="eager" decoding="async"
-                    className="official-float h-60 w-60 rounded-full bg-white object-contain p-2 shadow-[0_0_70px_-12px_rgb(56_189_248/.55)] ring-1 ring-white/20" />
-                </div>
-              )}
+        {/* Hero */}
+        <section id="hero" className={`relative overflow-hidden text-white ${cms.style?.heroDark ? "bg-slate-950" : "bg-slate-950"}`}>
+          <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.14]"
+            style={{ backgroundImage: "linear-gradient(to right, rgb(148 163 184) 1px, transparent 1px), linear-gradient(to bottom, rgb(148 163 184) 1px, transparent 1px)", backgroundSize: "44px 44px" }} />
+          <HeroCanvas />
+          <div aria-hidden className="official-orb absolute -right-24 -top-24 h-96 w-96 rounded-full bg-blue-600/40 blur-3xl" />
+          <div aria-hidden className="official-orb-slow absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-violet-500/30 blur-3xl" />
+          <div aria-hidden className="official-float pointer-events-none absolute -right-4 bottom-0 select-none text-[11rem] font-black leading-none tracking-tighter text-white/[0.05] sm:text-[17rem]">{T("heroWatermark", "7526", "7526")}</div>
+          <span aria-hidden className="official-hud absolute left-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudLeft", "SYS.ONLINE // TEAM_7526", "SYS.ONLINE // TEAM_7526")}</span>
+          <span aria-hidden className="official-hud-r absolute right-4 top-4 hidden font-mono text-xs tracking-widest text-sky-300/80 sm:block">{T("heroHudRight", "KAOHSIUNG, TW", "KAOHSIUNG, TW")}</span>
+          <div className="relative mx-auto w-full max-w-6xl px-4 pb-20 pt-16 sm:px-6 sm:pb-28 sm:pt-24">
+            {t.heroBadge?.trim() && (
+              <p data-cms-block="hero.badge" className="official-hero-in inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium backdrop-blur">
+                <Sparkles aria-hidden className="h-4 w-4 shrink-0 text-sky-300" />
+                <span className="break-words">{t.heroBadge}</span>
+              </p>
+            )}
+            <h1 data-cms-block="hero.title" className="mt-6 max-w-3xl text-4xl font-black leading-tight tracking-tight sm:text-6xl">
+              <span className="official-hero-in block break-words" style={{ animationDelay: "80ms" }}>{cms.hero?.title1?.trim() || "Welcome to Team"}</span>
+              <span className="official-gradient-text official-hero-in mt-2 block break-words" style={{ animationDelay: "180ms" }}>{cms.hero?.title2?.trim() || "FRC Team 7526"}</span>
+            </h1>
+            {t.heroSlogan?.trim() && (
+              <p data-cms-block="hero.slogan" className="official-hero-in mt-4 break-words font-mono text-sm font-semibold tracking-wide text-sky-200 sm:text-base" style={{ animationDelay: "260ms" }}>
+                {t.heroSlogan}
+              </p>
+            )}
+            {t.heroDesc?.trim() && (
+              <p data-cms-block="hero.desc" className="official-hero-in mt-4 max-w-2xl whitespace-pre-line break-words text-lg leading-relaxed text-slate-200" style={{ animationDelay: "340ms" }}>{t.heroDesc}</p>
+            )}
+            <div data-cms-block="hero.buttons" className="official-hero-in mt-9 flex flex-wrap gap-3" style={{ animationDelay: "420ms" }}>
+              <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
+                <a href={heroHrefs[0]} {...extProps(heroHrefs[0])}>{t.heroJoin}<ArrowRight className="ml-1.5 h-4 w-4" aria-hidden />{extHint(heroHrefs[0], lang)}</a>
+              </Button>
+              <Button asChild size="lg" variant="outline"
+                className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                <a href={heroHrefs[1]} {...extProps(heroHrefs[1])}>{t.heroAbout}{extHint(heroHrefs[1], lang)}</a>
+              </Button>
+              <Button asChild size="lg" variant="outline"
+                className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
+                <a href={heroHrefs[2]} {...extProps(heroHrefs[2])}>{t.heroSponsor}{extHint(heroHrefs[2], lang)}</a>
+              </Button>
+              <Button asChild size="lg" variant="ghost"
+                className="min-h-12 rounded-full px-5 text-slate-100 hover:bg-white/10 hover:text-white">
+                <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("heroIgLabel", "@kskgfrc_7526", "@kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
+              </Button>
+              <Button asChild size="lg" className="min-h-12 rounded-full bg-amber-500 px-6 font-black text-slate-950 shadow-lg transition-transform hover:scale-105 hover:bg-amber-400">
+                <Link to={lang === "en" ? "/game?lang=en" : "/game"}>🎮 {L(lang, "玩機器人遊戲", "Play the robot game")}</Link>
+              </Button>
             </div>
-            <dl data-cms-block="hero.stats" className="mt-14 grid grid-cols-2 gap-x-6 gap-y-6 border-t border-white/10 pt-8 sm:grid-cols-4">
+            <p data-cms-block="hero.note" className="official-hero-in mt-4 text-sm leading-relaxed text-slate-300" style={{ animationDelay: "480ms" }}>
+              {L(lang,
+                "高中生都歡迎詢問加入，跨校也可以先問問看；目前暫時沒有說明會，直接私訊我們最快。",
+                "Any high-school student can ask about joining, including from other schools. No info session for now — messaging us is fastest.")}
+            </p>
+            <dl data-cms-block="hero.stats" className="mt-14 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {t.stats.filter((stat) => stat.label?.trim()).map((stat, i) => (
-                <div key={`${stat.label}-${i}`} className="official-hero-in flex flex-col" style={{ animationDelay: `${420 + i * 60}ms` }}>
-                  <dt className="order-2 mt-1 break-words text-sm leading-snug text-slate-400">{stat.label}</dt>
-                  <dd className="order-1 font-mono text-3xl font-semibold tabular-nums">{stat.value < 0 ? "—" : <CountUp value={stat.value} suffix={stat.suffix} />}</dd>
+                <div key={`${stat.label}-${i}`} className="official-card official-hero-in flex flex-col rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur"
+                  style={{ animationDelay: `${500 + i * 90}ms` }}>
+                  <dt className="order-2 mt-1 break-words text-sm leading-snug text-slate-200">{stat.label}</dt>
+                  <dd className="order-1 font-mono text-2xl font-black tracking-tight sm:text-3xl">{stat.value < 0 ? "—" : <CountUp value={stat.value} suffix={stat.suffix} />}</dd>
                 </div>
               ))}
             </dl>
           </div>
-          {/* 跑馬燈（恢復原本效果；aria-hidden 裝飾，reduced-motion 停動） */}
-          <div data-cms-block="hero.marquee" aria-hidden className="relative overflow-hidden border-t border-white/10 py-3">
-            <div className="official-marquee flex w-max whitespace-nowrap font-mono text-xs tracking-[0.25em] text-sky-300/80">
-              {[0, 1].map((half) => (
-                <span key={half} className="flex">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <span key={i} className="pr-10">WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦</span>
+          <div data-cms-block="hero.marquee" aria-hidden className="relative overflow-hidden border-t border-white/10 bg-white/[0.03] py-2.5">
+            <div className="official-marquee flex w-max gap-8 whitespace-nowrap font-mono text-xs font-bold tracking-[0.25em] text-sky-200/80">
+              {[0, 1].map((n) => (
+                <span key={n} className="flex gap-8">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <span key={i}>{T("heroMarquee", "WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦", "WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦")}</span>
                   ))}
                 </span>
               ))}
@@ -1467,10 +1573,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
         </section>
 
         {/* 2026 REBUILT 機器人試開遊戲（公開、免登入、全年齡） */}
-        <section id="game" aria-label={L(lang, "機器人試開遊戲", "Robot game")} className="relative scroll-mt-20 overflow-hidden bg-muted/40 py-16 sm:py-20">
+        <section id="game" aria-label={L(lang, "機器人試開遊戲", "Robot game")} className="relative scroll-mt-20 overflow-hidden bg-gradient-to-b from-amber-50 to-sky-50 py-16 dark:from-slate-950 dark:to-slate-900 sm:py-20">
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <SectionHeading eyebrow="2026 REBUILT"
-              title={L(lang, "組裝你的機器人，上場比賽", "Build your robot and play")}
+            <SectionHeading eyebrow="2026 REBUILT 🎮"
+              title={L(lang, "組裝你的機器人，上場比賽！", "Build your robot and play!")}
               desc={L(lang, "不用登入、不用經驗：選部件組裝、拼方塊程式，再和 AI 隊友三打三。小孩大人都能玩，幾分鐘就能開打！",
                 "No login, no experience needed: pick parts, snap together block code, then play 3v3 with AI teammates. Fun for kids and adults!")} />
             <div data-cms-block="game.panel" className="mt-8">
@@ -1479,7 +1585,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <p data-cms-block="game.note" className="mt-4 text-center text-sm text-muted-foreground">
               {L(lang, "喜歡這種感覺嗎？真正的 7526 隊員每個賽季都在做一樣的事——歡迎加入我們一起做真的機器人！",
                 "Love this feeling? Real 7526 members do this every season — come build a real robot with us!")}
-              {" "}<a href="#join" className="font-bold text-blue-800 underline dark:text-sky-300">
+              {" "}<a href="#join" className="font-black text-blue-800 underline dark:text-sky-300">
                 {L(lang, "看看怎麼加入 →", "See how to join →")}</a>
             </p>
           </div>
@@ -1493,9 +1599,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.visitorCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 100} dir="up">
                   <a href={safeHref(card.href, "#join")} {...extProps(safeHref(card.href, "#join"))}
-                    className="official-card group block h-full rounded-2xl border bg-card p-6 transition-transform ">
+                    className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
-                    {card.title && <h3 className="mt-3 font-bold tracking-tight">{card.title}</h3>}
+                    {card.title && <h3 className="mt-3 font-black tracking-tight">{card.title}</h3>}
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}{extHint(safeHref(card.href, "#join"), lang)}</p>
                     <span className="mt-3 inline-flex items-center text-sm font-bold text-blue-800 dark:text-sky-200">
                       {T("visitorGoLabel", "前往", "Go")}<ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-1" />
@@ -1516,7 +1622,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.aboutCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 120} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <Tilt className="h-full">
-                    <div className="official-card h-full rounded-2xl border bg-card p-7">
+                    <div className="official-card h-full rounded-3xl border bg-card p-7">
                       <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${card.color}`}>
                         <card.icon className="h-6 w-6" />
                       </div>
@@ -1528,7 +1634,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               ))}
             </div>
             <Reveal className="mx-auto mt-14 max-w-3xl" dir="up" block="about.history">
-              <h3 className="text-center text-xl font-bold tracking-tight">{t.historyTitle}</h3>
+              <h3 className="text-center text-xl font-black tracking-tight">{t.historyTitle}</h3>
               <HistoryTimeline items={t.history} />
             </Reveal>
           </div>
@@ -1536,15 +1642,18 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
         {/* Culture */}
         <section id="culture" className="relative scroll-mt-20 overflow-hidden bg-slate-950 py-20 text-white sm:py-24">
+          <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.08]"
+            style={{ backgroundImage: "linear-gradient(to right, rgb(148 163 184) 1px, transparent 1px), linear-gradient(to bottom, rgb(148 163 184) 1px, transparent 1px)", backgroundSize: "44px 44px" }} />
+          <div aria-hidden className="official-orb absolute -left-24 top-0 h-80 w-80 rounded-full bg-violet-600/25 blur-3xl" />
           <Watermark text={T("watermarkCulture", "WTT", "WTT")} className="-bottom-6 left-0 text-white/[0.04]" />
           <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
             <Reveal className="mx-auto max-w-2xl text-center">
-              <p className="text-sm font-semibold text-sky-300">{T("eyebrowCulture", "Our Culture", "Our Culture")}</p>
-              <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{t.cultureTitle}</h2>
+              <p className="text-sm font-bold uppercase tracking-[0.2em] text-sky-300"><span className="font-mono text-sky-300/70">{"// "}</span>{T("eyebrowCulture", "Our Culture", "Our Culture")}</p>
+              <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.cultureTitle}</h2>
               <p className="mt-3 leading-relaxed text-slate-300">{t.cultureDesc}</p>
             </Reveal>
             <Reveal dir="zoom" className="mx-auto mt-10 max-w-3xl" block="culture.quote">
-              <p className="rounded-2xl border border-white/10 px-6 py-5 text-center text-base font-medium text-slate-100 [--gb-bg:rgb(15_23_42)] sm:text-lg">
+              <p className="official-gradient-border rounded-3xl px-6 py-5 text-center font-mono text-base font-bold tracking-wide text-sky-100 [--gb-bg:rgb(15_23_42)] sm:text-lg">
                 “WTT, Welcome to the team.<br className="sm:hidden" /> A team makes the world of STEM!”
               </p>
             </Reveal>
@@ -1552,7 +1661,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.cultureCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 110} dir={i % 2 ? "right" : "left"}>
                   <Tilt className="h-full">
-                    <div className="official-card h-full rounded-2xl border border-white/10 bg-white/[0.04] p-7">
+                    <div className="official-card h-full rounded-3xl border border-white/12 bg-white/[0.05] p-7 backdrop-blur">
                       <card.icon className="h-7 w-7 text-sky-300" />
                       {card.title && <h3 className="mt-3 text-lg font-bold">{card.title}</h3>}
                       <p className="mt-2 leading-relaxed text-slate-300">{card.desc}</p>
@@ -1588,7 +1697,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                       aria-selected={i === safeGroupIdx} tabIndex={i === safeGroupIdx ? 0 : -1}
                       aria-label={g.title || L(lang, `第 ${i + 1} 組`, `Group ${i + 1}`)}
                       onClick={() => setGroupIdx(i)}
-                      className={`inline-flex min-h-11 items-center gap-2 rounded-full px-5 py-2.5 font-bold transition-colors ${i === safeGroupIdx ? "bg-blue-700 text-white " : "border bg-card text-muted-foreground hover:text-foreground"}`}>
+                      className={`inline-flex min-h-11 items-center gap-2 rounded-full px-5 py-2.5 font-bold transition-all ${i === safeGroupIdx ? "scale-105 bg-gradient-to-r from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/30" : "border bg-card text-muted-foreground hover:text-foreground"}`}>
                       <Icon className="h-4 w-4 shrink-0" />{g.title}
                     </button>
                   );
@@ -1596,13 +1705,13 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </div>
               <article key={`${group.title}-${safeGroupIdx}`} role="tabpanel" id="official-group-panel"
                 aria-labelledby={`official-group-tab-${safeGroupIdx}`}
-                className="official-card official-hud-card mx-auto mt-8 max-w-4xl rounded-2xl border bg-card p-7 sm:p-10">
+                className="official-card official-hud-card mx-auto mt-8 max-w-4xl rounded-3xl border bg-card p-7 sm:p-10">
                 <div className="flex items-center gap-4">
                   <div aria-hidden className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl ${GROUP_COLORS[safeGroupIdx % GROUP_COLORS.length]}`}>
                     <GroupIcon className="h-8 w-8" />
                   </div>
                   <div className="min-w-0">
-                    {group.title && <h3 className="break-words text-2xl font-bold tracking-tight">{group.title}</h3>}
+                    {group.title && <h3 className="break-words text-2xl font-black tracking-tight">{group.title}</h3>}
                     {group.en && <p className="break-words font-mono text-sm text-muted-foreground">{group.en.toUpperCase()}</p>}
                   </div>
                 </div>
@@ -1634,23 +1743,23 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
             <Reveal className="mx-auto mt-16 max-w-2xl text-center" block="teams.skill">
               <p className={eyebrowCls}><Route className="mr-1.5 inline h-4 w-4" />{T("eyebrowSkill", "Skill Tree", "Skill Tree")}</p>
-              <h3 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{t.skillTitle}</h3>
+              <h3 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{t.skillTitle}</h3>
               <p className="mt-3 leading-relaxed text-muted-foreground">{t.skillDesc}</p>
             </Reveal>
             <div data-cms-block="teams.skill" className="relative mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-3">
-              <div aria-hidden className="absolute left-[16%] right-[16%] top-10 hidden h-1 rounded bg-blue-700 opacity-40 md:block" />
+              <div aria-hidden className="absolute left-[16%] right-[16%] top-10 hidden h-1 rounded bg-gradient-to-r from-sky-400 via-blue-600 to-violet-600 opacity-40 md:block" />
               {t.skillStages.map((s, i) => (
                 <Reveal key={`${s.stage}-${i}`} delay={i * 160} dir="zoom">
                   <Tilt className="h-full">
-                    <div className="official-card relative h-full rounded-2xl border bg-card p-7 text-center">
-                      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-700 font-mono text-sm font-bold text-white ">
+                    <div className="official-card relative h-full rounded-3xl border bg-card p-7 text-center">
+                      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-violet-700 font-mono text-sm font-black text-white shadow-lg shadow-blue-700/30">
                         {s.stage}
                       </span>
-                      {s.title && <h4 className="mt-4 text-lg font-bold">{s.title}</h4>}
+                      {s.title && <h4 className="mt-4 text-lg font-black">{s.title}</h4>}
                       <ul className="mt-3 space-y-2 text-left">
                         {s.points.map((p, j) => (
                           <li key={`${p}-${j}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
-                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{p}
+                            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{p}
                           </li>
                         ))}
                       </ul>
@@ -1672,7 +1781,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <div className="relative -mt-1 overflow-x-auto pb-2 pt-1 [-webkit-overflow-scrolling:touch]">
                 <div className="relative w-full px-0.5">
                   <div aria-hidden className="absolute left-[7%] right-[7%] top-[1.125rem] h-1 rounded bg-border sm:top-5" />
-                  <div aria-hidden className="absolute left-[7%] top-[1.125rem] h-1 origin-left rounded bg-blue-700 transition-transform duration-500 sm:top-5"
+                  <div aria-hidden className="absolute left-[7%] top-[1.125rem] h-1 origin-left rounded bg-gradient-to-r from-sky-500 to-violet-600 transition-transform duration-500 sm:top-5"
                     style={{ width: "86%", transform: `scaleX(${t.seasons.length > 1 ? safeSeasonIdx / (t.seasons.length - 1) : 0})` }} />
                   <div className="relative flex justify-between" role="radiogroup" aria-label={t.seasonsTitle} onKeyDown={radioGroupKeyDown}>
                     {t.seasons.map((seasonItem, i) => (
@@ -1680,18 +1789,18 @@ export default function OfficialSite({ previewContent, previewLang }: {
                         role="radio" aria-checked={i === safeSeasonIdx} tabIndex={i === safeSeasonIdx ? 0 : -1}
                         aria-label={`${seasonItem.year} ${seasonItem.title}`.trim()}
                         className="group flex min-h-11 min-w-0 flex-1 flex-col items-center gap-2 px-0.5">
-                        <span aria-hidden className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border-2 transition-colors sm:h-11 sm:w-11 ${i === safeSeasonIdx ? "border-transparent bg-blue-700 text-white" : i < safeSeasonIdx ? "border-blue-700/50 bg-blue-50 text-blue-800 dark:bg-slate-900 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>
+                        <span aria-hidden className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border-2 transition-all sm:h-11 sm:w-11 ${i === safeSeasonIdx ? "scale-110 border-transparent bg-gradient-to-br from-blue-700 to-violet-700 text-white shadow-lg shadow-blue-700/40" : i < safeSeasonIdx ? "border-blue-700/50 bg-blue-50 text-blue-800 dark:bg-slate-900 dark:text-sky-200" : "border-border bg-card text-muted-foreground group-hover:border-blue-700 group-hover:text-blue-800 dark:group-hover:text-sky-200"}`}>
                           <Trophy className="h-5 w-5" />
                         </span>
-                        <span className={`font-mono text-xs font-bold sm:text-sm ${i === safeSeasonIdx ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>{seasonItem.year}</span>
+                        <span className={`font-mono text-xs font-black sm:text-sm ${i === safeSeasonIdx ? "text-blue-800 dark:text-sky-200" : "text-muted-foreground"}`}>{seasonItem.year}</span>
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
-              <article key={`${season.year}-${safeSeasonIdx}`} className="official-card official-hud-card mt-8 rounded-2xl border bg-card p-7 sm:p-10">
+              <article key={`${season.year}-${safeSeasonIdx}`} className="official-card official-hud-card mt-8 rounded-3xl border bg-card p-7 sm:p-10">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="official-gradient-text-ink font-mono text-4xl font-bold tracking-tight">{season.year}</span>
+                  <span className="official-gradient-text-ink font-mono text-4xl font-black tracking-tight">{season.year}</span>
                   {season.title && <h3 className="break-words text-xl font-bold">{season.title}</h3>}
                 </div>
                 {season.events.length > 0 && (
@@ -1705,14 +1814,14 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
             <div data-cms-block="seasons.records" className="mx-auto mt-10 grid max-w-5xl gap-6 lg:grid-cols-2">
               <Reveal dir="left">
-                <div className="official-gradient-border h-full rounded-2xl bg-card p-7">
-                  <h3 className="flex items-center gap-2 text-lg font-bold">
+                <div className="official-gradient-border h-full rounded-3xl bg-card p-7">
+                  <h3 className="flex items-center gap-2 text-lg font-black">
                     <Award className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.recordOfficialTitle}
                   </h3>
                   <ul className="mt-4 space-y-2.5">
                     {t.recordOfficial.map((r, i) => (
                       <li key={`${r}-${i}`} className="flex items-start gap-2 leading-relaxed text-muted-foreground">
-                        <Check className="mt-1 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
+                        <Sparkles className="mt-1 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
                       </li>
                     ))}
                   </ul>
@@ -1728,15 +1837,15 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </div>
               </Reveal>
               <Reveal dir="right" delay={120}>
-                <div className="h-full rounded-2xl border border-dashed border-amber-600/50 bg-amber-50/60 p-7 dark:bg-amber-500/5">
-                  <h3 className="flex items-center gap-2 text-lg font-bold">
-                    <Trophy className="h-6 w-6 text-blue-700 dark:text-sky-300" />{t.recordSimTitle}
+                <div className="h-full rounded-3xl border border-dashed border-amber-600/50 bg-amber-50/60 p-7 dark:bg-amber-500/5">
+                  <h3 className="flex items-center gap-2 text-lg font-black">
+                    <Trophy className="h-6 w-6 text-amber-700 dark:text-amber-300" />{t.recordSimTitle}
                   </h3>
                   <p className="mt-2 text-sm font-medium leading-relaxed text-amber-900 dark:text-amber-200">{t.recordSimNote}</p>
                   <ul className="mt-4 space-y-2.5">
                     {t.recordSim.map((r, i) => (
                       <li key={`${r}-${i}`} className="flex items-start gap-2 leading-relaxed text-muted-foreground">
-                        <Check className="mt-1 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
+                        <Sparkles className="mt-1 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />{r}
                       </li>
                     ))}
                   </ul>
@@ -1757,7 +1866,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.outreachCards.map((item, i) => (
                 <Reveal key={`${item.title}-${i}`} delay={i * 110} dir={i ? "right" : "left"}>
                   <Tilt className="h-full">
-                    <div className="official-card h-full rounded-2xl border bg-card p-6">
+                    <div className="official-card h-full rounded-3xl border bg-card p-6">
                       {item.tag && <span className={chip}>{item.tag}</span>}
                       {item.title && <h3 className="mt-3 text-lg font-bold">{item.title}</h3>}
                       <p className="mt-2 leading-relaxed text-muted-foreground">{item.desc}</p>
@@ -1779,7 +1888,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             <div data-cms-block="sponsors.ways" className="mt-12 grid gap-6 md:grid-cols-3">
               {t.sponsorWays.map((way, i) => (
                 <Reveal key={`${way.title}-${i}`} delay={i * 110} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
-                  <article className={`official-card h-full rounded-2xl p-7 ${i === 0 ? "official-gradient-border bg-card" : "border bg-card"}`}>
+                  <article className={`official-card h-full rounded-3xl p-7 ${i === 0 ? "official-gradient-border bg-card" : "border bg-card"}`}>
                     <HandHeart aria-hidden className="h-7 w-7 text-blue-700 dark:text-sky-300" />
                     {way.title && <h3 className="mt-3 break-words text-lg font-bold">{way.title}</h3>}
                     {way.desc && <p className="mt-2 whitespace-pre-line break-words leading-relaxed text-muted-foreground">{way.desc}</p>}
@@ -1787,7 +1896,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                       <ul className="mt-4 space-y-1.5">
                         {way.points.map((point, j) => (
                           <li key={`${point}-${j}`} className="flex items-start gap-2 text-sm font-medium">
-                            <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{point}
+                            <Sparkles aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{point}
                           </li>
                         ))}
                       </ul>
@@ -1799,14 +1908,14 @@ export default function OfficialSite({ previewContent, previewLang }: {
 
             <div data-cms-block="sponsors.returns" className="mt-10 grid gap-6 lg:grid-cols-3">
               <Reveal dir="left">
-                <div className="official-gradient-border h-full rounded-2xl bg-card p-7">
-                  <h3 className="flex items-center gap-2 font-bold">
+                <div className="official-gradient-border h-full rounded-3xl bg-card p-7">
+                  <h3 className="flex items-center gap-2 font-black">
                     <Award className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorReturnTitle}
                   </h3>
                   <ul className="mt-4 space-y-2">
                     {t.sponsorReturns.map((r, i) => (
                       <li key={`${r}-${i}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
+                        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{r}
                       </li>
                     ))}
                   </ul>
@@ -1814,8 +1923,8 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </div>
               </Reveal>
               <Reveal dir="zoom" delay={110}>
-                <div className="h-full rounded-2xl border bg-card p-7">
-                  <h3 className="flex items-center gap-2 font-bold">
+                <div className="h-full rounded-3xl border bg-card p-7">
+                  <h3 className="flex items-center gap-2 font-black">
                     <Package className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorNeedsTitle}
                   </h3>
                   <p className="mt-2 text-sm text-muted-foreground">
@@ -1834,7 +1943,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                             <ul className="mt-2.5 space-y-1.5">
                               {n.points.map((pt, j) => (
                                 <li key={`${pt}-${j}`} className="flex items-start gap-2 text-sm leading-relaxed">
-                                  <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{pt}
+                                  <Sparkles aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{pt}
                                 </li>
                               ))}
                             </ul>
@@ -1846,14 +1955,14 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 </div>
               </Reveal>
               <Reveal dir="right" delay={220}>
-                <div className="h-full rounded-2xl border bg-card p-7">
-                  <h3 className="flex items-center gap-2 font-bold">
+                <div className="h-full rounded-3xl border bg-card p-7">
+                  <h3 className="flex items-center gap-2 font-black">
                     <Lightbulb className="h-5 w-5 text-blue-700 dark:text-sky-300" />{t.sponsorUseTitle}
                   </h3>
                   <ul className="mt-4 space-y-2">
                     {t.sponsorUses.map((u, i) => (
                       <li key={`${u}-${i}`} className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{u}
+                        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-sky-300" />{u}
                       </li>
                     ))}
                   </ul>
@@ -1861,12 +1970,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
               </Reveal>
             </div>
 
-            <Reveal className="mt-10 rounded-2xl border border-dashed bg-card/60 p-8 text-center" dir="up" block="sponsors.wall">
-              <h3 className="text-xl font-bold tracking-tight">{t.sponsorWallTitle}</h3>
+            <Reveal className="mt-10 rounded-3xl border border-dashed bg-card/60 p-8 text-center" dir="up" block="sponsors.wall">
+              <h3 className="text-xl font-black tracking-tight">{t.sponsorWallTitle}</h3>
               <p className="mx-auto mt-2 max-w-2xl leading-relaxed text-muted-foreground">{t.sponsorWallNote}</p>
               <ul className="mt-6 flex flex-wrap justify-center gap-3">
                 {(sponsorWall.length ? sponsorWall : DEFAULT_SITE_CONTENT.sponsors).map((sp, i) => (
-                  <li key={`${sp.name}-${i}`} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-bold tracking-tight">
+                  <li key={`${sp.name}-${i}`} className="flex max-w-full flex-col items-center gap-2 rounded-2xl border bg-card px-5 py-3 font-black tracking-tight">
                     {sp.logoData && (
                       <img src={sp.logoData} alt={sp.name ? "" : L(lang, "贊助單位標誌", "Sponsor logo")} loading="lazy" decoding="async"
                         className="h-12 w-40 max-w-full object-contain" />
@@ -1880,20 +1989,22 @@ export default function OfficialSite({ previewContent, previewLang }: {
             {/* 感謝等級呈現 + 後台維護的贊助商資料（不對應金額/回饋） */}
             <SponsorTiers lang={lang} countEnabled={!embedded} />
 
-            <Reveal className="relative mt-10 overflow-hidden rounded-2xl bg-slate-950 p-8 text-center text-white sm:p-10" dir="zoom" block="sponsors.cta">
+            <Reveal className="relative mt-10 overflow-hidden rounded-3xl bg-slate-950 p-8 text-center text-white sm:p-10" dir="zoom" block="sponsors.cta">
+              <div aria-hidden className="official-orb absolute -left-16 -top-16 h-56 w-56 rounded-full bg-violet-500/30 blur-3xl" />
+              <div aria-hidden className="official-orb-slow absolute -bottom-16 -right-16 h-56 w-56 rounded-full bg-sky-500/30 blur-3xl" />
               <div className="relative">
-                <h3 className="text-2xl font-bold tracking-tight">{t.sponsorCtaTitle}</h3>
+                <h3 className="text-2xl font-black tracking-tight">{t.sponsorCtaTitle}</h3>
                 <p className="mx-auto mt-3 max-w-xl leading-relaxed text-slate-200">{t.sponsorCtaDesc}</p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
                     <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{t.sponsorCtaBtn}<NewWindowHint en={lang === "en"} /></a>
                   </Button>
                   <Button asChild size="lg" variant="outline"
-                    className="min-h-12 rounded-[10px] border-white/30 bg-white/5 px-7 text-white transition-transform hover:bg-white/15 hover:text-white">
+                    className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
                     <a href={contactFb} target="_blank" rel="noopener noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("sponsorFbBtn", "Facebook", "Facebook")}<NewWindowHint en={lang === "en"} /></a>
                   </Button>
                   <Button asChild size="lg" variant="outline"
-                    className="min-h-12 rounded-[10px] border-white/30 bg-white/5 px-7 text-white transition-transform hover:bg-white/15 hover:text-white">
+                    className="min-h-12 rounded-full border-white/30 bg-white/5 px-7 text-white transition-transform hover:scale-105 hover:bg-white/15 hover:text-white">
                     <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
                   </Button>
                 </div>
@@ -1916,9 +2027,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.joinSteps.map((item, i) => (
                 <Reveal key={`${item.step}-${i}`} delay={i * 130} dir={i === 0 ? "left" : i === 2 ? "right" : "zoom"}>
                   <Tilt className="h-full">
-                    <div className="official-card relative h-full overflow-hidden rounded-2xl border bg-card p-7">
-                      <span aria-hidden className="absolute -right-2 -top-4 select-none font-mono text-7xl font-bold text-blue-700/10 dark:text-sky-300/10">{item.step}</span>
-                      <p className="relative font-mono text-sm font-bold tracking-widest text-blue-800 dark:text-sky-200">{item.step}</p>
+                    <div className="official-card relative h-full overflow-hidden rounded-3xl border bg-card p-7">
+                      <span aria-hidden className="absolute -right-2 -top-4 select-none font-mono text-7xl font-black text-blue-700/10 dark:text-sky-300/10">{item.step}</span>
+                      <p className="relative font-mono text-sm font-black tracking-widest text-blue-800 dark:text-sky-200">{item.step}</p>
                       {item.title && <h3 className="relative mt-2 text-lg font-bold">{item.title}</h3>}
                       <p className="relative mt-2 leading-relaxed text-muted-foreground">{item.desc}</p>
                     </div>
@@ -1927,12 +2038,12 @@ export default function OfficialSite({ previewContent, previewLang }: {
               ))}
             </div>
             <Reveal className="mx-auto mt-12 max-w-4xl text-center">
-              <h3 className="text-xl font-bold tracking-tight">{t.joinRhythmTitle}</h3>
+              <h3 className="text-xl font-black tracking-tight">{t.joinRhythmTitle}</h3>
             </Reveal>
             <div data-cms-block="join.rhythm" className="mx-auto mt-6 grid max-w-4xl gap-6 sm:grid-cols-3">
               {t.joinRhythm.map((item, i) => (
                 <Reveal key={`${item.title}-${i}`} delay={i * 110} dir="up">
-                  <div className="official-card h-full rounded-2xl border bg-card p-6">
+                  <div className="official-card h-full rounded-3xl border bg-card p-6">
                     <item.icon className="h-7 w-7 text-blue-700 dark:text-sky-300" />
                     {item.title && <h4 className="mt-3 font-bold">{item.title}</h4>}
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
@@ -1944,10 +2055,10 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <Button asChild size="lg" className={gradBtn}>
                 <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-[10px] px-6">
+              <Button asChild size="lg" variant="outline" className="rounded-full px-7">
                 <a href={contactFb} target="_blank" rel="noopener noreferrer"><Facebook className="mr-1.5 h-4 w-4" />{T("joinFbLabel", "Facebook「FRC Team7526」", "Facebook \"FRC Team7526\"")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-[10px] px-6">
+              <Button asChild size="lg" variant="outline" className="rounded-full px-7">
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
               </Button>
             </div>
@@ -1967,7 +2078,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                 onClick={() => setFaqOpen(faqOpen.size >= t.faqs.length
                   ? new Set()
                   : new Set(t.faqs.map((_, i) => i)))}
-                className="inline-flex min-h-11 items-center rounded-[10px] border bg-card px-4 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
+                className="inline-flex min-h-11 items-center rounded-full border bg-card px-4 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground">
                 {faqOpen.size >= t.faqs.length
                   ? L(lang, "全部收合", "Collapse all")
                   : L(lang, "全部展開", "Expand all")}
@@ -1994,7 +2105,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
                     </h3>
                     <div id={`official-faq-panel-${i}`} role="region" aria-labelledby={`official-faq-btn-${i}`}
                       aria-hidden={!open}
-                      className={`grid transition-colors duration-300 ${open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0"}`}>
+                      className={`grid transition-all duration-300 ${open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0"}`}>
                       <div className="overflow-hidden">
                         <p className="whitespace-pre-line break-words px-5 pb-5 leading-relaxed text-muted-foreground">{faq.a}</p>
                       </div>
@@ -2011,7 +2122,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <Button asChild size="lg" className={`${gradBtn} min-h-12`}>
                 <a href={contactIg} target="_blank" rel="noopener noreferrer"><Instagram className="mr-1.5 h-4 w-4" />{T("joinIgLabel", "Instagram @kskgfrc_7526", "Instagram @kskgfrc_7526")}<NewWindowHint en={lang === "en"} /></a>
               </Button>
-              <Button asChild size="lg" variant="outline" className="min-h-12 rounded-[10px] px-7">
+              <Button asChild size="lg" variant="outline" className="min-h-12 rounded-full px-7">
                 <a href={`mailto:${cms.contact?.email || "frc7526@gmail.com"}`}><Mail className="mr-1.5 h-4 w-4" />{cms.contact?.email || "frc7526@gmail.com"}</a>
               </Button>
             </div>
@@ -2027,9 +2138,9 @@ export default function OfficialSite({ previewContent, previewLang }: {
               {t.mediaCards.map((card, i) => (
                 <Reveal key={`${card.title}-${i}`} delay={i * 100} dir="up">
                   <a href={safeHref(card.href)} {...extProps(safeHref(card.href))}
-                    className="official-card group block h-full rounded-2xl border bg-card p-6 transition-transform ">
+                    className="official-card group block h-full rounded-3xl border bg-card p-6 transition-transform hover:-translate-y-1">
                     <card.icon className="h-8 w-8 text-blue-700 dark:text-sky-300" />
-                    <h3 className="mt-3 inline-flex items-center gap-1.5 font-bold tracking-tight">{card.title}<ExternalLink className="h-4 w-4 opacity-60" /></h3>
+                    <h3 className="mt-3 inline-flex items-center gap-1.5 font-black tracking-tight">{card.title}<ExternalLink className="h-4 w-4 opacity-60" /></h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{card.desc}{extHint(safeHref(card.href), lang)}</p>
                   </a>
                 </Reveal>
@@ -2041,37 +2152,38 @@ export default function OfficialSite({ previewContent, previewLang }: {
         {/* Member platform */}
         <section id="platform" className="scroll-mt-20 bg-muted/50 py-20 sm:py-24">
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <Reveal className="relative overflow-hidden rounded-2xl bg-blue-800 p-8 text-white sm:p-12" dir="zoom">
+            <Reveal className="official-hud-card relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-blue-800 via-blue-700 to-violet-800 p-8 text-white sm:p-12" dir="zoom">
+              <div aria-hidden className="official-orb absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/15 blur-3xl" />
               <span aria-hidden className="absolute right-5 top-5 hidden font-mono text-xs tracking-widest text-white/70 sm:block">{T("platformHud", "MEMBERS_ONLY // JOIN_KEY_REQUIRED", "MEMBERS_ONLY // JOIN_KEY_REQUIRED")}</span>
               <div className="relative grid items-center gap-8 lg:grid-cols-[1fr_auto]">
                 <div>
-                  <p className="inline-flex items-center gap-2 text-sm font-semibold text-white/85">
+                  <p className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-white/85">
                     <Code2 className="h-4 w-4" />{t.platformEyebrow}
                   </p>
-                  <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{t.platformTitle}</h2>
+                  <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{t.platformTitle}</h2>
                   <p className="mt-3 max-w-2xl leading-relaxed text-white/90">{t.platformDesc}</p>
                   <ul data-cms-block="platform.tags" className="mt-5 flex flex-wrap gap-2 text-sm font-medium">
                     {t.platformTags.map((label, i) => (
-                      <li key={`${label}-${i}`} className="rounded-md bg-white/15 px-2.5 py-1">{label}</li>
+                      <li key={`${label}-${i}`} className="rounded-full bg-white/15 px-3 py-1 backdrop-blur">{label}</li>
                     ))}
                   </ul>
                 </div>
                 <div data-cms-block="platform.actions" className="flex flex-col gap-3">
                   {approved ? (
-                    <Button asChild size="lg" variant="secondary" className="rounded-[10px] px-6">
+                    <Button asChild size="lg" variant="secondary" className="rounded-full px-8 transition-transform hover:scale-105">
                       <Link to="/dashboard">{t.enterPlatform}<ArrowRight className="ml-1.5 h-4 w-4" /></Link>
                     </Button>
                   ) : pendingOrRejected ? (
-                    <Button asChild size="lg" variant="secondary" className="rounded-[10px] px-6">
+                    <Button asChild size="lg" variant="secondary" className="rounded-full px-8">
                       <Link to="/account">{t.viewStatus}</Link>
                     </Button>
                   ) : (
                     <>
-                      <Button asChild size="lg" variant="secondary" className="rounded-[10px] px-6">
+                      <Button asChild size="lg" variant="secondary" className="rounded-full px-8 transition-transform hover:scale-105">
                         <Link to="/account"><LogIn className="mr-1.5 h-4 w-4" />{t.memberLogin}</Link>
                       </Button>
                       <Button asChild size="lg" variant="outline"
-                        className="rounded-[10px] border-white/40 bg-transparent px-6 text-white hover:bg-white/10 hover:text-white">
+                        className="rounded-full border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white">
                         <Link to="/account?mode=register">{t.registerApply}</Link>
                       </Button>
                     </>
@@ -2089,7 +2201,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
             order 50 固定在平台區塊之後，不進 CMS 排序清單、不動版面骨架。 */}
         <section id="about-frc-7526" style={{ order: 50 }} className="relative overflow-hidden py-16 sm:py-20">
           <div className="mx-auto w-full max-w-4xl px-4 sm:px-6">
-            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
               {L(lang, "認識 FRC 7526：雄中 × 雄女的機器人隊伍", "Meet FRC 7526: Kaohsiung's Joint Robotics Team")}
             </h2>
             <div className="mt-4 space-y-4 leading-relaxed text-muted-foreground">
@@ -2115,7 +2227,7 @@ export default function OfficialSite({ previewContent, previewLang }: {
               <img src={cms.logoData || "/team-logo.png"} alt="" width={40} height={40} loading="lazy" decoding="async"
                 className="h-10 w-10 shrink-0 rounded-full bg-white object-contain" />
               <span className="leading-tight">
-                <span className="block font-bold tracking-tight text-white">{T("footerBrandTitle", "FRC Team 7526", "FRC Team 7526")}</span>
+                <span className="block font-black tracking-tight text-white">{T("footerBrandTitle", "FRC Team 7526", "FRC Team 7526")}</span>
                 <span className="block text-xs text-slate-400">{T("footerBrandSub", "Welcome to Team", "Welcome to Team")}</span>
               </span>
             </div>
@@ -2195,11 +2307,11 @@ export default function OfficialSite({ previewContent, previewLang }: {
           style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))", paddingLeft: "max(1rem, env(safe-area-inset-left))", paddingRight: "max(1rem, env(safe-area-inset-right))" }}>
           <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
             <a href="#join"
-              className="inline-flex min-h-12 items-center justify-center rounded-[10px] bg-blue-700 px-4 font-semibold text-white ">
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-gradient-to-r from-blue-700 to-violet-700 px-4 font-bold text-white shadow-lg shadow-blue-700/30">
               {t.heroJoin}
             </a>
             <a href="#sponsors"
-              className="inline-flex min-h-12 items-center justify-center rounded-[10px] border bg-card px-4 font-semibold">
+              className="inline-flex min-h-12 items-center justify-center rounded-full border bg-card px-4 font-bold">
               {t.heroSponsor}
             </a>
           </div>
