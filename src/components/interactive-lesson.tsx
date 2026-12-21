@@ -65,6 +65,32 @@ export function ConceptCard({ title, children }: { title: string; children: Reac
   );
 }
 
+/* ---------- 外部資源連結清單（網路資源課用，新分頁開啟） ---------- */
+
+export function ResourceLinks({
+  items,
+}: {
+  items: { label: string; url: string; note: string }[];
+}) {
+  return (
+    <ul className="space-y-2">
+      {items.map((item) => (
+        <li key={item.url} className="rounded-xl bg-muted p-3 text-sm leading-relaxed">
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="font-medium text-primary underline"
+          >
+            {item.label}
+          </a>
+          <span className="text-muted-foreground"> — {item.note}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /* ---------- 術語：首次出現內文白話解釋，之後點按看定義（手機無 hover） ---------- */
 
 export function Term({ name, definition }: { name: string; definition: string }) {

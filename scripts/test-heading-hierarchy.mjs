@@ -111,11 +111,14 @@ const classifiedFirst = new Set([
   "components/LegalNotice.tsx", // LegalDocumentBody h3 在彈窗標題/LegalPage h2 之下
   "components/robot-game.tsx", // 嵌入 GamePage h1 之下，區段標題 h2
   "pages/public/legacy-sections.tsx", // 嵌入 OfficialSite（h1）之區段元件，首標題 h2
+  "components/interactive-lesson.tsx", // 互動課元件庫，嵌入 LessonPage h1 之下，區段 h2
+  // pages/learn/interactive/* 41 課皆嵌入 LessonPage（宿主 h1），見下方 zeroH1 判斷
 ]);
 const badFirst = [];
 for (const [f, t] of srcOf) {
   const seq = headingSeq(t);
-  if (seq.length && seq[0] !== 1 && !classifiedFirst.has(f)) {
+  if (seq.length && seq[0] !== 1 && !classifiedFirst.has(f)
+      && !f.startsWith("pages/learn/interactive/")) {
     badFirst.push(`${f} 首標題 h${seq[0]}`);
   }
 }
@@ -132,7 +135,7 @@ const badH1 = [];
 for (const [f, t] of srcOf) {
   if (!f.startsWith("pages/")) continue;
   const n = (t.match(/<h1\b/g) || []).length + (t.match(/<PageHeader\b/g) || []).length;
-  const want = multiH1[f] ?? (zeroH1.has(f) ? 0 : 1);
+  const want = multiH1[f] ?? (zeroH1.has(f) || f.startsWith("pages/learn/interactive/") ? 0 : 1);
   if (n !== want) badH1.push(`${f} h1=${n} 預期 ${want}`);
 }
 check("每頁 h1 數量符合分類（互斥分支/嵌入元件除外）",

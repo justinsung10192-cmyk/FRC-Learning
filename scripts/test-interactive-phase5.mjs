@@ -3,7 +3,7 @@
 // 驗證：registry、每課關卡數與版型、教考對齊（自動時間管理、
 // Trigger 綁定 latch、Gradle/vendordeps/匯出清單、完整比賽分段）、
 // 答案邏輯（計分 21/19 與 25/21、符號對照、latch 序列、換段重置、
-// 參考解邏輯模擬）、2027 分版、課序 38 課、匯出順序與 README 新課序。
+// 參考解邏輯模擬）、2027 分版、課序 41 課、匯出順序與 README 新課序。
 // 匯出真編譯另見 scripts/verify-export-compile.mjs（javac 真 jar）。
 import { readFileSync, existsSync } from "node:fs";
 import assert from "node:assert";
@@ -27,13 +27,13 @@ const EXPECTED = [
   ["ir-4", "Ir4Lesson", 6],
 ];
 
-check("registry 階段5 五課登記且 lazy（總 34 課）", () => {
+check("registry 階段5 五課登記且 lazy（總 41 課）", () => {
   const reg = read("src/pages/learn/interactive/registry.tsx");
   for (const [id, file] of EXPECTED) {
     assert.ok(reg.includes(`"${id}": lazyLesson`), id);
     assert.ok(existsSync(`src/pages/learn/interactive/${file}.tsx`), file);
   }
-  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 34);
+  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 41); // 階段6後全41課
 });
 
 for (const [id, file, total] of EXPECTED) {
@@ -70,11 +70,11 @@ check("互動試玩：自動時間軸/按鈕綁定模擬並被使用", () => {
   assert.ok(read("src/pages/learn/interactive/Git2Lesson.tsx").includes("<ButtonBindingPlayground"));
 });
 
-check("課序：38 課、階段5 為第 30-34 課、觀念課在綜合課前", () => {
-  assert.strictEqual(LESSONS.length, 38);
+check("課序：41 課、階段5 為第 32-37 課、觀念課在綜合課前", () => {
+  assert.strictEqual(LESSONS.length, 41);
   LESSONS.forEach((l, i) => assert.strictEqual(l.number, i + 1, l.id));
-  assert.deepStrictEqual(LESSONS.slice(29, 34).map((l) => l.id),
-    ["wpilib-1a", "wpilib-1", "git-2", "ir-4a", "ir-4"]);
+  assert.deepStrictEqual(LESSONS.slice(31, 37).map((l) => l.id),
+    ["wpilib-1a", "wpilib-1", "resources-3", "git-2", "ir-4a", "ir-4"]);
   for (const id of ["wpilib-1a", "ir-4a"]) {
     const concept = LESSONS.find((l) => l.id === id);
     assert.strictEqual(concept.kind, "concept", id);
@@ -82,12 +82,12 @@ check("課序：38 課、階段5 為第 30-34 課、觀念課在綜合課前", (
     assert.deepStrictEqual(concept.judgeProblemIds, []);
     assert.ok(concept.quiz.length >= 5, id);
   }
-  assert.strictEqual(CONCEPT_LESSONS.length, 14);
+  assert.strictEqual(CONCEPT_LESSONS.length, 17);
   const merged = mergeConceptLessons(LESSONS.filter((l) => l.kind !== "concept"));
-  assert.strictEqual(merged.length, 38);
-  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 38);
+  assert.strictEqual(merged.length, 41);
+  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 41);
   const again = mergeConceptLessons(LESSONS);
-  assert.strictEqual(again.length, 38, "已含觀念課時不重複注入");
+  assert.strictEqual(again.length, 41, "已含觀念課時不重複注入");
 });
 
 check("教考對齊 wpilib-1a/1：15秒/計分21達標19/門檻/符號/預轉", () => {
@@ -135,7 +135,7 @@ check("匯出順序不動（觀念課不進匯出）、README 新課序", () => 
     ["vision-2", "wpilib-1", "git-2", "ir-4"]);
   const files = buildWpilibProjectFiles({}, "測試");
   const readme = files.find((f) => f.path === "README-實機調整.md").content;
-  for (const kw of ["新序 33 ir-4a", "新序 34 ir-4", "新序 31–32、34", "38 課"])
+  for (const kw of ["新序 36 ir-4a", "新序 37 ir-4", "新序 32–33、37", "41 課"])
     assert.ok(readme.includes(kw), `README ${kw}`);
 });
 

@@ -28,13 +28,13 @@ const EXPECTED = [
   ["ir-2", "Ir2Lesson", 6],
 ];
 
-check("registry 階段4 六課登記且 lazy（總 34 課）", () => {
+check("registry 階段4 六課登記且 lazy（總 41 課）", () => {
   const reg = read("src/pages/learn/interactive/registry.tsx");
   for (const [id, file] of EXPECTED) {
     assert.ok(reg.includes(`"${id}": lazyLesson`), id);
     assert.ok(existsSync(`src/pages/learn/interactive/${file}.tsx`), file);
   }
-  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 34);
+  assert.strictEqual((reg.match(/lazyLesson\(\(\) =>/g) || []).length, 41); // 階段6後全41課
 });
 
 for (const [id, file, total] of EXPECTED) {
@@ -72,10 +72,10 @@ check("互動試玩：飛輪/tx 瞄準/ty 估距計算器並被使用", () => {
   assert.ok(read("src/pages/learn/interactive/Ir2Lesson.tsx").includes("<TyDistancePlayground"));
 });
 
-check("課序：38 課、階段4 為第 24-29 課、觀念課在綜合課前", () => {
-  assert.strictEqual(LESSONS.length, 38);
+check("課序：41 課、階段4 為第 26-31 課、觀念課在綜合課前", () => {
+  assert.strictEqual(LESSONS.length, 41);
   LESSONS.forEach((l, i) => assert.strictEqual(l.number, i + 1, l.id));
-  assert.deepStrictEqual(LESSONS.slice(23, 29).map((l) => l.id),
+  assert.deepStrictEqual(LESSONS.slice(25, 31).map((l) => l.id),
     ["ir-1a", "ir-1", "command-3", "sensors-4a", "sensors-4", "ir-2"]);
   for (const id of ["ir-1a", "sensors-4a"]) {
     const concept = LESSONS.find((l) => l.id === id);
@@ -84,12 +84,12 @@ check("課序：38 課、階段4 為第 24-29 課、觀念課在綜合課前", (
     assert.deepStrictEqual(concept.judgeProblemIds, []);
     assert.ok(concept.quiz.length >= 5, id);
   }
-  assert.strictEqual(CONCEPT_LESSONS.length, 14);
+  assert.strictEqual(CONCEPT_LESSONS.length, 17);
   const merged = mergeConceptLessons(LESSONS.filter((l) => l.kind !== "concept"));
-  assert.strictEqual(merged.length, 38);
-  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 38);
+  assert.strictEqual(merged.length, 41);
+  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 41);
   const again = mergeConceptLessons(LESSONS);
-  assert.strictEqual(again.length, 38, "已含觀念課時不重複注入");
+  assert.strictEqual(again.length, 41, "已含觀念課時不重複注入");
 });
 
 check("教考對齊 ir-1a/ir-1：3500±50/前饋473/負載90/穩定1秒/命中±100", () => {

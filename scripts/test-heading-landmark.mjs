@@ -37,7 +37,9 @@ const pageFiles = all.filter(([f]) => f.startsWith("src/pages/"));
 // 由宿主頁提供 h1），非路由頁，不要求自帶 h1。
 const subComponents = ["src/pages/admin/AdminExtras.tsx", "src/pages/learn/SignoffForm.tsx",
   "src/pages/public/legacy-sections.tsx"]; // 嵌入 OfficialSite（宿主 h1）之區段元件
+// src/pages/learn/interactive/* 41 課嵌入 LessonPage（宿主 h1），非路由頁
 const noH1 = pageFiles.filter(([f, s]) => !subComponents.includes(f) &&
+  !f.startsWith("src/pages/learn/interactive/") &&
   !s.includes("<h1") && !s.includes("<PageHeader"));
 check("每頁皆有 h1（自帶或 PageHeader）", noH1.length === 0,
   noH1.map(([f]) => f).join(", ") || `${pageFiles.length} 個頁面檔`);
@@ -64,7 +66,7 @@ for (const [f, frag] of [
 ]) check(`${f.split("/").pop()} 項目標題為 h2`, byPath[f].includes(frag));
 const lesson = byPath["src/pages/learn/LessonPage.tsx"];
 check("LessonPage 區段標題為 h2（無 h3 區段標題）",
-  count(lesson, /<h2 className="text-lg font-bold">/g) === 5 &&
+  count(lesson, /<h2 className="text-lg font-bold">/g) === 6 && // 含「本課完成方式」區段
   !lesson.includes('<h3 className="text-lg font-bold">'));
 check("LessonPage 測驗題目為 h3（在測驗 h2 之下）",
   lesson.includes('<h3 className="font-bold">\n          題目'));

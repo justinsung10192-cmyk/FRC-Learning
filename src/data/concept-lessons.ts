@@ -1,5 +1,5 @@
 // 觀念課（2026-12-19 互動改版階段 1+2+3+4+5）：原 24 課太擠者拆出的前置觀念課。
-// 新課表見 ~/workspace/your_files/FRC7526-程式課程新課表.md（24→38 課）。
+// 新課表見 ~/workspace/your_files/FRC7526-程式課程新課表.md（24→38 課，2026-12-21 加網路資源 3 課至 41 課）。
 // id 規則：<綜合課 id>a / <綜合課 id>b，排在綜合課之前；
 // 完成判定＝互動小關卡全過寫進度 API（completed），不寫 passed_code、
 // 不影響判題/模擬/匯出。課文以互動元件為主，本檔 content/quiz 供
@@ -153,6 +153,28 @@ export const CONCEPT_LESSONS: ConceptLesson[] = [
     taskIntro: "本課是觀念課：完成 VS Code 模擬操作關卡即完成本課，下一課學隊上格式約定並判題。",
   },
   {
+    id: "resources-1",
+    kind: "concept",
+    anchorId: "wpilib-2",
+    stageId: "foundation",
+    title: "網路資源怎麼找：官方文件與範例地圖",
+    summary: "遇到不會寫的功能先去哪查：WPILib 與廠商官方文件、官方範例、API 文件、社群與賽事資料的優先順序與版本判斷。",
+    content: [
+      "查資源的優先順序：官方文件（WPILib 文件 docs.wpilib.org/en/stable/，硬體看 REV docs.revrobotics.com、CTRE v6.docs.ctr-electronics.com、Limelight docs.limelightvision.io）→官方範例程式（WPILib 範例庫、REVLib-Examples、Phoenix6-Examples）→API 文件查方法簽名→Chief Delphi 社群討論與開源隊伍程式→The Blue Alliance 賽事資料與 FIRST 賽季資料查規則。",
+      "文件版本別看錯：stable 是當季正式版，latest 常是下一季 alpha，API 還會變；2026 賽季看 stable 與 API 的 release 版。文件回答觀念與步驟、範例給完整專案、API 文件查方法怎麼呼叫，三者配合查。",
+    ],
+    details: [],
+    quiz: [
+      q("用 REV SPARK MAX 想查電流上限設定，第一站是？", ["隨便找部落格照抄數字", "REV 官方文件與 REVLib 範例", "先在社群發文等回答", "The Blue Alliance"], 1, "廠商自己的文件與範例最準，版本也對得上。", "誰做的硬體，誰的文件最準？"),
+      q("WPILib 文件 stable 與 latest 的差別是？", ["stable 是當季正式版，latest 可能是下一季 alpha", "latest 一定比較好用", "兩者完全相同", "stable 是舊版不要看"], 0, "2026 賽季看 stable；latest 的新寫法先別抄進比賽程式。", "alpha 的 API 還會變。"),
+      q("查 DifferentialDrive 的 arcadeDrive 參數順序，去哪查？", ["Game Manual", "WPILib Java API 文件", "The Blue Alliance", "PathPlanner 文件"], 1, "API 文件逐方法列簽名。", "哪種文件逐類別列方法？"),
+      q("想確認今年機器人尺寸限制，查哪裡？", ["REV 文件", "FIRST 賽季資料的 Game Manual", "Chief Delphi 隨便一篇文", "API 文件"], 1, "規則以當季 Game Manual 與 Team Updates 為準。", "規則是誰發布的？"),
+      q("想看完整機器人專案結構，去哪找？", ["官方範例專案", "API 文件逐頁看完", "比賽影片", "賽事成績"], 0, "官方範例是完整專案，結構可對照。", "哪種資源是完整專案？"),
+      q("範例程式編譯不過、找不到類別，最常見原因是？", ["電腦太舊", "WPILib 年份或 vendordep 版本與專案不同", "網路太慢", "隊名不同"], 1, "版本對不上是範例抄不動的常見原因。", "先確認範例是哪一年的。"),
+    ],
+    taskIntro: "本課是觀念課：完成互動小關卡即完成本課，下一課看懂 starter 骨架，寫馬達程式時用這張地圖查文件。",
+  },
+  {
     id: "wpilib-2a",
     kind: "concept",
     anchorId: "wpilib-2",
@@ -195,6 +217,28 @@ export const CONCEPT_LESSONS: ConceptLesson[] = [
       q("調 kP 的正確方式是？", ["直接開最大一次到位", "由小逐步加大、逐次測試記錄，到快但微過衝為止", "三個參數同時調", "不用調用預設值"], 1, "一次動一個參數並記錄，是調參紀律。", "同時改兩個參數能知道誰起作用嗎？"),
     ],
     taskIntro: "本課是觀念課：完成互動小關卡（含 PID 滑桿試玩）即完成本課，下一課補 I/D 並在斜坡情境正式驗收。",
+  },
+  {
+    id: "resources-2",
+    kind: "concept",
+    anchorId: "ir-3",
+    stageId: "drivetrain",
+    title: "底盤程式去哪找範例：差速、麥克納姆與 Swerve",
+    summary: "三種底盤的官方範例位置、讀範例專案的順序，以及把範例改成自己隊參數與硬體的檢查清單。",
+    content: [
+      "差速看 WPILib 範例 ArcadeDrive／TankDrive 與 DifferentialDriveBot（里程計＋PID）；麥克納姆看 MecanumDrive、GyroMecanum、MecanumBot；Swerve 看 WPILib SwerveBot、REV MAXSwerve Java 範本、CTRE Phoenix Tuner X 的 Swerve Project Generator 與 Phoenix6 範例、社群函式庫 YAGSL。WPILib 沒有現成 SwerveDrive 一鍵類別，要組運動學與每模組 PID，或用廠商/社群函式庫。底盤能跑後用 PathPlanner 做自動路徑。",
+      "讀範例順序：README（硬體與年份）→Constants（CAN ID、尺寸、PID）→RobotContainer（子系統與按鈕）→底盤子系統→指令。改成自己隊的：CAN ID、馬達方向、底盤尺寸/輪徑/齒比、PID 重新調（範例是示範值不可直接上車）、函式庫版本對齊；先原樣部署測試，再逐段搬並 commit。",
+    ],
+    details: [],
+    quiz: [
+      q("差速底盤想學里程計與 PID 速度控制，看哪個範例？", ["DifferentialDriveBot", "MAXSwerve 範本", "MecanumDrive", "Game Manual"], 0, "DifferentialDriveBot 正是差速加里程計與 PID。", "範例名字有底盤種類。"),
+      q("WPILib 對 Swerve 的支援是？", ["有 SwerveDrive 一鍵類別", "提供運動學等零件，模組控制自己組或用函式庫", "完全不支援", "只能用麥克納姆代替"], 1, "SwerveBot 範例示範自己組；實務多用廠商範本或 YAGSL。", "差速有 DifferentialDrive，Swerve 有嗎？"),
+      q("讀範例專案的第一步是？", ["逐行讀完所有檔案", "看 README 的硬體需求與 WPILib 年份", "先改 PID", "先部署上車"], 1, "先抓結構與版本，再鑽細節。", "先地圖後細節。"),
+      q("範例的 PID 數字可以直接上車嗎？", ["可以，官方最準", "不行，要依自己底盤重新量測調參", "乘以二就好", "看心情"], 1, "範例常數是示範值，對應範例硬體。", "你們的機器人和範例一樣重嗎？"),
+      q("REV MAXSwerve 模組的官方範本是？", ["MAXSwerve-Java-Template", "DifferentialDriveBot", "GyroMecanum", "PathPlanner"], 0, "四顆 MAXSwerve 模組的官方範本。", "硬體是哪家，範例看哪家。"),
+      q("範例部署後輪子方向亂轉，先查什麼？", ["隊名", "馬達方向、編碼器方向與模組角度偏移", "電池顏色", "搖桿品牌"], 1, "架高輪子低速逐顆確認方向。", "改範例檢查清單第一項。"),
+    ],
+    taskIntro: "本課是觀念課：完成互動小關卡即完成本課，下一課進球機構，機構程式也能用這課方法找範例。",
   },
   {
     id: "command-1a",
@@ -329,6 +373,28 @@ export const CONCEPT_LESSONS: ConceptLesson[] = [
       q("課程端對匯出專案的編譯驗證，正確敘述是？", ["已用 GradleRIO 完整部署到 roboRIO 驗證", "完全沒驗證", "組裝專案以真 WPILib/REVLib jar 用 javac 編譯驗證；GradleRIO 完整 build/部署未在課程環境驗證", "只驗證 zip 能解壓"], 2, "誠實標示驗證範圍：javac 真 jar 通過，GradleRIO 首次 build 在你的 WPILib VS Code。", "哪一部分還沒被驗證？"),
     ],
     taskIntro: "本課是觀念課：完成互動小關卡（含匯出檢查清單關卡）即完成本課，下一課跑完整比賽並匯出你的機器人程式。",
+  },
+  {
+    id: "resources-3",
+    kind: "concept",
+    anchorId: "git-2",
+    stageId: "integration",
+    title: "讀開源隊伍程式：版本、授權與改成自己的",
+    summary: "在 GitHub 找開源隊伍程式、判斷 WPILib 年份相容性、授權與引用界線，學架構並改寫成自己隊的。",
+    content: [
+      "開源隊伍程式去哪找：Team 254（github.com/Team254）、1678（github.com/frc1678）、6328 Mechanical Advantage（github.com/Mechanical-Advantage，AdvantageKit）、2910（github.com/FRCTeam2910），或 GitHub 搜尋 FRC 加年份篩 Java、Chief Delphi 搜 code release。判斷年份看 README、build.gradle 的 GradleRIO 版本、vendordeps 版本與 import 套件（2026 edu.wpi.first、2027 alpha org.wpilib）。",
+      "授權先看 LICENSE：MIT/BSD 保留版權聲明、GPL 有傳染性、沒有 LICENSE 不等於可隨便用。正確流程：確認授權→確認版本相容→讀懂架構→挑需要的部分改寫成自己硬體參數→commit 註明來源並實測。整包複製換名是抄襲，學架構自己重寫才有價值。",
+    ],
+    details: [],
+    quiz: [
+      q("判斷範例專案 WPILib 年份最可靠的看法是？", ["星星數", "build.gradle 與 vendordeps 版本", "檔案數量", "隊名"], 1, "建置設定直接宣告年份。", "resources-1 學過 vendordep。"),
+      q("公開 repo 沒有 LICENSE 代表？", ["可以隨便複製", "不確定能否使用，先確認授權", "是官方範例", "已放棄權利"], 1, "公開看得到不等於授權使用。", "公開與授權是兩回事。"),
+      q("GPL 授權引用要注意什麼？", ["什麼都不用管", "衍生作品也要 GPL 公開，先和幹部確認", "刪掉授權檔就好", "只能看不能學"], 1, "GPL 有傳染性條件。", "MIT 與 GPL 差別。"),
+      q("2019 年強隊程式的較好用法是？", ["整段搬進 2026 專案", "學架構，用 2026 API 重寫", "降級專案配合它", "改隊名使用"], 1, "舊程式價值在觀念與架構。", "年份差很多時什麼還能學？"),
+      q("合法引用開源程式的流程是？", ["先複製上車再說", "授權→版本→理解→改寫→註明來源", "換名→部署", "刪 LICENSE→使用"], 1, "開源學習的正規流程。", "先確認再使用。"),
+      q("下列哪個是開源隊伍程式的來源？", ["Team 254 的 GitHub", "Game Manual", "API 文件", "The Blue Alliance 成績頁"], 0, "254、1678、6328、2910 都公開歷年程式。", "強隊賽後公開程式。"),
+    ],
+    taskIntro: "本課是觀念課：完成互動小關卡即完成本課，下一課按鈕綁定與指令組合，整合時用這三課方法查資源。",
   },
 ];
 

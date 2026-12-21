@@ -1,4 +1,4 @@
-// 互動課 registry（2026-12-19 階段 1+2+3+4+5）：lessonId -> lazy 元件。
+// 互動課 registry（階段 1-6 全 41 課，含網路資源 3 課）：lessonId -> lazy 元件。
 // 後續階段新增課只需在此登記，LessonPage 自動套用互動版課文區。
 import { lazy, type ComponentType } from "react";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
@@ -22,6 +22,7 @@ export const INTERACTIVE_LESSONS: Record<string, InteractiveComponent> = {
   "git-1a": lazyLesson(() => import("./Git1aLesson")),
   "git-1b": lazyLesson(() => import("./Git1bLesson")),
   "git-1": lazyLesson(() => import("./Git1Lesson")),
+  "resources-1": lazyLesson(() => import("./Resources1Lesson")),
   "wpilib-2a": lazyLesson(() => import("./Wpilib2aLesson")),
   "wpilib-2": lazyLesson(() => import("./Wpilib2Lesson")),
   "wpilib-3": lazyLesson(() => import("./Wpilib3Lesson")),
@@ -29,6 +30,7 @@ export const INTERACTIVE_LESSONS: Record<string, InteractiveComponent> = {
   "sensors-3": lazyLesson(() => import("./Sensors3Lesson")),
   "sensors-2a": lazyLesson(() => import("./Sensors2aLesson")),
   "sensors-2": lazyLesson(() => import("./Sensors2Lesson")),
+  "resources-2": lazyLesson(() => import("./Resources2Lesson")),
   "ir-3": lazyLesson(() => import("./Ir3Lesson")),
   "command-1a": lazyLesson(() => import("./Command1aLesson")),
   "command-1": lazyLesson(() => import("./Command1Lesson")),
@@ -42,9 +44,14 @@ export const INTERACTIVE_LESSONS: Record<string, InteractiveComponent> = {
   "ir-2": lazyLesson(() => import("./Ir2Lesson")),
   "wpilib-1a": lazyLesson(() => import("./Wpilib1aLesson")),
   "wpilib-1": lazyLesson(() => import("./Wpilib1Lesson")),
+  "resources-3": lazyLesson(() => import("./Resources3Lesson")),
   "git-2": lazyLesson(() => import("./Git2Lesson")),
   "ir-4a": lazyLesson(() => import("./Ir4aLesson")),
   "ir-4": lazyLesson(() => import("./Ir4Lesson")),
+  "router-1": lazyLesson(() => import("./Router1Lesson")),
+  "climber-1": lazyLesson(() => import("./Climber1Lesson")),
+  "vision-2": lazyLesson(() => import("./Vision2Lesson")),
+  "turret-1": lazyLesson(() => import("./Turret1Lesson")),
 };
 
 export function getInteractiveLesson(lessonId: string): InteractiveComponent | null {

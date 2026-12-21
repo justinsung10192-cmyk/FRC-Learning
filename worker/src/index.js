@@ -1442,12 +1442,12 @@ function robotProgressSummary(rows) {
   return { byLesson, completedLessonIds, completedLessons: completedLessonIds.length, currentLessonId };
 }
 
-// ---- 程式主線統一 38 課（2026-12-20 幹部完成狀況改進）----
-// 前端 LESSONS = mergeConceptLessons(綜合課) 共 38 課：24 綜合課
-// （robot_code.passed/passed_code）＋14 觀念課（lesson_progress.completed）。
+// ---- 程式主線統一 41 課（2026-12-20 幹部完成狀況改進、2026-12-21 加網路資源 3 課）----
+// 前端 LESSONS = mergeConceptLessons(綜合課) 共 41 課：24 綜合課
+// （robot_code.passed/passed_code）＋17 觀念課（lesson_progress.completed）。
 // 幹部總覽/明細/技能主線總覽的程式欄位一律用本清單彙總，不再只查
 // robot_code 以 24 為分母（觀念課完成永遠看不到、卡點錯位的根因）。
-// D1 啟用版內容優先：已含觀念課（38 課）照其順序/kind；只有綜合課時
+// D1 啟用版內容優先：已含觀念課（41 課）照其順序/kind；只有綜合課時
 // 比照前端 mergeConceptLessons 把種子觀念課注入對應綜合課之前；
 // 無發布內容用下方種子清單（順序/kind/課名與前端一致）。
 const CONCEPT_LESSON_SEED = [
@@ -1457,14 +1457,17 @@ const CONCEPT_LESSON_SEED = [
   { id: "java-4a", anchorId: "java-4", title: "方法、參數與回傳" },
   { id: "git-1a", anchorId: "git-1", title: "Git 入門：VS Code 圖形操作" },
   { id: "git-1b", anchorId: "git-1", title: "分支、合併與同步" },
+  { id: "resources-1", anchorId: "wpilib-2", title: "網路資源怎麼找：官方文件與範例地圖" },
   { id: "wpilib-2a", anchorId: "wpilib-2", title: "橋接：看懂 starter 骨架" },
   { id: "sensors-2a", anchorId: "sensors-2", title: "PID 直覺：誤差與 P" },
+  { id: "resources-2", anchorId: "ir-3", title: "底盤程式去哪找範例：差速、麥克納姆與 Swerve" },
   { id: "command-1a", anchorId: "command-1", title: "邊緣偵測與計數" },
   { id: "command-2a", anchorId: "command-2", title: "狀態機入門" },
   { id: "ir-1a", anchorId: "ir-1", title: "飛輪與前饋" },
   { id: "sensors-4a", anchorId: "sensors-4", title: "Limelight 入門" },
   { id: "wpilib-1a", anchorId: "wpilib-1", title: "自動模式結構" },
   { id: "ir-4a", anchorId: "ir-4", title: "專案結構與匯出" },
+  { id: "resources-3", anchorId: "git-2", title: "讀開源隊伍程式：版本、授權與改成自己的" },
 ];
 const CONCEPT_LESSON_ID_SET = new Set(CONCEPT_LESSON_SEED.map((l) => l.id));
 // 綜合課種子課名（與前端 CANONICAL_TITLES 覆蓋後顯示一致；未覆蓋者用原課名）。
@@ -5688,7 +5691,7 @@ async function handleFetch(request, env) {
     }
   }
 
-  // 全班總覽（admin 或 officer）：統一 38 課（24 綜合＋14 觀念）彙總。
+  // 全班總覽（admin 或 officer）：統一 41 課（24 綜合＋17 觀念）彙總。
   // 完成定義：綜合課 robot_code.passed、觀念課 lesson_progress.completed；
   // lastActivity 取 robot_code／lesson_progress／判題送出的較新者；
   // 匯出狀態依前端 WPILIB 19 課 passed_code 覆蓋（未滿可先匯出骨架版）。
@@ -5747,7 +5750,7 @@ async function handleFetch(request, env) {
     }, 200, request);
   }
 
-  // 單一學員逐課明細（admin 或 officer）：固定回統一 38 課逐課狀態。
+  // 單一學員逐課明細（admin 或 officer）：固定回統一 41 課逐課狀態。
   // 觀念課 attempts=null（無嘗試計數，不編造）、mini 未記錄回 null；
   // 綜合課保留 code/passedCode 唯讀檢視。
   const robotStudentMatch = path.match(/^\/api\/admin\/robot-student\/([^/]+)$/);

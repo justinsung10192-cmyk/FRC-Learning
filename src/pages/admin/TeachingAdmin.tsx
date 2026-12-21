@@ -621,7 +621,7 @@ export default function TeachingAdmin() {
 }
 
 // ---- 程式主線：全班總覽 → 學員逐課明細 → 程式碼唯讀檢視 ----
-// 統一 38 課（24 綜合＋14 觀念，2026-12-20）：資料來自
+// 統一 41 課（24 綜合＋17 觀念，2026-12-20／21）：資料來自
 // GET /api/admin/robot-overview 與 /api/admin/robot-student/:id
 // （admin 或 officer 可讀）。完成定義：綜合課驗收通過、觀念課小關卡全過；
 // 匯出狀態依 WPILib 19 課 passed_code 覆蓋（未滿可先匯出骨架版）。

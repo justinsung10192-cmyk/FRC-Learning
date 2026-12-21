@@ -22,7 +22,7 @@ const EXPECTED = [
   ["java-3a", "Java3aLesson", 5], ["java-3", "Java3Lesson", 6],
   ["java-4a", "Java4aLesson", 5], ["java-4", "Java4Lesson", 6],
   ["git-1a", "Git1aLesson", 5], ["git-1b", "Git1bLesson", 5],
-  ["git-1", "Git1Lesson", 6], ["wpilib-2a", "Wpilib2aLesson", 5],
+  ["git-1", "Git1Lesson", 6], ["resources-1", "Resources1Lesson", 6], ["wpilib-2a", "Wpilib2aLesson", 5],
   ["wpilib-2", "Wpilib2Lesson", 5],
 ];
 
@@ -51,14 +51,14 @@ for (const [id, file, total] of EXPECTED) {
   });
 }
 
-check("LESSONS 新課序：38 課（階段2-4 加觀念課至 ir-1a/sensors-4a）、課號連續、觀念課在綜合課前", () => {
-  assert.strictEqual(LESSONS.length, 38);
+check("LESSONS 新課序：41 課（階段2-4 加觀念課至 ir-1a/sensors-4a）、課號連續、觀念課在綜合課前", () => {
+  assert.strictEqual(LESSONS.length, 41);
   LESSONS.forEach((l, i) => assert.strictEqual(l.number, i + 1, l.id));
   assert.deepStrictEqual(
-    LESSONS.slice(0, 13).map((l) => l.id),
+    LESSONS.slice(0, 14).map((l) => l.id),
     EXPECTED.map(([id]) => id),
   );
-  assert.strictEqual(CONCEPT_LESSONS.length, 14);
+  assert.strictEqual(CONCEPT_LESSONS.length, 17);
   for (const c of CONCEPT_LESSONS) {
     const lesson = LESSONS.find((l) => l.id === c.id);
     assert.strictEqual(lesson.kind, "concept");
@@ -90,14 +90,14 @@ check("D1 舊內容（無觀念課）注入後不重複、幹部課文保留", (
     bodyMarkdown: l.id === "java-1" ? "幹部改過的課文" : l.bodyMarkdown,
   }));
   const merged = mergeConceptLessons(oldD1);
-  assert.strictEqual(merged.length, 38);
-  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 38);
+  assert.strictEqual(merged.length, 41);
+  assert.strictEqual(new Set(merged.map((l) => l.id)).size, 41);
   assert.strictEqual(
     merged.find((l) => l.id === "java-1").bodyMarkdown,
     "幹部改過的課文",
   );
   const again = mergeConceptLessons(merged);
-  assert.strictEqual(again.length, 38, "已含觀念課時不重複注入");
+  assert.strictEqual(again.length, 41, "已含觀念課時不重複注入");
 });
 
 check("幹部編輯版切換邏輯在 LessonPage", () => {

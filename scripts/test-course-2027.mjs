@@ -39,8 +39,8 @@ const seed2027 = pristineSeedCourseContent("2027");
 const engine2027 = buildSeedEngineConfig("2027");
 
 // ---- 2027 課程結構與 alpha 標示 ----
-check("2027 程式主線 38 課、同 id 對應進度",
-  seed2027.programming.lessons.length === 38 &&
+check("2027 程式主線 41 課、同 id 對應進度",
+  seed2027.programming.lessons.length === 41 &&
   seed2027.programming.lessons.map((l) => l.id).join(",") ===
     seed2026.programming.lessons.map((l) => l.id).join(","));
 check("2027 內容通過 Worker 驗證",
