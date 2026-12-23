@@ -1,7 +1,6 @@
 // 法律文件（2026-12-16 加入）：使用條款、隱私權政策、免責聲明。
-// 進入網站彈窗（components/LegalNotice.tsx）與固定頁面（/legal）共用同一份內容，
-// 避免兩處文字漂移。彈窗每次進入網站都顯示（使用者 2026-12-16 指示），
-// 文件內容有實質變更時提高 LEGAL_VERSION 並更新生效日期。
+// 固定頁面 /legal 呈現，官網頁尾連結進入；進站彈窗已於 2026-12-23
+// 依使用者指示移除。文件內容有實質變更時提高 LEGAL_VERSION 並更新生效日期。
 export const LEGAL_VERSION = "2026-12-17.1";
 export const LEGAL_EFFECTIVE_DATE = "2026 年 12 月 16 日";
 

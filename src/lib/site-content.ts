@@ -37,6 +37,7 @@ export interface ResourceItem {
 }
 export interface BlockDef { id: string; label: string; parent: string; editorTab: string }
 export const BLOCK_CATALOG: BlockDef[] = [
+  { id: "hero.construction-notice", label: "首頁・建置中提示", parent: "hero", editorTab: "hero" },
   { id: "hero.badge", label: "Hero・小徽章", parent: "hero", editorTab: "hero" },
   { id: "hero.title", label: "Hero・主標題", parent: "hero", editorTab: "hero" },
   { id: "hero.slogan", label: "Hero・口號", parent: "hero", editorTab: "hero" },
@@ -284,6 +285,7 @@ export const TEXT_FIELDS: { key: string; label: string; group: string }[] = [
   { key: "heroHudRight", label: "Hero 右上裝飾字", group: "主視覺 Hero" },
   { key: "heroWatermark", label: "Hero 背景大字", group: "主視覺 Hero" },
   { key: "heroMarquee", label: "Hero 下方跑馬燈文字", group: "主視覺 Hero" },
+  { key: "constructionNotice", label: "首頁建置中提示（清空可隱藏）", group: "主視覺 Hero" },
   { key: "heroIgLabel", label: "Hero Instagram 按鈕文字", group: "主視覺 Hero" },
   { key: "eyebrowVisitor", label: "訪客分流小標籤", group: "各區塊小標籤與背景字" },
   { key: "eyebrowAbout", label: "關於我們小標籤", group: "各區塊小標籤與背景字" },
@@ -539,6 +541,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     heroHudRight: bi("KAOHSIUNG, TW", ""),
     heroWatermark: bi("7526", ""),
     heroMarquee: bi("WTT ✦ WELCOME TO THE TEAM ✦ A TEAM MAKES THE WORLD OF STEM ✦ 7526 ✦", ""),
+    constructionNotice: bi("本站尚在建置中，部分資料尚不齊全請見諒",
+      "This site is still under construction — some information is incomplete. Thank you for your understanding."),
     heroIgLabel: bi("@kskgfrc_7526", ""),
     eyebrowVisitor: bi("Start Here", ""),
     eyebrowAbout: bi("About Us", ""),

@@ -8,7 +8,6 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import RouteEffects from "@/components/RouteEffects";
 import OfflineBanner from "@/components/OfflineBanner";
 import OfficialSite from "./pages/public/OfficialSite";
-import LegalNotice from "@/components/LegalNotice";
 import { withChunkRecovery } from "@/lib/chunk-recovery";
 import { routeLoaders } from "@/lib/route-preload";
 
@@ -91,7 +90,7 @@ const App = () => (
       <OfflineBanner />
       <BrowserRouter>
         <RouteEffects />
-        <LegalNotice />
+        {/* 法律文件不彈窗（2026-12-23 使用者指示）：只放官網頁尾連結 → /legal */}
         <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<OfficialSite />} />

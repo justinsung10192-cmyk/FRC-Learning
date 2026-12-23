@@ -35,10 +35,9 @@ check("Dialog/Sheet/AlertDialog 包裝皆用 Radix Primitive",
   byPath["src/components/ui/dialog.tsx"].includes("@radix-ui/react-dialog") &&
   byPath["src/components/ui/sheet.tsx"].includes("@radix-ui/react-dialog") &&
   byPath["src/components/ui/alert-dialog.tsx"].includes("@radix-ui/react-alert-dialog"));
-check("自訂 aria-modal 僅 CMS 全螢幕預覽與 LegalNotice 兩處",
-  all.filter(([, s]) => s.includes('aria-modal="true"')).length === 2 &&
-  byPath["src/pages/admin/SiteContentAdmin.tsx"].includes('aria-modal="true"') &&
-  byPath["src/components/LegalNotice.tsx"].includes('aria-modal="true"'));
+check("自訂 aria-modal 僅 CMS 全螢幕預覽一處（法律彈窗已移除）",
+  all.filter(([, s]) => s.includes('aria-modal="true"')).length === 1 &&
+  byPath["src/pages/admin/SiteContentAdmin.tsx"].includes('aria-modal="true"'));
 
 console.log("== CMS 全螢幕預覽焦點管理 ==");
 const cms = byPath["src/pages/admin/SiteContentAdmin.tsx"];

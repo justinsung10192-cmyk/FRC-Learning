@@ -1495,6 +1495,21 @@ export default function OfficialSite({ previewContent, previewLang }: {
       </HeaderTag>
 
       <MainTag id="top" tabIndex={-1} className="flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        {/* 建置中提示（2026-12-23 使用者指示）：CMS texts.constructionNotice
+            可編輯，幹部清空雙語即可隱藏；未設定時用預設文案。 */}
+        {(() => {
+          const raw = cms.texts?.constructionNotice;
+          const notice = raw
+            ? pick(raw, lang)
+            : L(lang, "本站尚在建置中，部分資料尚不齊全請見諒",
+                "This site is still under construction — some information is incomplete. Thank you for your understanding.");
+          return notice?.trim() ? (
+            <p data-cms-block="hero.construction-notice" role="note"
+              className="border-b border-amber-300/60 bg-amber-100 px-4 py-2.5 text-center text-sm font-bold leading-relaxed text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-100 sm:px-6">
+              {notice}
+            </p>
+          ) : null;
+        })()}
         {/* Hero */}
         <section id="hero" className={`relative overflow-hidden text-white ${cms.style?.heroDark ? "bg-slate-950" : "bg-slate-950"}`}>
           <div aria-hidden className="official-hero-grid absolute inset-0 opacity-[0.14]"

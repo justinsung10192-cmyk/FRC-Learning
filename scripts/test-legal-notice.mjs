@@ -1,5 +1,6 @@
-// 法律文件彈窗守衛（2026-12-16）：三份文件齊全、版本記憶、
-// /legal 固定頁與頁尾連結、官網與遊戲都涵蓋彈窗。
+// 法律文件守衛（2026-12-23 使用者指示：移除進站彈窗，法律文件
+// 只放頁尾連結）：三份文件齊全、/legal 固定頁、官網與遊戲頁尾連結、
+// App 不再掛彈窗、首頁建置中提示存在。
 // 用法：node scripts/test-legal-notice.mjs
 import { readFileSync } from "node:fs";
 import {
@@ -28,19 +29,28 @@ for (const kw of ["加入金鑰", "校內伺服器", "Discord", "Judge0", "local
 }
 
 const notice = read("src/components/LegalNotice.tsx");
-check("每次進入都彈、不記住同意跳過", !notice.includes("localStorage") && notice.includes("每次進入都彈"));
-check("同次瀏覽切頁不重複彈", notice.includes("shownRef"));
-check("法律頁本身不彈", notice.includes('pathname === "/legal"'));
-check("彈窗有同意按鈕與文件切換（radiogroup 單選群）", notice.includes("我已閱讀並同意") && notice.includes('role="radiogroup" aria-label="法律文件"'));
+check("彈窗元件已移除，只剩文件內文元件",
+  notice.includes("LegalDocumentBody") && !notice.includes("我已閱讀並同意")
+  && !notice.includes('role="dialog"'));
 
 const app = read("src/App.tsx");
-check("App 全站掛彈窗（官網+遊戲+登入區）", app.includes("<LegalNotice />"));
+check("App 不再掛進站彈窗", !app.includes("<LegalNotice />")
+  && !app.includes('from "@/components/LegalNotice"'));
 check("/legal 路由存在", app.includes('path="/legal"'));
 
 const official = read("src/pages/public/OfficialSite.tsx");
 for (const anchor of ["/legal#terms", "/legal#privacy", "/legal#disclaimer"]) {
   check(`官網頁尾連結 ${anchor}`, official.includes(anchor));
 }
+check("首頁建置中提示（雙語、CMS 可編輯）",
+  official.includes("本站尚在建置中，部分資料尚不齊全請見諒")
+  && official.includes("under construction")
+  && official.includes("constructionNotice"));
+const siteContent = read("src/lib/site-content.ts");
+check("CMS 後台有建置中提示欄位與預設文案",
+  siteContent.includes('key: "constructionNotice"')
+  && siteContent.includes("本站尚在建置中，部分資料尚不齊全請見諒"));
+
 const game = read("src/pages/public/GamePage.tsx");
 check("遊戲頁尾法律連結", game.includes("/legal#terms") && game.includes("/legal#disclaimer"));
 check("隱私靜態頁已更新版本", read("public/privacy.html").includes(LEGAL_VERSION));
