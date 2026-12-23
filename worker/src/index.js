@@ -850,27 +850,29 @@ function isDangerousFile(fileName, fileType) {
   return DANGEROUS_FILE_EXTS.some((ext) => lower.endsWith(ext));
 }
 
-// ---- 個人檔案區（2026-12-23，migration 0031）----
-// server_files.scope='personal' 為私人檔：僅本人與管理者可下載/刪除/改名，
-// 幹部不可（404 不洩漏存在性），且不可被課程/繳交/簽核引用（canAttach
-// 一律 false），避免私人檔經共享路徑外洩。隊伍檔（'team'，含 0031 未
-// 套用環境的舊列 scope 為 undefined）行為完全不變。
-const PERSONAL_FILE_MAX_BYTES = 1024 * 1024 * 1024; // 私人單檔上限 1 GB
-const PERSONAL_DEFAULT_QUOTA_BYTES = 2 * 1024 * 1024 * 1024; // 預設配額 2 GB
-const PERSONAL_QUOTA_MAX_BYTES = 100 * 1024 * 1024 * 1024; // 配額設定上限 100 GB
-const PERSONAL_DEFAULT_QUOTA_KEY = "personal_files_default_quota_bytes";
-// 私人檔額外禁止可執行檔（隊伍檔維持既有 isDangerousFile 規則不變）。
+// ---- 隊伍共用檔案區（2026-12-23 改版，migration 0032）----
+// 原個人檔案區改為隊伍共用：server_files.scope='shared'（舊 'personal'
+// 列由 0032 轉為 'shared'；Worker 對未轉換的 'personal' 亦視為共用，
+// 避免部署順序造成檔案消失）。全體登入隊員可瀏覽/下載/上傳，刪除/
+// 改名/移動限上傳者本人或幹部/admin。'team' 為課程/繳交附件，不進
+// 共用清單。共用檔不可被課程/繳交/簽核引用（canAttach 一律 false），
+// 避免課程刪除連帶刪掉共用檔。
+const TEAM_FILE_MAX_BYTES = 1024 * 1024 * 1024; // 共用單檔上限 1 GB
+const TEAM_FILES_DEFAULT_QUOTA_BYTES = 50 * 1024 * 1024 * 1024; // 隊伍總配額預設 50 GB
+const TEAM_FILES_QUOTA_MAX_BYTES = 500 * 1024 * 1024 * 1024; // 配額設定上限 500 GB
+const TEAM_FILES_QUOTA_KEY = "team_files_quota_bytes";
+// 共用檔額外禁止可執行檔（隊伍附件維持既有 isDangerousFile 規則不變）。
 const EXECUTABLE_FILE_EXTS = [".exe", ".bat", ".cmd", ".ps1", ".sh", ".msi", ".com", ".scr", ".vbs"];
 function isExecutableFile(fileName) {
   const lower = String(fileName || "").toLowerCase();
   return EXECUTABLE_FILE_EXTS.some((ext) => lower.endsWith(ext));
 }
-function isPersonalFile(row) {
-  return !!row && row.scope === "personal";
+function isSharedFile(row) {
+  return !!row && (row.scope === "shared" || row.scope === "personal");
 }
 // 分類標籤驗證：undefined/null/空字串（去頭尾空白後）= 未分類（null）；
 // 其餘須為 ≤60 字字串，禁路徑分隔符與控制字元。回 { ok, folder }。
-function validatePersonalFolder(value) {
+function validateTeamFolder(value) {
   if (value == null) return { ok: true, folder: null };
   if (typeof value !== "string") return { ok: false, folder: null };
   const folder = value.trim();
@@ -880,9 +882,9 @@ function validatePersonalFolder(value) {
   }
   return { ok: true, folder };
 }
-// 私人檔改名驗證：去頭尾空白後 1–500 字，禁路徑分隔符與控制字元，
+// 共用檔改名驗證：去頭尾空白後 1–500 字，禁路徑分隔符與控制字元，
 // 且不得改成危險/可執行副檔名。回 { ok, name } 或 { ok:false, error }。
-function validatePersonalFileName(value) {
+function validateTeamFileName(value) {
   if (typeof value !== "string") return { ok: false, error: "檔案名稱格式不正確。" };
   const name = value.trim();
   if (!name || name.length > 500 || /[/\\]/.test(name) || /[\u0000-\u001f\u007f]/.test(name)) {
@@ -893,54 +895,45 @@ function validatePersonalFileName(value) {
   }
   return { ok: true, name };
 }
-function personalFilesUnavailable(request) {
+function teamFilesUnavailable(request) {
   return jsonResponse({
-    ok: false, error: "personal_files_unavailable",
-    message: "個人檔案區尚未啟用，請聯絡管理者。",
+    ok: false, error: "team_files_unavailable",
+    message: "隊伍檔案區尚未啟用，請聯絡管理者。",
   }, 503, request);
 }
-// 預設配額：app_settings 可覆寫（0–100 GB 整數），未設定/格式錯誤/
-// app_settings 不存在一律回內建預設 2 GB，不讓設定錯誤放大配額。
-async function personalDefaultQuotaBytes(env) {
+// 隊伍總配額：app_settings 可覆寫（0–500 GB 整數），未設定/格式錯誤
+// 一律回內建預設 50 GB，不讓設定錯誤放大配額。
+async function teamFilesQuotaBytes(env) {
   try {
     const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?")
-      .bind(PERSONAL_DEFAULT_QUOTA_KEY).first();
+      .bind(TEAM_FILES_QUOTA_KEY).first();
     const parsed = row ? Number(row.value) : NaN;
-    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= PERSONAL_QUOTA_MAX_BYTES) return parsed;
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= TEAM_FILES_QUOTA_MAX_BYTES) return parsed;
   } catch { /* 走內建預設 */ }
-  return PERSONAL_DEFAULT_QUOTA_BYTES;
+  return TEAM_FILES_DEFAULT_QUOTA_BYTES;
 }
-// 某人的有效配額：personal_file_quotas 個別覆寫優先，否則預設值。
-// 0031 未套用（表不存在）時 throw，呼叫端 fail-closed 回 503。
-async function personalQuotaFor(env, profileId) {
-  const defaultQuotaBytes = await personalDefaultQuotaBytes(env);
-  const row = await env.DB.prepare(
-    "SELECT quota_bytes FROM personal_file_quotas WHERE profile_id = ?"
-  ).bind(profileId).first();
-  if (row && Number.isInteger(row.quota_bytes) && row.quota_bytes >= 0) {
-    return { quotaBytes: row.quota_bytes, defaultQuotaBytes, hasCustomQuota: true };
-  }
-  return { quotaBytes: defaultQuotaBytes, defaultQuotaBytes, hasCustomQuota: false };
-}
-// 私人檔用量：ready + 未過期 pending 預留（上傳中先占配額，防平行上傳
-// 超額；已過期 pending 由清理排程刪除，不再占配額）。
-// 0031 未套用（scope 欄位不存在）時 throw，呼叫端 fail-closed 回 503。
-async function personalUsageBytes(env, profileId) {
+// 共用區總用量：ready + 未過期 pending 預留（上傳中先占配額，防平行
+// 上傳超額）。0031/0032 未套用（scope 欄位不存在）時 throw，呼叫端
+// fail-closed 回 503。
+async function teamFilesUsageBytes(env) {
   const row = await env.DB.prepare(
     `SELECT COALESCE(SUM(size), 0) AS bytes FROM server_files
-     WHERE owner_id = ? AND scope = 'personal'
+     WHERE scope IN ('shared', 'personal')
        AND (status = 'ready' OR (status = 'pending'
          AND (expires_at IS NULL OR expires_at > ?)))`
-  ).bind(profileId, new Date().toISOString()).first();
+  ).bind(new Date().toISOString()).first();
   return row && Number.isFinite(row.bytes) ? row.bytes : 0;
 }
-function personalFileView(row) {
+function teamFileView(row, callerId, isModerator) {
   return {
     id: row.id,
     name: row.name || "uploaded-file",
     type: row.type || null,
     size: row.size != null ? row.size : null,
     folder: row.folder || null,
+    ownerId: row.owner_id || null,
+    ownerName: row.owner_name || null,
+    canManage: !!callerId && (row.owner_id === callerId || !!isModerator),
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || row.finalized_at || row.created_at || null,
   };
@@ -1026,15 +1019,13 @@ async function isOwnSubmissionReferencedFile(env, callerId, fileId) {
   } catch { return false; }
 }
 // 下載簽發授權：擁有者或 admin/officer；另含課程共享與舊檔本人引用例外。
-// 私人檔收緊為僅本人與管理者（幹部/課程引用/舊檔例外一律不適用）。
+// 隊伍共用檔：全體登入隊員可下載。
 // 回傳 { row, via } 或 null（不存在/未授權/未 finalize 一律 null → 404）。
 async function authorizeServerFileDownload(env, caller, fileId) {
   const row = await getServerFile(env, fileId);
   if (!serverFileReady(row)) return null;
+  if (isSharedFile(row)) return { row, via: "team-shared" };
   if (row.owner_id && row.owner_id === caller.id) return { row, via: "owner" };
-  if (isPersonalFile(row)) {
-    return caller.role === "admin" ? { row, via: "admin" } : null;
-  }
   if (await isFileModerator(env, caller)) return { row, via: "moderator" };
   if (await isCourseReferencedFile(env, fileId)) return { row, via: "course" };
   if (!row.owner_id && (await isOwnSubmissionReferencedFile(env, caller.id, fileId))) {
@@ -1043,26 +1034,23 @@ async function authorizeServerFileDownload(env, caller, fileId) {
   return null;
 }
 // 刪除授權：僅擁有者或 admin/officer（課程共享/舊檔引用不含刪除權；
-// owner 未知的舊檔僅幹部可刪）。私人檔收緊為僅本人與管理者。
-// pending 預留列亦可由有權者刪除清理（私人 pending 同理，僅本人/admin）。
+// owner 未知的舊檔僅幹部可刪）。隊伍共用檔同理：上傳者本人或幹部/admin。
+// pending 預留列亦可由有權者刪除清理。
 async function authorizeServerFileDelete(env, caller, fileId) {
   const row = await getServerFile(env, fileId);
   if (!row) return null;
   if (row.owner_id && row.owner_id === caller.id) return { row, via: "owner" };
-  if (isPersonalFile(row)) {
-    return caller.role === "admin" ? { row, via: "admin" } : null;
-  }
   if (await isFileModerator(env, caller)) return { row, via: "moderator" };
   return null;
 }
 // 把 srv: 參照寫入繳交/簽核/課程前的授權：只能引用自己擁有（或幹部
 // 管理）的 ready 檔案；owner 未知舊檔限課程共享或本人既有引用，
 // 防把他人 fileId 塞進自己資料再反向取得下載授權。
-// 私人檔一律不可引用（本人/管理者亦然），防經共享路徑外洩。
+// 共用檔一律不可引用，避免課程刪除連帶刪掉共用區檔案。
 async function canAttachServerFile(env, caller, fileId) {
   const row = await getServerFile(env, fileId);
   if (!serverFileReady(row)) return false;
-  if (isPersonalFile(row)) return false;
+  if (isSharedFile(row)) return false;
   if (row.owner_id && row.owner_id === caller.id) return true;
   if (await isFileModerator(env, caller)) return true;
   if (!row.owner_id) {
@@ -1089,10 +1077,10 @@ async function courseFileUrls(env, course, uid) {
   const ref = course.drive_file_id;
   if (!ref) return { downloadUrl: null, previewUrl: null, pendingMigration: false, serverOnline: false };
   if (String(ref).startsWith("srv:")) {
-    // 私人檔不可被課程引用（canAttach 已擋寫入）；萬一舊資料/手動改 DB
-    // 掛上私人檔，課程列表也不簽發網址，fail-closed。
+    // 共用檔不可被課程引用（canAttach 已擋寫入）；萬一舊資料/手動改 DB
+    // 掛上共用檔，課程列表也不簽發網址，fail-closed。
     const row = await getServerFile(env, String(ref).slice(4));
-    if (isPersonalFile(row)) {
+    if (isSharedFile(row)) {
       return { downloadUrl: null, previewUrl: null, pendingMigration: false, serverOnline: false };
     }
     const url = await signedServerFileUrl(env, String(ref).slice(4), course.file_name, course.file_type, uid);
@@ -5039,9 +5027,9 @@ async function handleFetch(request, env) {
     if (course.drive_file_id && String(course.drive_file_id).startsWith("srv:")) {
       const fileId = String(course.drive_file_id).slice(4);
       try {
-        // 私人檔不隨課程刪除（僅本人/admin 經檔案端點刪）；其餘照舊盡力刪。
+        // 共用檔不隨課程刪除；其餘照舊盡力刪。
         const attached = await getServerFile(env, fileId);
-        if (!isPersonalFile(attached) && (await deleteServerFile(env, fileId, courseCaller.id))) {
+        if (!isSharedFile(attached) && (await deleteServerFile(env, fileId, courseCaller.id))) {
           await auditLog(env, courseCaller, "file.delete", "server_file", fileId,
             { via: "course-delete", courseId: course.id });
         }
@@ -5085,22 +5073,24 @@ async function handleFetch(request, env) {
     if (error) return error;
     const body = await readJson(request);
     if (!body || !isNonEmptyString(body.fileName, 500)) return errorResponse("檔案名稱格式不正確（最多 500 字）。", 400, request);
-    // scope 省略 = 隊伍檔（既有前端行為不變）；'personal' = 私人檔；
+    // scope 省略 = 課程/繳交附件（既有前端行為不變）；'shared' = 隊伍
+    // 共用區；舊前端的 'personal' 依使用者改決定一律視為共用區。
     // 其他值一律 400，不猜測、不降級。
-    const scope = body.scope == null ? "team" : body.scope;
-    if (scope !== "team" && scope !== "personal") return errorResponse("檔案範圍格式不正確。", 400, request);
-    const isPersonal = scope === "personal";
-    const folderCheck = validatePersonalFolder(body.folder);
+    const scope = body.scope == null ? "team"
+      : (body.scope === "personal" ? "shared" : body.scope);
+    if (scope !== "team" && scope !== "shared") return errorResponse("檔案範圍格式不正確。", 400, request);
+    const isShared = scope === "shared";
+    const folderCheck = validateTeamFolder(body.folder);
     if (!folderCheck.ok) return errorResponse("分類名稱格式不正確（最多 60 字，不可含 / 或 \\）。", 400, request);
-    // 分類僅私人檔儲存；隊伍檔忽略 folder（驗證仍做，避免前端誤傳被吞）。
-    const folder = isPersonal ? folderCheck.folder : null;
+    // 分類僅共用檔儲存；附件檔忽略 folder（驗證仍做，避免前端誤傳被吞）。
+    const folder = isShared ? folderCheck.folder : null;
     const fileType = body.fileType == null || body.fileType === "" ? "application/octet-stream" : body.fileType;
     if (typeof fileType !== "string" || fileType.length > 200 || !/^[\w.+-]+\/[\w.+-]+$/.test(fileType)) return errorResponse("檔案類型格式不正確。", 400, request);
-    if (isDangerousFile(body.fileName, fileType) || (isPersonal && isExecutableFile(body.fileName))) {
+    if (isDangerousFile(body.fileName, fileType) || (isShared && isExecutableFile(body.fileName))) {
       return errorResponse("不支援這種檔案類型，請改上傳影片、圖片、文件或壓縮檔。", 400, request);
     }
     if (!Number.isInteger(body.fileSize) || body.fileSize <= 0) return errorResponse("檔案大小格式不正確。", 400, request);
-    if (isPersonal && body.fileSize > PERSONAL_FILE_MAX_BYTES) return errorResponse("檔案太大，個人檔案單一檔案上限為 1 GB。", 400, request);
+    if (isShared && body.fileSize > TEAM_FILE_MAX_BYTES) return errorResponse("檔案太大，隊伍檔案單一檔案上限為 1 GB。", 400, request);
     if (body.fileSize > FILE_UPLOAD_MAX_BYTES) return errorResponse("檔案太大，單一檔案上限為 20 GB。", 400, request);
     const state = await readServerState(env);
     if (!state.online || !state.tunnelUrl) {
@@ -5110,19 +5100,19 @@ async function handleFetch(request, env) {
         && state.storage.usedBytes + body.fileSize > state.storage.quotaBytes) {
       return errorResponse("校內伺服器儲存空間不足，請聯絡管理者清理或擴充配額。", 507, request);
     }
-    if (isPersonal) {
-      // 配額檢查（ready + 未過期 pending + 新檔 ≤ 配額）。
-      // 0031 未套用時查詢 throw → fail-closed 503，絕不降級成隊伍檔。
-      let quota;
+    if (isShared) {
+      // 隊伍總配額檢查（ready + 未過期 pending + 新檔 ≤ 總配額）。
+      // migration 未套用時查詢 throw → fail-closed 503，不降級成附件檔。
+      let quotaBytes;
       let usageBytes;
       try {
-        quota = await personalQuotaFor(env, caller.id);
-        usageBytes = await personalUsageBytes(env, caller.id);
+        quotaBytes = await teamFilesQuotaBytes(env);
+        usageBytes = await teamFilesUsageBytes(env);
       } catch {
-        return personalFilesUnavailable(request);
+        return teamFilesUnavailable(request);
       }
-      if (usageBytes + body.fileSize > quota.quotaBytes) {
-        return errorResponse("個人檔案空間不足，請先刪除不需要的檔案，或聯絡管理者調整配額。", 507, request);
+      if (usageBytes + body.fileSize > quotaBytes) {
+        return errorResponse("隊伍檔案空間不足，請先刪除不需要的檔案，或聯絡管理者調整配額。", 507, request);
       }
     }
     if (!(await checkUploadSessionRate(env, caller.id))) {
@@ -5139,10 +5129,10 @@ async function handleFetch(request, env) {
       ).bind(fileId, body.fileName, fileType, body.fileSize, caller.id,
         expiresAt.toISOString(), now.toISOString(), scope, folder, now.toISOString()).run();
     } catch {
-      if (isPersonal) {
-        // 私人檔預留失敗（多半 0031 未套用）fail-closed 503，
-        // 不走舊欄位降級——降級會把私人檔寫成隊伍檔外洩給幹部。
-        return personalFilesUnavailable(request);
+      if (isShared) {
+        // 共用檔預留失敗（多半 migration 未套用）fail-closed 503，
+        // 不走舊欄位降級——降級會把共用檔寫成附件檔而從清單消失。
+        return teamFilesUnavailable(request);
       }
       // 0026/0031 未套用環境的隊伍檔降級：先試 0026 欄位，再試最舊欄位
       // 預留 owner（status 視為 ready，finalize 授權不變）；皆失敗 → 503。
@@ -5270,54 +5260,47 @@ async function handleFetch(request, env) {
     return jsonResponse({ ok: true }, 200, request);
   }
 
-  // ---- 個人檔案區（2026-12-23，migration 0031）----
-  // 清單：預設看自己的私人檔；管理者可加 ?ownerId= 看他人（回 owner）。
-  // 非管理者指定他人一律 404，不洩漏他人檔案區是否存在。
-  // usageBytes 含未過期 pending 預留（與配額檢查同口徑），files 僅 ready。
-  if (request.method === "GET" && path === "/api/personal-files") {
+  // ---- 隊伍共用檔案區（2026-12-23 改版）----
+  // 清單：全體登入隊員看全部共用檔（含上傳者與時間）；usageBytes 含
+  // 未過期 pending 預留（與配額檢查同口徑），files 僅 ready。
+  // 舊 /api/personal-files 路徑保留別名（快取舊前端），語意同共用區。
+  if (request.method === "GET" && (path === "/api/team-files" || path === "/api/personal-files")) {
     const { error, caller } = await requireCaller(request, env);
     if (error) return error;
-    const ownerIdParam = url.searchParams.get("ownerId");
-    let owner = { id: caller.id, name: caller.name };
-    if (ownerIdParam && ownerIdParam !== caller.id) {
-      if (caller.role !== "admin") return errorResponse("找不到這個檔案區。", 404, request);
-      const target = await getProfile(env, ownerIdParam);
-      if (!target) return errorResponse("找不到這個檔案區。", 404, request);
-      owner = { id: target.id, name: target.name };
-    }
     let rows;
-    let quota;
+    let quotaBytes;
     let usageBytes;
     try {
       rows = await env.DB.prepare(
-        `SELECT * FROM server_files
-         WHERE owner_id = ? AND scope = 'personal' AND status = 'ready'
-         ORDER BY created_at DESC`
-      ).bind(owner.id).all();
-      quota = await personalQuotaFor(env, owner.id);
-      usageBytes = await personalUsageBytes(env, owner.id);
+        `SELECT sf.*, p.name AS owner_name FROM server_files sf
+         LEFT JOIN profiles p ON p.id = sf.owner_id
+         WHERE sf.scope IN ('shared', 'personal') AND sf.status = 'ready'
+         ORDER BY sf.created_at DESC`
+      ).all();
+      quotaBytes = await teamFilesQuotaBytes(env);
+      usageBytes = await teamFilesUsageBytes(env);
     } catch {
-      return personalFilesUnavailable(request);
+      return teamFilesUnavailable(request);
     }
-    const files = rows.results.map(personalFileView);
+    const moderator = await isFileModerator(env, caller);
+    const files = rows.results.map((row) => teamFileView(row, caller.id, moderator));
     const folders = [...new Set(files.map((f) => f.folder).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, "zh-Hant"));
     const state = await readServerState(env);
     return jsonResponse({
-      ok: true, owner, files, folders, usageBytes,
-      quotaBytes: quota.quotaBytes, defaultQuotaBytes: quota.defaultQuotaBytes,
-      hasCustomQuota: quota.hasCustomQuota,
-      serverOnline: state.online, maxFileBytes: PERSONAL_FILE_MAX_BYTES,
+      ok: true, files, folders, usageBytes, quotaBytes,
+      serverOnline: state.online, maxFileBytes: TEAM_FILE_MAX_BYTES,
+      currentUser: { id: caller.id, isModerator: moderator },
     }, 200, request);
   }
 
-  // 改名/改分類：僅本人或管理者，且僅私人 ready 檔；其餘一律 404
-  // （含隊伍檔、pending、他人私人檔，幹部亦同）。folder 空字串/null=未分類。
-  const personalFileMatch = path.match(/^\/api\/personal-files\/([^/]+)$/);
-  if (request.method === "PATCH" && personalFileMatch) {
+  // 改名/改分類：僅上傳者本人或幹部/admin，且僅共用 ready 檔；其餘
+  // 一律 404。folder 空字串/null=未分類。
+  const teamFileMatch = path.match(/^\/api\/(?:team-files|personal-files)\/([^/]+)$/);
+  if (request.method === "PATCH" && teamFileMatch) {
     const { error, caller } = await requireCaller(request, env);
     if (error) return error;
-    const ref = decodeURIComponent(personalFileMatch[1]);
+    const ref = decodeURIComponent(teamFileMatch[1]);
     const fileId = ref.startsWith("srv:") ? ref.slice(4) : ref;
     if (!/^[0-9a-f]{32}$/.test(fileId)) return errorResponse("檔案編號格式不正確。", 400, request);
     const body = await readJson(request);
@@ -5328,21 +5311,22 @@ async function handleFetch(request, env) {
     }
     let nextName;
     if (Object.prototype.hasOwnProperty.call(body, "name")) {
-      const nameCheck = validatePersonalFileName(body.name);
+      const nameCheck = validateTeamFileName(body.name);
       if (!nameCheck.ok) return errorResponse(nameCheck.error, 400, request);
       nextName = nameCheck.name;
     }
     let nextFolder;
     let folderProvided = false;
     if (Object.prototype.hasOwnProperty.call(body, "folder")) {
-      const folderCheck = validatePersonalFolder(body.folder);
+      const folderCheck = validateTeamFolder(body.folder);
       if (!folderCheck.ok) return errorResponse("分類名稱格式不正確（最多 60 字，不可含 / 或 \\）。", 400, request);
       nextFolder = folderCheck.folder;
       folderProvided = true;
     }
     const row = await getServerFile(env, fileId);
-    if (!row || !isPersonalFile(row) || !serverFileReady(row)
-        || (row.owner_id !== caller.id && caller.role !== "admin")) {
+    const moderator = await isFileModerator(env, caller);
+    if (!row || !isSharedFile(row) || !serverFileReady(row)
+        || (row.owner_id !== caller.id && !moderator)) {
       return errorResponse("找不到這個檔案。", 404, request);
     }
     const now = new Date().toISOString();
@@ -5353,117 +5337,88 @@ async function handleFetch(request, env) {
     binds.push(fileId);
     try {
       await env.DB.prepare(
-        `UPDATE server_files SET ${sets.join(", ")} WHERE id = ? AND scope = 'personal'`
+        `UPDATE server_files SET ${sets.join(", ")} WHERE id = ? AND scope IN ('shared', 'personal')`
       ).bind(...binds).run();
     } catch {
-      return personalFilesUnavailable(request);
+      return teamFilesUnavailable(request);
     }
     const updated = await getServerFile(env, fileId);
-    await auditLog(env, caller, "personal_file.update", "server_file", fileId, {
+    await auditLog(env, caller, "team_file.update", "server_file", fileId, {
       ownerId: row.owner_id || null,
       ...(nextName !== undefined ? { name: nextName } : {}),
       ...(folderProvided ? { folder: nextFolder } : {}),
     });
-    return jsonResponse({ ok: true, file: personalFileView(updated || row) }, 200, request);
+    const view = teamFileView(updated || row, caller.id, moderator);
+    if (!view.ownerName && row.owner_id) {
+      const owner = await getProfile(env, row.owner_id);
+      view.ownerName = owner ? owner.name : null;
+    }
+    return jsonResponse({ ok: true, file: view }, 200, request);
   }
 
-  // 管理員總覽：每位成員的私人檔用量/檔數/有效配額（幹部不可看）。
-  // role 合併 profiles.role 與幹部身分（admin/officer/student）。
-  // usageBytes/fileCount 含未過期 pending 預留，與配額口徑一致。
-  if (request.method === "GET" && path === "/api/admin/personal-files") {
+  // 管理員總覽：隊伍總配額/總用量 + 每位上傳者的用量（幹部不可看）。
+  if (request.method === "GET" && (path === "/api/admin/team-files" || path === "/api/admin/personal-files")) {
     const { error } = await requireAdmin(request, env);
     if (error) return error;
     let rows;
-    let defaultQuotaBytes;
+    let quotaBytes;
+    let usageBytes;
     try {
-      defaultQuotaBytes = await personalDefaultQuotaBytes(env);
+      quotaBytes = await teamFilesQuotaBytes(env);
+      usageBytes = await teamFilesUsageBytes(env);
       rows = await env.DB.prepare(
         `SELECT p.id, p.name, p.role, tm.team_role,
                 COALESCE(u.usage_bytes, 0) AS usage_bytes,
-                COALESCE(u.file_count, 0) AS file_count,
-                q.quota_bytes AS custom_quota_bytes
+                COALESCE(u.file_count, 0) AS file_count
          FROM profiles p
          LEFT JOIN team_members tm ON tm.profile_id = p.id
-         LEFT JOIN personal_file_quotas q ON q.profile_id = p.id
          LEFT JOIN (
            SELECT owner_id, SUM(size) AS usage_bytes, COUNT(*) AS file_count
            FROM server_files
-           WHERE scope = 'personal'
+           WHERE scope IN ('shared', 'personal')
              AND (status = 'ready' OR (status = 'pending'
                AND (expires_at IS NULL OR expires_at > ?)))
            GROUP BY owner_id
          ) u ON u.owner_id = p.id
+         WHERE u.file_count > 0
          ORDER BY usage_bytes DESC, p.name ASC`
       ).bind(new Date().toISOString()).all();
     } catch {
-      return personalFilesUnavailable(request);
+      return teamFilesUnavailable(request);
     }
     return jsonResponse({
-      ok: true, defaultQuotaBytes,
+      ok: true, quotaBytes, usageBytes,
       users: rows.results.map((r) => ({
         id: r.id, name: r.name,
         role: r.role === "admin" ? "admin" : (r.team_role === "officer" ? "officer" : r.role),
         usageBytes: r.usage_bytes || 0,
         fileCount: r.file_count || 0,
-        quotaBytes: r.custom_quota_bytes != null ? r.custom_quota_bytes : defaultQuotaBytes,
-        hasCustomQuota: r.custom_quota_bytes != null,
       })),
     }, 200, request);
   }
 
-  // 管理員改配額：profileId=null 改預設（app_settings），
-  // 否則 upsert 該成員的個別配額。quotaBytes 0–100 GB 整數。
-  if (request.method === "PATCH" && path === "/api/admin/personal-files/quota") {
+  // 管理員改隊伍總配額：quotaBytes 0–500 GB 整數。
+  if (request.method === "PATCH" && (path === "/api/admin/team-files/quota" || path === "/api/admin/personal-files/quota")) {
     const { error, caller } = await requireAdmin(request, env);
     if (error) return error;
     const body = await readJson(request);
     if (!isJsonObject(body)
-        || !Object.prototype.hasOwnProperty.call(body, "profileId")
         || !Number.isInteger(body.quotaBytes)
-        || body.quotaBytes < 0 || body.quotaBytes > PERSONAL_QUOTA_MAX_BYTES) {
-      return errorResponse("配額格式不正確（0 到 100 GB 的整數位元組）。", 400, request);
+        || body.quotaBytes < 0 || body.quotaBytes > TEAM_FILES_QUOTA_MAX_BYTES) {
+      return errorResponse("配額格式不正確（0 到 500 GB 的整數位元組）。", 400, request);
     }
     const now = new Date().toISOString();
-    if (body.profileId === null) {
-      try {
-        await env.DB.prepare(
-          "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
-        ).bind(PERSONAL_DEFAULT_QUOTA_KEY, String(body.quotaBytes), now).run();
-      } catch {
-        return personalFilesUnavailable(request);
-      }
-      await auditLog(env, caller, "personal_file.quota_update", "app_settings", null, {
-        profileId: null, quotaBytes: body.quotaBytes,
-      });
-      return jsonResponse({
-        ok: true, profileId: null, quotaBytes: body.quotaBytes,
-        defaultQuotaBytes: body.quotaBytes,
-      }, 200, request);
-    }
-    if (typeof body.profileId !== "string" || !body.profileId) {
-      return errorResponse("成員編號格式不正確。", 400, request);
-    }
-    const target = await getProfile(env, body.profileId);
-    if (!target) return errorResponse("找不到這位成員。", 404, request);
     try {
       await env.DB.prepare(
-        `INSERT INTO personal_file_quotas (profile_id, quota_bytes, updated_by, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(profile_id) DO UPDATE SET
-           quota_bytes = excluded.quota_bytes,
-           updated_by = excluded.updated_by,
-           updated_at = excluded.updated_at`
-      ).bind(body.profileId, body.quotaBytes, caller.id, now).run();
+        "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+      ).bind(TEAM_FILES_QUOTA_KEY, String(body.quotaBytes), now).run();
     } catch {
-      return personalFilesUnavailable(request);
+      return teamFilesUnavailable(request);
     }
-    await auditLog(env, caller, "personal_file.quota_update", "profile", body.profileId, {
-      profileId: body.profileId, quotaBytes: body.quotaBytes,
+    await auditLog(env, caller, "team_file.quota_update", "app_settings", null, {
+      quotaBytes: body.quotaBytes,
     });
-    return jsonResponse({
-      ok: true, profileId: body.profileId, quotaBytes: body.quotaBytes,
-      hasCustomQuota: true, defaultQuotaBytes: await personalDefaultQuotaBytes(env),
-    }, 200, request);
+    return jsonResponse({ ok: true, quotaBytes: body.quotaBytes }, 200, request);
   }
 
   // ---- Drive 既有檔案遷移（幹部）：盤點 + 派工作給校內伺服器搬檔 ----

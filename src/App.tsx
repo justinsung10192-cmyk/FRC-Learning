@@ -36,7 +36,7 @@ const Index = lazyRoute(routeLoaders["/dashboard"]);
 const Attendance = lazyRoute(routeLoaders["/attendance"]);
 const Courses = lazyRoute(routeLoaders["/courses"]);
 const Meetings = lazyRoute(routeLoaders["/meetings"]);
-const PersonalFiles = lazyRoute(routeLoaders["/my-files"]);
+const TeamFiles = lazyRoute(routeLoaders["/team-files"]);
 const Whiteboards = lazyRoute(routeLoaders["/whiteboards"]);
 const Brainstorming = lazyRoute(routeLoaders["/brainstorming"]);
 const Assignments = lazyRoute(routeLoaders["/assignments"]);
@@ -129,7 +129,8 @@ const App = () => (
                 <Route path="/attendance-report" element={<AttendanceReport />} />
                 <Route path="/courses" element={<Courses />} />
                 <Route path="/meetings" element={<Meetings />} />
-                <Route path="/my-files" element={<PersonalFiles />} />
+                <Route path="/team-files" element={<TeamFiles />} />
+                <Route path="/my-files" element={<Navigate to="/team-files" replace />} />
                 <Route path="/whiteboards" element={<Whiteboards />} />
                 <Route path="/brainstorming" element={<Brainstorming />} />
                 <Route path="/assignments" element={<Assignments />} />

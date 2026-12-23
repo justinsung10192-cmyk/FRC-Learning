@@ -32,6 +32,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/attendance-report": `出席率報表${PLATFORM_SUFFIX}`,
   "/courses": `教材檔案${PLATFORM_SUFFIX}`,
   "/meetings": `集會${PLATFORM_SUFFIX}`,
+  "/team-files": `隊伍檔案${PLATFORM_SUFFIX}`,
   "/whiteboards": `白板${PLATFORM_SUFFIX}`,
   "/brainstorming": `集思廣益${PLATFORM_SUFFIX}`,
   "/assignments": `作業${PLATFORM_SUFFIX}`,
