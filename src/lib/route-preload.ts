@@ -41,6 +41,7 @@ export const routeLoaders: Record<string, RouteLoader> = {
   "/leaderboard": () => import("@/pages/Leaderboard"),
   "/courses": () => import("@/pages/Courses"),
   "/meetings": () => import("@/pages/Meetings"),
+  "/my-files": () => import("@/pages/PersonalFiles"),
   "/whiteboards": () => import("@/pages/Whiteboards"),
   "/brainstorming": () => import("@/pages/Brainstorming"),
   "/assignments": () => import("@/pages/Assignments"),
