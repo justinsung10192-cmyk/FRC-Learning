@@ -161,6 +161,41 @@ function GuideHint({ text }: { text: string }) {
     </p>
   );
 }
+/** 玩法教學：目標圖示化＋操作說明，隨時可重看（❓ 按鈕） */
+function HelpOverlay({ lang, onClose }: { lang: Lang; onClose: () => void }) {
+  const rows: [string, string, string][] = [
+    ["🟡", "開車撿黃球（Fuel）", "Drive over yellow Fuel to pick it up"],
+    ["🎯", "按 A 把球射進亮起的 Hub（+1 分）", "Press A to shoot into the lit Hub (+1)"],
+    ["📤", "在中場按 B 把球傳回自己那邊", "In midfield, press B to pass Fuel back"],
+    ["🧗", "最後按 X 爬塔拿高分", "Near the end, press X to climb the tower"],
+  ];
+  return (
+    <div className="absolute inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3" role="dialog" aria-modal="true"
+      aria-label={L(lang, "玩法教學", "How to play")}>
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-5 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white">
+        <p className="text-xl font-black">❓ {L(lang, "怎麼玩？", "How to play")}</p>
+        <p className="mt-1 text-sm font-bold text-muted-foreground">
+          {L(lang, "三打三比賽：分數比對方高就贏。照下面四步做：", "3v3 match — outscore the other team. Four steps:")}</p>
+        <ol className="mt-3 grid gap-2">
+          {rows.map(([icon, zh, en], i) => (
+            <li key={icon} className="flex items-center gap-3 rounded-2xl bg-muted/60 px-3 py-2.5 font-black">
+              <span className="text-2xl" aria-hidden>{icon}</span>
+              <span>{i + 1}. {L(lang, zh, en)}</span>
+            </li>))}
+        </ol>
+        <p className="mt-3 rounded-2xl bg-blue-600/10 px-3 py-2.5 text-sm font-bold leading-relaxed">
+          🕹️ {L(lang, "手機：左下搖桿開車，右邊 A 射球、B 傳回、X 爬塔。電腦：WASD 開車、J 射球、K 傳回、L 爬塔。",
+            "Phone: left joystick drives, A shoots, B passes, X climbs. Computer: WASD drives, J shoots, K passes, L climbs.")}</p>
+        <p className="mt-2 text-sm font-bold leading-relaxed text-muted-foreground">
+          🤖 {L(lang, "比賽一開始是自動階段，機器人照你拼的程式自己動，不用操作；之後才換你開車。",
+            "The match starts in autonomous — your program drives, hands off. Then you take over.")}</p>
+        <button type="button" onClick={onClose} autoFocus
+          className="mt-4 min-h-12 w-full rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow hover:bg-blue-500">
+          {L(lang, "懂了，開始玩！", "Got it — play!")}</button>
+      </div>
+    </div>
+  );
+}
 /** 拖曳手勢示範：手指圖示沿路徑移動，第一次操作後消失 */
 function DragGestureHint({ lang }: { lang: Lang }) {
   return (
@@ -676,7 +711,7 @@ function makeRobot(build: PartialBuild, teamColor: number, label?: string, paint
     ctx.fillStyle = "#fff"; ctx.font = "bold 34px sans-serif"; ctx.textAlign = "center";
     ctx.fillText(label, 128, 50);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: true }));
-    sp.scale.set(1.35, 0.42, 1); sp.position.y = 2.18; g.add(sp);
+    sp.scale.set(1.0, 0.31, 1); sp.position.y = 2.05; g.add(sp);
   }
   return g;
 }
@@ -982,6 +1017,13 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
         cargo: 2, stats: buildStats(b), build: b, cool: 0, skill: 0.72 + Math.random() * 0.26,
         climbState: 0, climbAwarded: false, everClimbed: false, name: names[i], scored: 0, stuck: 0 };
     });
+    // 玩家標記：腳下脈衝光環＋頭上跳動箭頭，陌生人一眼找到自己的車
+    const playerRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 40),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+    playerRing.rotation.x = -Math.PI / 2; playerRing.position.y = 0.03; scene.add(playerRing);
+    const playerArrow = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 4),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    playerArrow.rotation.x = Math.PI; scene.add(playerArrow);
     // 進階模式：加工品質真的影響性能（品質越高越快、越準、撿球範圍越大）
     if (buildQuality !== null) {
       const q = buildQuality / 100;
@@ -1065,6 +1107,7 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
     say("比賽開始！自動階段，你的方塊程式上場了 🤖", "Match start! Autonomous — your block program is driving 🤖");
     let autoStep = 0, autoTimer = 0, prevPhase = "auto", prevActive = "both";
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
+    camera.position.set(0, 11.8, 11.4); // 一開場就看得到全場，不從近處慢慢拉遠
     const clock = new THREE.Clock();
     let raf = 0;
     let appliedQuality = "";
@@ -1583,7 +1626,12 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
       }
       // 相機：跟隨玩家但看得到全場
       const p = bots[0].g.position;
-      camera.position.lerp(new THREE.Vector3(p.x * 0.35, 10.5, 10.5 + p.z * 0.25), 0.04);
+      playerRing.position.set(p.x, 0.03, p.z);
+      const ringScale = 1 + Math.sin(performance.now() / 280) * 0.12;
+      playerRing.scale.setScalar(ringScale);
+      playerArrow.position.set(p.x, 2.15 + Math.abs(Math.sin(performance.now() / 350)) * 0.3, p.z);
+      playerArrow.rotation.y = performance.now() / 500;
+      camera.position.lerp(new THREE.Vector3(p.x * 0.3, 11.8, 11.4 + p.z * 0.2), 0.04);
       camera.lookAt(p.x * 0.3, 0, 0);
       renderer.render(scene, camera);
     };
@@ -1647,7 +1695,7 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
           <span className="text-amber-300">🟡 {hud.cargo}/{hud.cap}</span>
           <span className="hidden min-[640px]:inline">{hud.active === "both" ? L(lang, "⚡ Hub 全亮", "⚡ Both Hubs") : hud.active === "blue" ? L(lang, "🔵 藍 Hub 亮", "🔵 Blue Hub") : L(lang, "🔴 紅 Hub 亮", "🔴 Red Hub")}</span>
         </span>
-        <span className="absolute right-2 top-2 flex flex-col items-end gap-1.5 min-[640px]:top-10">
+        <span className="absolute right-2 top-2 flex flex-row items-center gap-1.5 min-[640px]:top-10">
           <label className="flex items-center gap-1 rounded-full bg-slate-950/60 px-2 py-0.5 backdrop-blur">
             <span aria-hidden>🎨</span>
             <select aria-label={L(lang, "畫質", "Quality")} value={quality}
@@ -1675,6 +1723,9 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
             <p key={`${m}-${i}`} className={`rounded-2xl px-3 py-1.5 text-sm font-bold shadow ${i === 0 ? "bg-slate-950/85 text-amber-200" : "bg-slate-950/55 text-white/85"}`}>{m}</p>
           ))}
         </div>
+        {hud.phase === "auto" && (
+          <p className="pointer-events-none absolute bottom-40 left-1/2 z-20 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-950/80 px-4 py-2 text-center text-sm font-black text-sky-200 shadow-lg backdrop-blur" role="status">
+            🤖 {L(lang, "自動階段：你的程式在開車，先不用操作", "Autonomous: your program is driving — hands off")}</p>)}
         {hud.phase === "transition" && (
           <div className="absolute inset-0 z-20 flex cursor-wait items-end justify-center border-8 border-amber-400 bg-slate-950/25 p-3 sm:p-4"
             role="status" aria-live="assertive"
@@ -1744,8 +1795,8 @@ function MatchGame({ build, program, lang, onExit, advanced = null, logicRules =
             onPointerUp={() => { joyRef.current.rotate = 0; }}
             onPointerLeave={() => { joyRef.current.rotate = 0; }}>↻</button>
         </div>
-        <div className="absolute bottom-12 right-2 flex flex-col gap-1.5">
-          <button type="button" className="h-14 w-14 touch-none rounded-full bg-amber-500 text-lg font-black text-slate-950 shadow-lg active:scale-95"
+        <div className="absolute bottom-12 right-2 flex flex-col items-end gap-1.5">
+          <button type="button" className="h-14 w-14 touch-none rounded-full bg-amber-500 text-lg font-black text-slate-950 shadow-lg active:scale-95 max-[900px]:h-12 max-[900px]:w-12"
             aria-label={L(lang, "按鈕 A 射球（按住連射）", "Button A shoot (hold)")}
             onPointerDown={() => { joyRef.current.shoot = true; }}
             onPointerUp={() => { joyRef.current.shoot = false; }}
@@ -3485,6 +3536,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
   const [paint, setPaint] = useState<RobotPaint>(saved?.paint ?? EMPTY_PAINT);
   // 刪除遊戲紀錄：分項（簡單/進階）或全部，刪除前確認，刪後回到選模式
   const [showDeleteRecords, setShowDeleteRecords] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<"simple" | "advanced" | "all" | null>(null);
   const [deleteNote, setDeleteNote] = useState("");
   // toast 一律自動消失（3 秒），也可點掉，不殘留擋畫面
@@ -3615,7 +3667,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
           ? mode === "advanced" ? L(lang, "點積木，把程式拼滿", "Tap blocks to complete the program")
             : L(lang, `點積木選滿 ${AUTO_STEPS_REQUIRED} 步`, `Tap blocks — pick ${AUTO_STEPS_REQUIRED} steps`)
           : L(lang, "上場比賽！", "Play the match!")
-        : L(lang, "搖桿開車 · A 射球 · B 傳回 · X 爬塔", "Drive · A shoot · B pass · X climb");
+        : L(lang, "撿黃球 → 按 A 射進亮 Hub", "Grab Fuel → A shoots the lit Hub");
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-background"
       onPointerDownCapture={(e) => {
@@ -3630,6 +3682,10 @@ export default function RobotGame({ lang }: { lang: Lang }) {
       </div>
       <div className="absolute right-2 top-[3.75rem] z-40 flex items-center gap-1.5 [&_button]:pointer-events-auto">
         <AudioControls lang={lang} />
+        <button type="button" onClick={() => setShowHelp(true)}
+          aria-label={L(lang, "玩法教學", "How to play")} title={L(lang, "玩法教學", "How to play")}
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 text-base font-black text-white shadow backdrop-blur hover:bg-blue-500">
+          ❓</button>
         <button type="button" onClick={() => { setShowDeleteRecords((v) => !v); setConfirmDelete(null); setDeleteNote(""); }}
           aria-expanded={showDeleteRecords}
           aria-label={L(lang, "刪除遊戲紀錄", "Delete game records")}
@@ -3637,6 +3693,12 @@ export default function RobotGame({ lang }: { lang: Lang }) {
           className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/55 text-base shadow backdrop-blur hover:bg-red-950/80">
           🗑️</button>
       </div>
+      {showHelp && <HelpOverlay lang={lang} onClose={() => setShowHelp(false)} />}
+      {portrait && !landscapeTipClosed && (
+        <button type="button" onClick={() => setLandscapeTipClosed(true)}
+          className="absolute left-1/2 top-14 z-40 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-amber-500 px-4 py-2 text-sm font-black text-slate-950 shadow-lg" role="status">
+          📱 {L(lang, "建議橫螢幕遊玩，畫面更大（點我關閉）", "Landscape recommended for a bigger view (tap to close)")}
+        </button>)}
       {deleteNote && <button type="button" onClick={() => setDeleteNote("")}
         className="absolute left-1/2 top-16 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-black text-white shadow-lg" role="status">
         {deleteNote} ✕</button>}
@@ -3694,17 +3756,26 @@ export default function RobotGame({ lang }: { lang: Lang }) {
       {mode === null && (
         <div className="grid min-h-0 flex-1 content-center gap-3 overflow-y-auto px-3 pb-16 pt-20 sm:grid-cols-2 sm:px-6" role="group" onKeyDown={buttonGroupFocusKeyDown}
           aria-label={L(lang, "選擇玩法模式", "Choose a game mode")}>
+          <div className="rounded-3xl border bg-card p-4 text-center sm:col-span-2">
+            <p className="text-lg font-black sm:text-xl">🏟️ {L(lang, "做一台機器人，上場三打三！", "Build a robot, play 3v3!")}</p>
+            <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm font-black sm:text-base" aria-label={L(lang, "玩法：撿球、射進亮起的 Hub、爬塔得分", "Goal: pick up Fuel, shoot into the lit Hub, climb")}>
+              <span>🟡 {L(lang, "撿球", "Pick up Fuel")}</span><span aria-hidden>→</span>
+              <span>🎯 {L(lang, "射進亮起的 Hub", "Shoot the lit Hub")}</span><span aria-hidden>→</span>
+              <span>🧗 {L(lang, "爬塔得分", "Climb for points")}</span>
+            </p>
+          </div>
           <button type="button" data-arrow-nav onClick={() => chooseMode("simple")}
             className="rounded-3xl border-2 border-dashed bg-card p-5 text-left transition hover:scale-[1.02] hover:border-blue-600">
             <span className="text-4xl" aria-hidden>😊</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "簡單模式", "Simple mode")}</span>
-            <span className="mt-1 block text-muted-foreground">{L(lang, "選部件、拼程式，馬上上場", "Pick parts, snap blocks, play")}</span>
+            <span className="mt-1 block text-muted-foreground">{L(lang, "選部件、拼程式，馬上上場（約 2 分鐘）", "Pick parts, snap blocks, play (~2 min)")}</span>
+            <span className="mt-2 inline-block rounded-full bg-emerald-600 px-3 py-1 text-xs font-black text-white">⭐ {L(lang, "第一次玩選這個", "First time? Start here")}</span>
           </button>
           <button type="button" data-arrow-nav onClick={() => chooseMode("advanced")}
             className="rounded-3xl border-2 border-dashed bg-card p-5 text-left transition hover:scale-[1.02] hover:border-violet-600">
             <span className="text-4xl" aria-hidden>🏭</span>
             <span className="mt-2 block text-2xl font-black">{L(lang, "進階模式", "Advanced mode")}</span>
-            <span className="mt-1 block text-muted-foreground">{L(lang, "自己加工、組裝、寫 Scratch", "Machine, assemble, code with Scratch")}</span>
+            <span className="mt-1 block text-muted-foreground">{L(lang, "自己加工、組裝、寫 Scratch（約 8 分鐘）", "Machine, assemble, code with Scratch (~8 min)")}</span>
           </button>
         </div>
       )}
@@ -3772,7 +3843,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
           <div className="grid min-h-0 content-start gap-2 overflow-y-auto px-3 pb-16 pt-[6.25rem] sm:grid-cols-2">
             {PARTS.map((part) => (
               <fieldset key={part.key} className={`rounded-3xl border-2 bg-card p-4 ${build[part.key] === null
-                ? "border-dashed border-amber-500" : "border-emerald-600"}`}>
+                ? `border-dashed border-amber-500 ${missingParts(build)[0]?.key === part.key ? "ring-4 ring-amber-400/70" : ""}` : "border-emerald-600"}`}>
                 <legend className="px-2 text-lg font-black">{L(lang, part.title[0], part.title[1])}{" "}
                   <span className={`rounded-full px-2.5 py-0.5 align-middle text-xs font-black ${build[part.key] === null
                     ? "bg-amber-500 text-slate-950" : "bg-emerald-600 text-white"}`}>
@@ -3795,12 +3866,16 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             ))}
             {!buildDone && <p className="rounded-2xl bg-amber-500/15 px-4 py-3 font-black text-amber-800 dark:text-amber-200" role="status">
               {L(lang, `還差：${missingNames}，選完才能下一步喔！`, `Still missing: ${missingNames} — pick them to continue!`)}</p>}
-            <button type="button" onClick={randomBuild}
-              className="min-h-12 rounded-full border-2 border-dashed px-6 font-black hover:bg-muted">
-              🎲 {L(lang, "隨機幫我選部件", "Pick parts for me at random")}</button>
-            <button type="button" disabled={!buildDone} onClick={() => setStep(1)}
-              className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
-              {L(lang, "組好了！下一步：拼程式 🧩", "Built! Next: block code 🧩")}</button>
+            <div className="sticky bottom-12 z-30 grid gap-2 rounded-3xl bg-background/90 p-2 shadow-lg backdrop-blur sm:col-span-2 sm:grid-cols-2">
+              <button type="button" onClick={randomBuild}
+                className="min-h-12 rounded-full border-2 border-dashed bg-card px-6 font-black hover:bg-muted">
+                🎲 {L(lang, "隨機幫我選部件", "Pick parts for me at random")}</button>
+              <button type="button" disabled={!buildDone} onClick={() => setStep(1)}
+                className={`min-h-14 rounded-full px-6 text-lg font-black text-white shadow-lg ${buildDone
+                  ? "animate-pulse bg-blue-600 hover:bg-blue-500" : "cursor-not-allowed bg-slate-400"}`}>
+                {buildDone ? L(lang, "組好了！下一步：拼程式 🧩", "Built! Next: block code 🧩")
+                  : `🔒 ${L(lang, `還差 ${missingParts(build).length} 種部件`, `${missingParts(build).length} part type(s) left`)}`}</button>
+            </div>
           </div>
           )}
         </div>
@@ -3816,8 +3891,9 @@ export default function RobotGame({ lang }: { lang: Lang }) {
             {L(lang, "🧩 Scratch 程式拼好了！自動和遙控操作都會照你的積木執行。",
               "🧩 Scratch program complete! Auto and teleop will run exactly as your blocks say.")}</p>}
           <button type="button" disabled={!programDone} onClick={() => setStep(2)}
-            className="absolute bottom-12 right-2 z-40 min-h-11 max-w-[48vw] truncate rounded-full bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
-            {programDone ? L(lang, "上場比賽 🏟️", "Play the match 🏟️") : L(lang, "程式還沒拼好", "Program not ready")}</button>
+            className={`absolute bottom-12 right-2 z-40 min-h-11 max-w-[48vw] truncate rounded-full px-4 text-sm font-black text-white shadow-lg ${programDone
+              ? "animate-pulse bg-blue-600 hover:bg-blue-500" : "cursor-not-allowed bg-slate-400"}`}>
+            {programDone ? L(lang, "上場比賽 🏟️", "Play the match 🏟️") : `🔒 ${L(lang, "程式還沒拼好", "Program not ready")}`}</button>
           <button type="button" onClick={() => setStep(0)}
             className="absolute bottom-12 left-2 z-40 min-h-11 max-w-[42vw] truncate rounded-full bg-slate-950/60 px-4 text-sm font-black text-white shadow backdrop-blur">
             {L(lang, "← 加工坊", "← Workshop")}</button>
@@ -3855,7 +3931,7 @@ export default function RobotGame({ lang }: { lang: Lang }) {
               {AUTO_BLOCKS.map((def) => (
                 <button key={def.id} type="button" disabled={program.auto.length >= AUTO_STEPS_REQUIRED}
                   onClick={() => setProgram({ ...program, auto: [...program.auto, def.id] })}
-                  className={`min-h-12 rounded-2xl px-4 font-black text-white shadow transition hover:scale-105 disabled:opacity-40 ${def.color}`}>
+                  className={`min-h-12 rounded-2xl px-4 font-black text-white shadow transition hover:scale-105 disabled:opacity-40 ${program.auto.length === 0 ? "animate-pulse ring-4 ring-amber-400/70" : ""} ${def.color}`}>
                   ＋ {L(lang, def.name[0], def.name[1])}</button>
               ))}
             </div>
@@ -3893,8 +3969,10 @@ export default function RobotGame({ lang }: { lang: Lang }) {
               className="min-h-12 rounded-full border-2 border-dashed px-6 font-black hover:bg-muted">
               🎲 {L(lang, "隨機幫我拼程式", "Build my program at random")}</button>
             <button type="button" disabled={!programDone} onClick={() => setStep(2)}
-              className="min-h-14 rounded-full bg-blue-600 px-6 text-lg font-black text-white shadow-lg hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45">
-              {L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")}</button>
+              className={`min-h-14 rounded-full px-6 text-lg font-black text-white shadow-lg ${programDone
+                ? "animate-pulse bg-blue-600 hover:bg-blue-500" : "cursor-not-allowed bg-slate-400"}`}>
+              {programDone ? L(lang, "程式拼好了！上場比賽 🏟️", "Program ready! Play the match 🏟️")
+                : `🔒 ${L(lang, `還差 ${AUTO_STEPS_REQUIRED - program.auto.length} 塊積木`, `${AUTO_STEPS_REQUIRED - program.auto.length} block(s) left`)}`}</button>
             <button type="button" onClick={() => setStep(0)}
               className="min-h-12 rounded-full border font-black">
               {L(lang, "← 回去改機器人", "← Back to building")}</button>

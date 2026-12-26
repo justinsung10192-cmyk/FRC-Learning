@@ -217,5 +217,14 @@ check("離開遊戲停音樂釋放 AudioContext",
 check("機器人碰撞分離迭代求解不穿模",
   game.includes("resolveRobotCollisions") && game.includes("機器人碰撞分離"));
 
+check("陌生人易懂：目標圖示+第一次推薦+教學可重看",
+  game.includes("撿黃球") || game.includes("撿球") && game.includes("第一次玩選這個")
+  && game.includes("HelpOverlay") && game.includes("怎麼玩？") && game.includes("setShowHelp(true)"));
+check("直式提示真的顯示可關閉", game.includes("portrait && !landscapeTipClosed") && game.includes("setLandscapeTipClosed(true)"));
+check("未完成按鈕灰色鎖定不假裝可按", game.includes("cursor-not-allowed bg-slate-400") && game.includes("還差 ${missingParts(build).length} 種部件"));
+check("手機組裝操作列固定可見", game.includes("sticky bottom-12 z-30"));
+check("比賽玩家標記光環箭頭+鏡頭拉遠", game.includes("playerRing") && game.includes("playerArrow") && game.includes("11.8, 11.4"));
+check("自動階段提示不用操作", game.includes("自動階段：你的程式在開車，先不用操作"));
+
 console.log(`\ntest-robot-game: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
